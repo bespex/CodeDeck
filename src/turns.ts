@@ -122,7 +122,14 @@ export function showTurnOf(session: string) {
   wantedListeners.forEach((l) => l());
 }
 
-/** The session whose latest turn is asked for, until `turnShown` says it is shown. */
+/** Shows one turn in Changes, by its key (Activity: a request whose turn is not committed yet). */
+export function showTurn(key: string) {
+  wanted = `key:${key}`;
+  openView("changes");
+  wantedListeners.forEach((l) => l());
+}
+
+/** The session whose latest turn is asked for (or `key:` and a turn's key), until `turnShown` says it is shown. */
 export const useWantedTurn = () =>
   useSyncExternalStore(
     (l) => {

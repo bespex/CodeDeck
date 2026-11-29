@@ -188,24 +188,20 @@ function LooseCards({ plan, attached, canAttach }: { plan: Plan; attached: (i: P
   return (
     <>
       <div className="mt-2 mb-1.5 text-[10px] font-semibold tracking-wider text-brand-soft uppercase">{tasks ? t("Next from the TODO file") : t("Ideas: drafts, nothing is built without your approval")}</div>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-2">
+      {/* Rows, not tiles: no boxes inside a card (KONZEPT 4.7) */}
+      <ul className="divide-y divide-line/50">
         {cards.slice(0, CARDS).map(({ entry, path, kind }) => {
           const K = Icon[kind];
           const item: PlanItem | null = kind === "idea" ? null : { kind, path, line: entry.line, text: entry.text };
           return (
-            <li key={`${kind}${entry.line}`} className="group flex min-w-0 flex-col rounded-md border border-line bg-raised/50 px-2.5 py-2">
-              <div className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+            <li key={`${kind}${entry.line}`} className="group flex min-h-8 min-w-0 items-start gap-2 py-1.5">
+              <Tooltip content={<span>{word[kind]}</span>} className="flex shrink-0 pt-0.5">
                 <K className="size-3.5 text-brand-soft" />
-                <span>{word[kind]}</span>
-                {item && (
-                  <span className="ml-auto">
-                    <Clip item={item} attached={attached} canAttach={canAttach} />
-                  </span>
-                )}
-              </div>
-              <button type="button" onClick={() => void openFile(path, "view", entry.line)} title={`${path}:${entry.line}`} className="action-text block text-left">
-                <span className="line-clamp-3 text-[13px] leading-snug text-slate-100">{entry.text}</span>
+              </Tooltip>
+              <button type="button" onClick={() => void openFile(path, "view", entry.line)} title={`${path}:${entry.line}`} className="action-text min-w-0 flex-1 text-left">
+                <span className="line-clamp-2 text-[13px] leading-snug text-slate-200">{entry.text}</span>
               </button>
+              {item && <Clip item={item} attached={attached} canAttach={canAttach} />}
             </li>
           );
         })}
@@ -250,12 +246,12 @@ function Clip({ item, attached, canAttach, label }: { item: PlanItem; attached: 
 }
 
 /**
- * The next step: what the plan is for, so it has room. Up to three lines, on a faint surface in the
- * accent colour inside the plan's own, so it stands out without a line or a frame of its own.
+ * The next step: what the plan is for, so it has room. Up to three lines, marked by a stroke in the
+ * accent colour at its left and a larger type: it stands out without a box inside the card (KONZEPT 4.7).
  */
 function NextStep({ text, item, attached, canAttach }: { text: string; item: PlanItem; attached: (i: PlanItem) => boolean; canAttach: boolean }) {
   return (
-    <div className="mt-3 flex items-start gap-3 rounded-md border border-line bg-raised/50 px-3 py-2">
+    <div className="mt-3 flex items-start gap-3 border-l-2 border-brand-soft py-0.5 pl-3">
       <div className="min-w-0 flex-1">
         <div className="mb-0.5 text-[10px] font-semibold tracking-wider text-brand-soft uppercase">{t("Next")}</div>
         <button type="button" onClick={() => void openFile(item.path, "view", item.line)} title={`${item.path}:${item.line}`} className="action-text block text-left">

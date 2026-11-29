@@ -19,3 +19,6 @@ Büroklammer-Menü mit „nächster Prompt“ oder „Entwurf …“, damit sich
 
 ## Entwürfe aus vorhandenen Quellen
 Einen Entwurf aus „Noch offen“ im Schlussbericht, aus `@ai`-Hinweisen oder aus Dirq-Kommentaren anlegen; Bezug auf eine Runde; Vorlagen; „frische Sitzung mit Zusammenfassung“ (siehe Roadmap U7).
+
+## Dirq meldet „angesehen“ zurück
+Dirq teilt CodeDeck je Datei mit, was dort tatsächlich angesehen oder abgehakt wurde (über den Hub, wie heute die Zeilenkommentare). Dann zählt „angesehen“ auch für Dateien, die über den Knopf „Dirq“ für alle Dateien gelesen wurden; heute markiert nur der Doppelklick auf eine einzelne Datei sie als angesehen. Braucht eine Erweiterung in Dirq.

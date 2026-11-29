@@ -187,9 +187,9 @@ function ProjectsExplained() {
       title: t("The project list"),
       lead: t("The project list is on the left side of every project window, and the start page shows the same list. At the first start it is empty. Later it shows:"),
       points: [
-        <><b>{t("Waiting in other projects")}</b>: {t("projects in which an AI session asks you something or has finished its turn (only while there are any)")}</>,
-        <><b>{t("Recent")}</b>: {t("the projects you opened last")}</>,
-        <><b>{t("Your projects")}</b>, {t("grouped by the folders they are in")}</>,
+        <><b>{t("Needs you")}</b>: {t("AI sessions in other projects that ask you something or have finished their turn (only while there are any)")}</>,
+        <><b>{t("Recently")}</b>: {t("the projects you opened last, as tiles")}</>,
+        <><b>{t("All projects")}</b>, {t("grouped by the folders they are in")}</>,
       ],
     },
     {

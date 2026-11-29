@@ -18,15 +18,41 @@ const PROJECTS_FOLDED = "codedeck.projectsFolded";
 
 /** Whether the project list is folded: one choice for this machine, not per project, as the list is
  *  what one moves between projects with. */
+/** Below this window width the project list folds to its rail by itself: the deck, the stage, would
+ *  get the smallest part otherwise (user, 2026-11-28: at 1366 px it had about 620). */
+export const NARROW_WINDOW = 1500;
+
+/**
+ * Whether the project list is folded. The choice is kept per machine for wide windows; in a narrow one
+ * the list starts folded, and what one does there holds until the window is wide again, without
+ * touching the stored choice.
+ */
 export function useProjectsFolded(): [boolean, (folded?: boolean) => void] {
-  const [folded, setFolded] = useState(() => localStorage.getItem(PROJECTS_FOLDED) === "1");
-  const fold = useCallback((next?: boolean) => {
-    setFolded((old) => {
-      const value = next ?? !old;
-      localStorage.setItem(PROJECTS_FOLDED, value ? "1" : "0");
-      return value;
-    });
+  const [stored, setStored] = useState(() => localStorage.getItem(PROJECTS_FOLDED) === "1");
+  const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_WINDOW);
+  const [here, setHere] = useState<boolean | null>(null);
+  useEffect(() => {
+    const check = () => {
+      const now = window.innerWidth < NARROW_WINDOW;
+      setNarrow((was) => {
+        // Wide again: the stored choice holds, and a later narrow window starts folded again
+        if (was !== now) setHere(null);
+        return now;
+      });
+    };
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
   }, []);
+  const folded = narrow ? (here ?? true) : stored;
+  const fold = useCallback(
+    (next?: boolean) => {
+      const value = next ?? !folded;
+      if (narrow) return setHere(value);
+      localStorage.setItem(PROJECTS_FOLDED, value ? "1" : "0");
+      setStored(value);
+    },
+    [folded, narrow],
+  );
   return [folded, fold];
 }
 

@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Skizze: Entwürfe statt Korb</title>
+<style>
+  :root {
+    --base:#1a1c20; --panel:#23262c; --raised:#2c3038; --card:#1f2227; --line:#3a3f46; --line2:#2f333a;
+    --t1:#e8eaee; --t2:#c3c8d0; --t3:#8a919c; --t4:#636a75;
+    --brand:#f26500; --brand2:#ff8a3c; --ai:#8b9cff; --amber:#e3a63c; --green:#5fbf7a; --red:#e5645c;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#111317; color:var(--t2); font:13px/1.4 "Noto Sans","Segoe UI",sans-serif; }
+  h1 { font-size:18px; color:var(--t1); margin:0 0 4px; }
+  .lead { color:var(--t3); margin:0 0 18px; max-width:900px; }
+  .screen { display:none; padding:22px 26px; }
+  .screen.on { display:block; }
+  .row { display:flex; gap:22px; align-items:flex-start; }
+  .win { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--base); }
+  .col { background:var(--panel); border-right:1px solid var(--line); width:330px; display:flex; flex-direction:column; }
+  .deck { width:560px; padding:16px; display:flex; flex-direction:column; gap:16px; }
+  .head { height:40px; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--line); font-weight:600; color:var(--t1); }
+  .cap { font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--t3); padding:12px 12px 6px; display:flex; align-items:center; gap:6px; }
+  .cards { padding:0 8px; display:flex; flex-direction:column; gap:8px; }
+  .scard { background:var(--raised); border-radius:7px; padding:9px 10px; box-shadow:inset 0 0 0 1px var(--line); }
+  .scard.asks { box-shadow:inset 0 0 0 1.5px var(--amber); }
+  .scard .t { display:flex; align-items:center; gap:7px; color:var(--t1); font-weight:600; }
+  .badge { width:22px; height:22px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#fff; flex-shrink:0; }
+  .b-B { background:#6b5bd6; } .b-E { background:#2f7fa8; } .b-P { background:#3c8a5a; }
+  .role { font-weight:400; color:var(--t3); }
+  .tag { margin-left:auto; font-size:11px; font-weight:600; padding:1px 7px; border-radius:99px; }
+  .tag.done { color:var(--green); background:rgba(95,191,122,.14); }
+  .tag.work { color:var(--ai); background:rgba(139,156,255,.14); }
+  .scard .s { color:var(--t2); margin:4px 0 0 29px; }
+  .scard .f { display:flex; align-items:center; gap:8px; margin:7px 0 0 29px; color:var(--t3); font-size:12px; }
+  .btn { margin-left:auto; background:var(--brand-fill,#bd4f00); color:#fff; border-radius:5px; padding:2px 9px; font-size:12px; font-weight:600; }
+  .btn.q { background:transparent; color:var(--t2); box-shadow:inset 0 0 0 1px var(--line); }
+  .chip { font-size:11px; color:var(--brand2); }
+  .area { border-top:1px solid var(--line); margin-top:auto; padding-bottom:10px; }
+  .line { display:flex; align-items:center; gap:8px; padding:5px 12px; color:var(--t2); }
+  .line .r { margin-left:auto; color:var(--t4); font-size:12px; }
+  .sel { box-shadow:inset 0 0 0 1px var(--line); border-radius:5px; padding:1px 8px; color:var(--t2); }
+  .muted { color:var(--t3); } .dim { color:var(--t4); }
+  .draft { margin:4px 8px; border-radius:7px; padding:8px 10px; background:var(--card); box-shadow:inset 0 0 0 1px var(--line2); }
+  .draft.open { box-shadow:inset 0 0 0 1px var(--line), inset 3px 0 0 var(--brand); background:var(--raised); }
+  .draft .to { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--t3); }
+  .draft .to b { color:var(--t1); font-weight:600; }
+  .draft .ti { color:var(--t1); margin-top:3px; }
+  .draft .ft { display:flex; align-items:center; gap:8px; margin-top:5px; font-size:12px; color:var(--t3); }
+  .dcard { background:var(--card); border-radius:10px; }
+  .dcard .h { display:flex; align-items:center; gap:8px; padding:11px 14px; border-bottom:1px solid var(--line2); color:var(--t1); font-weight:600; font-size:15px; }
+  .dcard .b { padding:12px 14px; }
+  .sec { font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--t3); margin:10px 0 4px; }
+  .kind { display:flex; gap:8px; padding:4px 0; border-bottom:1px solid var(--line2); color:var(--t2); }
+  .kind:last-child { border-bottom:0; }
+  .editor { background:var(--base); border-radius:6px; padding:10px 12px; font-family:"JetBrains Mono","DejaVu Sans Mono",monospace; font-size:12.5px; line-height:1.65; color:var(--t1); }
+  .ref { display:inline-flex; align-items:center; gap:4px; font-family:"Noto Sans",sans-serif; font-size:11.5px; background:rgba(242,101,0,.13); color:var(--brand2); border-radius:4px; padding:0 6px; margin:0 1px; white-space:nowrap; }
+  .ref.ai { background:rgba(139,156,255,.14); color:var(--ai); }
+  .ref.amber { background:rgba(227,166,60,.14); color:var(--amber); }
+  .target { display:flex; align-items:center; gap:8px; padding:9px 12px; border-radius:6px; background:var(--raised); color:var(--t2); }
+  .target b { color:var(--t1); }
+  .note { width:340px; flex-shrink:0; }
+  .note h2 { font-size:14px; color:var(--t1); margin:0 0 8px; }
+  .note ol { margin:0; padding-left:0; list-style:none; counter-reset:n; }
+  .note li { counter-increment:n; position:relative; padding:0 0 10px 30px; color:var(--t2); }
+  .note li::before { content:counter(n); position:absolute; left:0; top:0; width:20px; height:20px; border-radius:99px; background:var(--amber); color:#14161a; font-weight:700; font-size:11px; display:flex; align-items:center; justify-content:center; }
+  .note.good li::before { background:var(--green); }
+  .pin { display:inline-flex; width:18px; height:18px; border-radius:99px; background:var(--amber); color:#14161a; font-weight:700; font-size:10.5px; align-items:center; justify-content:center; flex-shrink:0; }
+  .pin.g { background:var(--green); }
+  .flow { display:flex; gap:14px; align-items:flex-start; }
+  .step { width:330px; }
+  .step .n { font-size:12px; color:var(--t3); margin:0 0 6px; }
+  .step .n b { color:var(--t1); }
+  .arrow { align-self:center; color:var(--t4); font-size:22px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 0; }
+  .look .grp { font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; margin:8px 0 4px; display:flex; gap:6px; align-items:center; }
+  .look .it { padding:3px 0 6px; border-bottom:1px solid var(--line2); }
+  .look .it:last-child { border:0; }
+  .mono { font-family:"JetBrains Mono","DejaVu Sans Mono",monospace; font-size:12px; color:var(--t3); }
+</style>
+</head>
+<body>
+
+<!-- 1: today -->
+<section class="screen" id="s1">
+  <h1>1 · Heute: ein Korb für den nächsten Prompt</h1>
+  <p class="lead">Eingesammelt wird in CodeDeck an vielen Stellen, geschrieben wird im Terminal, zugestellt still über den Hook an die KI-Session unter „Für“.</p>
+  <div class="row">
+    <div class="win">
+      <div class="col" style="height:560px">
+        <div class="head">Work ▾</div>
+        <div class="cap">Sessions</div>
+        <div class="cards">
+          <div class="scard"><div class="t"><span class="badge b-B">B</span>Per-client rate limit<span class="tag done">fertig</span></div>
+            <div class="s">Limiter eingebaut, Tests ergänzt.</div>
+            <div class="f">vor 4 min · Runde ansehen</div></div>
+          <div class="scard"><div class="t"><span class="badge b-E">E</span>Config defaults<span class="tag work">arbeitet</span></div>
+            <div class="f">seit 2 min</div></div>
+        </div>
+        <div class="area">
+          <div class="cap">Nächster Prompt <span class="pin">1</span></div>
+          <div class="line">Für <span class="sel">Wählen… ▾</span> <span class="pin">2</span></div>
+          <div class="line">📎 3 Dateien · 2 Kommentare · 1 Hinweis <span class="r">≈ 7.7k</span> <span class="pin">3</span></div>
+          <div class="cap" style="padding-top:8px">Vorbereitet <span class="pin">4</span></div>
+          <div class="line">🗎 Split the bridge <span class="r">09:05</span></div>
+          <div class="line">🗎 Tests for scratch.rs <span class="r">gestern</span></div>
+          <div class="line dim">+ Prompt vorbereiten</div>
+        </div>
+      </div>
+      <div class="deck">
+        <div class="dcard"><div class="h">📎 Geht mit <span class="muted" style="font-weight:400;font-size:13px">6 Teile</span></div>
+          <div class="b">
+            <div class="sec">Dateien <span class="pin" style="vertical-align:middle">5</span></div>
+            <div class="kind">src/limit.rs <span class="dim">· aus der Dateiliste</span></div>
+            <div class="kind">docs/api.md <span class="dim">· aus der Dateiliste, vor 2 Std</span></div>
+            <div class="sec">Zeilenkommentare</div>
+            <div class="kind">src/limit.rs:42 „Warum 30 s und nicht konfigurierbar?“</div>
+            <div class="kind">tests/limit.rs:10 „Hier fehlt der Fall ohne Header“</div>
+            <div class="sec">@ai-Hinweise</div>
+            <div class="kind">README.md:12 „Beispiel aktualisieren“</div>
+            <div class="sec">Der genaue Text</div>
+            <div class="kind dim">wird gezeigt, sobald klar ist, welche KI-Session ihn bekommt</div>
+          </div></div>
+        <div class="muted">Der eigentliche Prompt entsteht woanders: im Terminal der KI-Session. <span class="pin">6</span></div>
+      </div>
+    </div>
+    <div class="note">
+      <h2>Was verwirrt</h2>
+      <ol>
+        <li>Der Korb ist ein loser Zustand zwischen zwei Prompts. Was von vorhin übrig ist, geht mit dem nächsten Prompt mit, auch wenn er von etwas anderem handelt.</li>
+        <li>„Für wen?“ ist eine eigene Frage, getrennt vom Inhalt; bei mehreren KI-Sessions leicht falsch.</li>
+        <li>Teile aus fünf Quellen, jede mit eigenem Knopf an anderer Stelle; zusammen sieht man sie nur hier als Zahl.</li>
+        <li>Vorbereitete Prompts sind ein zweites, ähnliches Ding daneben, ohne Verbindung zum Korb.</li>
+        <li>Dateien als Anhang bringen wenig: Die KI kann sie selbst lesen.</li>
+        <li>Prompt und Anhänge entstehen an zwei Orten; was die KI zusammen bekommt, sieht man erst hinterher.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- 2: drafts -->
+<section class="screen" id="s2">
+  <h1>2 · Vorschlag: Entwürfe statt Korb</h1>
+  <p class="lead">Es gibt nur noch Prompt-Entwürfe. Jeder hat ein Ziel (eine KI-Session, eine neue in einer Rolle, oder noch keins) und enthält seine Bezüge als sichtbare Stellen im Text.</p>
+  <div class="row">
+    <div class="win">
+      <div class="col" style="height:600px">
+        <div class="head">Work ▾</div>
+        <div class="cap">Sessions</div>
+        <div class="cards">
+          <div class="scard"><div class="t"><span class="badge b-B">B</span>Per-client rate limit<span class="tag done">fertig</span></div>
+            <div class="s">Limiter eingebaut, Tests ergänzt.</div>
+            <div class="f">vor 4 min · Runde ansehen <span class="chip" style="margin-left:auto">✎ Entwurf · 3</span> <span class="pin g">1</span></div></div>
+          <div class="scard"><div class="t"><span class="badge b-E">E</span>Config defaults<span class="tag work">arbeitet</span></div>
+            <div class="f">seit 2 min</div></div>
+        </div>
+        <div class="area">
+          <div class="cap">Entwürfe <span class="pin g">2</span></div>
+          <div class="draft open">
+            <div class="to">→ <span class="badge b-B" style="width:16px;height:16px;font-size:9px">B</span> <b>Per-client rate limit</b></div>
+            <div class="ti">Kommentare zu Runde 7 abarbeiten</div>
+            <div class="ft">3 Bezüge · ≈ 1.2k · <span class="muted">geht mit deinem nächsten Prompt an B</span></div>
+          </div>
+          <div class="draft">
+            <div class="to">→ <b>neue KI-Session</b> <span class="dim">· Work · Claude</span></div>
+            <div class="ti">Split the bridge</div>
+            <div class="ft">1 Bezug <span class="btn q" style="margin-left:auto">Starten</span></div>
+          </div>
+          <div class="draft">
+            <div class="to"><span class="dim">ohne Ziel</span></div>
+            <div class="ti">Tests for scratch.rs</div>
+          </div>
+          <div class="line dim">+ Entwurf</div>
+        </div>
+      </div>
+      <div class="deck">
+        <div class="dcard"><div class="h">✎ Entwurf: Kommentare zu Runde 7 abarbeiten</div>
+          <div class="b">
+            <div class="target">Für <span class="badge b-B" style="width:18px;height:18px;font-size:10px">B</span> <b>Per-client rate limit</b> · Claude Work · geht mit deinem nächsten Prompt <span class="pin g" style="margin-left:auto">3</span></div>
+            <div style="height:10px"></div>
+            <div class="editor">
+              Bitte arbeite die Kommentare zu Runde 7 ab:<br>
+              <span class="ref">💬 src/limit.rs:42</span> Warum 30 s und nicht konfigurierbar?<br>
+              <span class="ref">💬 tests/limit.rs:10</span> Hier fehlt der Fall ohne Header.<br>
+              Danach das Beispiel in <span class="ref ai">@ai README.md:12</span> aktualisieren.<br>
+              <span class="dim">▏</span>
+            </div>
+            <div style="display:flex;gap:10px;margin-top:10px;align-items:center" class="muted">
+              <span>+ Bezug: Kommentar · Hinweis · Plan-Schritt · Runde · Datei</span> <span class="pin g">4</span>
+              <span style="margin-left:auto">Kopieren</span>
+            </div>
+            <div class="sec" style="margin-top:14px">Was die KI genau bekommt ▸ <span class="pin g" style="vertical-align:middle">5</span></div>
+          </div></div>
+      </div>
+    </div>
+    <div class="note good">
+      <h2>Was sich ändert</h2>
+      <ol>
+        <li>Die Karte zeigt, dass für sie ein Entwurf wartet. Ein Klick öffnet ihn.</li>
+        <li>Ein Bereich statt drei (Korb, „Für“, Vorbereitet): Entwürfe mit Ziel, neue KI-Session, ohne Ziel.</li>
+        <li>Das Ziel steht am Entwurf. Die Frage „Für wen?“ entfällt.</li>
+        <li>Bezüge stehen als Stellen im Text, in deinem Zusammenhang. „Anhängen“ überall in CodeDeck heißt: in den offenen Entwurf (oder in den der KI-Session, um die es geht).</li>
+        <li>Zugestellt wird wie heute über den Hook, aber genau dieser Entwurf, als Ganzes sichtbar. Danach ist er erledigt; nichts bleibt liegen.</li>
+      </ol>
+      <p class="muted" style="margin-top:6px">Unverändert: Du schreibst deinen Prompt weiter im Terminal; der Entwurf geht mit ihm mit. Wer will, schreibt den ganzen Prompt im Entwurf und tippt im Terminal nur „los“.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 3: review flow -->
+<section class="screen" id="s3">
+  <h1>3 · Durchlauf: Prüfen lassen und zurück</h1>
+  <p class="lead">Im Modus „Coder und Prüfer“. Jeder Schritt ist ein Entwurf; nichts startet von selbst, nichts vermischt sich mit dem, was du für B schon vorbereitet hast.</p>
+  <div class="flow">
+    <div class="step">
+      <p class="n"><b>a</b> · Runde von B ist fertig</p>
+      <div class="panel">
+        <div class="cards">
+          <div class="scard"><div class="t"><span class="badge b-B">B</span><span><span class="role">Coder ·</span> Per-client rate limit</span><span class="tag done">fertig</span></div>
+            <div class="s">Limiter eingebaut, Tests ergänzt.</div>
+            <div class="f">vor 1 min · Runde ansehen <span class="btn">Prüfen lassen</span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="step">
+      <p class="n"><b>b</b> · Ein Entwurf für den Prüfer entsteht</p>
+      <div class="panel" style="padding:10px">
+        <div class="target" style="font-size:12px">→ <b>neu: Prüfer</b> · Codex Privat · nur lesend · 62 % frei</div>
+        <div style="height:8px"></div>
+        <div class="editor" style="font-size:12px">
+          Prüfe die Änderungen von <span class="ref">⟲ Runde 7 (B)</span> gegen <span class="ref amber">Plan M2.3</span>.<br>
+          Bericht von B: <span class="ref">📄 Bericht Runde 7</span><br>
+          Offene Funde: <span class="ref amber">⚠ 2 aus „Schau dir das an“</span><br>
+          Ändere nichts. Nenne je Punkt Datei, Zeile, Satz.
+        </div>
+        <div style="display:flex;margin-top:8px"><span class="muted" style="font-size:12px">Rollenauftrag: aus dem Modus ▸</span><span class="btn">Starten</span></div>
+      </div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="step">
+      <p class="n"><b>c</b> · Prüfer fertig, seine Punkte in „Schau dir das an“</p>
+      <div class="panel">
+        <div class="cards">
+          <div class="scard"><div class="t"><span class="badge b-P">P</span><span><span class="role">Prüfer ·</span> Runde 7</span><span class="tag done">fertig</span></div>
+            <div class="s">5 Punkte, davon 3 mit Stelle.</div>
+            <div class="f">vor 1 min <span class="btn">An B weitergeben</span></div></div>
+        </div>
+      </div>
+      <div class="panel look" style="margin-top:10px;padding:8px 12px">
+        <div class="grp" style="color:var(--amber)">● Vom Prüfer · Runde 7</div>
+        <div class="it"><b style="color:var(--t1)">Fehlerfall ungetestet</b> <span class="mono">tests/limit.rs:10</span><br><span class="muted">Kein Test für eine Anfrage ohne Client-Header.</span></div>
+        <div class="it"><b style="color:var(--t1)">Konstante statt Einstellung</b> <span class="mono">src/limit.rs:42</span></div>
+        <div class="it muted">+ 3 weitere (2 ohne Stelle)</div>
+      </div>
+      <p class="muted" style="font-size:12px;margin-top:8px">„An B weitergeben“ legt einen <b style="color:var(--t2)">Entwurf für B</b> mit den Punkten an, neben deinem eigenen. Du entscheidest, welcher mit dem nächsten Prompt mitgeht.</p>
+    </div>
+  </div>
+</section>
+
+<script>
+  const n = new URLSearchParams(location.search).get("s") || location.hash.replace("#", "") || "1";
+  document.getElementById("s" + n).classList.add("on");
+</script>
+</body>
+</html>

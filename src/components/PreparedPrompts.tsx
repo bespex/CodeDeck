@@ -1,10 +1,10 @@
-// Prepared prompts in the Next prompt area (docs/UMSETZUNG.md, "Prompts vorbereiten"): a short list below
-// what is attached, quiet like the rest of the column. One prompt at a time opens in its editor right
+// Prepared prompts in the Next prompt area (docs/UMSETZUNG.md, "Prompts vorbereiten"): part of the same
+// area as what is attached, no heading of their own, since both prepare the next prompt (user, 2026-11-28). One prompt at a time opens in its editor right
 // there; the area grows for it, so it can stay open beside the deck and the file list while one looks
 // things up and copies them in. Handing a prompt over is copy and paste for now.
 
 import { useEffect, useRef, useState } from "react";
-import { ClipboardCopy, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ClipboardCopy, FileText, Pencil, Plus, Trash2, X } from "lucide-react";
 import { onPromptsChanged, promptCreate, promptRead, promptRename, promptTrash, promptWrite, tokensFor, type PreparedPrompt } from "../backend";
 import { usePreparedPrompts } from "../prompts";
 import { PromptEditor } from "./PromptEditor";
@@ -67,14 +67,7 @@ export function PreparedPrompts({ open, onOpen, age }: { open: string | null; on
   const more = others.length - shown.length;
 
   return (
-    <div data-tour="prepared" className={`flex flex-col gap-1 border-t border-line pt-2 ${open ? "min-h-[11rem] flex-1" : ""}`}>
-      <div className="flex h-6 items-center gap-2">
-        <h3 className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">{t("Prepared")}</h3>
-        {!!prompts?.length && <span className="rounded-full bg-raised px-1.5 text-[11px] font-semibold text-slate-200">{prompts.length}</span>}
-        <span className="ml-auto flex">
-          <Tool icon={Plus} label={t("New prompt")} says={t("Prepare a prompt over time: Enter is a new line here, nothing is sent. Copy it into the session when it is ready.")} onClick={create} />
-        </span>
-      </div>
+    <div data-tour="prepared" className={`flex flex-col gap-0.5 ${open ? "min-h-[11rem] flex-1" : ""}`}>
 
       {open && (
         <OpenPrompt
@@ -105,11 +98,15 @@ export function PreparedPrompts({ open, onOpen, age }: { open: string | null; on
           {all ? t("Fewer") : t("… all {n}", { n: others.length })}
         </button>
       )}
-      {prompts?.length === 0 && (
-        <button type="button" onClick={create} className="flex items-center gap-1 self-start rounded px-1.5 py-0.5 text-[12px] text-slate-500 hover:bg-raised hover:text-slate-200">
-          <Plus className="size-3.5" /> {t("Prepare a prompt")}
-        </button>
-      )}
+      {/* Always at the end of the list, where the next one would stand; no "+" in a heading of its own */}
+      <button
+        type="button"
+        onClick={create}
+        title={t("Prepare a prompt over time: Enter is a new line here, nothing is sent. Copy it into the session when it is ready.")}
+        className="flex items-center gap-1.5 self-start rounded px-1.5 py-0.5 text-[12px] text-slate-500 hover:bg-raised hover:text-slate-200"
+      >
+        <Plus className="size-3.5" /> {t("Prepare a prompt")}
+      </button>
       {(problem ?? error) && <p className="text-[12px] text-problem">{problem ?? error}</p>}
     </div>
   );
@@ -125,6 +122,8 @@ function PromptRow({ prompt: p, age, onOpen, onTrash }: { prompt: PreparedPrompt
       onKeyDown={(e) => e.key === "Enter" && onOpen()}
       className="group flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded px-1.5 text-[12px] text-slate-300 hover:bg-raised/70 hover:text-slate-100"
     >
+      {/* The sign of a draft: the rows read as prompts, not as attached files */}
+      <FileText className="size-3.5 shrink-0 text-slate-500" />
       <span className="min-w-0 flex-1 truncate">{p.name}</span>
       <HoverTools>
         <Tool icon={Pencil} label={t("Edit")} onClick={onOpen} />

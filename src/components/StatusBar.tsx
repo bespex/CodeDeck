@@ -52,7 +52,9 @@ export function BranchButton({ git, onRepoActions }: { git: GitView; onRepoActio
         className={`${CLICKABLE.replace("shrink-0", "min-w-0")} text-[12px] ${root.error ? "text-problem" : root.files.length > 0 ? "text-changed" : "text-slate-200"}`}
       >
         {root.worktreeOf ? <GitFork className="size-3.5 shrink-0" /> : <GitBranch className="size-3.5 shrink-0" />}
-        <span className="min-w-0 truncate">{root.branch ?? t("detached")}</span>
+        {/* In a narrow file list only the icon and the numbers: a name cut to "f…" says nothing; the
+            tooltip has it */}
+        <span className="min-w-0 truncate @max-[18rem]/files-head:hidden">{root.branch ?? t("detached")}</span>
         <RepoCounts repo={root} />
       </button>
     </Tooltip>

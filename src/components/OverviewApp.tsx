@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { History, AppWindow, ChevronRight, ChevronsDownUp, ChevronsUpDown, Shapes, Eye, EyeOff, ListX, Loader, Check, Copy, Ellipsis, FolderPlus, FolderTree, GitBranch, Inbox, Monitor, Paperclip, Play, Plus, Power, RotateCcw, SquareTerminal, TriangleAlert } from "lucide-react";
+import { AppWindow, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, Shapes, Eye, EyeOff, ListX, Loader, Check, Copy, Ellipsis, FolderPlus, FolderTree, GitBranch, Inbox, Monitor, Paperclip, Play, Plus, Power, RotateCcw, SquareTerminal, TriangleAlert } from "lucide-react";
 import { openPanel, openSettings, openUrl, openWelcome, isTerminalDoor, forgetRecent, toggleOverview, onTodayStarted, sessionCommands, pendingSession, addProject, addProjectsIn, focusProject, onOverviewChanged, openSession, overviewState, pickFolder, quit, removeProject, reorderProjects, setProject, showProject, sortProjects, startSession, startToday, stopSession, toggleProjectWindow, type OverviewProject, type PlanLine, type ProjectSort, type Session } from "../backend";
 import { elsewhereOf, type Elsewhere, type SessionMark } from "../assistant";
 import { accountLook, useAccounts } from "../accounts";
@@ -9,8 +9,9 @@ import { needsYou, useNow, waitsForYou } from "../attention";
 import { SessionBadge } from "./SessionBadge";
 import { HoverTools, Tool, ToolGap } from "./RowTools";
 import { plural, t } from "../i18n";
-import { loadCollapsed, nameIn, saveCollapsed, sectionsOf } from "../groups";
+import { loadCollapsed, nameIn, saveCollapsed, sectionsOf, shortNameOf } from "../groups";
 import { HOME_URL, manualUrl } from "./Dialogs";
+import { since } from "./SessionsPanel";
 import { copyDiagnostics, reportProblem } from "./HeaderBar";
 
 // The overview of all projects (docs/UEBERSICHT.md): one window for every project, always there.
@@ -195,7 +196,7 @@ function useCloseOnClick(onClose: () => void) {
 
 /** A row's or group's menu: below it where there is room, else above it, so that at the end of a long
  *  list it does not leave the window. */
-function FloatingMenu({ children }: { children: ReactNode }) {
+function FloatingMenu({ children, place = "right-2 w-64", below = "top-8" }: { children: ReactNode; place?: string; below?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [above, setAbove] = useState(false);
   useLayoutEffect(() => {
@@ -204,7 +205,7 @@ function FloatingMenu({ children }: { children: ReactNode }) {
     if (menu && row) setAbove(menu.bottom > window.innerHeight && row.top - menu.height > 0);
   }, []);
   return (
-    <div ref={box} onClick={(e) => e.stopPropagation()} className={`surface-overlay absolute ${above ? "bottom-[calc(100%-0.75rem)]" : "top-8"} right-2 z-30 flex w-64 flex-col rounded-lg p-1`}>
+    <div ref={box} onClick={(e) => e.stopPropagation()} className={`surface-overlay absolute ${above ? "bottom-[calc(100%-0.75rem)]" : below} ${place} z-30 flex flex-col rounded-lg p-1`}>
       {children}
     </div>
   );
@@ -296,8 +297,9 @@ function RowMenu({ project, onClose }: { project: OverviewProject; onClose: () =
 function RecentMenu({ project, onClose }: { project: OverviewProject; onClose: () => void }) {
   const inWindow = useContext(InWindowContext);
   useCloseOnClick(onClose);
+  // Under the whole row of tiles, as wide as it: a tile is too narrow to hang a menu from
   return (
-    <FloatingMenu>
+    <FloatingMenu place="inset-x-2" below="top-[calc(100%+2px)]">
       <button type="button" className={menuItem} onClick={() => (onClose(), inWindow ? inWindow.onOpen(project.path, true) : void showProject(project.path))}>
         <MenuIcon>
           <AppWindow className="size-3.5" />
@@ -416,18 +418,19 @@ function GroupSection({ group, projects, first, folded, onFold, children }: { gr
           setMenu(true);
         }}
       >
-        {/* A heading between the projects: in the theme's accent, on a band of its own */}
-        <div className="flex h-8 items-center bg-raised/50 pr-3 hover:bg-raised">
+        {/* A quiet line between the projects, no band (user, 2026-11-28): a group is a folder, not a
+            level, so its projects are not indented either */}
+        <div className="flex h-8 items-center pr-3 hover:bg-raised/50">
           <button
             type="button"
             onClick={onFold}
             aria-expanded={!folded}
             title={folded ? t("Show the projects of {group}", { group }) : t("Fold {group} away", { group })}
-            className="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-2 text-left text-[12px] font-semibold tracking-wider text-ai uppercase"
+            className="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-2 text-left text-[11px] font-semibold tracking-wider text-slate-400 uppercase"
           >
             <ChevronRight className={`size-3.5 shrink-0 transition-transform ${folded ? "" : "rotate-90"}`} />
             <span className="min-w-0 truncate">{group}</span>
-            <span className="font-normal text-slate-400">{projects.length}</span>
+            <span className="font-normal text-slate-500">{projects.length}</span>
           </button>
           {/* On hover, left of the marks, which never move */}
           <HoverTools show="group-hover/g:flex" open={menu}>
@@ -486,7 +489,7 @@ function planLine(plan: PlanLine): string {
     .join(" · ");
 }
 
-function ProjectRow({ project, name, drag, inRecent = false, umbrella = false }: { project: OverviewProject; name: string; drag?: RowDrag; inRecent?: boolean; umbrella?: boolean }) {
+function ProjectRow({ project, name, drag, umbrella = false }: { project: OverviewProject; name: string; drag?: RowDrag; umbrella?: boolean }) {
   const inWindow = useContext(InWindowContext);
   const all = useContext(AllProjectsContext);
   const now = useNow();
@@ -504,6 +507,8 @@ function ProjectRow({ project, name, drag, inRecent = false, umbrella = false }:
   // In a project window: shown here, or with Ctrl in a new window; what changed opens its view
   const here = (newWindow: boolean, view?: string) => inWindow?.onOpen(project.path, newWindow, view);
   const shownHere = !!inWindow && inWindow.current === project.path;
+  // Shown in this window; on the start page, the project whose window is in front
+  const marked = inWindow ? shownHere : !!(project.front && project.visible);
   const look2 = (view: string) => (inWindow ? here(false, view) : label && void focusProject(label, view));
   // A click on the mark hides or shows the loaded window; closing is the window's own business
   const toggle = () => label && void toggleProjectWindow(label);
@@ -522,7 +527,7 @@ function ProjectRow({ project, name, drag, inRecent = false, umbrella = false }:
     openSession(project.path, s.id, door).catch((e) => tell(String(e)));
   };
   return (
-    <li data-project={drag ? project.path : undefined} data-group={drag?.group} className={`relative border-t border-line/40 py-1 first:border-t-0 ${drag?.dragged ? "opacity-35" : ""} ${umbrella ? "bg-raised/35 [&+li]:border-line" : ""}`}>
+    <li data-project={drag ? project.path : undefined} data-group={drag?.group} className={`relative border-t border-line/40 py-1 first:border-t-0 ${drag?.dragged ? "opacity-35" : ""}`}>
       {/* Where the dragged project would land */}
       {drag?.line && <span className={`pointer-events-none absolute right-2 left-2 z-10 h-0.5 rounded-full bg-ai ${drag.line === "before" ? "-top-px" : "-bottom-px"}`} />}
       <div
@@ -538,7 +543,7 @@ function ProjectRow({ project, name, drag, inRecent = false, umbrella = false }:
         }}
         onKeyDown={(e) => e.key === "Enter" && (inWindow ? here(e.ctrlKey) : label ? front() : load())}
         title={inWindow ? t("Show it here · Ctrl+click or middle click: in a new window") : label ? t("Bring its window to the front") : t("Double-click: load its window")}
-        className={`group/row flex min-h-9 cursor-pointer items-center gap-2 py-0.5 border-l-2 pr-2 pl-3 select-none hover-project ${(inWindow ? shownHere : project.front && project.visible) ? "border-ai bg-raised" : "border-transparent"}`}
+        className={`group/row flex min-h-9 cursor-pointer items-center gap-2 py-0.5 border-l-3 pr-2 pl-3 select-none hover-project ${marked ? "project-shown border-brand" : "border-transparent"}`}
       >
         {/* The mark: a click hides or shows the loaded window, a double click loads it. A ring runs
             round it on hover, so it reads as a switch. In a project window it is part of the row */}
@@ -567,7 +572,7 @@ function ProjectRow({ project, name, drag, inRecent = false, umbrella = false }:
         )}
         {/* The name, and below it in quiet type what the planning files say (U8.3) */}
         <span className="flex min-w-0 flex-col">
-          <span title={name === project.name ? undefined : project.name} className={`truncate text-[14px] leading-tight ${label || inWindow ? "font-semibold text-slate-100" : "text-slate-400"}`}>
+          <span title={name === project.name ? undefined : project.name} className={`truncate text-[14px] leading-tight ${marked ? "font-semibold text-brand-soft" : label || inWindow ? "font-semibold text-slate-100" : "text-slate-400"}`}>
             {name}
           </span>
           {project.plan && planLine(project.plan) && (
@@ -577,8 +582,8 @@ function ProjectRow({ project, name, drag, inRecent = false, umbrella = false }:
           )}
         </span>
         {umbrella && (
-          <span title={t("Lies in the folder of this group and holds its projects")} className="shrink-0 text-[12px] text-slate-400">
-            {t("all")}
+          <span title={t("The group's folder: it holds the projects below")} className="flex shrink-0 text-slate-500">
+            <Folder className="size-3.5" />
           </span>
         )}
         {project.account && (
@@ -593,12 +598,12 @@ function ProjectRow({ project, name, drag, inRecent = false, umbrella = false }:
           </RowIcon>
         )}
         {label && !!summary.next && (
-          <RowIcon title={t("Next prompt: {n} attached", { n: summary.next })} tone="text-ai" onClick={() => look2("next")}>
+          <RowIcon title={t("Next prompt: {n} attached", { n: summary.next })} tone="text-brand-soft" onClick={() => look2("next")}>
             <Paperclip className="size-4" />
           </RowIcon>
         )}
         {label && !!summary.news && (
-          <RowIcon title={t("Workbench: {n} new", { n: summary.news })} tone="text-ai" onClick={() => look2("workbench")}>
+          <RowIcon title={t("Workbench: {n} new", { n: summary.news })} tone="text-added" onClick={() => look2("workbench")}>
             <Inbox className="size-4" />
           </RowIcon>
         )}
@@ -635,8 +640,7 @@ function ProjectRow({ project, name, drag, inRecent = false, umbrella = false }:
           )}
         </HoverTools>
       </div>
-      {/* In "Recently" only what belongs there (user, 2026-11-19); the rest is in the project's row below */}
-      {menu && (inRecent ? <RecentMenu project={project} onClose={closeMenu} /> : <RowMenu project={project} onClose={closeMenu} />)}
+      {menu && <RowMenu project={project} onClose={closeMenu} />}
       {/* In a project window the list has no sessions (user, 2026-11-19): they are in the column beside it */}
       {!inWindow && (sessions.length > 0 || pending.length > 0) && (
         <ul>
@@ -709,6 +713,71 @@ function ProjectRow({ project, name, drag, inRecent = false, umbrella = false }:
   );
 }
 
+/**
+ * "Recently" as a row of tiles (user, 2026-11-28): another shape than the list below, so the eye never
+ * takes one for the other, and the same marks as the folded rail. The project shown here is marked as
+ * the selected tab is; what waits there as on the rail (a pill with the number that ask, a dot).
+ */
+function RecentTiles({ projects, nameOf }: { projects: OverviewProject[]; nameOf: (path: string) => string }) {
+  return (
+    <section aria-label={t("Recently")} className="border-b border-line pb-3">
+      <h2 className={areaHead}>{t("Recently")}</h2>
+      <ul className="relative grid grid-cols-3 gap-1 px-2 select-none">
+        {projects.map((p) => (
+          <RecentTile key={p.path} project={p} name={nameOf(p.path)} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function RecentTile({ project, name }: { project: OverviewProject; name: string }) {
+  const inWindow = useContext(InWindowContext);
+  const now = useNow();
+  const [menu, setMenu] = useState(false);
+  const closeMenu = useCallback(() => setMenu(false), []);
+  const sessions = (project.state?.sessions ?? []).filter((s) => relevant(s, now));
+  const asks = sessions.filter((s) => waitsForYou(s, now) && needsYou(s) === "asks").length;
+  const done = sessions.some((s) => needsYou(s) === "done" && waitsForYou(s, now));
+  const shown = inWindow?.current === project.path;
+  const plan = project.plan && planLine(project.plan);
+  return (
+    <li className="min-w-0">
+      <button
+        type="button"
+        onClick={(e) => inWindow?.onOpen(project.path, e.ctrlKey || e.metaKey)}
+        onAuxClick={(e) => e.button === 1 && inWindow?.onOpen(project.path, true)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu(true);
+        }}
+        title={[
+          project.name,
+          plan,
+          asks ? t("{n} asking", { n: asks }) : done ? t("A turn is done") : "",
+          shown ? t("Shown here") : t("Show it here · Ctrl+click or middle click: in a new window"),
+          t("Right click: more"),
+        ]
+          .filter(Boolean)
+          .join("\n")}
+        className={`flex w-full min-w-0 flex-col items-center gap-1 rounded-md px-1 pt-2 pb-1.5 ${shown ? "project-shown text-brand-soft shadow-[inset_0_-3px_0_var(--color-brand)]" : "text-slate-300 hover-project"}`}
+      >
+        <span className="relative flex">
+          <ProjectMark project={project} size={26} />
+          {asks > 0 && (
+            <span className="absolute -top-1 -right-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-changed px-0.5 text-[9px] leading-none font-bold text-[#14161a]">
+              {Math.min(asks, 99)}
+            </span>
+          )}
+          {!asks && done && <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-white bg-added" />}
+        </span>
+        <span className="w-full truncate text-center text-[12px] leading-tight font-medium">{name}</span>
+      </button>
+      {menu && <RecentMenu project={project} onClose={closeMenu} />}
+    </li>
+  );
+}
+
 /** The message of a way in that did not work, for a few seconds at the bottom. */
 function Told() {
   const [text, setText] = useState<string | null>(null);
@@ -748,8 +817,8 @@ function Waiting({ projects }: { projects: OverviewProject[] }) {
   waiting.sort((a, b) => Number(needsYou(b.session) === "asks") - Number(needsYou(a.session) === "asks"));
   if (!waiting.length) return null;
   return (
-    <section aria-label={t("Needs you")}>
-      <h2 className="px-3 pt-3 pb-1 text-[12px] font-semibold tracking-wider text-slate-400 uppercase">{inWindow && !inWindow.full ? t("Waiting in other projects") : t("Needs you")}</h2>
+    <section aria-label={t("Needs you")} className="border-b border-line pb-3">
+      <h2 className={areaHead}>{t("Needs you")}</h2>
       {/* Limited: the list of projects below must stay in reach; beyond that this part scrolls */}
       <ul className="flex max-h-[40vh] flex-col gap-1.5 overflow-y-auto px-2">
         {waiting.map(({ project, session: s }) => {
@@ -765,9 +834,15 @@ function Waiting({ projects }: { projects: OverviewProject[] }) {
               <ProjectMark project={project} size={20} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium text-slate-100">{titleOf(s)}</span>
-                <span className={`block truncate text-[12px] ${asks ? "text-changed" : "text-slate-400"}`}>
-                  {asks ? (s.message ?? t("Waits for your answer")) : t("Waits for your next prompt")}
-                </span>
+                {/* As on the card in the session column: the question in plain text, the frame says it asks;
+                    a finished turn in its word and time ("waits for your next prompt" means attachments elsewhere) */}
+                {asks ? (
+                  <span className="block truncate text-[12px] text-slate-300">{s.message ?? t("Waits for your answer")}</span>
+                ) : (
+                  <span className="block truncate text-[12px] text-slate-400">
+                    <span className="text-added">{t("finished")}</span> · {since(s.turnDone ?? s.last, now)}
+                  </span>
+                )}
               </span>
               <SessionBadge mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, projects))} />
             </li>
@@ -777,6 +852,9 @@ function Waiting({ projects }: { projects: OverviewProject[] }) {
     </section>
   );
 }
+
+/** The heading of each of the three parts of the list: what waits, Recently, all projects. */
+const areaHead = "px-3 pt-3 pb-1.5 text-[12px] font-semibold tracking-wider text-slate-400 uppercase";
 
 const toolButton = "rounded-md p-1.5 text-slate-400 hover:bg-overlay-hover hover:text-slate-100 disabled:opacity-40";
 
@@ -831,7 +909,8 @@ async function addOne() {
 }
 
 /** The `⋯` menu: what is needed now and then. */
-function MoreMenu({ inWindow = false }: { inWindow?: boolean }) {
+/** The menu "…": the list's (add, sort) at "All projects", the app's (settings, about, quit) on the start page. */
+function MoreMenu({ part }: { part: "list" | "app" }) {
   const [open, setOpen] = useState(false);
   const [sorting, setSorting] = useState(false);
   useEffect(() => void (open || setSorting(false)), [open]);
@@ -846,7 +925,7 @@ function MoreMenu({ inWindow = false }: { inWindow?: boolean }) {
     <span className="relative">
       <button
         type="button"
-        title={inWindow ? t("Add or sort projects") : t("More")}
+        title={part === "list" ? t("Add or sort projects") : t("More")}
         onClick={(e) => {
           e.stopPropagation();
           setOpen((o) => !o);
@@ -857,6 +936,8 @@ function MoreMenu({ inWindow = false }: { inWindow?: boolean }) {
       </button>
       {open && (
         <div className="surface-overlay absolute top-9 right-0 z-20 flex w-64 flex-col rounded-lg p-1">
+          {part === "list" && (
+          <>
           <button type="button" className={item} onClick={() => void addOne()}>
             {t("Add a project…")}
           </button>
@@ -883,13 +964,14 @@ function MoreMenu({ inWindow = false }: { inWindow?: boolean }) {
                 {t(label)}
               </button>
             ))}
-          {/* In a project window the rest is in the app menu of the project bar above the list */}
-          {!inWindow && (
+          </>
+          )}
+          {/* In a project window the app's menu is in the project bar above the list */}
+          {part === "app" && (
           <>
           {/* Everything that needs no project, so it is there right after the start, before any
               project is open (user, 2026-11-21); About and the shortcuts as windows of their own:
               the start page is too narrow for them */}
-          <div className="my-1 h-px bg-overlay-line" />
           <button type="button" className={item} onClick={() => void openSettings()}>
             {t("Settings")}
           </button>
@@ -951,11 +1033,8 @@ export default function OverviewApp({ inWindow }: { inWindow?: InWindow } = {}) 
     setCollapsed(next);
   };
   // The name a project shows in its group, for the dragged row's ghost
-  const dragName = (path: string) => {
-    const section = sectionsOf(projects).find((s) => s.items.some((p) => p.path === path));
-    const p = projects.find((q) => q.path === path);
-    return p ? nameIn(p.name, section?.group ?? null) : "";
-  };
+  // The name as in its group, everywhere (also in Recently): "orbit-api", not once "acme-orbit-api"
+  const shortName = (path: string) => shortNameOf(projects, path) ?? "";
   // The ghost: the dragged row's head hangs at the pointer, at the height it was grabbed
   const [drag, setDrag] = useState<{ from: string; over: { path: string; line: "before" | "after" } | null; ghost: { left: number; top: number; width: number } } | null>(null);
   const mine = projects.filter((p) => p.listed).map((p) => p.path);
@@ -1049,35 +1128,15 @@ export default function OverviewApp({ inWindow }: { inWindow?: InWindow } = {}) 
     <InWindowContext.Provider value={inWindow ?? null}>
     <AllProjectsContext.Provider value={projects}>
     <div className={`flex flex-col bg-panel text-[13px] ${inWindow ? "min-h-0 flex-1" : "h-screen"}`}>
-      {/* In a project window the project bar is above; here only the list's own tools, in one row */}
-      <header className={`flex shrink-0 items-center gap-1 border-b border-line pr-2 pl-3 ${inProject ? "h-9" : "zone-tabs area-ai h-10"}`}>
-        {inProject ? <span className="text-[12px] font-semibold tracking-wider text-slate-400 uppercase">{t("Projects")}</span> : <img src="/codedeck.svg" alt="" className="size-[18px]" />}
-        <span className="flex-1" />
-        {groups.length > 0 && (
-          <>
-            <button type="button" title={t("Fold all groups away")} onClick={() => setAll(true)} disabled={groups.every((g) => collapsed.has(g))} className={toolButton}>
-              <ChevronsDownUp className="size-4" />
-            </button>
-            <button type="button" title={t("Show all groups")} onClick={() => setAll(false)} disabled={groups.every((g) => !collapsed.has(g))} className={toolButton}>
-              <ChevronsUpDown className="size-4" />
-            </button>
-            <span className="mx-1 h-4 w-px bg-line" />
-          </>
-        )}
-        {projects.some((p) => p.state?.canStart) && (
-        <button
-          type="button"
-          title={toStart ? t("Start today's list: {n} without a running AI session", { n: toStart }) : t("Start today's list (set in a project's menu)")}
-          onClick={startAll}
-          className={`${toolButton} relative`}
-        >
-          <Play className="size-4" />
-          {toStart > 0 && <span className="absolute top-0.5 right-0.5 min-w-3.5 rounded-full bg-ai px-0.5 text-center text-[9px] leading-[14px] font-semibold text-white">{toStart}</span>}
-        </button>
-        )}
-        {/* Adding a project is in the menu (user, 2026-11-19); no shortcut, it is rarely done */}
-        <MoreMenu inWindow={inProject} />
-      </header>
+      {/* The start page keeps a row with the logo and the app menu; in a project window the project bar
+          is above, and the list's own tools sit at its heading "All projects" (user, 2026-11-29) */}
+      {!inProject && (
+        <header className="zone-tabs area-ai flex h-10 shrink-0 items-center gap-1 border-b border-line pr-2 pl-3">
+          <img src="/codedeck.svg" alt="" className="size-[18px]" />
+          <span className="flex-1" />
+          <MoreMenu part="app" />
+        </header>
+      )}
       {/* Only the project list scrolls (user, 2026-11-20: scrolled down, "Recently" was out of sight);
           what waits and "Recently" stay on top. No overflow on the top part: it would cut off a row's menu */}
       <main className="flex min-h-0 flex-1 flex-col">
@@ -1085,24 +1144,45 @@ export default function OverviewApp({ inWindow }: { inWindow?: InWindow } = {}) 
         <Waiting projects={projects} />
         {/* The projects one moves between, at the top (user, 2026-11-19: with more than 20 they were hard
             to find again); they stay in their groups below too, so nothing there moves when one switches */}
-        {inWindow && recentInPlace(projects).length > 0 && (
-          // A box of its own, apart from the list below (user, 2026-11-19: it did not stand out enough)
-          // No `overflow-hidden` for the round corners: it cut off a row's menu; the last row rounds itself
-          <section aria-label={t("Recently")} className="mx-2 mt-3 rounded-lg border border-line bg-raised/40">
-            <h2 className="flex h-7 items-center gap-1.5 border-b border-line/60 px-3 text-[12px] font-semibold tracking-wider text-ai uppercase">
-              <History className="size-3.5" />
-              {t("Recently")}
-            </h2>
-            <ul className="select-none [&>li:last-child_[role=button]]:rounded-b-[7px]">
-              {recentInPlace(projects).map((p) => (
-                <ProjectRow key={`recent:${p.path}`} project={p} name={p.name} inRecent />
-              ))}
-            </ul>
-          </section>
-        )}
+        {inWindow && recentInPlace(projects).length > 0 && <RecentTiles projects={recentInPlace(projects)} nameOf={shortName} />}
         </div>
-        {/* No heading: the projects are what the overview is; only the room below "Waits for you" stays */}
-        <div className="min-h-0 flex-1 overflow-y-auto pt-4 pb-3">
+        {/* Three parts, each in the shape of its job (user, 2026-11-28): what waits as framed cards, the
+            only frames here; Recently as tiles; all projects as a plain list. Lines and headings part them */}
+        <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+        {/* The heading carries the list's tools and stays on top while the list scrolls */}
+        {projects.length > 0 && (
+          <div className="sticky top-0 z-10 mb-1 flex items-center gap-1 border-b border-line bg-panel py-1 pr-2">
+            <h2 className="flex-1 pl-3 text-[12px] font-semibold tracking-wider text-slate-400 uppercase">{t("All projects")}</h2>
+            {groups.length > 0 && (
+              <>
+                {/* One switch: while every group is folded it unfolds them, else it folds them all */}
+                {groups.every((g) => collapsed.has(g)) ? (
+                  <button type="button" title={t("Show all groups")} onClick={() => setAll(false)} className={toolButton}>
+                    <ChevronsUpDown className="size-4" />
+                  </button>
+                ) : (
+                  <button type="button" title={t("Fold all groups away")} onClick={() => setAll(true)} className={toolButton}>
+                    <ChevronsDownUp className="size-4" />
+                  </button>
+                )}
+                <span className="mx-1 h-4 w-px bg-line" />
+              </>
+            )}
+            {projects.some((p) => p.state?.canStart) && (
+            <button
+              type="button"
+              title={toStart ? t("Start today's list: {n} without a running AI session", { n: toStart }) : t("Start today's list (set in a project's menu)")}
+              onClick={startAll}
+              className={`${toolButton} relative`}
+            >
+              <Play className="size-4" />
+              {toStart > 0 && // Neutral, as the counts of the tabs: how many it would start, not a message
+              <span className="absolute top-0 right-0 min-w-3.5 rounded-full bg-slate-500/40 px-0.5 text-center text-[9px] leading-[14px] font-semibold text-slate-100">{toStart}</span>}
+            </button>
+            )}
+            <MoreMenu part="list" />
+          </div>
+        )}
         {projects.length ? (
           // Nothing here to select; a press that becomes a drag must not mark text on its way
           <ul className="select-none">
@@ -1124,7 +1204,7 @@ export default function OverviewApp({ inWindow }: { inWindow?: InWindow } = {}) 
         </div>
       </main>
       <Told />
-      {drag && <DragGhost project={projects.find((p) => p.path === drag.from)} name={dragName(drag.from)} at={drag.ghost} />}
+      {drag && <DragGhost project={projects.find((p) => p.path === drag.from)} name={shortName(drag.from)} at={drag.ghost} />}
       {picking && (
         <MarkPicker
           name={picking.name}
@@ -1169,7 +1249,7 @@ export function ProjectsRail({ inWindow }: { inWindow: InWindow }) {
                 title={`${p.name}${asks ? ` · ${t("{n} asking", { n: asks })}` : done ? ` · ${t("A turn is done")}` : ""}\n${t("Show it here · Ctrl+click or middle click: in a new window")}`}
                 onClick={(e) => inWindow.onOpen(p.path, e.ctrlKey || e.metaKey)}
                 onAuxClick={(e) => e.button === 1 && inWindow.onOpen(p.path, true)}
-                className={`relative flex size-8 items-center justify-center rounded-md ${shown ? "bg-raised ring-1 ring-ai" : "hover:bg-raised"}`}
+                className={`relative flex size-8 items-center justify-center rounded-md ${shown ? "project-shown ring-2 ring-brand" : "hover:bg-raised"}`}
               >
                 <ProjectMark project={p} size={22} />
                 {asks > 0 && (

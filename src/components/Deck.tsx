@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { hintKey, lookingAtWorkbench, outsideKey, pageKey, reportNews, useNews } from "../news";
 import { Bell } from "lucide-react";
 import { Trail, type Point } from "./Trail";
@@ -25,7 +25,7 @@ import type { Side } from "../layout";
 
 /** Four views for the four questions that come up when working with an assistant; `who` is its name. */
 const views: { id: ViewId; label: string; question: (who: string) => string; story: () => { says: string; hint: string } }[] = [
-  { id: "activity", label: "Activity", question: () => t("What are the sessions doing?"), story: () => ({ says: t("Your overview while the assistant works. Every AI session has a row on today's timeline: blue where it worked, a yellow frame where it waited for you, a small triangle where CodeDeck took a snapshot before it wrote. Below that: how safe your work is (what is not committed yet, what is committed but not pushed) and the documents the sessions wrote."), hint: t("Zoom the timeline with Ctrl and the mouse wheel; the ? beside its title explains every sign.") }) },
+  { id: "activity", label: "Activity", question: () => t("What did the sessions do, and what did it cost?"), story: () => ({ says: t("Looking back on the last 24 hours, 48 hours or 7 days. On top the usage of your accounts and what is left. Below every request you sent, across all AI sessions, with what came of it, and the timeline of when each session worked and waited. At the bottom how you worked with the AI: how much, how long, and where work waited for you."), hint: t("A request whose turn is not committed yet opens under Changes. Zoom the timeline with Ctrl and the mouse wheel.") }) },
   { id: "changes", label: "Changes", question: (who) => t("What did {who} change?", { who }), story: () => ({ says: t("What the AI sessions did to your files, shown as a diff. Normally everything that is not yet saved in Git; with a point selected on the trail it is exactly what that turn, commit or snapshot changed. Files carry the colour of the session that wrote them."), hint: t("Comment on lines (they go with your next prompt), mark files as viewed once you have looked at them, save them in Git with a message, or go back to a snapshot if it was not what you wanted.") }) },
   { id: "workbench", label: "Workbench", question: () => t("What else came up that is not part of the project yet?"), story: () => ({ says: t("On top the plan from your planning files (ROADMAP, TODO, IDEAS). Below it what you asked of the AI and is not done yet, and what came up since you last looked. At the bottom the stores: what sessions put outside the project and the scratch folder with their drafts."), hint: t("Attach a step of the plan or a hint to your next prompt. Drag a new file onto a folder of the file list to keep it. An @ai comment disappears once the assistant has done what it asks.") }) },
   { id: "next", label: "Next prompt", question: () => t("What do you attach to your next prompt?"), story: () => ({ says: t("The last step before you write: what goes along with your next prompt. The files, changes, comments on lines and @ai hints you attached, each with where it comes from, and the exact text the assistant will receive. At the bottom are the start rules every new AI session gets once."), hint: t("Remove what should not go along. You write the prompt itself in the chat of the AI session; CodeDeck adds only what is listed here.") }) },
@@ -38,9 +38,11 @@ interface Props {
   assistant: AssistantState;
   /** Resizes the file list: its grip also sits left of the trail, which goes with the file list */
   onResize: (side: Side, width: number | null, store: boolean) => void;
+  /** The file list is folded: the trail runs to the bottom, no status bar reaches under it */
+  footless?: boolean;
 }
 
-export function Deck({ git, selected, assistant, onResize }: Props) {
+export function Deck({ git, selected, assistant, onResize, footless = false }: Props) {
   const [view, setView] = useView();
   // The point on the trail and the session filter come back with the project (projectMemory)
   const [point, setPoint] = usePerProject<Point>("point", () => ({ kind: "now" }));
@@ -132,8 +134,29 @@ export function Deck({ git, selected, assistant, onResize }: Props) {
                 : id === "workbench" && workbench > 0
                   ? workbench
                   : undefined;
+          // Each tab counts something else: the tooltip says what, so a number is never a riddle
+          const counted = (tab: ViewId, n: number | undefined) => {
+            const lines: string[] = [];
+            if (tab === "changes" && n) lines.push(t("The number: {what}.", { what: plural(n, "file with uncommitted changes", "files with uncommitted changes") }));
+            if (tab === "next" && n) lines.push(t("The number: {what}.", { what: plural(n, "attachment for your next prompt", "attachments for your next prompt") }));
+            if (tab === "workbench") {
+              const outside = assistant.found.outside.filter((f) => !f.fetched).length;
+              const parts = [
+                openMarkers > 0 ? plural(openMarkers, "open @ai hint") : null,
+                outside > 0 ? plural(outside, "file outside the project not fetched yet", "files outside the project not fetched yet") : null,
+              ].filter((x): x is string => !!x);
+              if (parts.length) lines.push(t("The number: {what}.", { what: parts.join(", ") }));
+              if (news.count > 0) lines.push(t("The dot: {what} since your last look.", { what: plural(news.count, "new entry", "new entries") }));
+            }
+            return lines.length ? lines.join(" ") : null;
+          };
           return (
-            <Tooltip key={id} pointer className="flex shrink-0" content={<ToolTipBody label={t(label)} says={story().says} hint={story().hint} />}>
+            <Tooltip
+              key={id}
+              pointer
+              className="flex shrink-0"
+              content={<ToolTipBody label={t(label)} says={<>{story().says}{counted(id, badge) && <span className="mt-1.5 block text-slate-300">{counted(id, badge)}</span>}</>} hint={story().hint} />}
+            >
             <button
               type="button"
               role="tab"
@@ -147,10 +170,11 @@ export function Deck({ git, selected, assistant, onResize }: Props) {
             >
               {t(label)}
               {id === "workbench" && news.count > 0 && (
-                <span title={plural(news.count, "new entry")} className="size-1.5 shrink-0 rounded-full bg-brand" />
+                <span title={plural(news.count, "new entry", "new entries")} className="size-1.5 shrink-0 rounded-full bg-brand" />
               )}
               {badge !== undefined && (
-                <span className="count-badge rounded-full bg-brand/20 px-1.5 text-[11px] font-semibold text-brand-soft">
+                // Neutral: a count is not a call; the colour stays for the dot of what is new
+                <span className="count-badge rounded-full bg-slate-500/20 px-1.5 text-[11px] font-semibold text-slate-300 tabular-nums">
                   {badge}
                 </span>
               )}
@@ -158,10 +182,10 @@ export function Deck({ git, selected, assistant, onResize }: Props) {
             </Tooltip>
           );
         })}
-        {/* The question the open view answers */}
-        <span className="mr-2 ml-auto min-w-0 truncate text-[12px] text-slate-400 italic">
+        {/* The question the open view answers: whole or not at all, half a question says nothing */}
+        <WholeOrNothing className="mr-2 ml-auto text-[12px] text-slate-400 italic">
           {views.find((v) => v.id === view)?.question(mainHarness(assistant).shortName)}
-        </span>
+        </WholeOrNothing>
         <button
           type="button"
           aria-label={t("Notices and tips")}
@@ -204,11 +228,31 @@ export function Deck({ git, selected, assistant, onResize }: Props) {
         {!lacksGit(git) && (
           <>
             <Splitter side="files" onResize={onResize} />
-            <Trail commits={commits} snapshots={shownSnapshots} onCompare={compare} repos={git.repos} point={point} onSelect={select} focusRepo={focusRepo} />
+            <Trail commits={commits} snapshots={shownSnapshots} onCompare={compare} repos={git.repos} point={point} onSelect={select} focusRepo={focusRepo} footless={footless} />
           </>
         )}
       </div>
       {notices && <NoticesPanel assistant={assistant} git={git} view={view} onClose={() => setNotices(false)} />}
     </main>
+  );
+}
+
+/** A line that is shown only when it fits entirely; measured, because CSS can only cut it off. */
+function WholeOrNothing({ className, children }: { className: string; children: ReactNode }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const check = () => setFits(el.scrollWidth <= el.clientWidth + 1);
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [children]);
+  return (
+    <span ref={box} className={`min-w-0 flex-1 overflow-hidden text-right whitespace-nowrap ${fits ? "" : "invisible"} ${className}`}>
+      {children}
+    </span>
   );
 }

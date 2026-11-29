@@ -10,6 +10,8 @@ import type { Markers } from "../../markers";
 import { TodoZone } from "./TodoZone";
 import { NewZone } from "./NewZone";
 import { usePlan } from "../../plan";
+import { useJournal } from "../../timeline";
+import { asksOf, RANGE_MS } from "../../activity";
 import { shownProject } from "../../projectMemory";
 import { Section, useFold, useShowAll } from "../blocks";
 import { Tooltip, ToolTipBody } from "../Tooltip";
@@ -38,22 +40,27 @@ export function WorkbenchView({ marks, assistant }: { marks: Markers; assistant:
   const project = useRef(shownProject() ?? "preview").current;
   const plan = usePlan(project);
   const scratch = useScratchFiles();
+  // The requests of the week the journal keeps: what made each new thing (U11.2)
+  const [since] = useState(() => Date.now() - RANGE_MS["7d"]);
+  const lines = useJournal(assistant, { from: since, to: Infinity, offset: 0 });
+  const live = assistant.sessions.filter((s) => s.status === "working" || s.status === "waiting").map((s) => s.id).join();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const asks = useMemo(() => asksOf(lines, since, new Set(live.split(","))), [lines, since, live]);
   const [fileMarks, setFileMark] = useFileMarks(project === "preview" ? "preview" : project);
   const kept = useMemo(() => ({ kept: fileMarks.kept ?? [], keep: (path: string, on: boolean) => setFileMark("kept", path, on) }), [fileMarks.kept, setFileMark]);
   return (
     <KeptContext.Provider value={kept}>
     <div className="@container flex min-h-full flex-col">
-      <div className="flex flex-col gap-4 px-4 pt-4 pb-2">
+      <div className="flex flex-col gap-5 px-4 pt-4 pb-2">
         {plan && (plan.roadmap || plan.tasks || plan.ideas) && (
           <Zone section="plan">
             <ZoneHead icon={MapIcon} title={t("Plan")} note={planSource(plan)} says={t("What is next by the project's ROADMAP, TODO and IDEAS")} />
             <PlanTile plan={plan} />
           </Zone>
         )}
-        <div className="grid grid-cols-1 items-start gap-4 @2xl:grid-cols-2">
-          <TodoZone marks={marks} harness={mainHarness(assistant)} plan={plan} />
-          <NewZone files={(scratch.files ?? []).filter((f) => !isBackup(f))} outside={outside} pages={pages} />
-        </div>
+        {/* One below the other: side by side, each was too narrow for its rows (U11.2) */}
+        <TodoZone marks={marks} harness={mainHarness(assistant)} plan={plan} />
+        <NewZone files={(scratch.files ?? []).filter((f) => !isBackup(f))} outside={outside} pages={pages} asks={asks} />
       </div>
       <div className="mt-auto pt-4">
         {(outside.length > 0 || pages.length > 0) && <OutsideTile files={outside} pages={pages} />}
@@ -391,7 +398,7 @@ function TidyPanel({ files, assistant, onCancel, onTrash }: { files: WorkFile[];
     );
   const keep = of("keep");
   return (
-    <div className="mb-3 rounded-md border border-line bg-raised/40 px-3 py-2">
+    <div className="deck-well mb-3 px-3 py-2">
       <p className="mb-2 text-[12px] text-slate-300">{t("A proposal from what CodeDeck knows about each file. What you tick goes to the trash, where it can still be brought back.")}</p>
       {group(t("Can go"), of("away"), true)}
       {group(t("Look first"), of("check"), false)}
@@ -537,7 +544,7 @@ function DirRow({ dir, depth, now, onTrash }: { dir: Dir; depth: number; now: nu
           <button type="button" aria-expanded={open} onClick={(e) => e.detail <= 1 && setOpen(!open)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left">
             <span className="truncate font-mono text-[12px] text-slate-200">{dir.name}/</span>
             <span className="shrink-0 text-[11px] text-slate-500">{plural(dir.count, "file")}</span>
-            {fresh > 0 && <span className="news-tag shrink-0">{plural(fresh, "new entry")}</span>}
+            {fresh > 0 && <span className="news-tag shrink-0">{plural(fresh, "new entry", "new entries")}</span>}
           </button>
         }
         when={age(dir.newest, now)}

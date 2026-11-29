@@ -3,7 +3,7 @@ import type { GitView } from "../git";
 import { RepoTooltip } from "./RepoTooltip";
 import { Tooltip } from "./Tooltip";
 import { lacksGit } from "./GitInit";
-import { GitCommands, RepoCounts, trailShown, UNDER_TRAIL } from "./StatusBar";
+import { GitCommands, RepoCounts } from "./StatusBar";
 import { t } from "../i18n";
 
 interface Props {
@@ -26,8 +26,9 @@ interface Props {
  */
 export function FilesRail({ git, recent, onToggleLog, logOpen, onRepoActions, onOpen }: Props) {
   const root = git.rootRepo;
+  // No line to the trail beside it: folded, the two read as one rail at the right edge
   return (
-    <aside data-tour="files" className="zone-files flex min-h-0 min-w-0 flex-col items-center border-l border-line bg-panel">
+    <aside data-tour="files" className="zone-files flex min-h-0 min-w-0 flex-col items-center bg-panel">
       {/* As high as the headers beside it; the tree's icon opens the list again. The project's colour
           and the menus are in the project list, at the left */}
       <header className="zone-tabs flex h-11 w-full shrink-0 items-center justify-center border-b border-line bg-panel">
@@ -70,15 +71,9 @@ export function FilesRail({ git, recent, onToggleLog, logOpen, onRepoActions, on
         )}
       </div>
 
-      <span className="flex-1" />
-
-      {/* The height of the status bar beside it, so the lines at the foot meet; under the trail like the
-          status bar, which gives its two buttons room */}
-      <footer className={`zone-bar flex h-7 shrink-0 items-center justify-center gap-2 self-stretch border-t border-line bg-panel ${trailShown(git) ? UNDER_TRAIL : ""}`}>
-        {/* The status bar's "git", the log of every git command: in the foot, so the open log, which
-            ends above it, never covers it */}
-        <GitCommands runs={git.runs} open={logOpen} onToggle={onToggleLog} compact />
-      </footer>
+      {/* The log of git commands, under git's icon: folded, the list has no foot (user, 2026-11-28: the
+          foot stood alone in the corner); the trail beside runs to the bottom */}
+      <GitCommands runs={git.runs} open={logOpen} onToggle={onToggleLog} compact />
     </aside>
   );
 }

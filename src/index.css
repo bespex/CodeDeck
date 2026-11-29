@@ -48,6 +48,9 @@
   --color-panel: var(--sx-panel, #24272c);
   --color-raised: var(--sx-raised, #2e3238);
   --color-line: var(--sx-divider, #3a3f46);
+  /* A card of the deck: halfway between the stage and the side columns. Not the columns' own tone,
+     or the deck's cards and the radar's cards would read as one (KONZEPT 4.7) */
+  --color-card: color-mix(in oklab, var(--color-panel) 50%, var(--color-base));
 
   /* Floating surfaces (menus, popups, tooltips) sit one step closer to you: lighter, with a
      lighter edge and a deep shadow, so they never blend into the panel below */
@@ -186,6 +189,25 @@ body::after {
 }
 :root.inactive body::after {
   border-color: var(--cd-edge-quiet, rgb(255 255 255 / 0.05));
+}
+
+/*
+ * The two surfaces of a deck view (KONZEPT 4.7): a card answers one question of the tab, quiet, with a
+ * hairline and no shadow or colour, so the coloured, framed cards of the side columns stay apart;
+ * the head sets itself off by type and a line under it, not by a band of colour.
+ */
+@utility deck-card {
+  background: var(--color-card);
+  border: 1px solid color-mix(in srgb, var(--color-line) 75%, transparent);
+  border-radius: var(--radius-xl);
+}
+@utility deck-head {
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 60%, transparent);
+}
+/* Inside a card, the one deeper place: the subject (a timeline, the rules checked) or an aside */
+@utility deck-well {
+  background: color-mix(in srgb, var(--color-base) 70%, transparent);
+  border-radius: var(--radius-lg);
 }
 
 @utility surface-overlay {
@@ -396,6 +418,11 @@ body {
 @layer base {
   * {
     scrollbar-width: thin;
+    /* Only while the pointer is over what scrolls (user, 2026-11-28): at rest three bars stood at the
+       right edge beside the trail and the rail; hover reveals every scrolling area under the pointer */
+    scrollbar-color: transparent transparent;
+  }
+  *:hover {
     scrollbar-color: var(--color-slate-700) transparent;
   }
 }
@@ -431,7 +458,7 @@ body {
   box-shadow: inset 0 0 0 1px var(--color-line);
 }
 .wait-card-asks {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-changed) 70%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-changed) 85%, transparent);
 }
 @keyframes card-in {
   from {
@@ -554,6 +581,15 @@ body {
    the session's quieter, both visible on every theme */
 .hover-project:hover {
   background-color: color-mix(in srgb, var(--color-ai) 14%, var(--color-panel));
+}
+/* The project shown in this window (user, 2026-11-29: a faint stripe was not enough): a band in the
+   accent, as the chosen tab; stays the accent on hover, a little stronger, never the indigo of hover */
+.project-shown,
+.project-shown.hover-project:hover {
+  background-color: color-mix(in srgb, var(--color-brand) 16%, var(--color-panel));
+}
+.project-shown.hover-project:hover {
+  background-color: color-mix(in srgb, var(--color-brand) 22%, var(--color-panel));
 }
 .hover-session:hover {
   background-color: color-mix(in srgb, var(--color-ai) 8%, var(--color-panel));

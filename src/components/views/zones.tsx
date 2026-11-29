@@ -1,18 +1,24 @@
-// The parts the zones of the Workbench share (roadmap U8.4). A zone is a quiet surface of its own,
-// lighter than the plan's, never framed by a line (docs/UMSETZUNG.md "U8 und U9": tiles must not
-// bring new lines); its heading has a symbol and a count, its rows a symbol per kind, the title in
-// full strength and what else there is to say quietly at the right.
+// The cards of the deck views (roadmap U8.4, rules in docs/KONZEPT.md 4.7 "Eine Karte, eine Frage"):
+// a card answers one question of its tab; inside it only rows, subheadings and room, no further frame
+// except the subject (an open diff, a picture) and the decision at its end. Its head is always the
+// same: symbol in the colour of what it is about, title, count, note, actions, "?", one sentence.
 
 import { createContext, useContext, type ReactNode } from "react";
 import { CircleHelp, FileArchive, FileCode, FileImage, FileSpreadsheet, FileText, File as FileIcon, type LucideIcon } from "lucide-react";
 import { Tooltip } from "../Tooltip";
+import { CardContext } from "../blocks";
 import { scratchKind } from "../../scratch";
 import { t } from "../../i18n";
 
-export type SectionId = "plan" | "todo" | "new";
+/**
+ * What a card is about, for the colour of the symbol in its head; the colour says what, never where
+ * (KONZEPT 4.7): yours (the plan), the AI's (what it was asked, what it did), new, to check, or
+ * nothing in particular (figures, rules).
+ */
+export type SectionId = "plan" | "todo" | "new" | "look" | "ai" | "you" | "quiet";
 
 /** The symbol in a card's head carries the section's colour; the surfaces stay neutral (user, 2026-11-27). */
-const GLYPH: Record<SectionId, string> = { plan: "text-brand-soft", todo: "text-ai", new: "text-added" };
+const GLYPH: Record<SectionId, string> = { plan: "text-brand-soft", todo: "text-ai", new: "text-added", look: "text-changed", ai: "text-ai", you: "text-brand-soft", quiet: "text-slate-400" };
 const SectionContext = createContext<SectionId>("todo");
 
 /**
@@ -23,7 +29,9 @@ const SectionContext = createContext<SectionId>("todo");
 export function Zone({ section = "todo", children }: { section?: SectionId; children: ReactNode }) {
   return (
     <SectionContext.Provider value={section}>
-      <section className="@container/zone min-w-0 overflow-hidden rounded-xl border border-line bg-panel px-3 pb-3 shadow-[0_1px_2px_rgb(0_0_0/0.06)]">{children}</section>
+      <CardContext.Provider value={true}>
+        <section className="deck-card @container/zone min-w-0 overflow-hidden px-3 pb-3">{children}</section>
+      </CardContext.Provider>
     </SectionContext.Provider>
   );
 }
@@ -32,12 +40,15 @@ export function Zone({ section = "todo", children }: { section?: SectionId; chil
 export function ZoneHead({ icon: Icon, title, count, note, says, aside, help }: { icon: LucideIcon; title: string; count?: number; note?: ReactNode; says?: string; aside?: ReactNode; help?: ReactNode }) {
   const section = useContext(SectionContext);
   return (
-    <div className="-mx-3 mb-2.5 border-b border-line/60 bg-raised/40 px-3 py-2.5">
+    <div className="deck-head -mx-3 mb-2.5 px-3 py-2.5">
       <div className="flex min-h-7 items-center gap-2">
         <Icon className={`size-4 shrink-0 ${GLYPH[section]}`} />
-        <span className="text-[15px] font-semibold text-slate-100">{title}</span>
-        {!!count && <span className="rounded-full bg-raised px-1.5 text-[11px] font-semibold text-slate-300 tabular-nums">{count}</span>}
-        {note && <span className="min-w-0 truncate text-[12px] text-slate-500">{note}</span>}
+        {/* Title, count and note read as one line of text: on one baseline, a word's space apart */}
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <span className="shrink-0 text-[15px] font-semibold text-slate-100">{title}</span>
+          {!!count && <span className="shrink-0 rounded-full bg-slate-500/20 px-1.5 text-[11px] font-semibold text-slate-300 tabular-nums">{count}</span>}
+          {note && <span className="min-w-0 truncate text-[12px] text-slate-500">{note}</span>}
+        </span>
         <span className="ml-auto flex shrink-0 items-center gap-1">
           {aside}
           {help && (
@@ -140,8 +151,9 @@ export function ZoneLine(props: {
 
 /** A short coloured word after a name: where a file lies when that is the news (outside the project). */
 export function ZoneTag({ tone = "changed", children }: { tone?: "changed" | "moved"; children: ReactNode }) {
-  const cls = tone === "changed" ? "bg-changed/15 text-changed" : "bg-moved/15 text-moved";
-  return <span className={`rounded px-1 py-px text-[10px] font-medium ${cls}`}>{children}</span>;
+  // Coloured words, no coloured box (KONZEPT 4.7: boxes of colour belong to the side columns)
+  const cls = tone === "changed" ? "text-changed" : "text-moved";
+  return <span className={`text-[11px] font-medium ${cls}`}>{children}</span>;
 }
 
 const KIND_ICON: Record<string, [LucideIcon, string]> = {

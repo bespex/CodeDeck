@@ -159,23 +159,24 @@ function StatusDot({ status }: { status: Session["status"] }) {
  * turn ended (today the time, else the day), when it was last active. While it works there is none.
  * A finished turn you saw is quiet: it no longer waits for you.
  */
-function statusWords(s: Session, now: number): { words: string; at: number | null; tone: Tone } {
-  if (s.status === "working") return { words: t("working"), at: null, tone: "ai" };
+function statusWords(s: Session, now: number): { words: string; when: string | null; at: number | null; tone: Tone } {
+  // The pill holds the word only, so the title keeps its room; the time stands quietly in the foot
+  if (s.status === "working") return { words: t("working"), when: null, at: null, tone: "ai" };
   if (s.status === "waiting") {
     const minutes = Math.floor((now - s.last) / 60_000);
-    return { words: minutes < 1 ? t("asks") : `${t("asks")} · ${t("{n} min", { n: minutes })}`, at: s.last, tone: "wait" };
+    return { words: t("asks"), when: minutes < 1 ? t("just now") : t("for {n} min", { n: minutes }), at: s.last, tone: "wait" };
   }
-  if (s.status === "ended") return { words: `${t("ended")} · ${since(s.last, now)}`, at: s.last, tone: "quiet" };
+  if (s.status === "ended") return { words: t("ended"), when: since(s.last, now), at: s.last, tone: "quiet" };
   // Nothing was heard from it: whether it works right now is not known
-  if (!s.capabilities.liveStatus) return { words: since(s.last, now), at: s.last, tone: "quiet" };
-  if (s.turnDone != null) return { words: `${t("turn done")} · ${since(s.turnDone, now)}`, at: s.turnDone, tone: s.seen ? "quiet" : "done" };
-  return { words: `${t("idle")} · ${since(s.last, now)}`, at: s.last, tone: "quiet" };
+  if (!s.capabilities.liveStatus) return { words: t("from its log"), when: since(s.last, now), at: s.last, tone: "quiet" };
+  if (s.turnDone != null) return { words: t("finished"), when: since(s.turnDone, now), at: s.turnDone, tone: s.seen ? "quiet" : "done" };
+  return { words: t("idle"), when: since(s.last, now), at: s.last, tone: "quiet" };
 }
 
 const DAY = 24 * 3600_000;
 
 /** When, as short as it reads: minutes ago within the hour, today the time, then yesterday or the day. */
-function since(at: number, now: number): string {
+export function since(at: number, now: number): string {
   const minutes = Math.floor((now - at) / 60_000);
   if (minutes < 1) return t("just now");
   if (minutes < 60) return t("{n} min ago", { n: minutes });
@@ -242,7 +243,7 @@ function Sessions({ state, onShowFile }: { state: AssistantState; onShowFile: (p
   const waiting = useWaiting(state);
   const waits = new Map(waiting.map((s) => [s.id, needsYou(s) ?? undefined]));
   const asking = waiting.filter((s) => needsYou(s) === "asks").length;
-  const item = (s: Session) => {
+  const item = (s: Session, earlier = false) => {
     const tool = state.harnesses.find((h) => h.id === s.harness) ?? harness;
     const wait = waits.get(s.id);
     return (
@@ -250,6 +251,7 @@ function Sessions({ state, onShowFile }: { state: AssistantState; onShowFile: (p
         key={wait ? waitKey(s) : s.id}
         session={s}
         wait={wait}
+        earlier={earlier}
         now={now}
         blockedUntil={blockedUntil(state.usage, s.account, now)}
         onShowFile={onShowFile}
@@ -269,16 +271,16 @@ function Sessions({ state, onShowFile }: { state: AssistantState; onShowFile: (p
       <div className="min-h-0 flex-1 overflow-y-auto">
         <AreaHeader
           title={t("Sessions")}
-          count={waiting.length}
+          count={asking}
           asks={asking > 0}
-          hint={t("Waiting for you: {asking} asking, {done} finished and not seen yet", { asking, done: waiting.length - asking })}
+          hint={plural(asking, "AI session asks you", "AI sessions ask you")}
         />
         {state.sessions.length > 0 || pending.length > 0 ? (
           // Left as a whole: between two sessions the highlight stays, so nothing flickers on the way
           <div onMouseLeave={() => marks.hover(null)}>
             {current.length > 0 || pending.length > 0 ? (
               <ul className="flex flex-col gap-1.5 px-2 pb-2">
-                {current.map(item)}
+                {current.map((s) => item(s))}
                 {/* Started last, so at the end, where the session will stand once it reports */}
                 {pending.map((p) => (
                   <PendingItem key={p.name} pending={p} projectPath={look?.path} />
@@ -300,7 +302,7 @@ function Sessions({ state, onShowFile }: { state: AssistantState; onShowFile: (p
                   <span className="font-normal tracking-normal normal-case">{earlier.length}</span>
                 </button>
                 {/* The latest first: the one to continue is most often the one that ran last */}
-                {earlierOpen && <ul className="flex flex-col gap-1.5 px-2 pb-2">{[...earlier].sort((a, b) => b.last - a.last).map(item)}</ul>}
+                {earlierOpen && <ul className="flex flex-col gap-1.5 px-2 pb-2">{[...earlier].sort((a, b) => b.last - a.last).map((s) => item(s, true))}</ul>}
               </>
             )}
           </div>
@@ -338,7 +340,8 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
         <span className="flex items-center gap-2">
           <span className="min-w-0 truncate font-medium text-slate-100">{t("Starting…")}</span>
           {/* At first it starts; a tool silent for long most likely asks something */}
-          <span className={`ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium ${pending.waits ? PILL.wait : PILL.quiet}`}>
+          {/* A guess, so a coloured word, not the amber pill of a real question */}
+          <span className={`ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium ${pending.waits ? "text-changed" : PILL.quiet}`}>
             {pending.waits ? t("may be asking") : t("starting")}
           </span>
         </span>
@@ -386,9 +389,9 @@ function Receipt({ session: s, aimed }: { session: Session; aimed: boolean }) {
       title={t("Got your attachments at {time}: {what}", { time: time(last.at), what: last.labels.filter(Boolean).map(known).join(", ") })}
       className="flex shrink-0 items-center gap-0.5 text-slate-400 tabular-nums"
     >
+      {/* The time is in the tooltip: on the card the receipt says only that it arrived */}
       <Paperclip className="size-3 shrink-0" />
       <Check className="-ml-0.5 size-3 shrink-0 text-added" />
-      {time(last.at)}
     </span>
   );
 }
@@ -398,7 +401,7 @@ function Receipt({ session: s, aimed }: { session: Session; aimed: boolean }) {
  * about, the turn's last words, the step it works on); then the way into it. `wait`: it waits for
  * you (asks, or finished a turn you have not seen) and stands out, raised; it keeps its place.
  */
-function SessionItem({ session: s, wait, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, projectAccount, aimed, starting }: { session: Session; wait?: "asks" | "done"; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; projectAccount: string | undefined; aimed: boolean; starting: boolean }) {
+function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, projectAccount, aimed, starting }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; projectAccount: string | undefined; aimed: boolean; starting: boolean }) {
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const marks = useSessionMarks();
@@ -406,7 +409,7 @@ function SessionItem({ session: s, wait, now, blockedUntil: reset, onShowFile, t
   const Chevron = open ? ChevronDown : ChevronRight;
   // Its account's limit is used up: it cannot go on before the reset, whatever else it says
   const blocked = reset !== null && s.status !== "ended";
-  const status = blocked ? { words: `${t("waits for reset")} · ${resetAt(reset, Date.now(), LOCALE)}`, at: null, tone: "problem" as Tone } : statusWords(s, now);
+  const status = blocked ? { words: t("waits for reset"), when: resetAt(reset, Date.now(), LOCALE), at: null, tone: "problem" as Tone } : statusWords(s, now);
   // Not started by CodeDeck: it cannot be stopped or restarted from here, so it says where it comes from
   const byHand = s.status !== "ended" && !s.place?.launched;
   // Sent to the background, it goes on there: continuing it here would split it a second time
@@ -535,6 +538,8 @@ function SessionItem({ session: s, wait, now, blockedUntil: reset, onShowFile, t
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex items-center gap-2">
             <span className={`min-w-0 truncate font-medium ${s.status === "ended" ? "text-slate-300" : "text-slate-100"}`}>{titleOf(s)}</span>
+            {/* Beside the title, where one looks: the card folds out (a line of its own cost a row per card) */}
+            <Chevron className="-ml-1 size-3.5 shrink-0 text-slate-500" />
             <span
               title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
               // A finished turn you saw is no event any more: quiet, as the pill
@@ -556,11 +561,13 @@ function SessionItem({ session: s, wait, now, blockedUntil: reset, onShowFile, t
               {otherLine(mark.elsewhere.where, mark.elsewhere.name)}
             </span>
           )}
-          {/* What counts now, in full width: the question and what it is about; the turn's last words; the step */}
-          {s.status === "waiting" ? (
+          {/* What counts now, in full width: the question and what it is about; the turn's last words; the step.
+              Under "Earlier" a card is two lines until it is opened: ten old sessions must not fill the column */}
+          {earlier && !open ? null : s.status === "waiting" ? (
             <span className="flex flex-col gap-1 text-[12px]">
-              <span className="line-clamp-2 text-changed">{s.message ?? t("Waits for your answer")}</span>
-              {about && <code className="selectable line-clamp-2 rounded bg-base/70 px-1.5 py-0.5 font-mono text-[11px] break-all text-slate-200">{about}</code>}
+              {/* Not amber as well: frame, pill and "Answer" call already (four times amber per card was too loud) */}
+              <span className="line-clamp-2 text-slate-200">{s.message ?? t("Waits for your answer")}</span>
+              {about && <code title={about} className="selectable line-clamp-2 rounded bg-base/70 px-1.5 py-0.5 font-mono text-[11px] break-all text-slate-200">{about}</code>}
             </span>
           ) : report ? (
             <span title={report} className={`line-clamp-3 text-[12px] ${wait ? "text-slate-200" : "text-slate-400"}`}>
@@ -575,7 +582,11 @@ function SessionItem({ session: s, wait, now, blockedUntil: reset, onShowFile, t
           {/* The way into it, always in sight; the rarer tools while the mouse is on it. One height with or
               without them, so nothing moves */}
           <span className="flex h-[22px] min-w-0 items-center gap-1.5 overflow-hidden text-[11px] text-slate-500">
-            <Chevron className="size-3.5 shrink-0 text-slate-500" />
+            {status.when && (
+              <span title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined} className="shrink-0 tabular-nums">
+                {status.when}
+              </span>
+            )}
             {background && (
               // Why there is no terminal to go back to: its tool keeps it, a terminal opens it there
               <span
@@ -583,7 +594,8 @@ function SessionItem({ session: s, wait, now, blockedUntil: reset, onShowFile, t
                 className="flex h-[18px] shrink-0 items-center gap-1 rounded border border-ai/40 px-1 leading-none text-ai"
               >
                 <Layers className="size-3 shrink-0" />
-                {t("in the background")}
+                {/* Narrow column: the sign alone, so "Answer" is never cut off (its title says the rest) */}
+                <span className="hidden @[19rem]/card:inline">{t("in the background")}</span>
               </span>
             )}
             {finished && (
@@ -682,7 +694,8 @@ function SessionItem({ session: s, wait, now, blockedUntil: reset, onShowFile, t
               ) : (
                 <span
                   title={door === "desktop" ? t("Double-click opens it in the desktop app") : t("Double-click opens it in a terminal")}
-                  className="flex h-[18px] shrink-0 items-center gap-1 rounded border border-line px-1 leading-none text-slate-400 group-hover/session:hidden group-has-[:focus-visible]/session:hidden"
+                  // A hint, not a button: no frame, so it does not look like something to click
+                  className="flex h-[18px] shrink-0 items-center gap-1 px-0.5 leading-none text-slate-500 group-hover/session:hidden group-has-[:focus-visible]/session:hidden"
                 >
                   {door === "desktop" ? <Monitor className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
                   <span className="hidden @[17rem]/card:inline">{door === "desktop" ? t("Desktop") : t("Terminal")}</span>
@@ -908,7 +921,8 @@ function NextPrompt({ assistant, onPin, openPrompt, onOpenPrompt }: Props & { op
   const kinds = useAttachedKinds();
   const count = kinds.files + kinds.changes + kinds.comments + kinds.hints + kinds.plan;
   const share = Math.min(1, kinds.tokens / CONTEXT_TOKENS);
-  const barColor = share > 0.5 ? "bg-problem" : share > 0.25 ? "bg-changed" : "bg-ai";
+  // Coloured only when it is much: a quarter of the context and more
+  const tokenTone = share > 0.5 ? "text-problem" : share > 0.25 ? "text-changed" : "text-slate-500";
   const { connected } = useConnections();
   const marks = useSessionMarks();
   // What is offered follows the tool's capabilities, never its name
@@ -968,7 +982,7 @@ function NextPrompt({ assistant, onPin, openPrompt, onOpenPrompt }: Props & { op
         </button>
       </AreaHeader>
 
-      <div className={`flex min-h-0 flex-col gap-2 overflow-y-auto px-3 pt-0.5 pb-2.5 ${openPrompt ? "max-h-[30%] flex-none" : "max-h-[35vh] flex-none"}`}>
+      <div className={`flex min-h-0 flex-col gap-2 overflow-y-auto px-3 pt-0.5 pb-2 ${openPrompt ? "max-h-[30%] flex-none" : "max-h-[35vh] flex-none"}`}>
         {/* Who it is for comes first: the numbers below read as what goes to them */}
         {count > 0 && attaches && assistant.held && <ChooseTarget state={assistant} />}
         {count > 0 && attaches && !assistant.held && (
@@ -977,10 +991,6 @@ function NextPrompt({ assistant, onPin, openPrompt, onOpenPrompt }: Props & { op
               <span className="shrink-0">{t("For")}</span>
               <AttachTarget state={assistant} className="min-w-0 flex-1" />
             </div>
-            <span className="flex min-w-0 items-center gap-1.5 text-slate-300">
-              <span className="size-1.5 shrink-0 rounded-full bg-changed" />
-              <span className="truncate">{t("Waiting for your next prompt")}</span>
-            </span>
             <TargetLost state={assistant} />
             {!connected && <span className="text-changed">{t("Not connected: nothing reaches {tool} (status bar).", { tool: name })}</span>}
           </div>
@@ -1003,24 +1013,12 @@ function NextPrompt({ assistant, onPin, openPrompt, onOpenPrompt }: Props & { op
                   </button>
                 </Tooltip>
               ))}
-          </div>
-        )}
-
-        {kinds.files > 0 && (
-          <div>
-            <div
-              className="h-1.5 overflow-hidden rounded-full bg-base"
-              role="meter"
-              aria-label={t("Size of the attached files")}
-              aria-valuemin={0}
-              aria-valuemax={CONTEXT_TOKENS}
-              aria-valuenow={kinds.tokens}
-            >
-              <div className={`h-full rounded-full transition-[width] ${barColor}`} style={{ width: `${Math.max(share * 100, 1.5)}%` }} />
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">
-              <T text="about {tokens} tokens if {tool} reads all files" tokens={<span className="text-slate-300">{formatTokens(kinds.tokens)}</span>} tool={shortName} />
-            </div>
+            {/* What reading the files costs, in words on the same line: a bar of a few percent said nothing */}
+            {kinds.files > 0 && (
+              <Tooltip className="flex min-w-0" content={<T text="about {tokens} tokens if {tool} reads all files" tokens={formatTokens(kinds.tokens)} tool={shortName} />}>
+                <span className={`px-1 text-[12px] tabular-nums ${tokenTone}`}>≈ {formatTokens(kinds.tokens)}</span>
+              </Tooltip>
+            )}
           </div>
         )}
 
@@ -1060,7 +1058,8 @@ function NextPrompt({ assistant, onPin, openPrompt, onOpenPrompt }: Props & { op
           </Tooltip>
         )}
       </div>
-      {/* Outside the scrolling part: with many attachments or a short window the list must not slip out of sight */}
+      {/* Outside the scrolling part: with many attachments or a short window the list must not slip out of sight.
+          The same area: the prepared prompts follow what is attached, set off by room only */}
       <div className={`flex flex-col px-3 pb-2.5 ${openPrompt ? "min-h-0 flex-1" : "shrink-0"}`}>
         <PreparedPrompts open={openPrompt} onOpen={onOpenPrompt} age={(ms) => since(ms, now)} />
       </div>

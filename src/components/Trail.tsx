@@ -25,6 +25,8 @@ interface Props {
   onCompare: (repo: string, hash: string) => void;
   /** The repository of what is selected in the file list: its commits stay bright */
   focusRepo: string | null;
+  /** The file list is folded: no status bar under the trail */
+  footless?: boolean;
 }
 
 /** Snapshots in a row, from this many on, fold into one point until it is opened. */
@@ -48,7 +50,7 @@ export { LOCALE };
  * column of points; while the mouse is on it, it widens over the deck into a readable timeline
  * with days, messages and repositories. A point shows what changed there.
  */
-export function Trail({ commits, snapshots, repos, point, onSelect, onCompare, focusRepo }: Props) {
+export function Trail({ commits, snapshots, repos, point, onSelect, onCompare, focusRepo, footless = false }: Props) {
   const marks = useSessionMarks();
   const [open, setOpen] = useState(false);
   // Runs of snapshots opened by a click, by the newest snapshot of the run
@@ -99,8 +101,9 @@ export function Trail({ commits, snapshots, repos, point, onSelect, onCompare, f
   let lastDay = "";
 
   return (
-    // Ends above the left status bar, which reaches under it (`UNDER_TRAIL` in StatusBar.tsx)
-    <div ref={column} data-tour="trail" className="relative mb-7 w-11 shrink-0 border-l border-line bg-panel" aria-label={t("Trail")}>
+    // Ends above the status bar of the open file list, which reaches under it (`UNDER_TRAIL` in
+    // StatusBar.tsx); with the list folded there is no foot, and the trail runs to the bottom
+    <div ref={column} data-tour="trail" className={`relative ${footless ? "" : "mb-7"} w-11 shrink-0 border-l border-line bg-panel`} aria-label={t("Trail")}>
       <div
         onMouseEnter={enter}
         onMouseLeave={leave}

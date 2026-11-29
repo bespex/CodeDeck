@@ -1,7 +1,9 @@
-import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   File,
   FileInput,
   FileMinus2,
@@ -35,6 +37,17 @@ import { changedSinceViewed, reviewKey, reviewSlot, toggleReviewed, useReviewed 
 import { useChangeScope } from "../../changes";
 import { AttachedAtRest, DiffBody, DirqContext, FileTools, inUntrackedDir, LineCounts, Viewed, ChangedSinceViewed, type Working } from "./DiffParts";
 import { plural, t } from "../../i18n";
+import type { FlagWeight } from "../../flags";
+import { weightDot } from "./LookCard";
+
+/**
+ * Shows a file's diff in the tree that holds it (project-relative path): "Show the place" in "Look at
+ * this" when Dirq is not there. Every tree shown listens; the one with the file opens it.
+ */
+const revealers = new Set<(path: string) => void>();
+export function revealDiff(path: string) {
+  revealers.forEach((r) => r(path));
+}
 
 /** A new folder with more files than this opens collapsed. */
 const MANY = 12;
@@ -56,13 +69,17 @@ interface Props {
   selected: string | null;
   /** Who changed a file (repository-relative path), as a small sign; nothing when that is not shown */
   who?: (path: string) => ReactNode;
+  /** Without its own frame: inside a repository's card */
+  bare?: boolean;
+  /** The heaviest open hint of "Look at this" on a file (repository-relative), shown as a dot */
+  weightOf?: (path: string) => FlagWeight | null;
 }
 
 /**
  * What changed as a tree: which files and folders are new, gone, moved or renamed, and which
  * only changed inside. A click on a file opens its diff right there.
  */
-export function StructureTree({ patch, files, repo, onDone, selected, who }: Props) {
+export function StructureTree({ patch, files, repo, onDone, selected, who, bare = false, weightOf }: Props) {
   const reviewed = useReviewed();
   const tree = useMemo(() => buildTree(patch), [patch]);
   const diffs = useMemo(() => new Map(files.map((f) => [f.path, f])), [files]);
@@ -72,10 +89,11 @@ export function StructureTree({ patch, files, repo, onDone, selected, who }: Pro
   const shown = useMemo(() => (only ? filterTree(tree, (f) => f.kind === only) : tree), [tree, only]);
   const dirCounts = useMemo(() => countDirs(tree), [tree]);
 
-  // A file selected in the list opens here
-  useEffect(() => {
-    const change = selected && patch.changes.find((c) => toProject(repo, c.path) === selected);
+  // Opens a file (project-relative) with the folders above it and scrolls to it
+  const openAt = (path: string) => {
+    const change = patch.changes.find((c) => toProject(repo, c.path) === path);
     if (!change) return;
+    setOnly(null);
     setOpen((o) => {
       const next = new Set(o).add(`f:${change.path}`);
       for (let dir = dirOf(change.path); dir; dir = dirOf(dir)) {
@@ -84,11 +102,31 @@ export function StructureTree({ patch, files, repo, onDone, selected, who }: Pro
       }
       return next;
     });
-    requestAnimationFrame(() =>
-      document.getElementById(`diff:${selected}`)?.scrollIntoView({ block: "start", behavior: "smooth" }),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    requestAnimationFrame(() => document.getElementById(`diff:${path}`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
+  const openAtRef = useRef(openAt);
+  openAtRef.current = openAt;
+  // A file selected in the list opens here
+  useEffect(() => {
+    if (selected) openAtRef.current(selected);
   }, [selected, patch]);
+  useEffect(() => {
+    const r = (path: string) => openAtRef.current(path);
+    revealers.add(r);
+    return () => void revealers.delete(r);
+  }, []);
+
+  // Without Dirq the diffs are read here: all of them at once, one after the other, on request
+  const dirq = useContext(DirqContext);
+  const fileKeys = patch.changes.map((c) => `f:${c.path}`);
+  const allOpen = fileKeys.length > 0 && fileKeys.every((k) => open.has(k));
+  const openAll = (on: boolean) =>
+    setOpen(() => {
+      if (!on) return new Set();
+      const next = new Set(fileKeys);
+      for (const c of patch.changes) for (let dir = dirOf(c.path); dir; dir = dirOf(dir)) next.add(`+d:${dir}`);
+      return next;
+    });
 
   const toggle = (key: string, now: boolean) =>
     setOpen((o) => {
@@ -109,6 +147,7 @@ export function StructureTree({ patch, files, repo, onDone, selected, who }: Pro
     open,
     toggle,
     who,
+    weightOf,
     reviewed,
     working: onDone
       ? (path) => ({ repo, status: status.get(toProject(repo, path)) ?? inUntrackedDir(repo, toProject(repo, path)), onDone })
@@ -116,8 +155,9 @@ export function StructureTree({ patch, files, repo, onDone, selected, who }: Pro
   };
 
   return (
-    <div className="rounded-lg border border-line bg-panel">
-      <Summary tree={tree} dirs={dirCounts} only={only} setOnly={setOnly} />
+    // Bare inside a repository's card (U10.3): the card is the frame
+    <div className={bare ? "" : "rounded-lg border border-line bg-panel"}>
+      <Summary tree={tree} dirs={dirCounts} only={only} setOnly={setOnly} compact={bare} all={dirq ? undefined : { open: allOpen, set: openAll }} />
       <ul className="py-1" role="tree">
         {shown.children.map((node) => (
           <TreeNode key={node.path + node.type} node={node} depth={0} ctx={ctx} />
@@ -140,6 +180,8 @@ interface Ctx {
   open: Set<string>;
   toggle: (key: string, open: boolean) => void;
   who?: (path: string) => ReactNode;
+  /** The heaviest open hint of "Look at this" on a file (repository-relative) */
+  weightOf?: (path: string) => FlagWeight | null;
   /** Whether the change with this key is marked as viewed */
   reviewed: (key: string) => boolean;
   working?: (path: string) => Working;
@@ -152,15 +194,19 @@ function Summary(props: {
   dirs: Record<"new" | "gone" | "moved", number>;
   only: Kind | null;
   setOnly: (k: Kind | null) => void;
+  /** In a repository's card: signs and numbers only, the words in the tooltip; the lines are in the card's head */
+  compact?: boolean;
+  /** Every diff open or closed at once; not offered with Dirq, where diffs are read */
+  all?: { open: boolean; set: (open: boolean) => void };
 }) {
-  const { tree, dirs, only, setOnly } = props;
+  const { tree, dirs, only, setOnly, compact, all } = props;
   const folders: [number, LucideIcon, string, string][] = [
     [dirs.new, FolderPlus, "text-added", "new"],
     [dirs.gone, FolderMinus, "text-problem", "deleted"],
     [dirs.moved, FolderInput, "text-moved", "moved"],
   ];
   return (
-    <div className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1.5 text-[12px]">
+    <div className={`flex flex-wrap items-center gap-1 text-[12px] ${compact ? "pb-1" : "border-b border-line px-2 py-1.5"}`}>
       {KINDS.filter((k) => tree.counts[k] > 0).map((k) => {
         const { icon: Icon, color, plural: word, only: tip } = KIND[k];
         const active = only === k;
@@ -184,7 +230,7 @@ function Summary(props: {
             >
               <Icon className={`size-3.5 ${color}`} />
               <span className="font-mono">{tree.counts[k]}</span>
-              <span>{t(word)}</span>
+              {!compact && <span>{t(word)}</span>}
             </button>
           </Tooltip>
         );
@@ -193,14 +239,22 @@ function Summary(props: {
       {folders
         .filter(([n]) => n > 0)
         .map(([n, Icon, color, word]) => (
-          <span key={word} className="flex items-center gap-1 px-1 text-slate-400">
+          <span key={word} className="flex items-center gap-1 px-1 text-slate-400" title={compact ? `${n} ${t(n === 1 ? `${word} folder` : `${word} folders`)}` : undefined}>
             <Icon className={`size-3.5 ${color}`} />
             <span className="font-mono">{n}</span>
-            {t(n === 1 ? `${word} folder` : `${word} folders`)}
+            {!compact && t(n === 1 ? `${word} folder` : `${word} folders`)}
           </span>
         ))}
-      <span className="ml-auto pr-1">
-        <LineCounts added={tree.added} removed={tree.removed} />
+      <span className="ml-auto flex items-center gap-2 pr-1">
+        {all && (
+          <Tooltip content={<span>{all.open ? t("Closes every diff again") : t("Opens the diff of every file, one after the other, to read them all")}</span>}>
+            <button type="button" aria-expanded={all.open} onClick={() => all.set(!all.open)} className="action-text flex items-center gap-1 text-slate-400">
+              {all.open ? <ChevronsDownUp className="size-3.5" /> : <ChevronsUpDown className="size-3.5" />}
+              {all.open ? t("Close all diffs") : t("Open all diffs")}
+            </button>
+          </Tooltip>
+        )}
+        {!compact && <LineCounts added={tree.added} removed={tree.removed} />}
       </span>
     </div>
   );
@@ -323,8 +377,18 @@ function FileRow({ file, depth, ctx }: { file: FileNode; depth: number; ctx: Ctx
             if (e.detail <= 1) void openFile(viewer, "view").catch((err) => console.error(err));
           } else if (!dirq) ctx.toggle(key, !isOpen);
         }}
-        onDoubleClick={() => !viewer && void dirq?.open(file.path).catch((e) => console.error(e))}
-        title={viewer ? t("Click: view in its program") : dirq ? t("Double click: open in Dirq") : undefined}
+        // Opening one file in Dirq is a deliberate look at exactly that file: it counts as viewed
+        // (user, 2026-11-29). The "Dirq" button for all files does not, or everything would be "ready"
+        onDoubleClick={() =>
+          !viewer &&
+          void dirq
+            ?.open(file.path)
+            .then(() => {
+              if (!ctx.reviewed(lookedKey)) toggleReviewed(lookedKey, slot);
+            })
+            .catch((e) => console.error(e))
+        }
+        title={viewer ? t("Click: view in its program") : dirq ? t("Double click: open in Dirq and mark as viewed") : undefined}
         onContextMenu={(e) => {
           const path = toProject(ctx.repo, file.path);
           ctx.menu(e, path, pathItems(path, false, file.kind === "deleted"));
@@ -342,6 +406,14 @@ function FileRow({ file, depth, ctx }: { file: FileNode; depth: number; ctx: Ctx
         >
           {file.name}
         </button>
+        {(() => {
+          const w = ctx.weightOf?.(file.path);
+          return w ? (
+            <Hint text={t("Listed under “Look at this”")}>
+              <span className={`size-1.5 shrink-0 rounded-full ${weightDot(w)}`} />
+            </Hint>
+          ) : null;
+        })()}
         {ctx.who?.(file.path)}
         {notes.length > 0 && <span className="min-w-0 truncate text-[11px] text-slate-500">{notes.join(" · ")}</span>}
         {working?.status?.staged && (

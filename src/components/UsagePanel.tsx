@@ -133,7 +133,8 @@ export function UsageCards({ assistant, onlySetUp = false, account }: { assistan
     const usage = assistant.usage.find((u) => u.account === c.dir);
     const limits = limitsOf(usage, now);
     return (
-      <div key={`${c.harness} ${c.dir}`} className="flex flex-col gap-2.5 rounded-lg border border-slate-600/70 bg-raised/30 px-3 py-2.5">
+      // In Activity the accounts stand in a card of their own: side by side, apart by room, no box in it
+      <div key={`${c.harness} ${c.dir}`} className={`flex flex-col gap-2.5 ${onlySetUp ? "px-1 py-1" : "rounded-lg border border-slate-600/70 bg-raised/30 px-3 py-2.5"}`}>
         <div className="flex items-center gap-2">
           <span className="size-2.5 shrink-0 rounded-[3px]" style={mark(i)} />
           <span className="min-w-0 truncate font-semibold text-slate-100" title={c.dir}>
@@ -169,7 +170,7 @@ export function UsageCards({ assistant, onlySetUp = false, account }: { assistan
   const heading = "-mx-1 rounded bg-raised px-2 py-1 text-[13px] font-semibold text-slate-100";
   if (onlySetUp && active.length > 0) {
     return (
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] items-start gap-3.5 text-[13px]">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] items-start gap-x-10 gap-y-4 text-[13px]">
         {active.map(({ c, i }) => card(c, i))}
         {error && <span className="selectable text-problem">{error}</span>}
       </div>

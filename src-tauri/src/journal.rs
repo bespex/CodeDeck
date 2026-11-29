@@ -45,6 +45,9 @@ pub struct Line {
     /// With a prompt the tool made itself: the background task whose end it announces
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub task_ended: Option<String>,
+    /// With `waiting` for a permission: the step it asks about (e.g. `Bash cargo test`)
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub about: Option<String>,
 }
 
 impl Line {
@@ -52,16 +55,30 @@ impl Line {
         let file = e.file.as_deref().map(|f| Path::new(f).strip_prefix(root).map_or_else(|_| f.to_string(), |p| p.to_string_lossy().into_owned()));
         let kind = serde_json::to_value(e.kind).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
         let text = e.prompt.as_deref().or(e.message.as_deref()).map(|t| t.chars().take(TEXT_MAX).collect());
-        Line { at, kind, harness: Some(e.harness.clone()), session: Some(e.session.clone()), file, tool: e.tool.clone(), text, background: e.background.clone(), task_ended: e.task_ended.clone() }
+        Line { at, kind, harness: Some(e.harness.clone()), session: Some(e.session.clone()), file, tool: e.tool.clone(), text, background: e.background.clone(), task_ended: e.task_ended.clone(), about: None }
+    }
+
+    /// The end of a turn with its last words (shortened like a prompt), and a question with the
+    /// step it asks about: what Activity lists per prompt (U11)
+    pub fn with(mut self, report: Option<&str>, about: Option<String>) -> Self {
+        if self.kind == "turn_done" {
+            if let Some(r) = report {
+                self.text = Some(r.chars().take(TEXT_MAX).collect());
+            }
+        }
+        if self.kind == "waiting" {
+            self.about = about;
+        }
+        self
     }
 
     /// Old scratch files went to the trash (U8.5): `text` is how many, `file` the first of them.
     pub fn expired(at: u64, files: &[String]) -> Self {
-        Line { at, kind: "scratch_expired".into(), harness: None, session: None, file: files.first().cloned(), tool: None, text: Some(files.len().to_string()), background: None, task_ended: None }
+        Line { at, kind: "scratch_expired".into(), harness: None, session: None, file: files.first().cloned(), tool: None, text: Some(files.len().to_string()), background: None, task_ended: None, about: None }
     }
 
     pub fn opened(at: u64) -> Self {
-        Line { at, kind: "opened".into(), harness: None, session: None, file: None, tool: None, text: None, background: None, task_ended: None }
+        Line { at, kind: "opened".into(), harness: None, session: None, file: None, tool: None, text: None, background: None, task_ended: None, about: None }
     }
 }
 
@@ -155,5 +172,14 @@ mod tests {
         assert_eq!(lines[1].kind, "opened");
         assert_eq!(read(root, now + 1).len(), 1);
         std::fs::remove_dir_all(&state).unwrap();
+    }
+
+    #[test]
+    fn a_turn_end_keeps_its_last_words_and_a_question_its_step() {
+        let line = |kind: &str| Line { kind: kind.into(), ..Line::opened(1) };
+        let end = line("turn_done").with(Some(&"x".repeat(400)), Some("Bash ls".into()));
+        assert_eq!((end.text.map(|t| t.chars().count()), end.about), (Some(TEXT_MAX), None));
+        let asks = line("waiting").with(Some("words"), Some("Bash cargo test".into()));
+        assert_eq!((asks.text, asks.about.as_deref()), (None, Some("Bash cargo test")));
     }
 }

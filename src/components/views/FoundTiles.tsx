@@ -48,11 +48,12 @@ export function OutsideTile({ files, pages }: { files: OutsideFile[]; pages: Pub
   // A store at the bottom of the Workbench (U8.4): what is new of it shows under New
   const fold = useFold("outside.store", false);
   const open = files.filter((f) => !f.fetched).length;
-  // The files not fetched yet want a decision: a coloured mark, not grey text (user, 2026-11-27)
+  // The files not fetched yet want a decision: a coloured mark, not grey text (user, 2026-11-27);
+  // a dot and coloured words, no coloured box: those belong to the side columns (KONZEPT 4.7)
   const note = (
     <span className="flex items-center gap-1.5">
-      {open > 0 && <span className="rounded bg-changed/15 px-1.5 py-px text-[11px] font-semibold text-changed">{t("{n} not fetched", { n: open })}</span>}
-      {pages.length > 0 && <span className="rounded bg-moved/15 px-1.5 py-px text-[11px] font-semibold text-moved">{t("{n} online", { n: pages.length })}</span>}
+      {open > 0 && <span className="flex items-center gap-1 text-[11px] font-semibold text-changed"><span className="size-1.5 rounded-full bg-changed" />{t("{n} not fetched", { n: open })}</span>}
+      {pages.length > 0 && <span className="flex items-center gap-1 text-[11px] font-semibold text-moved"><span className="size-1.5 rounded-full bg-moved" />{t("{n} online", { n: pages.length })}</span>}
       {open === 0 && pages.length === 0 && plural(files.length, "file")}
     </span>
   );

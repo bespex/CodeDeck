@@ -771,16 +771,16 @@ impl Bridge {
         // saved by every project above it too, each turn left two or three snapshots (user, 2026-11-23)
         let inner_roots: Vec<PathBuf> = app.state::<crate::windows::Bridges>().roots().into_iter().filter(|r| r != root && r.starts_with(root)).collect();
         let repos = || self.git.repos(&project).iter().map(|r| r.top.clone()).filter(|top| !inner_roots.iter().any(|r| top.starts_with(r))).collect();
+        let asked;
         let todo = {
             let mut inner = self.inner.locked();
             inner.use_project(root);
             let todo = inner.take_in(e, harness, root, repos, now_ms());
             inner.save_identities();
             inner.save_open_turns();
+            asked = inner.sessions.get(&e.session).and_then(asked_about);
             todo?
         };
-        // Only what concerns this project: `take_in` said so
-        self.journal.write(root, &journal::Line::of(e, root, now_ms()), now_ms());
 
         // The turn's last words: as reported, else from the log (a turn cut short reports none)
         let mut said = e.report.clone();
@@ -790,6 +790,9 @@ impl Bridge {
             inner.apply(&e.session, info, harness, root);
             inner.save_identities();
         }
+        // Only what concerns this project: `take_in` said so. Written once the last words are known
+        self.journal.write(root, &journal::Line::of(e, root, now_ms()).with(said.as_deref(), asked), now_ms());
+
         // Kept with the session: what a finished turn shows in the list
         if let (EventKind::TurnDone, Some(text)) = (e.kind, &said) {
             if let Some(session) = self.inner.locked().sessions.get_mut(&e.session) {
@@ -1530,6 +1533,10 @@ mod tests {
         step(&mut inner, r#"{"who":"a1","did":"will-write","in":"/p","with":"Bash","detail":"cargo test --all"}"#, 20);
         step(&mut inner, r#"{"who":"a1","did":"asks","in":"/p","text":"May I?"}"#, 30);
         assert_eq!(inner.sessions["a1"].step.as_deref(), Some("Bash cargo test --all"));
+        // A question that does not name the tool is not about the step; one that does is
+        assert_eq!(asked_about(&inner.sessions["a1"]), None);
+        inner.sessions.get_mut("a1").unwrap().message = Some("Claude needs your permission to use Bash".into());
+        assert_eq!(asked_about(&inner.sessions["a1"]).as_deref(), Some("Bash cargo test --all"));
         step(&mut inner, r#"{"who":"a1","did":"done","in":"/p"}"#, 40);
         inner.sessions.get_mut("a1").unwrap().seen = true;
         // Said again a minute later: still the same turn, still seen
@@ -1983,4 +1990,15 @@ mod tests {
         set_part(&mut list, "focus".into(), None);
         assert!(list.is_empty());
     }
+}
+
+/// The step a waiting session asks about: only when the question names that step's tool (as
+/// `askedAbout` in the frontend); another question (a choice) has nothing to do with it.
+fn asked_about(s: &Session) -> Option<String> {
+    if s.status != "waiting" {
+        return None;
+    }
+    let step = s.step.as_deref()?;
+    let tool = step.split(' ').next()?;
+    (step != tool && s.message.as_deref().is_some_and(|m| m.contains(tool))).then(|| step.to_string())
 }

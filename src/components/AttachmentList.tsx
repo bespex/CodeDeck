@@ -24,7 +24,7 @@ import { openFile } from "../backend";
 import { useAttachEnabled } from "../attachments";
 import { useConnections } from "../assistant";
 import { openView, type ViewId } from "../view";
-import { t } from "../i18n";
+import { plural, t } from "../i18n";
 import { Row, Rows, Section } from "./blocks";
 
 /**
@@ -150,8 +150,8 @@ export function HintsToAttach() {
   if (open.length === 0 || !enabled || !connected) return null;
   return (
     <Section
-      title={t("Hints in your files")}
-      note={t("{n} not attached", { n: open.length })}
+      title={t("Not attached yet")}
+      note={t("{hints} in your files could go along", { hints: plural(open.length, "hint") })}
       aside={
         <>
           <button
@@ -174,29 +174,32 @@ export function HintsToAttach() {
         </>
       }
     >
+      {/* Offers, not attachments: one dim line each with a worded button, so they cannot be taken
+          for something that already goes along (those have a full row and an ×) */}
       <Rows>
         {open.map((m) => (
           <Row
             key={markerKey(m)}
-            className="min-h-12 gap-3 py-2"
+            className="gap-3 py-1"
             onDoubleClick={() => void openFile(m.path, "view", m.line)}
             title={t("Double-click: view at this line")}
           >
-            <AtSign className="size-4 shrink-0 text-slate-600" />
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate text-[13px] text-slate-400">{m.text}</span>
-              <span className="truncate font-mono text-[12px] text-slate-500">
+            <AtSign className="size-3.5 shrink-0 text-slate-600" />
+            <span className="min-w-0 flex-1 truncate text-[12px] text-slate-500">
+              {m.text}
+              <span className="ml-2 font-mono text-slate-600">
                 {m.path}:{m.line}
               </span>
-            </div>
+            </span>
             <button
               type="button"
               aria-label={t("Attach hint in {path}, line {n}", { path: m.path, n: m.line })}
               title={t("Attach to next prompt")}
               onClick={() => markers.add([m])}
-              className="shrink-0 rounded p-1 text-slate-500 hover:bg-raised hover:text-slate-100"
+              className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-slate-400 hover:bg-raised hover:text-slate-100"
             >
-              <Paperclip className="size-4" />
+              <Paperclip className="size-3.5" />
+              {t("attach")}
             </button>
           </Row>
         ))}
@@ -309,12 +312,14 @@ export function NothingAttached({ tool }: { tool: string }) {
     [AtSign, t("Hints"), t("write @ai into a file, then attach it below or in the Workbench")],
   ];
   return (
-    <div className="mx-4 mt-5 rounded-lg border border-dashed border-slate-600/70 px-5 py-4 text-[13px]">
-      <p className="flex items-center gap-2 font-medium text-slate-300">
-        <Paperclip className="size-4 text-slate-500" />
+    // Inside the card "Goes along": text and a list, no dashed box of its own
+    <div className="px-1 py-1 text-[13px]">
+      {/* The state first, set apart by size and room: the explanation below must not swallow it */}
+      <p className="flex items-center gap-2 text-[14px] font-medium text-slate-200">
+        <Paperclip className="size-4 text-slate-400" />
         {t("Nothing attached yet")}
       </p>
-      <p className="mt-1 text-slate-500">{t("{tool} only gets what you write. To give it more along with your next prompt:", { tool })}</p>
+      <p className="mt-3 text-slate-500">{t("{tool} only gets what you write. To give it more along with your next prompt:", { tool })}</p>
       <ul className="mt-3 flex flex-col gap-2">
         {ways.map(([Icon, kind, how]) => (
           <li key={kind} className="flex items-baseline gap-2.5 text-slate-500">

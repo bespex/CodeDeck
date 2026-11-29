@@ -62,8 +62,13 @@ export const STANDING_FILL: Record<Standing, string> = { fine: "bg-ai", near: "b
 /** `3 h 5 min`, `22 min`, `3 d 1 h`: the time until a reset. */
 export function span(seconds: number): string {
   const min = Math.max(1, Math.round(seconds / 60));
-  if (min >= 24 * 60) return t("{d} d {h} h", { d: Math.floor(min / 1440), h: Math.floor((min % 1440) / 60) });
-  if (min >= 60) return t("{h} h {m} min", { h: Math.floor(min / 60), m: min % 60 });
+  // A zero part says nothing: "4 d", not "4 d 0 h"
+  if (min >= 24 * 60) {
+    const d = Math.floor(min / 1440);
+    const h = Math.floor((min % 1440) / 60);
+    return h ? t("{d} d {h} h", { d, h }) : t("{d} d", { d });
+  }
+  if (min >= 60) return min % 60 ? t("{h} h {m} min", { h: Math.floor(min / 60), m: min % 60 }) : t("{h} h", { h: min / 60 });
   return t("{m} min", { m: min });
 }
 

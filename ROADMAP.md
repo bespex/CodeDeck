@@ -3,7 +3,7 @@
 <!-- Status: [ ] offen, [~] in Arbeit, [x] erledigt. Etappen in Reihenfolge der Umsetzung. -->
 
 Ziel: Der Tag beginnt in CodeDeck (MVP 3), und andere können es ohne Vorwissen einrichten und nutzen (MVP 4); Maßstab sind die Grundsätze „Sehen“ und „Einfach bedienen“ aus `docs/KONZEPT.md`.
-Stand: 2026-11-27
+Stand: 2026-11-28
 
 Einzelheiten je Schritt (Ziel, Dummy, Dateien, Abnahme) stehen in `docs/UMSETZUNG.md` unter derselben Nummer bzw. demselben Titel; Arbeitsweise in `CLAUDE.md`, Entscheidungen in `docs/ENTSCHEIDUNGEN.md`. „Praxistest offen“ heißt: gebaut, die Abnahme durch den Nutzer in der echten App steht aus.
 
@@ -134,6 +134,45 @@ Voraussetzung: U8.2, U8.3. Reihenfolge (2026-11-27): U9.6, U9.1, U9.3, U9.5, U9.
 
 Prüfung: Praxistest: „Nächster Schritt“ startet eine Runde am richtigen Schritt, deren Kurzbericht „ROADMAP: … erledigt“ zeigt; eine IP in TODO.md wird vor dem Commit gemeldet.
 
+## U10: Änderungen: Schau dir das an
+Status: in Arbeit
+Ziel: Der Reiter Änderungen zeigt zuerst, was an den Änderungen riskant oder überraschend ist, mit Grund, Stelle und Rückfrage an die KI; darunter die Änderungen je Repository ruhig und vollständig (Nutzer, 2026-11-27).
+Voraussetzung: keine (vom Nutzer vorgezogen); Skizze abgenommen 2026-11-27, entfernt mit U10.3.
+
+- [~] U10.1 Gebaut 2026-11-27 (in Arbeit: Praxistest offen): Prüfregeln im Frontend (`src/flags/`) aus dem Diff: Schicht 1 ohne Sprachkenntnis (Gelöschtes, neu geschrieben, ausführbar, große Datei, Leitdateien mit Plan und Ideen, Build und CI, Abhängigkeiten, Schlüsselverdacht), Schicht 2 je Dateiart für Markdown, Rust, JS/TS, Java und Kotlin (Tests ab- oder ausgeschaltet, Prüfung unterdrückt, Debug-Ausgabe, TODO, Platzhalter, auskommentierter Code; in Markdown Abschnitt entfernt oder umbenannt, Zahl geändert, Link auf Gelöschtes, Entscheidung geändert); Prüfskript `tools/flags-test.mjs`; als erweiterbare Architektur (Katalog, Sprachpakete, Regeln mit Id; `docs/PRUEFREGELN.md`).
+- [~] U10.2 Gebaut 2026-11-27 (in Arbeit: Praxistest offen): Karte „Schau dir das an“ oben im Reiter (`LookCard.tsx`), für nicht Committetes über alle Repositories, für Runde, Commit, Snapshot und Vergleich: drei Gruppen nach Gewicht, Ansehen, Nachfragen (Zeilenkommentar mit vorgeschlagener Frage), Passt so; „Was wird geprüft?“ nennt, wofür es keine Sprachregeln gibt.
+- [~] U10.3 Gebaut 2026-11-28 (in Arbeit: Praxistest offen): Änderungen als Karten: ein Repository im Hauptordner direkt („Änderungen“, nichts zum Zuklappen), mehrere als zuklappbare Karten mit Kopf (Sessions, offene Hinweise, +/−, angesehen oder „bereit“); Zähler je Art als eine Zeile von Filtern, Punkt am Dateinamen für Hinweise aus „Schau dir das an“, Haken statt Knopf „Angesehen“, Commit mit „Noch offen“ am Ende der Karte; Repositories ohne Änderungen als eine Zeile.
+- [ ] U10.4 Gruppieren nach Session (quer durch die Repositories); eine Runde, die in mehreren Repositories schrieb, ist ein Eintrag.
+
+Prüfung: Praxistest: Eine Runde, die einen Test mit `#[ignore]` abschaltet und einen Abschnitt aus einer Markdown-Datei löscht, zeigt beides unter „Bitte prüfen“; „Nachfragen“ legt den Kommentar für den nächsten Prompt an.
+
+## U11: Werkbank und Aktivität: nach vorn und zurück
+Status: in Arbeit
+Ziel: Die Werkbank beantwortet „Was steht an, was ist neu?“, die Aktivität „Was haben die Sessions getan, was hat es gekostet?“, beide als ruhige Karten; die Aktivität zeigt für 24 Std, 48 Std oder 7 Tage alle Anfragen aller Sessions, wie man mit der KI gearbeitet hat, und den Verbrauch mit Ausblick (Nutzer, 2026-11-28).
+Voraussetzung: Skizze abgenommen 2026-11-28 (Sicherheit nach Änderungen, Geschriebene Dokumente entfallen, Tokens zuletzt); die Skizze ist entfernt.
+
+- [x] U11.1 Journal: das Ende einer Runde trägt den Anfang des Berichts, eine Frage den Schritt, um dessen Erlaubnis sie bittet (`journal::Line::with`, `about`).
+- [~] U11.2 Gebaut 2026-11-28 (in Arbeit: Praxistest offen): Werkbank: Zu tun und Neu untereinander statt nebeneinander; Neu nach der Runde gruppiert, mit ihrem Prompt und dem Weg zur Anfrage in Aktivität; „Ohne KI-Session“ statt „Keine Session bekannt“.
+- [~] U11.3 Gebaut 2026-11-28 (in Arbeit: Praxistest offen): Aktivität als Karten (`ActivityView.tsx`, Auswertung `src/activity.ts`, Tests `tools/activity-test.mjs`): Zeitraum oben (24 Std / 48 Std / 7 Tage); Verbrauch wie heute als Karte; „Deine Anfragen“ mit der Zeitleiste oben und allen Prompts darunter (Bericht, Dauer, Dateien, Warten, Dokumente; Klick öffnet die Runde); „Wie du mit der KI gearbeitet hast“ (Runden, Arbeitszeit, Dauer, parallel, Wartezeit, Balken je Stunde, häufigste Erlaubnisse).
+- [~] U11.4 Gebaut 2026-11-28 (in Arbeit: Praxistest offen): „Wie sicher ist deine Arbeit“ wandert in den Kopf des Repositorys unter Änderungen; die Liste „Geschriebene Dokumente“ entfällt.
+- [ ] U11.5 Tokens je Runde aus dem Gesprächsprotokoll (vorher klären, was es je Antwort liefert; teilt sich das mit U7), Anteil am Kontingent als „ca.“, „Wofür“ im Verbrauch.
+
+Prüfung: Praxistest nach einem Tag mit mehreren Sessions: Die Anfragen stehen vollständig in Reihenfolge mit Bericht, die Wartezeit nennt den Befehl, ein Klick führt zur Runde; die Werkbank zeigt Neues bei seiner Runde.
+
+## U12: Arbeitsmodi mit zwei KIs
+Status: offen
+Ziel: Zwei oder drei KIs arbeiten in einem Projekt in Rollen zusammen (Coder und Prüfer, Staffel, Planer und Umsetzer, Planer, Coder, Prüfer), je Rolle mit Konto und auf Wunsch Modell; CodeDeck startet in einer Rolle, gibt Arbeit mit einem Klick weiter und schlägt den nächsten Schritt vor, ohne etwas zu erzwingen (Nutzer, 2026-11-28; Konzept `docs/ARBEITSMODI.md`).
+Voraussetzung: Konzept freigegeben 2026-11-28; vor U12.1 der Praxistest der offenen Etappen.
+
+- [ ] U12.1 „Prüfen lassen“ ohne Modus, mit Claude allein: an der Karte einer fertigen Runde, Konto frei wählbar, nur lesend (Planmodus), Rollenauftrag über die Startregeln (`CODEDECK_ROLE`); Anhangsart „Bericht“; Befunde mit Datei und Zeile aus dem Bericht als Zeilenkommentare; „Befunde an …“ zurück.
+- [ ] U12.2 Codex-Adapter: Probe (Hooks, Konten, Verbrauch, nur lesend, Vertrauen der Hooks), Ergebnis als Tabelle in `docs/ARBEITSMODI.md` 8, dann Adapter `harness/codex.rs`.
+- [ ] U12.3 Modus „Coder und Prüfer“: Dialog „Arbeitsmodus …“ je Projekt und Gruppe mit Konto und Modell je Rolle (`Harness::models`, Startparameter), Rollenzeile oben in der Sessionspalte, Rolle an der Karte, `+` mit Rollen, „Prüfen lassen“ als Vorschlag, Prüfstand im Kopf der Runde, Verweis `AGENTS.md` auf Wunsch.
+- [ ] U12.4 Modus „Staffel“: Verbrauch beider Konten, „Ablösen“ und „Zurückgeben“ mit Übergabe; auch innerhalb eines Kontos mit anderem Modell (Opus → Sonnet).
+- [ ] U12.5 opencode-Adapter über ein Plugin (kostenlose Modelle über Zen zum Testen).
+- [ ] U12.6 Modi „Planer und Umsetzer“ und „Planer, Coder, Prüfer“: „Umsetzen lassen“ am Plan-Schritt, „Etappe abnehmen“.
+
+Prüfung: Im Modus Coder und Prüfer eine Runde von Claude mit zwei Klicks von Codex nur lesend prüfen lassen; die Befunde stehen im Diff und gehen mit einem Klick zurück; eine KI-Session ohne Rolle lässt sich jederzeit starten; im Modus Allein ist kein Unterschied zu heute zu sehen.
+
 ## MVP 4: Für andere benutzbar
 Status: in Arbeit
 Ziel: Ein neuer Nutzer kommt ohne Vorwissen bis zur ersten Sitzung und findet ein Handbuch.
@@ -149,5 +188,5 @@ Voraussetzung: MVP 3 (4.3 darf vorgezogen werden)
 Prüfung: Auf einem frischen Benutzerkonto führt eine Seite bis zur ersten Sitzung; alle Handbuchseiten ohne `draft: true`, vom Nutzer abgenommen.
 
 ## Später
-- Zweites KI-Werkzeug: zuerst Codex CLI, dann opencode, je als Adapter (`docs/KI-ANBINDUNG.md`); erst dann zeigt sich, ob die Schnittstelle trägt.
+- U10: eigene Prüfregeln (Muster und Grund in den Einstellungen); weitere Sprachen (Python, Go, Shell); die KI nennt im Schlussbericht, was sie gelöscht, abgeschaltet oder an Zahlen geändert hat (Startregel).
 - Karte / Blast Radius (P9), zurückgestellt.

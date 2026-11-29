@@ -550,13 +550,13 @@ KI stellt, und die Frage steht in der Reiterleiste.
 
 | Reiter | Frage | Inhalt |
 |---|---|---|
-| **Activity** | Was tun die Sitzungen? | Zeitleiste aller Sitzungen, Sicherheit der Arbeit, Verbrauch, heute geschriebene Dokumente |
+| **Activity** | Was haben die Sessions getan, und was hat es gekostet? | Rückblick auf 24 Std, 48 Std oder 7 Tage: Verbrauch und was übrig ist, alle Anfragen aller Sessions mit Bericht, Dauer, Dateien und Wartezeit (darüber die Zeitleiste), wie man mit der KI gearbeitet hat |
 | **Changes** | Was hat Claude geändert? | Auswahl je Runde, Kurzbericht, Testergebnis, Diff; Zeile kommentieren, Datei abhaken, zurückgehen, committen |
 | **Workbench** | Was ist sonst entstanden, das noch nicht zum Projekt gehört? | siehe 4.4 |
 | **Next prompt** | Was hänge ich an meinen nächsten Prompt? | Anhänge, der genaue Text, was man anhängen kann, `@ai`-Hinweise; getrennt davon die Startregeln |
 
 Ein Projekt öffnet in Changes (D14 im Plan; wird geprüft, sobald Activity mehr zeigt). Die vier Reiter
-gibt es seit Schritt 1.3; Activity zeigt seit 2.3 die Zeitleiste der Sitzungen (aus dem Journal), die Sicherheit der Arbeit und die geschriebenen Dokumente; der Verbrauch folgt mit 2.4. Die Glocke in der Reiterleiste öffnet „Notices and tips“.
+gibt es seit Schritt 1.3; Activity blickt seit U11 zurück (Werkbank nach vorn: was steht an, was ist neu): Verbrauch, „Deine Anfragen“ mit der Zeitleiste der Sessions, „Wie du mit der KI gearbeitet hast“; alles aus dem Journal. Die Sicherheit der Arbeit (nicht gepusht, Snapshots) steht im Kopf jedes Repositorys unter Changes, geschriebene Dokumente stehen an ihrer Anfrage und, solange ungesehen, unter Neu in der Werkbank. Die Glocke in der Reiterleiste öffnet „Notices and tips“.
 
 **Changes je Runde** (seit Schritt 1.5): Über den Diffs steht die Auswahl „Turn 1 · Turn 2 · All
 uncommitted“ mit den Runden seit dem letzten Commit. Eine Runde zeigt, was du gefragt hast, Claudes
@@ -568,17 +568,41 @@ lässt sich abhaken („looked at“); der Haken verschwindet, sobald sich die D
 jeder Zeile eines Diffs lässt sich ein Kommentar schreiben, der mit Datei, Zeile und Zeilentext
 an „Next prompt“ angehängt wird.
 
+**Schau dir das an** (U10, 2026-11-27): Über den Diffs jeder Auswahl (nicht Committetes über alle
+Repositories, Runde, Commit, Snapshot, Vergleich) steht eine Karte mit dem, was an den Änderungen
+riskant oder überraschend ist, in drei Gruppen: *Bitte prüfen* (Schlüsselverdacht, Tests ab- oder
+ausgeschaltet, Prüfungen unterdrückt, Gelöschtes, Abschnitt entfernt, Entscheidung oder Zahl geändert,
+als erledigt markiert, in die Ideen oder die Anweisungen geschrieben, neu geschrieben, groß), *Wirkt
+über die Datei hinaus* (Abhängigkeit, Build und CI, ausführbar, Abschnitt umbenannt, Link ins Leere)
+und *Vor dem Commit aufräumen* (Debug-Ausgabe, TODO, Platzhalter, auskommentierter Code, unterdrückte
+Warnung). CodeDeck versteht keinen Code: Es prüft den Diff nach festen Regeln (`src/flags/`, Aufbau in `docs/PRUEFREGELN.md`), ohne
+Sprachkenntnis für jede Datei, mit kleinen Tabellen für Markdown, Rust, JS/TS, Java und Kotlin; für
+andere Sprachen sagt die Fußzeile der Karte ehrlich, dass nur die allgemeinen Prüfungen liefen; „Was wird geprüft?“ klappt alle Regeln in der Karte auf. Je Eintrag: Stelle
+zeigen, bei der KI nachfragen (ein Zeilenkommentar mit vorgeschlagener Frage, auf Englisch, für den
+nächsten Prompt), „Passt so“ (ausgeblendet). Angesehene und nachgefragte bleiben blass stehen.
+
+Darunter die Änderungen als Karten (U10.3, 2026-11-28): Ein Repository im Hauptordner steht direkt da
+(„Änderungen“, ohne Namen, nichts zum Zuklappen), mehrere als zuklappbare Karten. Der Kopf sagt, was man
+vor dem Commit wissen will: welche Sessions geschrieben haben, wie viele Hinweise offen sind, wie viele
+Zeilen, wie viel angesehen ist, oder „bereit“. Darunter die Sicherheit (nicht gepusht, Snapshots), die
+Zähler je Art als Filter in einer Zeile, der Baum mit einem Punkt an Dateien mit Hinweis und einem
+Haken für Angesehenes, am Ende der Commit mit dem, was noch offen ist. Repositories ohne Änderungen
+stehen in einer Zeile darunter.
+
 Tests sind kein eigener Ort: Das Ergebnis gehört zur Runde und steht in Changes. Die frühere
 Docs-Ansicht geht auf: Hinweise sind etwas, das man anhängt (Next prompt), geschriebene Dokumente sind
-Ergebnisse (Activity).
+Ergebnisse ihrer Anfrage (Activity) und, solange ungesehen, neu (Workbench).
 
 Die Spalten von links nach rechts (Entscheidung 2026-11-19, vorher Dateien links, Sitzungen rechts):
 Projekte, Sitzungen, Deck, Trail, Dateien. Sie lesen sich vom Allgemeinen zum Einzelnen: welches
 Projekt, welche Sitzung, was sie getan hat, die Dateien zum Nachschlagen; alles, was auf dich wartet,
 steht links an einem Ort. Die Projektliste (300 px) zeigt oben das Projekt dieses Fensters in seiner
-Farbe mit den Menüs, darunter alle Projekte ohne ihre Sitzungen und „Wartet in anderen Projekten“; ein
-Klick zeigt ein Projekt hier, Strg+Klick in einem neuen Fenster; oben stehen in einem eigenen Kasten „Zuletzt“
-die zuletzt gezeigten Projekte auf festen Plätzen, `Strg+Tab` springt zum vorigen zurück; ein Klick auf das Projektzeichen klappt
+Farbe mit den Menüs, darunter drei Teile, jeder in der Form seiner Aufgabe (2026-11-28): „Wartet auf dich“
+(KI-Sessions anderer Projekte) als gerahmte Karten wie in der Sessionspalte, die einzigen Rahmen der Spalte;
+„Zuletzt“ als Reihe von Kacheln (Zeichen und Kurzname) mit den zuletzt gezeigten Projekten auf festen Plätzen,
+`Strg+Tab` springt zum vorigen zurück; „Alle Projekte“ als schlichte Liste ohne Flächen, Gruppen nur als leise
+Zwischenzeile, nicht eingerückt (ein Ordner, keine Ebene). Das gezeigte Projekt ist markiert wie der gewählte
+Reiter (Fläche und Strich in Orange). Ein Klick zeigt ein Projekt hier, Strg+Klick in einem neuen Fenster; ein Klick auf das Projektzeichen klappt
 sie auf eine Leiste mit den Zeichen zu (siehe `docs/UMSETZUNG.md` „Projektliste im Fenster statt Übersicht“).
 Ohne offenes Projektfenster zeigt CodeDeck nur die Liste, als Startseite am linken Bildschirmrand; ein
 Projekt öffnet von dort maximiert. Eine eigene Übersicht aller Projekte gibt es nicht mehr: Tray-Symbol und
@@ -654,22 +678,34 @@ weil man ihm die Dateien einzeln nennt und es selbst committet.
 
 ## 4.7 Gestaltungsregeln
 
-1. **Bereiche sind farblich getrennt, innen ruhig.** Jeder Bereich hat einen leisen Grundton, und die
-   Farbe bedeutet etwas: Grau ist das Projekt, Indigo ist die KI, Orange ist dein Handeln, ein warmer
-   Ton heißt „wartet auf dich“ und erscheint nur dann.
-2. **Was verschiedene Aufgaben hat, sieht verschieden aus.** Gleichberechtigte Kacheln lenken das
-   Auge nicht. Stattdessen gibt es fünf Erscheinungsformen:
+1. **Die Seitenleisten sind das Radar, das Deck ist die Bühne.** Die Seitenleisten (Projekte, KI-Sessions)
+   rufen: Dort stehen gerahmte Karten, Farbflächen und der warme Ton „wartet auf dich“. Das Deck ist
+   ruhig und trennt nur durch Ton, Abstand und Schrift: keine farbigen Kästen, keine Schatten, kein
+   Rahmen in Zustandsfarbe. Eine Deck-Karte hat einen eigenen Ton zwischen Bühne und Seitenleiste
+   (`--color-card`, `deck-card` in `index.css`), nie den Ton der Seitenleisten, damit beides nicht
+   verschwimmt. Die Farbe bedeutet überall dasselbe: Grau ist das Projekt, Indigo die KI, Orange dein
+   Handeln, Amber „wartet auf dich“ bzw. „bitte prüfen“, Grün neu oder erledigt, Rot verloren oder
+   Fehler.
+2. **Eine Karte, eine Frage** (Nutzer, 2026-11-28; ersetzt die fünf Erscheinungsformen als Grundregel).
+   Ein Reiter stellt eine Frage, jede Karte darin eine Teilfrage, die man für sich lesen kann („Was ist
+   riskant?“, „Was ist neu?“). Was keine eigene Frage hat, ist keine Karte, sondern eine
+   Zwischenüberschrift.
 
-   | Aufgabe | Erscheinung |
+   | Regel | Was sie heißt |
    |---|---|
-   | Auswählen und Auslösen | Werkzeugleiste oben, bündig, im Grau der Seitenspalten |
-   | Berichten und Erklären | Fließtext direkt auf der Fläche, ohne Rahmen |
-   | Aufzählen | schlichte Zeilen mit Haarlinie, nur die gewählte ist hinterlegt |
-   | Der eigentliche Gegenstand (Diff, Zeitleiste, Übergabetext) | das einzige umrahmte Element der Ansicht |
-   | Eine Entscheidung von dir | heller, mit Schatten, erscheint nur bei Bedarf |
+   | Drei Ebenen, höchstens zwei Rahmen | Bühne, Karte, Inhalt. In einer Karte kein weiterer Rahmen. Ausnahmen: der **Gegenstand** (offener Diff, Vorschaubild; Zeitleiste und Erklärungen vertieft ohne Rahmen, `deck-well`) und die **Entscheidung** als Band am Kartenende (Commit) |
+   | Innen gliedern nur drei Mittel | Zwischenüberschrift in Kapitälchen, Haarlinie zwischen Zeilen, Abstand. Spalten durch Abstand, nie durch Kästchen. Hervorheben durch Strich links und Schriftgröße („Weiter“ im Plan), nicht durch einen Kasten |
+   | Der Kopf ist immer gleich | Symbol, Titel, Zahl (neutral, Zahl der Einträge), Notiz, Aktionen rechts, „?“; darunter ein Satz. Die Kopfzeile trennt eine Haarlinie, kein Farbband (`ZoneHead`) |
+   | Farbe sagt was, nicht wo | Nur Zeichen und kurzer Text tragen Farbe. Das Kopfsymbol zeigt, wovon die Karte handelt (Plan orange, KI indigo, neu grün, prüfen amber, Zahlen und Regeln grau). Etiketten sind farbige Wörter oder Punkt und Wort, keine Farbkästen. Zahlen an Reitern und in Köpfen sind neutral; eine farbige Fläche gibt es höchstens einmal je Bildschirm: die Entscheidung |
+   | Reihenfolge | Oben, was dich braucht, dann die Nachlese; unten die Ablagen als zugeklappte Zeilen ohne Karte (Außerhalb, Scratch-Ordner) |
+   | Länge | Jede Karte zeigt die ersten Einträge und „n weitere“, damit die nächste im ersten Bildschirm anfängt; ausgenommen der Gegenstand (Dateibaum). Eine leere Karte bleibt mit Kopf und einer Zeile stehen |
+   | Breite und Abstand | Karten untereinander, volle Breite, 20 px Abstand (mehr als jeder Abstand innen, damit das Auge die Karten als Einheiten fasst). Nebeneinander nur Gleichartiges innerhalb einer Karte (Konten, Kennzahlen) |
 
-   Kacheln sind richtig, wo gleichartige Dinge nebeneinanderstehen und jedes für sich zählt: die
-   Sitzungen auf der Startseite, eine Kachel je Sitzung.
+   Eine `Section` (`blocks.tsx`) in einer Karte wird von selbst zur Zwischenüberschrift, `Rows` darin
+   ziehen nur Linien zwischen den Zeilen. Außerhalb von Karten gelten die Formen weiter: Werkzeugleiste
+   oben bündig (Auswahl und Auslösen), Zeilen mit Haarlinie, Entscheidung hell mit Schatten nur bei Bedarf.
+   Kacheln nebeneinander sind richtig, wo gleichartige Dinge jedes für sich zählen: die Sitzungen auf der
+   Startseite.
 3. **Auf einen Blick, dann auf Wunsch.** Jede Zeile zeigt das eine, was zählt, in fester Länge.
    Einzelheiten klappen auf, stehen im Tooltip oder im schwebenden Panel. Lange Texte dürfen keine
    Übersicht sprengen.
@@ -677,8 +713,11 @@ weil man ihm die Dateien einzeln nennt und es selbst committet.
    (Doppelklick: zurück zur Standardbreite). Die Dateiliste lässt sich außerdem zuklappen, mit
    `Strg+B` oder dem Knopf in ihrer Kopfzeile (Entscheidung 2026-11-19, ersetzt die vom
    2026-11-17). Zugeklappt bleibt eine schmale Leiste, nicht nichts: das Baum-Symbol, das die Liste
-   wieder aufklappt (mit Punkt, wenn kürzlich etwas geändert wurde), unten wie in der Statusleiste das
-   Git-Log und der Branch für die Git-Aktionen. Projektfarbe und Menüs stehen in der Projektliste. Die Statusleiste der Dateien reicht immer unter dem Trail durch bis zu seinem linken Rand. Zuklappen verbirgt also nur
+   wieder aufklappt (mit Punkt, wenn kürzlich etwas geändert wurde), darunter Git mit seinen Zahlen und das
+   Git-Log. Zugeklappt hat die Liste keine Fußzeile und keine Linie zum Trail: beide lesen sich als eine Leiste
+   am rechten Rand, der Trail reicht bis unten (2026-11-28). Offen reicht die Statusleiste der Dateien unter
+   dem Trail durch bis zu seinem linken Rand. Die Projektliste klappt in Fenstern unter 1500 px Breite von
+   selbst zu; was man dort auf- oder zuklappt, gilt, bis das Fenster wieder breit ist. Zuklappen verbirgt also nur
    den Baum, nie das Projekt oder ein Menü. Wer eine Datei im Baum zeigen will, klappt ihn damit auf.
    Die Sitzungsspalte klappt nicht zu: Sie ist das Radar, und wer fragt, soll immer zu sehen sein. Die
    Trennlinien bleiben haarfein und zeigen sich erst beim Überfahren, damit sie keine Unruhe ins Bild

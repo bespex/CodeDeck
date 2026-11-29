@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Paperclip, ScrollText } from "lucide-react";
 import { startRules, type AssistantState } from "../../backend";
 import { mainHarness, shortId, useSessionMarks } from "../../assistant";
 import { Section, Toolbar } from "../blocks";
@@ -8,14 +8,16 @@ import { SessionBadge } from "../SessionBadge";
 import { AttachTarget, TargetLost } from "../AttachTarget";
 import { AttachmentSections, HintsToAttach, NothingAttached, useAttachedCount } from "../AttachmentList";
 import { LOCALE } from "../Trail";
+import { Zone, ZoneHead } from "./zones";
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 
 /**
  * What do you attach to your next prompt? (D20, D23) What goes out, with room: one section per
  * kind, every item on its own line with where it comes from; the exact text on demand; and, always
- * in sight below, the fixed rules every session gets at its start. No frames and no fills, only
- * structure. Where things are attached stays where they live (file list, Changes, Workbench).
+ * in sight below, the fixed rules every session gets at its start. Two cards as in every tab
+ * (KONZEPT 4.7): what goes along, kinds as subheadings, the exact text and what could still go along
+ * at its end; and the start rules. Where things are attached stays where they live.
  */
 export function NextPromptView({ assistant }: { assistant: AssistantState }) {
   const harness = mainHarness(assistant);
@@ -59,13 +61,19 @@ export function NextPromptView({ assistant }: { assistant: AssistantState }) {
         )}
       </Toolbar>
 
-      <div>
+      <div className="flex flex-col gap-5 p-4">
+        <Zone section="you">
+          <ZoneHead
+            icon={Paperclip}
+            title={t("Goes along")}
+            count={count}
+            says={t("What the AI session gets with your next prompt, each with where it comes from.")}
+          />
         {count > 0 ? (
           <AttachmentSections />
         ) : (
           <NothingAttached tool={harness.shortName} />
         )}
-        <HintsToAttach />
 
         {assistant.preview && (
           <Section
@@ -91,6 +99,15 @@ export function NextPromptView({ assistant }: { assistant: AssistantState }) {
           </Section>
         )}
 
+        {/* Without a chosen session there is no text yet; say so instead of leaving the promised section out */}
+        {!assistant.preview && count > 0 && (
+          <Section title={t("The exact text")} note={t("shown once it is clear which session gets it")}>
+            {null}
+          </Section>
+        )}
+        <HintsToAttach />
+        </Zone>
+
         <StartRules assistant={assistant} />
       </div>
     </div>
@@ -107,26 +124,28 @@ function StartRules({ assistant }: { assistant: AssistantState }) {
   }, []);
   const ruled = assistant.ruled;
   return (
-    <Section
-      title={t("Start rules")}
-      note={
-        ruled ? (
-          <T
-            text="last given at {time} to {who}"
-            time={time(ruled.at)}
-            who={marks.of(ruled.session)?.title ?? t("session {id}", { id: shortId(ruled.session) })}
-          />
-        ) : undefined
-      }
-    >
-      <p className="mb-2 text-[12px]">
-        {t("Not an attachment: every new AI session gets them once when it starts while this project is open in CodeDeck, and again after its context was cleared or compacted. Short, fixed and always on.")}
-      </p>
+    <Zone section="quiet">
+      <ZoneHead
+        icon={ScrollText}
+        title={t("Start rules")}
+        note={
+          ruled ? (
+            <T
+              text="last given at {time} to {who}"
+              time={time(ruled.at)}
+              who={marks.of(ruled.session)?.title ?? t("session {id}", { id: shortId(ruled.session) })}
+            />
+          ) : undefined
+        }
+        says={t("Not an attachment: every new AI session gets them once when it starts while this project is open in CodeDeck, and again after its context was cleared or compacted. Short, fixed and always on.")}
+      />
       {!harness.capabilities.startRules && (
-        <p className="mb-2 text-[12px] text-changed">{t("{tool} cannot take text when an AI session starts, so these rules do not reach it.", { tool: harness.name })}</p>
+        <p className="mb-2 px-1 text-[12px] text-changed">{t("{tool} cannot take text when an AI session starts, so these rules do not reach it.", { tool: harness.name })}</p>
       )}
-      <RulesText text={rules} />
-    </Section>
+      <div className="px-1">
+        <RulesText text={rules} />
+      </div>
+    </Zone>
   );
 }
 

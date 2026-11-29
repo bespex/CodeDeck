@@ -1,43 +1,48 @@
-import { useEffect, useRef, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Ellipsis, Eye, FileText, LocateFixed, RotateCcw, SquarePen, ZoomIn, ZoomOut } from "lucide-react";
-import { useContextMenu, type MenuItem } from "../ContextMenu";
-import { revealInTree } from "../../fileView";
-import { openFile, type AssistantState, type JournalLine, type Snapshot } from "../../backend";
-import { mainHarness, shortId, touchedFiles, useSessionMarks } from "../../assistant";
+// Activity (roadmap U11): looking back. What the AI sessions did in the last day or days, what
+// came of each request, how you worked with the AI and what it cost. Cards like the Workbench's
+// (`zones.tsx`); the figures come from the journal (`src/activity.ts`), nothing is estimated.
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { FileText, Gauge, GitCompareArrows, Hourglass, ListOrdered, MessageSquareQuote, Sparkles, Timer, Users, ZoomIn, ZoomOut, RotateCcw, CircleHelp } from "lucide-react";
+import { openFile, type AssistantState, type Snapshot } from "../../backend";
+import { mainHarness, shortId, useSessionMarks } from "../../assistant";
 import type { GitView } from "../../git";
-import { Row, Rows, Section, useFold } from "../blocks";
+import { Toolbar, useFold } from "../blocks";
 import { SessionBadge } from "../SessionBadge";
 import { LOCALE } from "../Trail";
 import { UsageCards } from "../UsagePanel";
+import { HoverTools, Tool } from "../RowTools";
 import { Tooltip, ToolTipBody } from "../Tooltip";
 import { plural, snapshotLabel, t } from "../../i18n";
-import { dayOf, lanesOf, spanOf, ticksIn, useJournal, zoomed, type Day } from "../../timeline";
+import { lanesOf, spanOf, ticksIn, useJournal, zoomed, type Day, type Lane } from "../../timeline";
+import { asksOf, docsOf, RANGE_MS, RANGES, statsOf, type Ask, type Range } from "../../activity";
+import { showTurn, turnsOf, type Turn } from "../../turns";
+import { MoreButton, Zone, ZoneEmpty, ZoneHead } from "./zones";
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+const MIN = 60_000;
 
-/** How many days back the timeline can go: the journal keeps a week. */
-const MAX_BACK = 6;
-
-/** The heading of the day: weekday and date, with „Today“ or „Yesterday“ in front for those two. */
-function dayTitle(day: Day): string {
-  const name = day.offset === 0 ? `${t("Today")}, ` : day.offset === 1 ? `${t("Yesterday")}, ` : "";
-  // Midday, so that a daylight-saving change does not move the date
-  const date = new Date(day.from + 12 * 3600_000).toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
-  return name + date;
+/** How long, in hours and minutes. */
+function lengthOf(ms: number): string {
+  const minutes = Math.round(ms / MIN);
+  if (minutes < 1) return t("under a minute");
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
 }
 
 /** A time of day, with the date when it is not today. */
 const whenOf = (ms: number, now: number) =>
   new Date(ms).toDateString() === new Date(now).toDateString() ? clock(ms) : `${new Date(ms).toLocaleDateString(LOCALE, { day: "numeric", month: "short" })} ${clock(ms)}`;
 
-/** How long, in hours and minutes. */
-function lengthOf(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return t("under a minute");
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+/** The heading over a day's requests: Today, Yesterday, else weekday and date. */
+function dayName(ms: number, now: number): string {
+  const day = (x: number) => new Date(new Date(x).toDateString()).getTime();
+  const back = Math.round((day(now) - day(ms)) / (24 * 3600_000));
+  if (back === 0) return t("Today");
+  if (back === 1) return t("Yesterday");
+  return new Date(ms).toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
 }
 
-/** The current time, moved on every half minute so that "now" on the timeline keeps up. */
+/** The current time, moved on every half minute so that "now" keeps up. */
 function useNow(): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -47,124 +52,240 @@ function useNow(): number {
   return now;
 }
 
-/**
- * What are the sessions doing? When each worked and waited today, how safe the work is, and the
- * documents they wrote: the results of their work, to read first.
- */
-export function ActivityView({ assistant, git, snapshots }: { assistant: AssistantState; git: GitView; snapshots: Snapshot[] }) {
-  const marks = useSessionMarks();
-  const lines = useJournal(assistant);
-  const docs = recentDocs(assistant, lines, marks.writer);
-  const menu = useContextMenu();
-  const docItems = (path: string): MenuItem[] => [
-    { icon: Eye, label: t("View"), run: () => void openFile(path, "view") },
-    { icon: SquarePen, label: t("Edit"), run: () => void openFile(path, "edit") },
-    { icon: LocateFixed, label: t("Show in tree"), divider: true, run: () => revealInTree(path) },
+const RANGE_KEY = "codedeck.activityRange";
+const RANGE_LABEL: Record<Range, () => string> = { "24h": () => t("24 h"), "48h": () => t("48 h"), "7d": () => t("7 days") };
+
+/** The stretch looked back on, kept per machine: the journal keeps a week, so a week at most. */
+function useRange(): [Range, (r: Range) => void] {
+  const [range, setRange] = useState<Range>(() => {
+    const kept = localStorage.getItem(RANGE_KEY) as Range | null;
+    return kept && RANGES.includes(kept) ? kept : "24h";
+  });
+  return [
+    range,
+    (r) => {
+      localStorage.setItem(RANGE_KEY, r);
+      setRange(r);
+    },
   ];
-  const button = "rounded p-1 text-slate-500 hover:bg-overlay-hover hover:text-slate-100";
-  // The tool that states the usage, by its name (no tool's name is fixed in the interface)
+}
+
+/** What have the sessions done, and what did it cost? */
+export function ActivityView({ assistant, git, snapshots }: { assistant: AssistantState; git: GitView; snapshots: Snapshot[] }) {
+  const [range, setRange] = useRange();
+  const now = useNow();
+  // Rounded to ten minutes, so the journal is not read again every half minute
+  const from = Math.floor((now - RANGE_MS[range]) / (10 * MIN)) * 10 * MIN;
+  const span: Day = { from, to: Infinity, offset: 0 };
+  const lines = useJournal(assistant, span);
+  const live = new Set(assistant.sessions.filter((s) => s.status === "working" || s.status === "waiting").map((s) => s.id));
+  const liveKey = [...live].join();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const asks = useMemo(() => asksOf(lines, from, live), [lines, from, liveKey]);
+  const turns = turnsOf(git.repos, snapshots, assistant.sessions);
   const usageTool = assistant.harnesses.find((h) => h.capabilities.usage) ?? mainHarness(assistant);
   return (
     <div className="flex min-h-full flex-col">
-      <Today assistant={assistant} snapshots={snapshots} />
-      <Safety git={git} snapshots={snapshots.length} />
-      <Section
-        title={t("{tool} usage", { tool: usageTool.shortName })}
-        help={t("How much of each account's allowance is used, as {tool} states it to its status line: percent of the limit, and when it starts over. Nothing is estimated; only the warning (amber) is worked out: at the pace so far the limit would be used up before it starts over. The figures are the account's, not this project's, and come with a running session.", { tool: usageTool.name })}
-      >
-        {/* Boxes, not text: as much room above them as below, where the next section begins (user, 2026-11-17) */}
-        <div className="pt-4">
+      <Toolbar>
+        <span className="text-slate-500">{t("Looking back on")}</span>
+        <span className="flex rounded-md border border-line p-0.5" role="radiogroup" aria-label={t("Looking back on")}>
+          {RANGES.map((r) => (
+            <button
+              key={r}
+              type="button"
+              role="radio"
+              aria-checked={r === range}
+              onClick={() => setRange(r)}
+              className={`rounded px-2 py-0.5 ${r === range ? "bg-raised text-slate-100" : "text-slate-400 hover:text-slate-100"}`}
+            >
+              {RANGE_LABEL[r]()}
+            </button>
+          ))}
+        </span>
+      </Toolbar>
+      <div className="flex flex-col gap-5 p-4">
+        <Zone section="quiet">
+          <ZoneHead
+            icon={Gauge}
+            title={t("Usage and what is left")}
+            says={t("Your accounts' allowance as {tool} states it; the outlook works with your pace so far.", { tool: usageTool.shortName })}
+            help={t("How much of each account's allowance is used, as {tool} states it to its status line: percent of the limit, and when it starts over. Nothing is estimated; only the warning (amber) is worked out: at the pace so far the limit would be used up before it starts over. The figures are the account's, not this project's, and come with a running session.", { tool: usageTool.name })}
+          />
           <UsageCards assistant={assistant} onlySetUp />
-        </div>
-      </Section>
-      <Section
-        title={t("Documents written")}
-        note={t("last 24 hours")}
-        help={t("Documents (Markdown, HTML, text) that AI sessions wrote in this project, newest first: usually the result of a turn, so you can read it before you look at the changes. It does not matter whether they are committed. Only writes CodeDeck has seen count; work from before it was connected is not in the list.")}
-      >
-        {docs.length === 0 ? (
-          <p>{t("None seen yet. Documents that an AI session writes while CodeDeck is connected show up here, so you can read the result of a turn first.")}</p>
-        ) : (
-          <Rows>
-            {docs.map(({ path, at, session }) => {
-              const mark = marks.of(session);
-              return (
-                <Row key={path} onContextMenu={(e) => menu.open(e, path, docItems(path))}>
-                  <FileText className="size-3.5 shrink-0 text-slate-500" />
-                  <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-slate-200">{path}</span>
-                  {mark && <SessionBadge mark={mark} />}
-                  <span className="text-[11px] text-slate-500 tabular-nums">
-                    {new Date(at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}
-                  </span>
-                  <Tooltip content={<span>{t("View")}</span>}>
-                    <button type="button" aria-label={t("View {path}", { path })} onClick={() => openFile(path, "view")} className={button}>
-                      <Eye className="size-3.5" />
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={<span>{t("Edit, e.g. to add comments for the assistant")}</span>}>
-                    <button type="button" aria-label={t("Edit {path}", { path })} onClick={() => openFile(path, "edit")} className={button}>
-                      <SquarePen className="size-3.5" />
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={<span>{t("More (also right click)")}</span>}>
-                    <button type="button" aria-label={t("More (also right click)")} onClick={(e) => menu.open(e, path, docItems(path))} className={button}>
-                      <Ellipsis className="size-3.5" />
-                    </button>
-                  </Tooltip>
-                </Row>
-              );
-            })}
-          </Rows>
-        )}
-      </Section>
+        </Zone>
+        <Requests asks={asks} turns={turns} now={now} assistant={assistant}>
+          <Timeline assistant={assistant} snapshots={snapshots} lines={lines} span={span} now={now} />
+        </Requests>
+        <HowYouWorked asks={asks} from={from} now={now} />
+      </div>
     </div>
   );
 }
 
-const DOC_TYPES = /\.(md|markdown|html?|txt|adoc|rst)$/i;
-/** How far back "recently" goes. */
-const RECENT_DOCS_MS = 24 * 3600_000;
-
-/** Documents written in the last day, newest first: what the sessions in the list touched, and what the journal remembers (also of sessions gone from the list). */
-function recentDocs(state: AssistantState, lines: JournalLine[], writer: (path: string) => string | null) {
-  const since = Date.now() - RECENT_DOCS_MS;
-  const docs = new Map<string, { path: string; at: number; session: string | null }>();
-  const add = (path: string, at: number, session: string | null) => {
-    if (DOC_TYPES.test(path) && at > since && at > (docs.get(path)?.at ?? 0)) docs.set(path, { path, at, session });
-  };
-  for (const [path, at] of touchedFiles(state)) add(path, at, writer(path));
-  for (const l of lines) if (l.kind === "after_write" && l.file && !l.file.startsWith("/")) add(l.file, l.at, l.session ?? null);
-  return [...docs.values()].sort((a, b) => b.at - a.at);
+/** The turn under Changes that a request made, when it is still there (not committed yet). */
+function turnOf(a: Ask, turns: Turn[]): Turn | undefined {
+  const mine = turns.filter((t) => t.session === a.session);
+  if (a.end === null) return mine.find((t) => t.to === null);
+  return mine.find((t) => t.to !== null && Math.abs(t.at * 1000 - a.end!) < 2 * MIN);
 }
 
-/** The legend of the timeline: what a bar, a frame, a triangle and the line mean. */
-function Legend() {
+const FIRST = 8;
+
+/** Every prompt of every session, newest first, by day; the timeline above them. */
+function Requests({ asks, turns, now, assistant, children }: { asks: Ask[]; turns: Turn[]; now: number; assistant: AssistantState; children: React.ReactNode }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? asks : asks.slice(0, FIRST);
   return (
-    <span className="flex flex-wrap items-center gap-x-3 text-[11px] text-slate-400">
-      <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-3.5 bg-ai/80" />{t("working")}</span>
-      <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-3.5 border border-changed bg-changed/15" />{t("asks")}</span>
-      <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-3.5" style={FADE_STYLE} />{t("in the background")}</span>
-      <span className="flex items-center gap-1.5"><span className="inline-block border-x-[3px] border-b-[5px] border-x-transparent border-b-slate-500" />{t("snapshot before a turn")}</span>
-      <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-px bg-brand/70" />{t("now")}</span>
-    </span>
+    <Zone section="ai">
+      <ZoneHead
+        icon={MessageSquareQuote}
+        title={t("Your requests")}
+        count={asks.length}
+        says={t("Every prompt of every AI session, the newest on top, with what came of it.")}
+        help={t("A request runs from your prompt until the AI session reports that it is done. Its last words are those it said at the end. Only what CodeDeck heard while it was connected counts.")}
+      />
+      {children}
+      {asks.length === 0 ? (
+        <ZoneEmpty icon={MessageSquareQuote}>{t("No request in this time. Each prompt you send an AI session shows up here, with what came of it.")}</ZoneEmpty>
+      ) : (
+        <ul className="flex flex-col">
+          {shown.map((a, i) => {
+            const day = dayName(a.at, now);
+            const newDay = i === 0 || dayName(shown[i - 1].at, now) !== day;
+            return (
+              <li key={`${a.session}:${a.at}`}>
+                {newDay && <div className={`px-1.5 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase ${i ? "mt-1 border-t border-line/60 pt-2" : ""}`}>{day}</div>}
+                <AskRow ask={a} turn={turnOf(a, turns)} now={now} assistant={assistant} first={newDay} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {asks.length > FIRST && <MoreButton all={all} count={asks.length} onClick={() => setAll(!all)} />}
+    </Zone>
+  );
+}
+
+function AskRow({ ask: a, turn, now, assistant, first }: { ask: Ask; turn?: Turn; now: number; assistant: AssistantState; first: boolean }) {
+  const marks = useSessionMarks();
+  const mark = marks.of(a.session);
+  const running = a.end === null;
+  const docs = docsOf(a);
+  const name = mark?.title ?? assistant.sessions.find((s) => s.id === a.session)?.title ?? t("session {id}", { id: shortId(a.session) });
+  return (
+    <div className={`group relative flex gap-3 rounded-md px-1.5 py-2 hover:bg-raised/60 ${first ? "" : "border-t border-line/40"}`} title={name}>
+      <span className="flex w-11 shrink-0 flex-col items-center gap-1 pt-0.5">
+        {mark && <SessionBadge mark={mark} />}
+        <span className="text-[11px] text-slate-400 tabular-nums">{clock(a.at)}</span>
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={`line-clamp-2 text-[13px] ${running ? "font-medium text-slate-100" : "text-slate-200"}`}>„{a.text}“</span>
+        {a.report && <span className="mt-0.5 line-clamp-1 border-l-2 border-ai/50 pl-2 text-[12px] text-slate-400">{a.report}</span>}
+        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+          {docs.map((d) => (
+            <button key={d} type="button" onClick={() => void openFile(d, "view")} className="action-text flex items-center gap-1 font-mono text-slate-300">
+              <FileText className="size-3" />
+              {d}
+            </button>
+          ))}
+          {a.waited >= MIN && (
+            <span className="flex items-center gap-1 text-changed">
+              <Hourglass className="size-3" />
+              {a.asked.length ? t("waited {time} for your permission: {what}", { time: lengthOf(a.waited), what: a.asked.join(", ") }) : t("waited {time} for you", { time: lengthOf(a.waited) })}
+            </span>
+          )}
+        </span>
+      </span>
+      <span className="flex w-32 shrink-0 flex-col items-end gap-0.5 pt-0.5 text-[11px] tabular-nums">
+        {running ? <span className="text-brand-soft">{t("running for {time}", { time: lengthOf(now - a.at) })}</span> : <span className="text-slate-400">{lengthOf(a.end! - a.at)}</span>}
+        <span className="text-slate-500">{a.files.length ? plural(a.files.length, "file") : t("no file written")}</span>
+      </span>
+      {turn && (
+        <HoverTools>
+          <Tool icon={GitCompareArrows} label={t("Show this turn under Changes")} onClick={() => showTurn(turn.key)} />
+        </HoverTools>
+      )}
+    </div>
+  );
+}
+
+/** Rhythm, waiting and parallel sessions over the stretch looked back on. */
+function HowYouWorked({ asks, from, now }: { asks: Ask[]; from: number; now: number }) {
+  const s = statsOf(asks, from, now);
+  const top = Math.max(1, ...s.rhythm);
+  const facts: [typeof ListOrdered, string, string][] = [
+    [ListOrdered, plural(s.asks, "request"), t("in {sessions}", { sessions: plural(s.sessions, "AI session") })],
+    [Sparkles, lengthOf(s.worked), t("the AI worked")],
+    [Timer, s.typical === null ? "–" : lengthOf(s.typical), t("a request takes, typically")],
+    [
+      Users,
+      s.parallel.mean ? s.parallel.mean.toLocaleString(LOCALE, { maximumFractionDigits: 1 }) : "–",
+      // "at most" only when it says more than the mean
+      s.parallel.most > Math.round(s.parallel.mean * 10) / 10 ? t("sessions at once on average, at most {n}", { n: s.parallel.most }) : s.parallel.most <= 1 ? t("session at a time") : t("sessions at once on average"),
+    ],
+    [Hourglass, lengthOf(s.waited), s.waitedForPermission ? t("sessions waited for you, {time} of it for permissions", { time: lengthOf(s.waitedForPermission) }) : t("sessions waited for you")],
+  ];
+  // On full hours: "03:01" under a bar reads like an event, not like a scale
+  const ticks = [0, 0.25, 0.5, 0.75].map((f) => Math.round((from + f * (now - from)) / 3_600_000) * 3_600_000);
+  return (
+    <Zone section="quiet">
+      <ZoneHead icon={Sparkles} title={t("How you worked with the AI")} says={t("When, how much, and where work waited for you.")} />
+      {s.asks === 0 ? (
+        <ZoneEmpty icon={Sparkles}>{t("Nothing to count yet in this time.")}</ZoneEmpty>
+      ) : (
+        <>
+          {/* Figures side by side, apart by room: no boxes in the card (KONZEPT 4.7) */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(118px,1fr))] gap-x-4 gap-y-3 px-1">
+            {facts.map(([Icon, big, small], i) => (
+              <div key={i}>
+                <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-100">
+                  <Icon className="size-4 text-slate-400" />
+                  {big}
+                </div>
+                <div className="mt-0.5 text-[11px] leading-snug text-slate-500">{small}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex h-10 items-end gap-px" aria-hidden>
+            {s.rhythm.map((v, i) => (
+              <span key={i} title={`${whenOf(from + i * s.slot, now)}: ${plural(v, "request")}`} className={`flex-1 rounded-sm ${v ? "bg-ai/70" : "bg-raised/40"}`} style={{ height: v ? `${25 + (v / top) * 75}%` : "8%" }} />
+            ))}
+          </div>
+          <div className="mt-1 flex text-[10px] text-slate-500 tabular-nums">
+            {ticks.map((x) => (
+              <span key={x} className="flex-1">
+                {whenOf(x, now)}
+              </span>
+            ))}
+            <span>{t("now")}</span>
+          </div>
+          {s.permissions.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-[12px] text-slate-400">
+              <Hourglass className="size-3.5 text-changed" />
+              {t("Waited most often for permission to run:")}
+              {s.permissions.map(([what, n], i) => (
+                <span key={what}>
+                  <span className="font-mono text-slate-300">{what}</span> ({n}×){i < s.permissions.length - 1 ? "," : ""}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </Zone>
   );
 }
 
 /** One row per session: when it worked, when it waited for you, where its snapshots were taken. */
-function Today({ assistant, snapshots }: { assistant: AssistantState; snapshots: Snapshot[] }) {
+function Timeline({ assistant, snapshots, lines, span: day, now }: { assistant: AssistantState; snapshots: Snapshot[]; lines: import("../../backend").JournalLine[]; span: Day; now: number }) {
   const marks = useSessionMarks();
-  const now = useNow();
-  // Which calendar day: today, or how many days back. The journal keeps a week, so six days back at most
-  const [back, setBack] = useState(0);
-  const day = dayOf(now, back);
-  const lines = useJournal(assistant, day);
-  const lanes = lanesOf(lines, assistant.sessions, now, day);
+  const lanes: Lane[] = lanesOf(lines, assistant.sessions, now, day);
   const full = spanOf(lanes, now, day);
-  // Zoom: a stretch of the day, or the whole of it (`null`). Ctrl + wheel zooms at the pointer, a drag moves it.
+  // Zoom: a stretch, or the whole of it (`null`). Ctrl + wheel zooms at the pointer, a drag moves it.
   const [zoom, setZoom] = useState<{ from: number; to: number } | null>(null);
+  useEffect(() => setZoom(null), [day.from]);
   const span = zoom ? { ...zoom, ticks: ticksIn(zoom.from, zoom.to) } : full;
   const len = span.to - span.from;
-  // Not clamped: a block that starts before the view is clipped by the row
   const at = (ms: number) => `${((ms - span.from) / len) * 100}%`;
   const width = (from: number, to: number) => `${(Math.max(to - from, 0) / len) * 100}%`;
   const inView = (ms: number) => ms >= span.from && ms <= span.to;
@@ -180,7 +301,6 @@ function Today({ assistant, snapshots }: { assistant: AssistantState; snapshots:
       if (!e.ctrlKey) return;
       e.preventDefault();
       const { span: cur, full: whole } = spanRef.current;
-      // Over the rows: the time under the pointer stays where it is
       const box = el.getBoundingClientRect();
       const track = Math.max(box.width - 170, 1);
       const ratio = Math.min(Math.max((e.clientX - box.left - 170) / track, 0), 1);
@@ -193,33 +313,37 @@ function Today({ assistant, snapshots }: { assistant: AssistantState; snapshots:
   }, [lanes.length > 0]);
   const drag = useRef<{ x: number; from: number } | null>(null);
   const nameOf = (id: string) => marks.of(id)?.title ?? t("session {id}", { id: shortId(id) });
-  // Going back or forward clears the zoom: its stretch of time belongs to the day it was made on
-  const turn = (to: number) => {
-    setBack(to);
-    setZoom(null);
-  };
+  // Over more than a day the ticks need the date
+  const tick = (ms: number) => (len > 20 * 3600_000 ? whenOf(ms, now) : clock(ms));
+  if (lanes.length === 0) return null;
   return (
-    <Section
-      // The buttons stay at the left edge: centred, they would move with every change of the date's length
-      title={
-        <span className="flex items-center gap-1 whitespace-nowrap">
-          <ZoomButton label={t("Previous day")} onClick={() => turn(back + 1)} disabled={back >= MAX_BACK}><ChevronLeft className="size-3.5" /></ZoomButton>
-          <ZoomButton label={t("Next day")} onClick={() => turn(back - 1)} disabled={back === 0}><ChevronRight className="size-3.5" /></ZoomButton>
-          <ZoomButton label={t("Go to today")} onClick={() => turn(0)} disabled={back === 0}><CalendarDays className="size-3.5" /></ZoomButton>
-          <span className="ml-1">{dayTitle(day)}</span>
-        </span>
-      }
-      note={t("what each AI session did, and when")}
-      aside={
-        <>
-          <Legend />
-          {lanes.length > 0 && (
-            <span className="flex items-center gap-0.5">
-              <ZoomButton label={t("Zoom out")} onClick={() => zoomAt(1.5, span.from + len / 2)} disabled={!zoom}><ZoomOut className="size-3.5" /></ZoomButton>
-              <ZoomButton label={t("Zoom in")} onClick={() => zoomAt(1 / 1.5, span.from + len / 2)}><ZoomIn className="size-3.5" /></ZoomButton>
-              <ZoomButton label={t("Whole day")} onClick={() => setZoom(null)} disabled={!zoom}><RotateCcw className="size-3.5" /></ZoomButton>
-            </span>
-          )}
+    <div className="deck-well mb-2 px-2 pt-1 pb-1.5">
+      <div
+        ref={grid}
+        className={`grid touch-pan-y grid-cols-[170px_minmax(0,1fr)] items-center gap-y-1 pt-1 ${zoom ? "cursor-grab active:cursor-grabbing" : ""}`}
+        onPointerDown={(e) => {
+          if (zoom && e.button === 0) {
+            drag.current = { x: e.clientX, from: zoom.from };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }
+        }}
+        onPointerMove={(e) => {
+          if (!drag.current || !zoom) return;
+          const track = Math.max(e.currentTarget.getBoundingClientRect().width - 170, 1);
+          setZoom(zoomed(full, drag.current.from - ((e.clientX - drag.current.x) / track) * len, len));
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onDoubleClick={() => setZoom(null)}
+      >
+        <div
+          // The tools sit in the empty cell left of the time axis; their clicks must not start a drag or a reset
+          className="-ml-1 flex items-center gap-0.5"
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <ZoomButton label={t("Zoom out")} onClick={() => zoomAt(1.5, span.from + len / 2)} disabled={!zoom}><ZoomOut className="size-3.5" /></ZoomButton>
+          <ZoomButton label={t("Zoom in")} onClick={() => zoomAt(1 / 1.5, span.from + len / 2)}><ZoomIn className="size-3.5" /></ZoomButton>
+          <ZoomButton label={t("Show all")} onClick={() => setZoom(null)} disabled={!zoom}><RotateCcw className="size-3.5" /></ZoomButton>
           <button
             type="button"
             aria-label={t("What do these terms mean?")}
@@ -230,142 +354,104 @@ function Today({ assistant, snapshots }: { assistant: AssistantState; snapshots:
           >
             <CircleHelp className="size-3.5" />
           </button>
-        </>
-      }>
-      {help.open && <TimelineHelp />}
-      {lanes.length === 0 ? (
-        <p>
-          {back === 0
-            ? t("No AI session has done anything today yet. Each one that works shows up here, with the time it worked and the time it waited for you.")
-            : t("No AI session did anything on this day.")}
-        </p>
-      ) : (
-        // No frame: the timeline is the content of the section like any other, so the spacing is the same all round
-        <div
-          ref={grid}
-          className={`grid touch-pan-y grid-cols-[170px_minmax(0,1fr)] items-center gap-y-3 pt-1 pb-2 ${zoom ? "cursor-grab active:cursor-grabbing" : ""}`}
-          onPointerDown={(e) => {
-            if (zoom && e.button === 0) {
-              drag.current = { x: e.clientX, from: zoom.from };
-              e.currentTarget.setPointerCapture(e.pointerId);
-            }
-          }}
-          onPointerMove={(e) => {
-            if (!drag.current || !zoom) return;
-            const track = Math.max(e.currentTarget.getBoundingClientRect().width - 170, 1);
-            setZoom(zoomed(full, drag.current.from - ((e.clientX - drag.current.x) / track) * len, len));
-          }}
-          onPointerUp={() => (drag.current = null)}
-          onDoubleClick={() => setZoom(null)}
-        >
-          <div />
-          <div className="relative h-5 text-[11px] text-slate-500">
-            {span.ticks.filter(inView).map((tick) => (
-              <span key={tick} className="absolute top-0 -translate-x-1/2 tabular-nums" style={{ left: at(tick) }}>
-                {clock(tick)}
-              </span>
-            ))}
-          </div>
-          {lanes.map((lane) => {
-            const mark = marks.of(lane.session);
-            const session = assistant.sessions.find((s) => s.id === lane.session);
-            const status = session?.status;
-            const startedAt = session?.started ?? null;
-            const sum = (phase: "working" | "waiting") => lane.blocks.filter((b) => b.phase === phase).reduce((n, b) => n + (b.to - b.from), 0);
-            const worked = sum("working");
-            const waited = sum("waiting");
-            return (
-              <LaneRow
-                key={lane.session}
-                label={
-                  // One tooltip for the whole label: the name as well as the line beneath it
+                </div>
+        <div className="relative h-4 text-[10px] text-slate-500">
+          {span.ticks.filter(inView).map((x) => (
+            <span key={x} className="absolute top-0 -translate-x-1/2 whitespace-nowrap tabular-nums" style={{ left: at(x) }}>
+              {tick(x)}
+            </span>
+          ))}
+        </div>
+        {lanes.map((lane) => {
+          const mark = marks.of(lane.session);
+          const session = assistant.sessions.find((s) => s.id === lane.session);
+          const status = session?.status;
+          const startedAt = session?.started ?? null;
+          const sum = (phase: "working" | "waiting") => lane.blocks.filter((b) => b.phase === phase).reduce((n, b) => n + (b.to - b.from), 0);
+          return (
+            <LaneRow
+              key={lane.session}
+              label={
+                <Tooltip
+                  className="block min-w-0"
+                  content={
+                    <ToolTipBody
+                      label={nameOf(lane.session)}
+                      says={
+                        <span className="flex flex-col">
+                          {startedAt !== null && <span>{t("Started: {when}", { when: whenOf(startedAt, now) })}</span>}
+                          <span>{t("Last activity: {when}", { when: whenOf(lane.last, now) })}</span>
+                          <span>{t("Worked: {time}", { time: lengthOf(sum("working")) })}</span>
+                          <span>{t("Waited for you: {time}", { time: lengthOf(sum("waiting")) })}</span>
+                        </span>
+                      }
+                    />
+                  }
+                >
+                  <div className="flex items-center gap-1.5">
+                    {mark && <SessionBadge mark={mark} />}
+                    <span className="truncate text-[12px] text-slate-300">{nameOf(lane.session)}</span>
+                  </div>
+                </Tooltip>
+              }
+            >
+              <span className="absolute inset-x-0 top-1/2 h-px bg-line" />
+              {lane.blocks.filter((b) => b.to >= span.from && b.from <= span.to).map((b) => (
+                <div key={b.from} className="absolute top-[8px] h-2" style={{ left: at(b.from), width: `max(3px, ${width(b.from, b.to)})` }}>
                   <Tooltip
-                    className="block min-w-0"
+                    className="block size-full"
                     content={
                       <ToolTipBody
-                        label={nameOf(lane.session)}
+                        label={b.phase === "working" ? t("Working") : b.phase === "waiting" ? t("Waiting for you") : b.end === "known" ? t("Running in the background") : t("Running in the background, end not known")}
                         says={
-                          <span className="flex flex-col">
-                            {startedAt !== null && <span>{t("Started: {when}", { when: whenOf(startedAt, now) })}</span>}
-                            <span>{t("Last activity: {when}", { when: whenOf(lane.last, now) })}</span>
-                            {startedAt !== null && <span>{t("Duration: {time}", { time: lengthOf(lane.last - startedAt) })}</span>}
-                            <span>{t("Worked: {time}", { time: lengthOf(worked) })}</span>
-                            <span>{t("Waited for you: {time}", { time: lengthOf(waited) })}</span>
-                          </span>
+                          b.phase === "background" && b.end === "unknown"
+                            ? `${clock(b.from)}– · ${b.text ?? ""}`
+                            : `${whenOf(b.from, now)}–${b.to >= now - 60_000 && status !== "idle" ? t("now") : clock(b.to)}${b.text ? ` · ${b.text}` : ""}`
                         }
-                        hint={t("Worked and waited count the time shown on this timeline; the turns are those since the journal began.")}
                       />
                     }
                   >
-                    <div className="flex items-center gap-1.5">
-                      {mark && <SessionBadge mark={mark} />}
-                      <span className="truncate text-slate-200">{nameOf(lane.session)}</span>
-                    </div>
-                    <div className="truncate text-[11px] text-slate-500">
-                      {plural(lane.turns, "turn")} · {t("last {time}", { time: clock(lane.last) })}
-                    </div>
+                    <span
+                      className={`block size-full ${b.phase === "working" ? "bg-ai/80" : b.phase === "waiting" ? "border border-changed bg-changed/15" : b.end === "known" ? "bg-ai/30" : ""}`}
+                      style={b.phase === "background" && b.end === "unknown" ? FADE_STYLE : undefined}
+                    />
                   </Tooltip>
-                }
-              >
-                {/* A hairline for the time, a bar on it for each stretch of work or waiting, small triangles below for the snapshots */}
-                <span className="absolute inset-x-0 top-1/2 h-px bg-line" />
-                {lane.blocks.filter((b) => b.to >= span.from && b.from <= span.to).map((b) => (
-                  <div key={b.from} className="absolute top-[12px] h-2.5" style={{ left: at(b.from), width: `max(4px, ${width(b.from, b.to)})` }}>
-                    <Tooltip
-                      className="block size-full"
-                      content={
-                        <ToolTipBody
-                          label={
-                            b.phase === "working"
-                              ? t("Working")
-                              : b.phase === "waiting"
-                                ? t("Waiting for you")
-                                : b.end === "known"
-                                  ? t("Running in the background")
-                                  : t("Running in the background, end not known")
-                          }
-                          says={
-                            b.phase === "background" && b.end === "unknown"
-                              ? `${clock(b.from)}– · ${b.text ?? ""}`
-                              : `${clock(b.from)}–${b.to >= now - 60_000 && status !== "idle" ? t("now") : clock(b.to)}${b.text ? ` · ${b.text}` : ""}`
-                          }
-                          hint={
-                            b.phase !== "background"
-                              ? undefined
-                              : b.end === "known"
-                                ? t("The turn was over, but a job it started was still running. When the job ended, the AI session began a new turn by itself.")
-                                : t("The turn is over, but a job it started is still running. When it ends, the AI session begins a new turn by itself. CodeDeck is not told when, so the bar fades out.")
-                          }
-                        />
-                      }
-                    >
-                      {/* Working is filled, waiting a frame: you are on, nothing happens */}
-                      <span
-                        className={`block size-full ${
-                          b.phase === "working" ? "bg-ai/80" : b.phase === "waiting" ? "border border-changed bg-changed/15" : b.end === "known" ? "bg-ai/30" : ""
-                        }`}
-                        // An end nobody announced fades out instead of stopping: no edge that says more than is known
-                        style={b.phase === "background" && b.end === "unknown" ? FADE_STYLE : undefined}
-                      />
+                </div>
+              ))}
+              {snapshots
+                .filter((s) => s.session === lane.session && inView(s.at * 1000) && !s.back && !s.turnFrom)
+                .map((s) => (
+                  <div key={s.hash} className="absolute bottom-0 flex h-2.5 -translate-x-1/2 items-end" style={{ left: at(s.at * 1000) }}>
+                    <Tooltip className="flex items-end" content={<ToolTipBody label={t("Snapshot before a turn")} says={`${clock(s.at * 1000)} · ${snapshotLabel(s.label)}`} />}>
+                      <span className="inline-block border-x-4 border-b-[7px] border-x-transparent border-b-slate-300" />
                     </Tooltip>
                   </div>
                 ))}
-                {snapshots
-                  .filter((s) => s.session === lane.session && inView(s.at * 1000) && !s.back && !s.turnFrom)
-                  .map((s) => (
-                    <div key={s.hash} className="absolute bottom-0 flex h-2.5 -translate-x-1/2 items-end" style={{ left: at(s.at * 1000) }}>
-                      <Tooltip className="flex items-end" content={<ToolTipBody label={t("Snapshot before a turn")} says={`${clock(s.at * 1000)} · ${snapshotLabel(s.label)}`} />}>
-                        <span className="inline-block border-x-4 border-b-[6px] border-x-transparent border-b-slate-500" />
-                      </Tooltip>
-                    </div>
-                  ))}
-                {inView(now) && <span className="pointer-events-none absolute inset-y-0 w-px bg-brand/70" style={{ left: at(now) }} />}
-              </LaneRow>
-            );
-          })}
-        </div>
-      )}
-    </Section>
+              {inView(now) && <span className="pointer-events-none absolute inset-y-0 w-px bg-brand/70" style={{ left: at(now) }} />}
+            </LaneRow>
+          );
+        })}
+      </div>
+      {/* The legend below the lanes, flush with the time axis: read after the picture, as its key */}
+      <div className="mt-1.5 pl-[170px]">
+        <Legend />
+      </div>
+      {/* The full key, under the short one it explains */}
+      {help.open && <div className="mt-3"><TimelineHelp /></div>}
+    </div>
+  );
+}
+
+/** The legend of the timeline: what a bar, a frame, a triangle and the line mean. */
+function Legend() {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+      <span className="flex items-center gap-1.5"><span className="inline-block h-1.5 w-3 bg-ai/80" />{t("working")}</span>
+      <span className="flex items-center gap-1.5"><span className="inline-block h-1.5 w-3 border border-changed bg-changed/15" />{t("asks")}</span>
+      <span className="flex items-center gap-1.5"><span className="inline-block h-1.5 w-3" style={FADE_STYLE} />{t("in the background")}</span>
+      <span className="flex items-center gap-1.5"><span className="inline-block border-x-[3px] border-b-[6px] border-x-transparent border-b-slate-400" />{t("snapshot before a turn")}</span>
+      <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-px bg-brand/70" />{t("now")}</span>
+    </span>
   );
 }
 
@@ -389,50 +475,8 @@ function LaneRow({ label, children }: { label: React.ReactNode; children: React.
   return (
     <>
       <div className="min-w-0 pr-2.5">{label}</div>
-      <div className="relative h-[34px] overflow-hidden">{children}</div>
+      <div className="relative h-6 overflow-hidden">{children}</div>
     </>
-  );
-}
-
-/** What is at risk if the machine fails now: the same three lines as the trail's colours. */
-function Safety({ git, snapshots }: { git: GitView; snapshots: number }) {
-  const ahead = git.repos.reduce((n, r) => n + r.ahead, 0);
-  const remote = git.repos.some((r) => r.remotes.length > 0);
-  // A figure: the number large, its name small beneath, the trail's colour as a line above
-  const metric = (line: string, label: string, value: string) => (
-    <div className={`flex min-w-[120px] flex-col gap-0.5 border-t-2 pt-2 ${line}`}>
-      <span className="text-[22px] leading-none font-semibold text-slate-100 tabular-nums">{value}</span>
-      <span className="text-[12px] text-slate-400">{label}</span>
-    </div>
-  );
-  if (git.repos.length === 0) {
-    return (
-      <Section title={t("How safe is your work")}>
-        <p>{t("This project has no Git repository, so CodeDeck takes no snapshots and there is nothing to go back to. Run git init in the project folder to get them.")}</p>
-      </Section>
-    );
-  }
-  return (
-    <Section title={t("How safe is your work")}>
-      {/* The figures on the left; the explanation beside them when there is room, below them when not */}
-      {/* 16px above, so that the room under the figures (to the next section's heading) is the same 24px as above them */}
-      <div className="flex flex-wrap items-start gap-x-8 gap-y-3 pt-4">
-        <div className="flex flex-wrap gap-x-6 gap-y-3">
-          {metric("border-changed", t("Not committed"), plural(git.changed, "file"))}
-          {metric("border-dashed border-changed", t("Committed, not pushed yet"), remote ? plural(ahead, "commit") : "–")}
-          {metric("border-slate-500", t("Snapshots to go back to"), String(snapshots))}
-        </div>
-        <p className="min-w-[200px] flex-1 pt-1 text-[12px]">
-          {git.changed > 0
-            ? t("Uncommitted work exists only in your folder and in the snapshots.")
-            : ahead > 0
-              ? t("Committed work is not on the remote yet.")
-              : !remote
-                ? t("There is no remote to push to: everything stays on this machine.")
-                : t("Nothing is at risk.")}
-        </p>
-      </div>
-    </Section>
   );
 }
 
@@ -486,7 +530,7 @@ function TimelineHelp() {
       {sign(SWATCH_ANCHOR, t("Snapshot before a turn"), t("The point you can go back to. In the trail it is ⚓, the one at the end of a turn ⚑, the one before going back ↶."))}
       {sign(SWATCH_NOW, t("Now"), t("The current time."))}
       <p>
-        <span className="font-semibold text-slate-200">{t("Zoom")}.</span> {t("Ctrl and the mouse wheel zoom at the pointer, dragging moves the view, a double click shows the whole day.")}
+        <span className="font-semibold text-slate-200">{t("Zoom")}.</span> {t("Ctrl and the mouse wheel zoom at the pointer, dragging moves the view, a double click shows everything again.")}
       </p>
     </div>
   );

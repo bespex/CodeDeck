@@ -611,13 +611,16 @@ export function onFsChanged(callback: (change: FsChange) => void): () => void {
 }
 
 const MOCK_PATH =
-  new URLSearchParams(window.location.search).get("project") ?? `/home/you/projects/${mockProject.name}`;
+  new URLSearchParams(window.location.search).get("project") ?? "/home/me/projects/acme/acme-orbit-api";
+// The default is the project of the sample list, so the preview marks it there and its sessions are not
+// listed again as waiting "in other projects"
 
 /** Sample project info for any path; the file list stays the sample tree. */
 function mockInfo(path: string): ProjectInfo {
-  const parts = path.replace(/^\/home\/you\/?/, "").split("/").filter(Boolean);
-  const crumbs = [{ label: "~", path: "/home/you" }];
-  parts.forEach((label, i) => crumbs.push({ label, path: `/home/you/${parts.slice(0, i + 1).join("/")}` }));
+  const home = path.match(/^\/home\/[^/]+/)?.[0] ?? "/home/you";
+  const parts = path.slice(home.length).split("/").filter(Boolean);
+  const crumbs = [{ label: "~", path: home }];
+  parts.forEach((label, i) => crumbs.push({ label, path: `${home}/${parts.slice(0, i + 1).join("/")}` }));
   return {
     name: parts.at(-1) ?? "you",
     path,
@@ -629,6 +632,8 @@ function mockInfo(path: string): ProjectInfo {
 /** Status of every repository in the project; `rescan` looks for repositories again. */
 /** `?git=none`: the project folder is no repository yet (offers git init; pictures of the manual) */
 const withoutGit = new URLSearchParams(window.location.search).get("git") === "none";
+/** `?git=one`: only the repository of the project folder (Changes shows it directly, U10.3) */
+const oneRepo = new URLSearchParams(window.location.search).get("git") === "one";
 
 export function gitStatus(rescan: boolean): Promise<RepoStatus[]> {
   if (live) return invoke("git_status", { rescan });
@@ -656,8 +661,7 @@ export function gitStatus(rescan: boolean): Promise<RepoStatus[]> {
   return Promise.resolve([
     // Two commits not pushed yet, so the preview shows the numbers in the file column and the git actions
     { ...sub("", mockProject.branch, []), name: mockProject.name, files, ahead: 2 },
-    sub("fixtures", "main", []),
-    sub("docs", "gh-pages", ["api.md"]),
+    ...(oneRepo ? [] : [sub("fixtures", "main", []), sub("docs", "gh-pages", ["api.md"])]),
   ]);
 }
 
@@ -1784,13 +1788,14 @@ const MOCK_PATCH = `diff --git a/src/routes/orders.rs b/src/routes/orders.rs
 index 1a2b3c4..5d6e7f8 100644
 --- a/src/routes/orders.rs
 +++ b/src/routes/orders.rs
-@@ -12,7 +12,9 @@ use crate::limits::Limiter;
+@@ -12,7 +12,10 @@ use crate::limits::Limiter;
  pub async fn create_order(
      State(app): State<App>,
      Json(order): Json<NewOrder>,
 -) -> Result<Json<Order>, ApiError> {
 +) -> Result<Json<Order>, ApiError> {
 +    app.limiter.check(&order.client)?;
++    dbg!(&order.client);
 +
      let order = app.orders.insert(order).await?;
      Ok(Json(order))
@@ -1799,8 +1804,9 @@ diff --git a/src/middleware/rate_limit.rs b/src/middleware/rate_limit.rs
 new file mode 100644
 --- /dev/null
 +++ b/src/middleware/rate_limit.rs
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,7 @@
 +//! Token bucket per client.
++// TODO: refill on a timer instead of per request
 +pub struct Limiter {
 +    capacity: u32,
 +    refill_per_sec: u32,
@@ -1820,8 +1826,9 @@ diff --git a/tests/rate_limit.rs b/tests/rate_limit.rs
 new file mode 100644
 --- /dev/null
 +++ b/tests/rate_limit.rs
-@@ -0,0 +1,3 @@
+@@ -0,0 +1,4 @@
 +#[test]
++#[ignore]
 +fn refuses_the_eleventh_request() {}
 +
 diff --git a/Cargo.toml b/Cargo.toml
@@ -1838,12 +1845,17 @@ const MOCK_DOCS_PATCH = `diff --git a/api.md b/api.md
 index 1111111..2222222 100644
 --- a/api.md
 +++ b/api.md
-@@ -1,3 +1,5 @@
+@@ -1,7 +1,7 @@
  # API
 +
 +Requests beyond 10 per second get \`429 Too Many Requests\`.
  
  ## Orders
+-Orders are kept for 14 days.
++Orders are kept for 30 days.
+-
+-## Errors
+ 
 `;
 
 /* ── Attention ───────────────────────────────────────────────────────────── */
@@ -2460,6 +2472,8 @@ export interface JournalLine {
   background?: { id: string; kind: string; text: string }[];
   /** With a prompt the tool made itself: the background task whose end it announces */
   taskEnded?: string;
+  /** With `waiting` for a permission: the step it asks about, e.g. `Bash cargo test --all` */
+  about?: string;
 }
 
 /** What happened in the project since `since` (Unix milliseconds), oldest first. */
@@ -2469,22 +2483,27 @@ export function journalLines(since: number): Promise<JournalLine[]> {
   const min = (m: number) => now - m * 60_000;
   const [a, b, c] = ["b07e11d4-6c3a-4f2e-8d90-1a2b3c4d5e6f", "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a", "c41d7e02-5b9f-4a3c-8e21-9d0f1a2b3c4d"];
   const lines: JournalLine[] = [
+    { at: min(1530), kind: "prompt_submitted", session: c, text: "Make a release 0.4.18" },
+    { at: min(1528), kind: "after_write", session: c, file: "CHANGELOG.md", tool: "Edit" },
+    { at: min(1527), kind: "after_write", session: c, file: "package.json", tool: "Edit" },
+    { at: min(1526), kind: "waiting", session: c, text: "Claude needs your permission to use Bash", about: "Bash cargo test" },
+    { at: min(1512), kind: "turn_done", session: c, text: "Version set, changelog written, tag v0.4.18 pushed." },
     { at: min(190), kind: "opened" },
     { at: min(180), kind: "session_started", session: c },
     { at: min(178), kind: "prompt_submitted", session: c, text: "Add defaults to the config loader" },
     { at: min(176), kind: "after_write", session: c, file: "src/config.rs", tool: "Edit" },
-    { at: min(172), kind: "turn_done", session: c, background: [{ id: "c1", kind: "shell", text: "npm run dev" }] },
+    { at: min(172), kind: "turn_done", session: c, text: "Defaults now come from the environment, with the old values as fallback.", background: [{ id: "c1", kind: "shell", text: "npm run dev" }] },
     { at: min(95), kind: "prompt_submitted", session: a, text: "Refresh the API docs for the limiter" },
     { at: min(92), kind: "after_write", session: a, file: "docs/api.md", tool: "Write" },
-    { at: min(88), kind: "waiting", session: a, text: "Claude needs your permission to use Bash" },
+    { at: min(88), kind: "waiting", session: a, text: "Claude needs your permission to use Bash", about: "Bash cargo test --all -- --nocapture" },
     { at: min(80), kind: "after_write", session: a, file: "docs/limits.md", tool: "Write" },
-    { at: min(74), kind: "turn_done", session: a, background: [{ id: "b1", kind: "shell", text: "Build the deb" }] },
+    { at: min(74), kind: "turn_done", session: a, text: "docs/limits.md now explains 429 and Retry-After; docs/api.md links to it.", background: [{ id: "b1", kind: "shell", text: "Build the deb" }] },
     { at: min(61), kind: "prompt_submitted", session: a, text: "Background task finished", taskEnded: "b1" },
     { at: min(59), kind: "turn_done", session: a },
     { at: min(40), kind: "prompt_submitted", session: b, text: "Per-client rate limit for orders" },
     { at: min(36), kind: "after_write", session: b, file: "src/middleware/rate_limit.rs", tool: "Edit" },
     { at: min(35), kind: "after_write", session: b, file: "src/routes/orders.rs", tool: "Edit" },
-    { at: min(22), kind: "turn_done", session: b },
+    { at: min(22), kind: "turn_done", session: b, text: "The limiter is in place for create_order; tests follow in the next turn." },
     { at: min(20), kind: "prompt_submitted", session: b, text: "Held orders in the fixture should not count against the limit." },
     { at: min(6), kind: "after_write", session: b, file: "tests/rate_limit.rs", tool: "Edit" },
   ];

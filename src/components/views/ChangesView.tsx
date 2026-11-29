@@ -1,5 +1,5 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Anchor, ArrowRight, Check, ChevronDown, ChevronRight, Code, Columns2, ExternalLink, Eye, Filter, Flag, FolderGit2, GitBranch, ListTree, Pencil, Sparkles, Undo2, X } from "lucide-react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Anchor, ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Filter, Flag, FolderGit2, GitBranch, GitCommitHorizontal, ShieldCheck, Upload, Pencil, ScanSearch, Sparkles, Undo2, X } from "lucide-react";
 import {
   gitCommitDiff,
   gitCompare,
@@ -10,7 +10,6 @@ import {
   gitSnapshotDiff,
   gitWorkingDiff,
   onFsChanged,
-  openFile,
   sessionSeen,
   type AssistantState,
   type Commit,
@@ -19,26 +18,26 @@ import {
   type Snapshot,
 } from "../../backend";
 import { mainHarness, shortId, useSessionMarks } from "../../assistant";
-import { changedSinceViewed, reviewKey, reviewSlot, toggleReviewed, useReviewed } from "../../reviewed";
+import { reviewKey, useReviewed } from "../../reviewed";
 import { turnShown, turnsOf, useTurnWriters, useWantedTurn, type Turn } from "../../turns";
 import { NoteSessionContext } from "../../notes";
-import { ChangeScopeContext, EMPTY_TREE, short, useChangeScope, type ChangeScope } from "../../changes";
-import { Section, Toolbar } from "../blocks";
+import { ChangeScopeContext, EMPTY_TREE, short, type ChangeScope } from "../../changes";
+import { Section, Toolbar, useFold } from "../blocks";
 import { SessionBadge } from "../SessionBadge";
-import { changeSummary, commitSteps, commandLine, plural, rewordSteps, stateMeaning, stateSymbol, type GitView, type Steps } from "../../git";
-import { diffSize, parsePatch, type FileDiff } from "../../diff";
+import { commitSteps, commandLine, plural, rewordSteps, type GitView, type Steps } from "../../git";
+import { parsePatch, type FileDiff } from "../../diff";
 import { toProject, useGitRun, type Done, type TrailCommit } from "../../history";
 import { LOCALE, type Point } from "../Trail";
-import { stateColor } from "../FilesPanel";
-import { Tooltip, TooltipHint } from "../Tooltip";
-import { AttachChange, AttachedAtRest, Commands, DiffBody, DirqContext, FileTools, inUntrackedDir, LineCounts, useDirq, Viewed, ChangedSinceViewed, You, type DirqTarget, type Working } from "./DiffParts";
-import { StructureTree } from "./StructureTree";
+import { Tooltip, TooltipHint, ToolTipBody } from "../Tooltip";
+import { AttachChange, Commands, DirqContext, LineCounts, useDirq, You, type DirqTarget } from "./DiffParts";
+import { revealDiff, StructureTree } from "./StructureTree";
 import { dirqId, lineBehindHeader, withHeader, type DirqMeta } from "../../dirq";
 import { NoRepository } from "../GitInit";
+import { flagsOf } from "../../flags";
+import { useGuides } from "../../guides";
+import { shownProject } from "../../projectMemory";
+import { FoundContext, LookCard, useOpenFlags, type Found } from "./LookCard";
 import { known, snapshotLabel, t } from "../../i18n";
-
-/** Diffs longer than this open collapsed. */
-const LONG_DIFF = 400;
 
 interface Props {
   git: GitView;
@@ -58,18 +57,6 @@ interface Props {
   assistant: AssistantState;
 }
 
-/** Structure: which files and folders changed, as a tree. Code: every diff, one after another. */
-type Mode = "structure" | "code";
-const MODE_KEY = "codedeck.changes.mode";
-
-function savedMode(): Mode {
-  try {
-    return localStorage.getItem(MODE_KEY) === "code" ? "code" : "structure";
-  } catch {
-    return "structure";
-  }
-}
-
 export function ChangesView(props: Props) {
   const { git, point, commits, snapshots, onRestored, selected, onShowNow, onSelect } = props;
   // After a message was changed the commit has a new hash: the one at the same place is shown
@@ -83,20 +70,24 @@ export function ChangesView(props: Props) {
     if (next) onSelect({ kind: "commit", repo: rewritten.repo, hash: next.commit.hash });
   }, [commits, rewritten, onSelect]);
 
-  const [mode, setModeState] = useState<Mode>(savedMode);
-  const setMode = (m: Mode) => {
-    setModeState(m);
-    try {
-      localStorage.setItem(MODE_KEY, m);
-    } catch {
-      // Remembering is a convenience only
-    }
-  };
 
-  useEffect(() => {
-    if (!selected || mode !== "code") return;
-    document.getElementById(`diff:${selected}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [selected, mode]);
+  // What the diffs shown found worth a look (U10.2): each scope reports, the card on top lists them all
+  const project = useRef(shownProject() ?? "preview").current;
+  const guides = useGuides(project);
+  const [found, setFound] = useState<Map<string, Found>>(new Map());
+  const report = useCallback((id: string, f: Found | null) => {
+    setFound((old) => {
+      if (!f && !old.has(id)) return old;
+      const next = new Map(old);
+      if (f) next.set(id, f);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  // Without Dirq a place is shown here: its file opens in the tree and comes into view
+  const foundContext = useMemo(() => ({ report, guides, reveal: revealDiff }), [report, guides]);
+  const order = git.repos.map((r) => r.path);
+  const shownFound = [...found.values()].sort((a, b) => order.indexOf(a.repo.path) - order.indexOf(b.repo.path));
 
   // What the uncommitted changes are made of: the turns since the last commit. One of them can
   // be looked at on its own; it stays chosen when it ends while it is shown
@@ -106,7 +97,7 @@ export function ChangesView(props: Props) {
   const wantedTurn = useWantedTurn();
   useEffect(() => {
     if (!wantedTurn) return;
-    const latest = turns.filter((t) => t.session === wantedTurn).sort((a, b) => b.at - a.at)[0];
+    const latest = wantedTurn.startsWith("key:") ? turns.find((t) => t.key === wantedTurn.slice(4)) : turns.filter((t) => t.session === wantedTurn).sort((a, b) => b.at - a.at)[0];
     if (!latest) return;
     onShowNow();
     setScope(latest.key);
@@ -149,7 +140,6 @@ export function ChangesView(props: Props) {
           repo={repo}
           repoCommits={commits.filter((c) => c.repo === repo.path).map((c) => c.commit)}
           several={git.repos.length > 1}
-          mode={mode}
           selected={selected}
           onShowNow={onShowNow}
           onDone={git.refresh}
@@ -174,7 +164,6 @@ export function ChangesView(props: Props) {
           snapshot={snapshot}
           repo={repo}
           several={git.repos.length > 1}
-          mode={mode}
           selected={selected}
           onShowNow={onShowNow}
           filtered={props.sessionFilter !== null && props.sessionFilter === snapshot.session}
@@ -205,7 +194,7 @@ export function ChangesView(props: Props) {
       </>
     );
     body = repo ? (
-      <CompareChanges key={`${point.from}:${point.to}`} repo={repo} point={point} from={from} to={to} several={git.repos.length > 1} mode={mode} selected={selected} onShowNow={onShowNow} />
+      <CompareChanges key={`${point.from}:${point.to}`} repo={repo} point={point} from={from} to={to} several={git.repos.length > 1} selected={selected} onShowNow={onShowNow} />
     ) : (
       <Empty>{t("That repository is no longer in the project.")}</Empty>
     );
@@ -218,7 +207,6 @@ export function ChangesView(props: Props) {
         repo={turnRepo}
         who={mainHarness(props.assistant).shortName}
         several={git.repos.length > 1}
-        mode={mode}
         selected={selected}
         onStart={() => onSelect({ kind: "snapshot", repo: turn.repo, hash: turn.from })}
       />
@@ -234,12 +222,26 @@ export function ChangesView(props: Props) {
           {t("Nothing uncommitted: every file is as in its last commit.")}
           <br />
           {t("Pick a point on the trail to see what a commit changed.")}
+          {git.repos
+            .filter((r) => r.remotes.length === 0 || r.ahead > 0)
+            .map((r) => (
+              <span key={r.path} className="mt-2 flex items-center justify-center gap-1.5">
+                {git.repos.length > 1 && <span className="font-semibold text-slate-300">{r.name}:</span>}
+                <AtRisk repo={r} snapshots={snapshots} />
+              </span>
+            ))}
         </Empty>
       ) : (
-        <div className="flex flex-col gap-6 p-4">
+        <div className="flex flex-col gap-5 p-4">
           {dirty.map((repo) => (
-            <RepoChanges key={repo.path} repo={repo} git={git} several={git.repos.length > 1} mode={mode} selected={selected} turns={turns} writing={writing} />
+            <RepoChanges key={repo.path} repo={repo} git={git} several={git.repos.length > 1} selected={selected} turns={turns} writing={writing} snapshots={snapshots} found={shownFound.filter((f) => f.repo.path === repo.path)} />
           ))}
+          {/* Repositories without changes: one line, not a card each (U10.3) */}
+          {git.repos.length > dirty.length && (
+            <p className="px-1.5 text-[12px] text-slate-500">
+              {t("Without changes:")} {git.repos.filter((r) => r.files.length === 0).map((r) => r.name).join(", ")}
+            </p>
+          )}
         </div>
       );
   }
@@ -248,9 +250,15 @@ export function ChangesView(props: Props) {
     <div className="flex min-h-full flex-col">
       <Toolbar>
         {title}
-        <ModeSwitch mode={mode} setMode={setMode} />
       </Toolbar>
-      <div className="flex-1">{body}</div>
+      <FoundContext.Provider value={foundContext}>
+        {shownFound.length > 0 && (
+          <div className="px-4 pt-4">
+            <LookCard found={shownFound} several={git.repos.length > 1} />
+          </div>
+        )}
+        <div className="flex-1">{body}</div>
+      </FoundContext.Provider>
     </div>
   );
 }
@@ -354,8 +362,9 @@ function Scopes(props: { turns: Turn[]; scope: string | null; onScope: (key: str
           )}
         </div>
       )}
-      {/* The rest scrolls when the deck is narrow; the list above must not, or it would be cut off */}
-      <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {/* The recent turns scroll when the deck is narrow; the list above must not, or it would be cut off,
+          and neither must "All uncommitted": it is the usual view and has to stay in sight */}
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto pr-3 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-16px),transparent)] [&::-webkit-scrollbar]:hidden">
         {shown.map((turn) => (
           <Tooltip key={turn.key} className="flex shrink-0" content={tip(turn)}>
             <button type="button" role="radio" aria-checked={props.scope === turn.key} onClick={() => props.onScope(turn.key)} className={chip(props.scope === turn.key)}>
@@ -363,10 +372,10 @@ function Scopes(props: { turns: Turn[]; scope: string | null; onScope: (key: str
             </button>
           </Tooltip>
         ))}
-        <button type="button" role="radio" aria-checked={props.scope === null} onClick={() => props.onScope(null)} className={chip(props.scope === null)}>
-          {t("All uncommitted")}
-        </button>
       </div>
+      <button type="button" role="radio" aria-checked={props.scope === null} onClick={() => props.onScope(null)} className={chip(props.scope === null)}>
+        {t("All uncommitted")}
+      </button>
     </div>
   );
 }
@@ -451,7 +460,6 @@ function TurnChanges(props: {
   /** The tool's name */
   who: string;
   several: boolean;
-  mode: Mode;
   selected: string | null;
   /** Shows the snapshot the turn began at, where going back is offered */
   onStart: () => void;
@@ -474,7 +482,7 @@ function TurnChanges(props: {
 
   const dirqMeta: DirqMeta = { subject: `${t("Turn {n}", { n: turn.n })} · ${mark?.title ?? props.who} · ${repo.name}`, author: mark ? `${mark.title ?? props.who} (${mark.short})` : props.who, at: turn.at, body: [turn.prompt ? `${t("You asked:")} ${turn.prompt}` : "", turn.report ?? ""].filter(Boolean).join("\n\n"), hash: turn.to ?? turn.from, session: turn.session };
   return (
-    <ScopeProvider scope={scope} patch={patch} files={files} meta={dirqMeta}>
+    <ScopeProvider scope={scope} patch={patch} files={files} meta={dirqMeta} session={() => turn.session}>
       <Section
         title={turn.to ? t("What {who} did in turn {n}", { who: props.who, n: turn.n }) : t("What {who} is doing in turn {n}", { who: props.who, n: turn.n })}
         note={turn.to ? t("done {time}", { time: clock(turn.at) }) : t("still working")}
@@ -524,15 +532,7 @@ function TurnChanges(props: {
       <div className="px-4 pt-3 pb-4">
         {error && <p className="selectable text-problem">{error}</p>}
         {patch && patch.changes.length === 0 && <p className="text-slate-500">{t("Nothing changed in this turn yet.")}</p>}
-        {patch && props.mode === "structure" && <StructureTree patch={patch} files={files} repo={repo} selected={props.selected} />}
-        {patch && props.mode === "code" && (
-          <div className="flex flex-col gap-2">
-            {files.map((file) => (
-              <FileSection key={file.path} repo={repo} id={`diff:${toProject(repo, file.path)}`} file={file} />
-            ))}
-            {patch.truncated && <p className="text-[12px] text-changed">{t("The diff is very long and was cut off here.")}</p>}
-          </div>
-        )}
+        {patch && <StructureTree patch={patch} files={files} repo={repo} selected={props.selected} />}
       </div>
       </NoteSessionContext.Provider>
     </ScopeProvider>
@@ -549,41 +549,6 @@ function LookedCount({ repo, files }: { repo: RepoStatus; files: FileDiff[] }) {
   if (files.length === 0) return null;
   const done = files.filter((f) => reviewed(reviewKey(repo.path, f.path, f))).length;
   return <span className={done === files.length ? "text-added" : "text-slate-500"}>{t("{done} of {all} viewed", { done, all: files.length })}</span>;
-}
-
-function ModeSwitch({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void }) {
-  const dirq = useDirq();
-  const options: [Mode, typeof ListTree, string, string][] = [
-    [
-      "structure",
-      ListTree,
-      t("Structure"),
-      dirq
-        ? t("Which files and folders are new, deleted, moved, renamed or changed, as a tree. Double click a file to open its diff in Dirq.")
-        : t("Which files and folders are new, deleted, moved, renamed or changed, as a tree. Click a file for its diff."),
-    ],
-    ["code", Code, t("Code"), dirq ? t("Every changed file, one after the other; double click one to read it in Dirq") : t("Every changed line, file after file")],
-  ];
-  return (
-    <div className="ml-auto flex rounded-md border border-line p-0.5" role="radiogroup" aria-label={t("Show changes as")}>
-      {options.map(([m, Icon, label, says]) => (
-        <Tooltip key={m} content={<span>{says}</span>}>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={mode === m}
-            onClick={() => setMode(m)}
-            className={`flex items-center gap-1 rounded px-2 py-0.5 ${
-              mode === m ? "bg-raised text-slate-100" : "text-slate-500 hover:text-slate-200"
-            }`}
-          >
-            <Icon className="size-3.5" />
-            {label}
-          </button>
-        </Tooltip>
-      ))}
-    </div>
-  );
 }
 
 function Empty({ children }: { children: ReactNode }) {
@@ -612,13 +577,15 @@ function RepoChanges(props: {
   repo: RepoStatus;
   git: GitView;
   several: boolean;
-  mode: Mode;
   selected: string | null;
   turns: Turn[];
   /** Files a session reported writing in its running turn (project-relative), and that session */
   writing: Map<string, string>;
+  snapshots: Snapshot[];
+  /** What "Look at this" found in this repository's changes */
+  found: Found[];
 }) {
-  const { repo, git, several, mode } = props;
+  const { repo, git, several } = props;
   const marks = useSessionMarks();
   const ended = useTurnWriters(repo.path, props.turns);
   // Edits to a file that is already modified do not change the status, only the disk
@@ -637,7 +604,6 @@ function RepoChanges(props: {
   const key = `${JSON.stringify(repo.files)}:${repo.head}:${tick}`;
   const { patch, error } = usePatch(() => gitWorkingDiff(repo.path), key);
   const files = useMemo(() => (patch ? parsePatch(patch.text) : []), [patch]);
-  const status = useMemo(() => new Map(repo.files.map((f) => [f.path, f])), [repo.files]);
   // Who changed a file: the session writing it right now, else the one whose turn changed it
   // last. Shown only if a session is known for one of the files: otherwise "You" would be a guess
   const writer = (path: string) => props.writing.get(toProject(repo, path)) ?? ended.get(path) ?? null;
@@ -653,59 +619,165 @@ function RepoChanges(props: {
   const scope: ChangeScope = { repo, range: ["diff", repo.head ? "HEAD" : EMPTY_TREE], label: `Uncommitted changes${inRepo(repo)}`, shown: `${t("Uncommitted changes")}${inRepoShown(repo)}`, worktree: true };
 
   const dirqMeta: DirqMeta = { subject: `${t("Uncommitted changes")} · ${repo.name}${repo.branch ? ` · ${repo.branch}` : ""}` };
+  // One repository at the project's root is shown directly: no name to repeat, nothing to fold (U10.3)
+  const direct = !several && repo.path === "";
+  const fold = useFold(`changes.repo.${repo.path}`, true);
+  const opened = direct || fold.open;
+  const reviewed = useReviewed();
+  const viewed = files.filter((f) => reviewed(reviewKey(repo.path, f.path, f))).length;
+  const { open: hints, weightOf } = useOpenFlags(props.found);
+  const ready = files.length > 0 && viewed === files.length && hints === 0;
+  const added = patch?.changes.reduce((n, c) => n + (c.added ?? 0), 0) ?? 0;
+  const removed = patch?.changes.reduce((n, c) => n + (c.removed ?? 0), 0) ?? 0;
+  const writers = [...new Set(files.map((f) => writer(f.path)).filter((w): w is string => !!w))];
+  // The commit stays at the end of the card (what is open first), so a long list hides it: a way there
+  const commitRef = useRef<HTMLDivElement>(null);
+  const toCommit = () => {
+    commitRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    commitRef.current?.querySelector("input")?.focus({ preventScroll: true });
+  };
   return (
-    <ScopeProvider scope={scope} patch={patch} files={files} meta={dirqMeta}>
-    <section>
-      <header className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        {several && <FolderGit2 className="size-4 self-center text-slate-400" />}
-        <span className="font-semibold text-slate-100">{repo.name}</span>
-        <code className="flex items-center gap-1 rounded bg-panel px-1.5 font-mono text-[11px] text-slate-300">
-          <GitBranch className="size-3" />
+    <ScopeProvider scope={scope} patch={patch} files={files} meta={dirqMeta} session={writer}>
+    <section className="deck-card @container/zone min-w-0 overflow-hidden px-3 pb-3">
+      <header className={`-mx-3 flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 ${opened ? "deck-head mb-2.5" : "-mb-3"}`}>
+        {direct ? (
+          <span className="flex items-center gap-2">
+            <GitBranch className="size-4 text-brand-soft" />
+            <span className="text-[15px] font-semibold text-slate-100">{t("Changes")}</span>
+          </span>
+        ) : (
+          <button type="button" aria-expanded={opened} onClick={fold.toggle} className="flex items-center gap-1.5 rounded px-0.5 hover:bg-raised">
+            {opened ? <ChevronDown className="size-3.5 text-slate-500" /> : <ChevronRight className="size-3.5 text-slate-500" />}
+            <FolderGit2 className="size-4 text-brand-soft" />
+            <span className="text-[15px] font-semibold text-slate-100">{repo.name}</span>
+          </button>
+        )}
+        <code className="flex items-center gap-1 rounded bg-panel px-1.5 font-mono text-[11px] text-slate-400">
+          {!direct && <GitBranch className="size-3" />}
           {repo.branch ?? "detached"}
         </code>
-        <span className="text-[12px] text-slate-500">{changeSummary(repo)}</span>
-        <span className="text-[12px]">
-          <LookedCount repo={repo} files={files} />
-        </span>
-        {files.length > 0 && (
-          <span className="ml-auto flex items-center gap-2 self-center">
-            <AttachChange />
-            <DirqButton truncated={patch?.truncated} />
-          </span>
-        )}
-      </header>
-      <CommitLine repo={repo} files={files} onDone={git.refresh} />
-      {error && <p className="selectable mt-2 text-problem">{error}</p>}
-      {patch && mode === "structure" && (
-        <div className="mt-3">
-          <StructureTree patch={patch} files={files} repo={repo} onDone={git.refresh} selected={props.selected} who={who} />
-        </div>
-      )}
-      {patch && mode === "code" && (
-        <div className="mt-3 flex flex-col gap-2">
-          {files.map((file) => {
-            const path = toProject(repo, file.path);
-            return (
-              <FileSection
-                key={file.path}
-                repo={repo}
-                id={`diff:${path}`}
-                file={file}
-                who={who?.(file.path)}
-                working={{ repo, status: status.get(path) ?? inUntrackedDir(repo, path), onDone: git.refresh }}
-              />
-            );
+        {!direct &&
+          writers.map((w) => {
+            const mark = marks.of(w);
+            return mark ? <SessionBadge key={w} mark={mark} /> : null;
           })}
-          {patch.truncated && <p className="text-[12px] text-changed">{t("The diff is very long and was cut off here.")}</p>}
-        </div>
+        <span className="ml-auto flex items-center gap-3 text-[11px] text-slate-500 tabular-nums">
+          {hints > 0 && (
+            <Tooltip content={<span>{t("{n} open under “Look at this”", { n: hints })}</span>}>
+              <span className="flex items-center gap-1 text-changed">
+                <ScanSearch className="size-3.5" />
+                {hints}
+              </span>
+            </Tooltip>
+          )}
+          <LineCounts added={added} removed={removed} />
+          {files.length > 0 && (
+            <Tooltip content={<span>{t("{done} of {all} viewed", { done: viewed, all: files.length })}</span>}>
+              <span className="flex items-center gap-2">
+                <span className="h-1 w-12 overflow-hidden rounded-full bg-raised">
+                  <span className="block h-full rounded-full bg-added" style={{ width: `${(viewed / files.length) * 100}%` }} />
+                </span>
+                {ready ? (
+                  <span className="flex items-center gap-1 text-added">
+                    <Check className="size-3.5" />
+                    {t("ready")}
+                  </span>
+                ) : (
+                  <span>{t("{done}/{all} viewed", { done: viewed, all: files.length })}</span>
+                )}
+              </span>
+            </Tooltip>
+          )}
+        </span>
+      </header>
+      {opened && (
+        <>
+          <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[12px] text-slate-500">
+            {/* The counts per kind are the tree's filters; in code view, said in words */}
+            <AtRisk repo={repo} snapshots={props.snapshots} />
+            {files.length > 0 && (
+              <span className="ml-auto flex items-center gap-2">
+                <AttachChange />
+                <DirqButton truncated={patch?.truncated} />
+                <Tooltip content={<span>{t("Jumps to the commit message at the end of this card")}</span>}>
+                  <button type="button" onClick={toCommit} className="flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-slate-300 hover:bg-raised hover:text-slate-100">
+                    <GitCommitHorizontal className="size-3.5" />
+                    {t("To the commit")}
+                  </button>
+                </Tooltip>
+              </span>
+            )}
+          </div>
+          {error && <p className="selectable mt-2 text-problem">{error}</p>}
+          {patch && <StructureTree patch={patch} files={files} repo={repo} onDone={git.refresh} selected={props.selected} who={who} bare weightOf={weightOf} />}
+          {/* The commit at the end of the card: what is still open first, then the message */}
+          <div ref={commitRef} className="-mx-3 mt-2 -mb-3 scroll-mb-3 border-t border-line/60 bg-raised/30 px-3 pt-2 pb-1">
+            {files.length > 0 && (viewed < files.length || hints > 0) && (
+              <div className="px-1 text-[11px] text-slate-500">
+                {t("Still open:")}{" "}
+                {viewed < files.length && <span className="text-slate-300">{t("{n} not viewed", { n: files.length - viewed })}</span>}
+                {viewed < files.length && hints > 0 && " · "}
+                {hints > 0 && <span className="text-changed">{t("{n} open under “Look at this”", { n: hints })}</span>}
+              </div>
+            )}
+            <CommitLine repo={repo} files={files} onDone={git.refresh} bare />
+          </div>
+        </>
       )}
     </section>
     </ScopeProvider>
   );
 }
 
+/**
+ * How safe the work in a repository is, beside what is not committed (moved here from Activity,
+ * U11.4): commits not pushed yet (or no remote at all) and the snapshots to go back to.
+ */
+function AtRisk({ repo, snapshots }: { repo: RepoStatus; snapshots: Snapshot[] }) {
+  const shots = snapshots.filter((s) => s.repo === repo.path).length;
+  const remote = repo.remotes.length > 0;
+  return (
+    <Tooltip
+      content={
+        <ToolTipBody
+          label={t("How safe is your work")}
+          says={
+            repo.files.length > 0
+              ? t("Uncommitted work exists only in your folder and in the snapshots.")
+              : repo.ahead > 0
+                ? t("Committed work is not on the remote yet.")
+                : !remote
+                  ? t("There is no remote to push to: everything stays on this machine.")
+                  : t("Nothing is at risk.")
+          }
+        />
+      }
+    >
+      <span className="flex items-center gap-2 text-[12px]">
+        {!remote ? (
+          <span className="flex items-center gap-1 text-slate-500">
+            <Upload className="size-3" />
+            {t("no remote")}
+          </span>
+        ) : (
+          repo.ahead > 0 && (
+            <span className="flex items-center gap-1 text-changed">
+              <Upload className="size-3" />
+              {t("{commits} not pushed", { commits: plural(repo.ahead, "commit") })}
+            </span>
+          )
+        )}
+        <span className="flex items-center gap-1 text-slate-500">
+          <ShieldCheck className="size-3" />
+          {plural(shots, "snapshot")}
+        </span>
+      </span>
+    </Tooltip>
+  );
+}
+
 /** Message, Commit button, and the command line showing what it runs and what it said. */
-function CommitLine({ repo, files, onDone }: { repo: RepoStatus; files: FileDiff[]; onDone: () => void }) {
+function CommitLine({ repo, files, onDone, bare = false }: { repo: RepoStatus; files: FileDiff[]; onDone: () => void; bare?: boolean }) {
   const reviewed = useReviewed();
   const [message, setMessage] = useState("");
   const [focus, setFocus] = useState(false);
@@ -718,9 +790,9 @@ function CommitLine({ repo, files, onDone }: { repo: RepoStatus; files: FileDiff
   const unviewed = going.filter((f) => !reviewed(reviewKey(repo.path, f.path, f))).length;
 
   return (
-    <div className="rounded-lg border border-line bg-panel">
+    <div className={bare ? "" : "rounded-lg border border-line bg-panel"}>
       <form
-        className="flex gap-2 p-2"
+        className={`flex gap-2 ${bare ? "py-2" : "p-2"}`}
         onSubmit={async (e) => {
           e.preventDefault();
           if (ready && (await run(steps))) setMessage("");
@@ -805,7 +877,6 @@ function CommitChanges(props: {
   /** The repository's commits, newest first */
   repoCommits: Commit[];
   several: boolean;
-  mode: Mode;
   selected: string | null;
   onShowNow: () => void;
   onDone: () => void;
@@ -885,17 +956,7 @@ function CommitChanges(props: {
         {c.body && !editing && <p className="selectable mt-2 whitespace-pre-line text-slate-300">{c.body}</p>}
       </header>
       {error && <p className="selectable text-problem">{error}</p>}
-      {patch && props.mode === "structure" && (
-        <StructureTree patch={patch} files={files} repo={props.repo} selected={props.selected} />
-      )}
-      {patch && props.mode === "code" && (
-        <div className="flex flex-col gap-2">
-          {files.map((file) => (
-            <FileSection key={file.path} repo={props.repo} id={`diff:${toProject(props.repo, file.path)}`} file={file} />
-          ))}
-          {patch.truncated && <p className="text-[12px] text-changed">{t("The diff is very long and was cut off here.")}</p>}
-        </div>
-      )}
+      {patch && <StructureTree patch={patch} files={files} repo={props.repo} selected={props.selected} />}
     </div>
     </ScopeProvider>
   );
@@ -909,7 +970,6 @@ function SnapshotChanges(props: {
   snapshot: Snapshot;
   repo: RepoStatus;
   several: boolean;
-  mode: Mode;
   selected: string | null;
   onShowNow: () => void;
   onRestored: () => void;
@@ -1052,17 +1112,7 @@ function SnapshotChanges(props: {
         </div>
       </header>
       {error && <p className="selectable text-problem">{error}</p>}
-      {patch && props.mode === "structure" && (
-        <StructureTree patch={patch} files={files} repo={repo} selected={props.selected} />
-      )}
-      {patch && props.mode === "code" && (
-        <div className="flex flex-col gap-2">
-          {files.map((file) => (
-            <FileSection key={file.path} repo={repo} id={`diff:${toProject(repo, file.path)}`} file={file} />
-          ))}
-          {patch.truncated && <p className="text-[12px] text-changed">{t("The diff is very long and was cut off here.")}</p>}
-        </div>
-      )}
+      {patch && <StructureTree patch={patch} files={files} repo={repo} selected={props.selected} />}
     </div>
     </ScopeProvider>
   );
@@ -1075,7 +1125,6 @@ function CompareChanges(props: {
   from: { short: string; title: string; at: number; snapshot: boolean };
   to: { short: string; title: string; at: number; snapshot: boolean };
   several: boolean;
-  mode: Mode;
   selected: string | null;
   onShowNow: () => void;
 }) {
@@ -1126,15 +1175,7 @@ function CompareChanges(props: {
         </div>
       </header>
       {error && <p className="selectable text-problem">{error}</p>}
-      {patch && props.mode === "structure" && <StructureTree patch={patch} files={files} repo={repo} selected={props.selected} />}
-      {patch && props.mode === "code" && (
-        <div className="flex flex-col gap-2">
-          {files.map((file) => (
-            <FileSection key={file.path} repo={repo} id={`diff:${toProject(repo, file.path)}`} file={file} />
-          ))}
-          {patch.truncated && <p className="text-[12px] text-changed">{t("The diff is very long and was cut off here.")}</p>}
-        </div>
-      )}
+      {patch && <StructureTree patch={patch} files={files} repo={repo} selected={props.selected} />}
     </div>
     </ScopeProvider>
   );
@@ -1144,10 +1185,36 @@ function CompareChanges(props: {
  * The scope of a change for everything inside it, and where the change opens in Dirq when it is
  * installed: then the files' rows open it there (double click) instead of showing their diff here.
  */
-function ScopeProvider(props: { scope: ChangeScope; patch: Patch | null; files: FileDiff[]; meta: DirqMeta; children: ReactNode }) {
+function ScopeProvider(props: { scope: ChangeScope; patch: Patch | null; files: FileDiff[]; meta: DirqMeta; session?: (path: string) => string | null; children: ReactNode }) {
   const installed = useDirq();
   const { scope, patch, files, meta } = props;
   const dirq: DirqTarget | null = installed && patch?.text ? { open: (path) => openInDirq(patch, files, meta, scope, path) } : null;
+  // What this diff holds worth a look, reported to the card on top while it is shown
+  const sink = useContext(FoundContext);
+  const id = useId();
+  const repo = scope.repo;
+  const session = useRef(props.session);
+  session.current = props.session;
+  const dirqRef = useRef(dirq);
+  dirqRef.current = dirq;
+  useEffect(() => {
+    if (!sink || !patch) return;
+    const prefix = repo.path ? `${repo.path}/` : "";
+    const guides = sink.guides.filter((g) => g.path.startsWith(prefix)).map((g) => ({ ...g, path: g.path.slice(prefix.length) }));
+    const result = flagsOf({ changes: patch.changes, files, goneDirs: patch.goneDirs, guides });
+    sink.report(id, {
+      repo,
+      result,
+      truncated: patch.truncated,
+      session: (path) => session.current?.(path) ?? null,
+      look: (flag) => {
+        const path = flag.path.replace(/\/$/, "");
+        if (dirqRef.current && !flag.path.endsWith("/")) void dirqRef.current.open(path);
+        else sink.reveal(toProject(repo, path));
+      },
+    });
+  }, [sink, patch, files, repo, id]);
+  useEffect(() => () => sink?.report(id, null), [sink, id]);
   return (
     <ChangeScopeContext.Provider value={scope}>
       <DirqContext.Provider value={dirq}>{props.children}</DirqContext.Provider>
@@ -1273,91 +1340,3 @@ function MessageEditor(props: {
 }
 
 /** One file: a header with its tick, state, numbers and actions, then its diff. */
-function FileSection({ id, repo, file, working, who }: { id: string; repo: RepoStatus; file: FileDiff; working?: Working; who?: ReactNode }) {
-  const size = diffSize(file);
-  const lookedKey = reviewKey(repo.path, file.path, file);
-  const looked = useReviewed()(lookedKey);
-  const scope = useChangeScope();
-  const slot = reviewSlot(scope, lookedKey);
-  // With Dirq the diff is read there: a click does nothing, a double click opens it at this file
-  const dirq = useContext(DirqContext);
-  const [failed, setFailed] = useState<string | null>(null);
-  // Viewed already: it opens closed
-  const [folded, setOpen] = useState(size <= LONG_DIFF && !looked);
-  const state = working?.status?.state ?? file.status;
-  const slash = file.path.lastIndexOf("/");
-  // A deleted file is not there to open
-  const projectPath = file.status === "D" ? null : toProject(repo, file.path);
-  // A binary file has no lines to compare: in the working tree the file on disk is the state the row
-  // means, so a click shows it in its viewer instead. Older scopes would need the blob from Git (TODO.md)
-  const viewer = file.binary && scope?.worktree && projectPath ? projectPath : null;
-  const open = folded && !dirq && !viewer;
-  const Chevron = open ? ChevronDown : ChevronRight;
-
-  return (
-    <article id={id} className="scroll-mt-2 overflow-hidden rounded-lg border border-line bg-panel">
-      <header className="group flex h-8 items-center gap-2 pr-2 pl-2">
-        <button
-          type="button"
-          // Without Dirq a click only folds, at once (no double click to wait for). With Dirq there is
-          // nothing to fold: a double click opens the change there, at this file (user, 2026-11-22)
-          // A binary file opens in its viewer on the first click; the second of a double click is ignored
-          onClick={(e) => {
-            if (viewer) {
-              if (e.detail <= 1) openFile(viewer, "view").then(() => setFailed(null), (err) => setFailed(String(err)));
-            } else if (!dirq) setOpen((o) => !o);
-          }}
-          onDoubleClick={() => !viewer && dirq?.open(file.path).then(() => setFailed(null), (e) => setFailed(String(e)))}
-          aria-expanded={dirq || viewer ? undefined : open}
-          title={viewer ? t("Click: view in its program") : dirq ? t("Double click: open in Dirq") : undefined}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        >
-          {viewer ? (
-            <Eye className="size-3.5 shrink-0 text-slate-500" />
-          ) : dirq ? (
-            <Columns2 className="size-3.5 shrink-0 text-slate-500" />
-          ) : (
-            <Chevron className="size-3.5 shrink-0 text-slate-500" />
-          )}
-          <Tooltip
-            content={<span>{t(stateMeaning[state])}{working?.status?.staged ? ` · ${t("staged for the next commit")}` : ""}</span>}
-            className="flex shrink-0"
-          >
-            <span className={`w-3 text-center font-mono text-[11px] ${stateColor[state]}`}>{stateSymbol(state)}</span>
-          </Tooltip>
-          <span className="min-w-0 truncate font-mono text-[12px]">
-            {file.from && <span className="text-slate-500">{file.from} → </span>}
-            <span className="text-slate-500">{file.path.slice(0, slash + 1)}</span>
-            <span className={looked ? "text-slate-400" : "text-slate-100"}>{file.path.slice(slash + 1)}</span>
-          </span>
-          <ChangedSinceViewed show={changedSinceViewed(lookedKey, slot)} />
-          <LineCounts added={file.added} removed={file.removed} />
-          {working?.status?.staged && <span className="shrink-0 text-[11px] text-slate-500">{t("staged")}</span>}
-          {failed && <span className="shrink-0 truncate text-[11px] text-problem" title={failed}>{viewer ? failed : t("Dirq: {error}", { error: failed })}</span>}
-        </button>
-        {/* On hover, left of what always shows (who changed it, the paperclip of an attached change) */}
-        <FileTools path={file.path} projectPath={projectPath} patch={file.patch} added={file.status === "A"} from={file.from} working={working} />
-        {who}
-        <AttachedAtRest path={file.path} added={file.status === "A"} />
-        <Viewed
-          viewed={looked}
-          name={file.path}
-          onChange={() => {
-            toggleReviewed(lookedKey, slot);
-            if (!looked) setOpen(false);
-          }}
-        />
-      </header>
-      {open && <DiffBody file={file} notePath={file.status === "D" ? undefined : toProject(repo, file.path)} />}
-      {!open && !dirq && size > LONG_DIFF && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="w-full border-t border-line py-1.5 text-[12px] text-slate-500 hover:text-slate-200"
-        >
-          {t("Show {n} lines", { n: size })}
-        </button>
-      )}
-    </article>
-  );
-}

@@ -28,7 +28,9 @@ import { AttentionChoice, isQuiet, QuietChoice } from "./AttentionChoice";
 import { HOME_URL, manualUrl, SOURCE_URL } from "./Dialogs";
 import { placeOf, usePopover } from "./ProjectHeader";
 import { useProjectAccount, useProjectLook } from "../projectLook";
-import { AccountMark, inkOn, ProjectMark } from "./ProjectMark";
+import { AccountMark, ProjectMark } from "./ProjectMark";
+import { useOverview } from "./OverviewApp";
+import { shortNameOf } from "../groups";
 
 /**
  * The header of the session column, which stays in every form of CodeDeck: the project of this window,
@@ -37,19 +39,28 @@ import { AccountMark, inkOn, ProjectMark } from "./ProjectMark";
  */
 export function HeaderBar({ project }: { project: ProjectInfo | null }) {
   const look = useProjectLook(project?.path);
+  const [projects] = useOverview();
   const crumbs = project?.crumbs ?? [];
-  const name = crumbs[crumbs.length - 1]?.label ?? project?.root ?? "";
-  // The bar takes the project's colour: one look at the top says which project this is
-  const fill = look ? (look.mark?.color ?? look.color) : null;
+  // The name as the project list shows it, so the window has one name for its project
+  const name = (project && shortNameOf(projects, project.path)) ?? crumbs[crumbs.length - 1]?.label ?? project?.root ?? "";
+  const color = look ? (look.mark?.color ?? look.color) : null;
+  // The project's colour as a gradient that fades out, over a line that fades out a little later
+  // (user, 2026-11-28): one look at the top left says which project this is, and the bar no longer
+  // outshouts what waits for you, nor reads as the head of the session column only. Stronger since
+  // 2026-11-29 (user: at 35 % it melted into the theme): the fill starts at 60 % and fades over the
+  // whole width, the line keeps a quarter of its colour at the right end so it runs through
+  const fill = color
+    ? `linear-gradient(90deg, ${color}, color-mix(in oklab, ${color} 25%, transparent)) bottom / 100% 3px no-repeat, linear-gradient(90deg, color-mix(in oklab, ${color} 60%, var(--color-panel)), var(--color-panel))`
+    : undefined;
   return (
     <Tooltip area className="block shrink-0" content={<ToolTipBody says={t("The project shown in this window and where it lives. Below: its AI sessions and what goes with your next prompt.")} />}>
-      {/* 43 px plus the border: the same 44 px as the headers beside it, so their lines meet */}
-      <header className="zone-tabs relative flex h-[44px] shrink-0 items-center gap-2.5 border-b border-line bg-panel pr-3 pl-3" style={fill ? { background: fill, color: inkOn(fill) } : undefined} title={project?.root}>
-        {look && <ProjectMark mark={look.mark} color={look.color} name={look.name} size={32} shape="bare" />}
+      {/* 43 px plus the line: the same 44 px as the headers beside it, so their lines meet */}
+      <header className={`zone-tabs relative flex h-[44px] shrink-0 items-center gap-2.5 bg-panel pr-3 pl-3 ${fill ? "" : "border-b border-line"}`} style={fill ? { background: fill } : undefined} title={project?.root}>
+        {look && <ProjectMark mark={look.mark} color={look.color} name={look.name} size={32} shape="bare" ink={color ?? undefined} />}
         {project && (
           <span className="flex min-w-0 flex-col leading-tight">
-            <span className={`truncate text-[14px] font-semibold ${fill ? "" : "text-slate-100"}`}>{name}</span>
-            <span className={`truncate font-mono text-[11px] ${fill ? "opacity-70" : "text-slate-500"}`}>{placeOf(project.root)}</span>
+            <span className="truncate text-[14px] font-semibold text-slate-100">{name}</span>
+            <span className="truncate font-mono text-[11px] text-slate-400">{placeOf(project.root)}</span>
           </span>
         )}
       </header>

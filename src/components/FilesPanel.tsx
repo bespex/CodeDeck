@@ -498,7 +498,7 @@ export function FilesPanel(props: Props) {
   return (
     <aside data-tour="files" className="zone-files flex min-h-0 min-w-0 flex-col border-l border-line bg-panel">
       {/* As high as the headers beside it. The project and the menus are in the project list at the left */}
-      <header className="zone-tabs flex h-11 shrink-0 items-center gap-2 border-b border-line bg-panel pr-1.5 pl-3">
+      <header className="zone-tabs @container/files-head flex h-11 shrink-0 items-center gap-2 border-b border-line bg-panel pr-1.5 pl-3">
         <FolderTree className="size-4 text-slate-500" />
         <span className="shrink-0 text-[12px] font-semibold tracking-wider text-slate-400 uppercase">{t("Files")}</span>
         {/* The branch in the middle between the title and the fold button */}
@@ -1142,11 +1142,11 @@ function Chips({ chips, onChange }: { chips: Chip[]; onChange: (chips: Chip[]) =
   const valid = chips.filter((c) => c in all);
   const flip = (chip: Chip) => onChange(valid.includes(chip) ? valid.filter((c) => c !== chip) : [...valid, chip]);
   return (
-    <div className="flex flex-wrap items-start gap-1 pt-1.5">
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-1 pt-1.5">
       {CHIP_KINDS.map((kind, k) => (
-        // The kinds stand apart: within one a chip adds, between them it narrows
+        // The kinds stand apart by a wider gap: within one a chip adds, between them it narrows. No
+        // line between them: wrapped, it stood at the start of the second row and indented it
         <span key={k} className="flex flex-wrap items-center gap-1">
-          {k > 0 && <span aria-hidden className="mx-1 h-4 w-px bg-line" />}
           {kind.map((chip) => {
             const on = valid.includes(chip);
             const [label, says] = all[chip];

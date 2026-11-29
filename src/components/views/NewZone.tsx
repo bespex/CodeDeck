@@ -11,10 +11,11 @@ import { NewsTag } from "../News";
 import { SessionBadge } from "../SessionBadge";
 import { Tooltip } from "../Tooltip";
 import { age, size } from "./units";
+import type { Ask } from "../../activity";
 import { plural, t } from "../../i18n";
 import { KindIcon, MoreButton, Zone, ZoneEmpty, ZoneHead, ZoneLine, ZoneTag } from "./zones";
 
-/** How many groups (sessions) show before "all". */
+/** How many groups (requests) show before "all". */
 const GROUPS = 3;
 
 type Thing =
@@ -29,7 +30,13 @@ type Thing =
  * marks an entry seen; leaving the Workbench after a look makes all of it seen (`news.ts`). The full
  * lists stay in the stores below.
  */
-export function NewZone({ files, outside, pages }: { files: WorkFile[]; outside: OutsideFile[]; pages: PublishedPage[] }) {
+/** The request of a session that something made at `time` came from: its latest prompt before then. */
+function askOf(asks: Ask[], session: string | null, time: number): Ask | undefined {
+  // `asks` is newest first; a minute's grace for clocks of file systems and hooks
+  return session ? asks.find((a) => a.session === session && a.at <= time + 60_000) : undefined;
+}
+
+export function NewZone({ files, outside, pages, asks }: { files: WorkFile[]; outside: OutsideFile[]; pages: PublishedPage[]; asks: Ask[] }) {
   const news = useNews();
   const marks = useSessionMarks();
   const [all, setAll] = useState(false);
@@ -40,10 +47,16 @@ export function NewZone({ files, outside, pages }: { files: WorkFile[]; outside:
     ...pages.map((p): Thing => ({ kind: "page", page: p, time: p.at, session: p.session, news: { key: pageKey(p.url), time: p.at } })),
   ].filter((x) => news.of(x.news) !== null);
 
-  // By session, the newest group first; a group's time is its newest entry
-  const groups = new Map<string, Thing[]>();
-  for (const x of things) groups.set(x.session ?? "", [...(groups.get(x.session ?? "") ?? []), x]);
-  const sorted = [...groups].map(([session, list]) => ({ session, list: list.sort((a, b) => b.time - a.time) })).sort((a, b) => b.list[0].time - a.list[0].time);
+  // By the request that made it (its session's prompt), the newest group first; a group's time is its newest entry
+  const groups = new Map<string, { session: string | null; ask?: Ask; list: Thing[] }>();
+  for (const x of things) {
+    const ask = askOf(asks, x.session, x.time);
+    const key = `${x.session ?? ""}\u0000${ask?.at ?? ""}`;
+    const g = groups.get(key) ?? { session: x.session, ask, list: [] };
+    g.list.push(x);
+    groups.set(key, g);
+  }
+  const sorted = [...groups].map(([key, g]) => ({ key, ...g, list: g.list.sort((a, b) => b.time - a.time) })).sort((a, b) => b.list[0].time - a.list[0].time);
   const shown = all ? sorted : sorted.slice(0, GROUPS);
 
   return (
@@ -51,14 +64,14 @@ export function NewZone({ files, outside, pages }: { files: WorkFile[]; outside:
       <ZoneHead
         icon={Sparkles}
         title={t("New")}
-        says={t("What AI sessions made since you last looked")}
+        says={t("What came up since you last looked, by the request that made it")}
         count={new Set(things.map((x) => (x.kind === "scratch" ? unitOf(x.file.path) : x.news.key))).size}
         note={things.length > 0 ? t("since you last looked") : undefined}
         help={<span>{t("What came up since you last looked at the Workbench, by the AI session that made it: files in the scratch folder, files left outside the project, pages published elsewhere. Pictures show as thumbnails. Everything stays in the scratch folder and in the lists below; to keep a file, drag it onto a folder of the file list.")}</span>}
       />
       {things.length === 0 && <ZoneEmpty icon={Coffee}>{t("Nothing new since you last looked.")}</ZoneEmpty>}
       {shown.map((g) => (
-        <Group key={g.session} session={g.session || null} list={g.list} />
+        <Group key={g.key} session={g.session} ask={g.ask} list={g.list} />
       ))}
       {sorted.length > GROUPS && <MoreButton all={all} count={sorted.length} onClick={() => setAll(!all)} />}
     </Zone>
@@ -73,7 +86,7 @@ const FOLDER_FROM = 4;
 type ScratchThing = Extract<Thing, { kind: "scratch" }>;
 type Line = { key: string; time: number; node: React.ReactNode };
 
-function Group({ session, list }: { session: string | null; list: Thing[] }) {
+function Group({ session, ask, list }: { session: string | null; ask?: Ask; list: Thing[] }) {
   const marks = useSessionMarks();
   const mark = marks.of(session);
   const [all, setAll] = useState(false);
@@ -113,8 +126,15 @@ function Group({ session, list }: { session: string | null; list: Thing[] }) {
   return (
     <div className="mb-3 last:mb-0">
       <div className="mb-1 flex min-w-0 items-center gap-2 px-1.5 text-[12px]">
-        {mark ? <SessionBadge mark={mark} /> : <span className="size-4 shrink-0 rounded border border-dashed border-slate-600" />}
-        <span className="truncate text-[11px] font-semibold tracking-wider text-slate-400 uppercase">{session ? (mark?.title ?? t("session {id}", { id: shortId(session) })) : t("no session known")}</span>
+        {mark ? <SessionBadge mark={mark} /> : <span className="size-4 shrink-0" aria-hidden /* room of the badge, so the heads line up; a dashed box read as a checkbox */ />}
+        {ask ? (
+          // The prompt says what it was for; the session's name is in the tooltip and on the badge
+          <span className="truncate text-slate-300" title={mark?.title ?? undefined}>
+            „{ask.text}“
+          </span>
+        ) : (
+          <span className="truncate text-[11px] font-semibold tracking-wider text-slate-400 uppercase">{session ? (mark?.title ?? t("session {id}", { id: shortId(session) })) : t("without an AI session")}</span>
+        )}
         <span className="ml-auto shrink-0 text-[11px] text-slate-500">{age(list[0].time, now)}</span>
       </div>
       {shownPictures.length > 0 && (

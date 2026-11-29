@@ -86,7 +86,7 @@ const STEPS: Step[] = [
     view: "activity",
     title: () => t("While it works: Activity"),
     question: () => t("What have the sessions done?"),
-    says: () => t("The deck in the middle has *four tabs*, one for each question of a round.\n\nThe tab *Activity* gives you an overview of the last hours. You see every AI session on a *timeline*: when it worked and when it waited for you.\n\nBelow it you see *how safe your work is* right now and, if your coding agent states it, its *usage*: how much of your account's allowance is used and when it starts over."),
+    says: () => t("The deck in the middle has *four tabs*, one for each question of a round.\n\nThe tab *Activity* looks back on the last hours or days. If your coding agent states it, you see its *usage* on top: how much of your account's allowance is used and what is left.\n\nBelow it *every request* you sent, across all AI sessions, with what came of it, and a *timeline* of when each session worked and waited for you."),
     points: () => [[icon(Bell), t("The bell beside the tabs shows the latest events, tips for the open tab and what CodeDeck found on this computer.")]],
   },
   {

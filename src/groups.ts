@@ -41,6 +41,13 @@ export function nameIn(name: string, group: string | null): string {
   return name.toLowerCase().startsWith(prefix.toLowerCase()) && name.length > prefix.length ? name.slice(prefix.length) : name;
 }
 
+/** A project's name as the list shows it: without the prefix of its group ("orbit-api", not "acme-orbit-api"). */
+export function shortNameOf<T extends { path: string; listed: boolean; name: string }>(projects: T[], path: string): string | null {
+  const section = sectionsOf(projects).find((s) => s.items.some((p) => p.path === path));
+  const p = section?.items.find((q) => q.path === path);
+  return p ? nameIn(p.name, section!.group) : null;
+}
+
 export interface Section<T> {
   /** The group's name; `null` for the projects without one */
   group: string | null;

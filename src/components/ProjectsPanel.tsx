@@ -23,7 +23,7 @@ export function ProjectsPanel({ project, assistant, onOpen, folded, onFold }: Pr
   const inWindow: InWindow = { current: project?.path ?? null, onOpen };
   if (folded) return <FoldedProjects assistant={assistant} inWindow={inWindow} onOpen={() => onFold(false)} />;
   return (
-    <aside data-tour="projects" className="zone-files flex min-h-0 min-w-0 flex-col border-r border-line bg-panel">
+    <aside data-tour="projects" className="zone-files flex min-h-0 min-w-0 flex-col border-r-4 border-base bg-panel">
       <PathBar assistant={assistant} onFold={() => onFold(true)} foldLabel={t("Fold the project list")} />
       <OverviewApp inWindow={inWindow} />
     </aside>

@@ -11,14 +11,14 @@ export { inkOn } from "../marks";
 const HEXAGON = "polygon(25% 3%, 75% 3%, 100% 50%, 75% 97%, 25% 97%, 0 50%)";
 
 /** A project's or account's mark: its icon, emoji or first letter on its colour (docs/UEBERSICHT.md). */
-export function ProjectMark({ mark, color, name, size = 20, shape = "circle" }: { mark: ProjectMarkSpec | null | undefined; color: string; name: string; size?: number; shape?: MarkShape }) {
+export function ProjectMark({ mark, color, name, size = 20, shape = "circle", ink: inkAs }: { mark: ProjectMarkSpec | null | undefined; color: string; name: string; size?: number; shape?: MarkShape; ink?: string }) {
   const m = markOf(mark);
   const lucide = useLucide();
   const fill = m.color ?? color;
   const inner = m.kind === "icon" && m.value ? lucide?.icons[m.value] : undefined;
   // Bare: no shape, only the sign itself, large, in the ink that suits the colour it stands on
   if (shape === "bare") {
-    const ink = inkOn(fill);
+    const ink = inkAs ?? inkOn(fill);
     return (
       <span aria-hidden style={{ height: size, width: size, color: ink, fontSize: Math.round(size * (m.kind === "emoji" ? 0.85 : 0.8)) }} className="inline-flex shrink-0 items-center justify-center leading-none font-bold">
         {inner ? (

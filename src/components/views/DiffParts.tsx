@@ -364,12 +364,12 @@ export function Viewed({ viewed, onChange, name }: { viewed: boolean; onChange: 
         }}
         onDoubleClick={(e) => e.stopPropagation()}
         onAuxClick={(e) => e.stopPropagation()}
-        className={`flex h-5 items-center gap-1 rounded-md border px-1.5 text-[11px] ${
-          viewed ? "border-transparent bg-raised text-slate-300 hover:text-slate-100" : "border-line text-slate-500 hover:border-slate-500 hover:text-slate-200"
+        // A tick, not a button with a word (U10.3): green once viewed, else only on hover of its row
+        className={`grid size-5 place-items-center rounded hover:bg-overlay-hover ${
+          viewed ? "text-added" : "text-slate-500 hover:text-slate-200 invisible group-hover:visible focus-visible:visible"
         }`}
       >
-        <Icon className={`size-3 ${viewed ? "text-added" : ""}`} />
-        {t("Viewed")}
+        <Icon className="size-3.5" />
       </button>
     </Tooltip>
   );

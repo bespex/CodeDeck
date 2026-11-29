@@ -191,7 +191,7 @@ export default function App() {
           onToggleLog={() => setLogOpen((o) => !o)}
         />
         <Splitter side="right" onResize={layout.resize} />
-        <Deck key={`deck:${project?.path}`} git={git} selected={selected} assistant={assistant} onResize={layout.resize} />
+        <Deck key={`deck:${project?.path}`} git={git} selected={selected} assistant={assistant} onResize={layout.resize} footless={layout.folded} />
         <Splitter side="files" onResize={layout.resize} />
         <FilesPanel
           key={`files:${project?.path}`}

@@ -1,16 +1,20 @@
-// The five forms a deck view is built from (docs/KONZEPT.md 4.7): what has a different job looks
-// different, so the eye is led. A view uses these instead of framing everything as equal cards.
+// The forms a deck view is built from (docs/KONZEPT.md 4.7). The ground rule is "one card, one
+// question": a view is cards (`Zone` in views/zones.tsx), each answering one question of its tab;
+// inside a card a Section is a subheading and Rows draw lines only between rows.
 //
 //   Toolbar   choosing and triggering: flush on top, in the grey of the side columns
-//   Section   reporting and explaining: heading and running text straight on the surface
+//   Section   a heading with its content; in a card a subheading in small capitals
 //   Rows/Row  listing: plain lines with a hairline, only the chosen one has a background
-//   Document  the subject itself (a diff, a timeline, the attachments' text): the one framed element
+//   Document  the subject itself (a diff): the one framed element inside a card
 //   Decision  something you have to decide: lighter, with a shadow, there only when needed
 
-import { useState, type ReactNode, type MouseEvent as ReactMouseEvent } from "react";
+import { createContext, useContext, useState, type ReactNode, type MouseEvent as ReactMouseEvent } from "react";
 import { ChevronDown, ChevronRight, CircleHelp } from "lucide-react";
 import { Tooltip } from "./Tooltip";
 import { plural, t } from "../i18n";
+
+/** Set by a card (`Zone`): a Section inside it is a subheading of the card, not a band of its own. */
+export const CardContext = createContext(false);
 
 export function Toolbar({ children }: { children: ReactNode }) {
   return (
@@ -35,19 +39,54 @@ export function Section(props: {
 }) {
   const open = props.fold?.open ?? true;
   const Chevron = open ? ChevronDown : ChevronRight;
+  const inCard = useContext(CardContext);
+  if (inCard)
+    return (
+      // In a card: a subheading in small capitals, as the groups of every card; room above, no band
+      <section className="mt-3 first:mt-0">
+        <header className="mb-1 flex min-h-7 items-center gap-2 px-1">
+          {/* Title and note read as one line of text: on one baseline, a word's space apart */}
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            {props.fold ? (
+              <button type="button" aria-expanded={open} onClick={props.fold.toggle} className="-ml-1 flex min-w-0 items-baseline gap-1 rounded px-1 hover:bg-raised">
+                <Chevron className="size-3.5 shrink-0 self-center text-slate-500" />
+                <h4 className="truncate text-[10px] font-semibold tracking-wider text-slate-500 uppercase">{props.title}</h4>
+              </button>
+            ) : (
+              <h4 className="shrink-0 text-[10px] font-semibold tracking-wider whitespace-nowrap text-slate-500 uppercase">{props.title}</h4>
+            )}
+            {props.note && <span className="min-w-0 truncate text-[12px] text-slate-500">{props.note}</span>}
+          </span>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            {props.aside && open && props.aside}
+            {props.help && (
+              <Tooltip content={<span className="flex flex-col">{props.help}</span>}>
+                <span className="rounded p-1 text-slate-500 hover:text-slate-200" aria-label={t("More about this")}>
+                  <CircleHelp className="size-3.5" />
+                </span>
+              </Tooltip>
+            )}
+          </div>
+        </header>
+        {open && <div className="text-slate-400">{props.children}</div>}
+      </section>
+    );
   return (
     // No extra lines (a view has enough): sections are told apart by room above and a faint band behind the heading
     <section className="pb-1 first:pt-0 last:pb-4 [&:not(:first-child)]:pt-5">
       <header className={`${open ? "mb-2" : ""} flex min-h-9 items-center gap-2 border-y border-line/40 bg-raised/40 px-4`}>
-        {props.fold ? (
-          <button type="button" aria-expanded={open} onClick={props.fold.toggle} className="-ml-1 flex min-w-0 items-center gap-1 rounded px-1 hover:bg-raised">
-            <Chevron className="size-3.5 shrink-0 text-slate-500" />
-            <h3 className="truncate text-[14px] font-semibold text-slate-100">{props.title}</h3>
-          </button>
-        ) : (
-          <h3 className="text-[14px] font-semibold text-slate-100">{props.title}</h3>
-        )}
-        {props.note && <span className="truncate text-[12px] text-slate-500">{props.note}</span>}
+        {/* Title and note read as one line of text: on one baseline, a word's space apart */}
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          {props.fold ? (
+            <button type="button" aria-expanded={open} onClick={props.fold.toggle} className="-ml-1 flex min-w-0 items-baseline gap-1 rounded px-1 hover:bg-raised">
+              <Chevron className="size-3.5 shrink-0 self-center text-slate-500" />
+              <h3 className="truncate text-[14px] font-semibold text-slate-100">{props.title}</h3>
+            </button>
+          ) : (
+            <h3 className="shrink-0 whitespace-nowrap text-[14px] font-semibold text-slate-100">{props.title}</h3>
+          )}
+          {props.note && <span className="min-w-0 truncate text-[12px] text-slate-500">{props.note}</span>}
+        </span>
         {/* The buttons, then the "?" always at the far right, the same in every section */}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           {props.aside && open && props.aside}
@@ -104,7 +143,9 @@ export function useShowAll<T>(items: T[], shown = SHOWN): { items: T[]; more: Re
 }
 
 export function Rows({ children }: { children: ReactNode }) {
-  return <ul className="divide-y divide-line/70 border-y border-line/70">{children}</ul>;
+  // In a card the card is the edge: lines only between the rows
+  const inCard = useContext(CardContext);
+  return <ul className={`divide-y divide-line/50 ${inCard ? "" : "border-y border-line/70"}`}>{children}</ul>;
 }
 
 export function Row(props: { selected?: boolean; className?: string; children: ReactNode; onContextMenu?: (e: ReactMouseEvent) => void; onDoubleClick?: () => void; title?: string }) {
