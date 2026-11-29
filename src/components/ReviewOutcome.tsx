@@ -390,7 +390,9 @@ export function HandoverLine({ session, sessions, handovers }: { session: Sessio
     <span className="flex min-w-0 flex-col gap-0.5 text-[12px]" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       {/* The subject only where the title does not say it already (a coder working through findings) */}
       <button type="button" onClick={() => void openFile(h.file, "view")} title={t("Open its request: {file}", { file: h.file })} className="action-text min-w-0 truncate text-left text-slate-300">
-        {(session.title ?? "") === h.subject ? (
+        {/* Only a session started for this handover is named by its subject; a coder working through
+            findings may have the same title as the reviewer (both after the project) */}
+        {session.role && (session.title ?? "") === h.subject ? (
           h.purpose ? (
             <span className="text-slate-400">
               {t("for")}: {h.purpose}
