@@ -62,27 +62,19 @@ export function ReviewOutcome({ session, sessions, handovers, project, onError }
 }
 
 /** The instruction for the session whose work it was, as offered: the result's file and the chosen findings. */
-export function instructionFor(path: string | null, chosen: Finding[], verdict: string | null, kind = "review"): string {
-  // What the session that goes on does with it: a planner revises its specification by the
-  // builder's objections; a builder works through an acceptance or a review
+export function instructionFor(chosen: Finding[], kind = "review", background: string | null = null): string {
+  // Only the findings the user chose: a pointer to the whole report had the session take on all of
+  // them (practice test 2026-11-29). What the session that goes on does with them: a planner revises
+  // its specification by the builder's objections; a builder meets open criteria or findings
   const first =
     kind === "checkPlan"
-      ? path
-        ? t("Revise your specification by the objections in {file}, and give it whole again.", { file: path })
-        : t("Revise your specification by the objections below, and give it whole again.")
+      ? t("Revise your specification by these objections, and give it whole again:")
       : kind === "accept"
-        ? path
-          ? t("Work through the acceptance in {file}: meet the criteria still open.", { file: path })
-          : t("Work through the acceptance below: meet the criteria still open.")
-        : path
-          ? t("Work through the review in {file}.", { file: path })
-          : t("Work through the review below.");
-  const lines = [first];
-  if (verdict) lines.push("", `${t("Its verdict:")} ${verdict}`);
-  if (chosen.length) {
-    lines.push("", t("Take on these findings:"));
-    for (const f of chosen) lines.push(`- [${groupName(groupOf(f))}]${placeOf(f) ? ` ${placeOf(f)}` : ""} – ${f.text}`);
-  }
+        ? t("Meet these acceptance criteria that are still open, only these:")
+        : t("Work through these findings of the review, only these:");
+  const lines = [first, ""];
+  for (const f of chosen) lines.push(`- [${groupName(groupOf(f))}]${placeOf(f) ? ` ${placeOf(f)}` : ""} – ${f.text}`);
+  if (background) lines.push("", t("The whole report, as background only (do not take on other points from it): {file}", { file: background }));
   return lines.join("\n");
 }
 
@@ -111,7 +103,9 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
   const [chosen, setChosen] = useState<Set<number>>(() => new Set(result.findings.flatMap((f, i) => (f.weight === "must" || f.weight === "should" ? [i] : []))));
   const [folded, setFolded] = useState<Set<Group>>(() => new Set(["could", "other"]));
   const picked = result.findings.filter((_, i) => chosen.has(i));
-  const offered = instructionFor(path, picked, result.verdict, handover?.kind);
+  // The whole report only when the user wants it, and then as background
+  const [background, setBackground] = useState(false);
+  const offered = instructionFor(picked, handover?.kind, background ? path : null);
   const alive = !!coder && coder.status !== "ended";
   const [instruction, setInstruction] = useState<string | null>(null);
   const said = instruction ?? offered;
@@ -139,8 +133,10 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
   const hand = async () => {
     setBusy(true);
     const giving = alive && !!coder && !!handover;
-    const prompt = t("Work through what {file} asks.");
     const file = handover ? `${handover.id}-return` : "";
+    // The instruction itself goes into the terminal, so one sees what was handed over; its first line
+    // names the handover's file, by which CodeDeck knows it was pasted
+    const prompt = `${t("Handover {file}:")}\n\n${said}`;
     // At once, while the click still counts: after the first wait the window may not write to the
     // clipboard any more (practice test 2026-11-29: NotAllowedError)
     const copied = navigator.clipboard.writeText(giving ? pasteText(prompt, file) : said);
@@ -280,6 +276,12 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
             </select>
           </label>
         )}
+        {path && (
+          <label className="flex items-center gap-2 text-[12px] text-slate-400">
+            <input type="checkbox" checked={background} onChange={(e) => setBackground(e.target.checked)} />
+            {t("Also name the whole report, as background only")}
+          </label>
+        )}
         <label className="flex items-center gap-2 text-[12px] text-slate-400">
           <input type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} />
           {t("Also put the findings with a line into the diff as line comments (they go with the next prompt)")}
@@ -317,7 +319,7 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
           >
             {alive && handover ? (
               // The session by its mark too: a title like the project's name alone says little
-              <T text="Hand over to {who}" who={<span className="inline-flex items-center gap-1">{coderMark && <SessionBadge mark={coderMark} />}{coderName}</span>} />
+              <T text="Hand over to {who}" who={<span className="inline-flex items-center gap-1">{coderMark && <SessionBadge mark={coderMark} className="rounded ring-1 ring-white/80" />}{coderName}</span>} />
             ) : (
               t("Keep and copy the instruction")
             )}
@@ -385,9 +387,22 @@ export function HandoverLine({ session, sessions, handovers }: { session: Sessio
   const to = h.returnedTo ? sessions.find((s) => s.id === h.returnedTo) : undefined;
   return (
     <span className="flex min-w-0 flex-col gap-0.5 text-[12px]" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      {/* The subject only where the title does not say it already (a coder working through findings) */}
       <button type="button" onClick={() => void openFile(h.file, "view")} title={t("Open its request: {file}", { file: h.file })} className="action-text min-w-0 truncate text-left text-slate-300">
-        {doing(h.kind)} <span className="text-slate-100">{h.subject}</span>
-        {h.purpose && <span className="text-slate-400"> · {t("for")}: {h.purpose}</span>}
+        {(session.title ?? "") === h.subject ? (
+          h.purpose ? (
+            <span className="text-slate-400">
+              {t("for")}: {h.purpose}
+            </span>
+          ) : (
+            <span className="text-slate-400">{t("Request")}</span>
+          )
+        ) : (
+          <>
+            {doing(h.kind)} <span className="text-slate-100">{h.subject}</span>
+            {h.purpose && <span className="text-slate-400"> · {t("for")}: {h.purpose}</span>}
+          </>
+        )}
       </button>
       {h.stage === "pasting" && (
         <span className="flex items-center gap-2 text-changed">

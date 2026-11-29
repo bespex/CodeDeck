@@ -102,6 +102,14 @@ export function SessionsPanel(props: Props) {
 }
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+/** What a session in a role does while it works: the state in its own words ("Reviewer" · "reviews"). */
+const roleWorking = (role: string) => ({ reviewer: t("reviews"), planner: t("plans"), builder: t("builds"), relief: t("working") })[role] ?? t("working");
+
+/** A session's role as a chip beside its state (docs/ARBEITSMODI.md 5): no colour of its own. */
+function RoleChip({ role, className = "" }: { role: string; className?: string }) {
+  return <span className={`shrink-0 rounded-full border border-line px-2 py-px text-[11px] font-medium text-slate-300 ${className}`}>{roleName(role)}</span>;
+}
+
 /** A role's name in the interface. */
 const roleName = (role: string) => ({ reviewer: t("Reviewer"), planner: t("Planner"), builder: t("Builder"), relief: t("Relief") })[role] ?? role;
 
@@ -367,11 +375,11 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-2">
           {/* Started for a handover: what for, from the first second (docs/ARBEITSMODI.md 5) */}
-          {pending.role && <span className="shrink-0 text-[12px] text-slate-400">{roleName(pending.role)}</span>}
           <span className="min-w-0 truncate font-medium text-slate-100">{pending.subject ?? (pending.ready ? t("Ready") : t("Starting…"))}</span>
+          {pending.role && <RoleChip role={pending.role} className="ml-auto" />}
           {/* At first it starts; a tool silent for long most likely asks something */}
           {/* A guess, so a coloured word, not the amber pill of a real question */}
-          <span className={`ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium ${pending.waits ? "text-changed" : PILL.quiet}`}>
+          <span className={`${pending.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium ${pending.waits ? "text-changed" : PILL.quiet}`}>
             {pending.ready ? t("waits for your prompt") : pending.waits ? t("may be asking") : t("starting")}
           </span>
         </span>
@@ -571,19 +579,20 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex items-center gap-2">
-            {/* The role as a quiet word before the title (docs/ARBEITSMODI.md 5) */}
-            {s.role && <span className="shrink-0 text-[12px] text-slate-400">{roleName(s.role)}</span>}
             <span className={`min-w-0 truncate font-medium ${s.status === "ended" ? "text-slate-300" : "text-slate-100"}`}>{titleOf(s)}</span>
             {/* Beside the title, where one looks: the card folds out (a line of its own cost a row per card) */}
             <Chevron className="-ml-1 size-3.5 shrink-0 text-slate-500" />
+            {/* The role as a chip beside the state, where one looks for what it does (user, 2026-11-29:
+                beside the mark it was too present, as a quiet word too faint) */}
+            {s.role && <RoleChip role={s.role} className="ml-auto" />}
             <span
               title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
               // A finished turn you saw is no event any more: quiet, as the pill
               data-event={blocked ? "blocked" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
-              className={`event-chip ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap ${PILL[status.tone]}`}
+              className={`event-chip ${s.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap ${PILL[status.tone]}`}
             >
               <StatusDot status={s.status} />
-              {status.words}
+              {s.status === "working" && s.role ? roleWorking(s.role) : status.words}
             </span>
           </span>
           {/* A session of another project (umbrella above or below): the badge's corner, in words */}

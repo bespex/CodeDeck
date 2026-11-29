@@ -125,7 +125,8 @@ export function reviewTemplate(scope: ReviewScope, source: ReviewSource, focus: 
   for (const a of asked.filter((x) => x.prompts.length)) {
     lines.push("", t("The session “{who}” was asked:", { who: a.who }), ...a.prompts.flatMap((p, i) => [...(i ? [">"] : []), ...quote(p)]));
   }
-  if (focus.length) lines.push("", t("Look closely at:"), ...focus.map((f) => `- ${focusLabel(f)}: ${focusMeans(f)}`));
+  // "Look closely at" read as "also": the review went over everything (practice test 2026-11-29)
+  if (focus.length) lines.push("", t("Review with regard to:"), ...focus.map((f) => `- ${focusLabel(f)}: ${focusMeans(f)}`));
   return lines.join("\n");
 }
 
@@ -282,7 +283,8 @@ export async function startReview(project: string, account: string, source: Revi
     role: "reviewer",
     readOnly: true,
     subject,
-    title: t("Review: {subject}", { subject }),
+    // The subject alone: the role chip says it is a review (user, 2026-11-29: "prüf…" three times)
+    title: subject,
     purpose: purposeOf(request),
     from: source.kind === "session" ? source.session.id : null,
     prompt: t("Review the work as the file {file} asks."),
@@ -369,9 +371,9 @@ export function recheckTemplate(coder: Session, lastResult: string, focus: Focus
   const lines = [
     t("Review the new turn of the session “{who}”: are the findings of your last review ({file}) dealt with, and did something else break on the way?", { who, file: lastResult }),
     "",
-    `${t("Look closely at this time:")} ${GAP}`,
+    `${t("Review this time with regard to:")} ${GAP}`,
   ];
-  if (focus.length) lines.push("", t("As before, also:"), ...focus.map((f) => `- ${focusLabel(f)}: ${focusMeans(f)}`));
+  if (focus.length) lines.push("", t("As before, with regard to:"), ...focus.map((f) => `- ${focusLabel(f)}: ${focusMeans(f)}`));
   return lines.join("\n");
 }
 
