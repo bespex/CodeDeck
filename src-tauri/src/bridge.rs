@@ -707,6 +707,41 @@ impl Bridge {
         self.tell(app, ASSISTANT_CHANGED, self.state());
     }
 
+    /// Takes the given sessions off the list where they demonstrably no longer run (see [`tidy_verdict`]),
+    /// like [`Self::forget`] for each; the others stay. Returns the ids taken off and those kept.
+    pub fn tidy(&self, app: &AppHandle, ids: &[String]) -> Tidied {
+        // One look at tmux for all of them: a pane still there is a session the user may go back to
+        let panes: Vec<String> = crate::place::tmux_panes().into_iter().map(|p| p.pane).collect();
+        let done = {
+            let mut inner = self.inner.locked();
+            inner.use_project(&self.current.get().root);
+            let mut done = Tidied::default();
+            for id in ids {
+                let verdict = inner.sessions.get(id).map(|s| {
+                    let alive = s.place.as_ref().and_then(crate::place::alive);
+                    let pane = s.place.as_ref().and_then(|p| p.tmux.as_ref()).map(|t| panes.contains(&t.pane));
+                    tidy_verdict(s.status, alive, pane)
+                });
+                match verdict {
+                    Some(true) => {
+                        inner.forget(id);
+                        done.removed.push(id.clone());
+                    }
+                    // Not known here (any more), or not shown to be over: it stays
+                    _ => done.kept.push(id.clone()),
+                }
+            }
+            if !done.removed.is_empty() {
+                inner.save_identities();
+            }
+            done
+        };
+        if !done.removed.is_empty() {
+            self.tell(app, ASSISTANT_CHANGED, self.state());
+        }
+        done
+    }
+
     /// Before starting a session in the project: whether one runs there already (its process
     /// lives, or it worked within minutes where that is not known), and the conversation to
     /// continue: the latest one that did not end, if any.
@@ -1522,6 +1557,22 @@ fn new_session(id: &str, harness: &dyn Harness) -> Session {
     }
 }
 
+/// What tidying up the list did: the sessions taken off and those that stayed.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Tidied {
+    pub removed: Vec<String>,
+    pub kept: Vec<String>,
+}
+
+/// Whether tidying up may take a session off the list: only when it is shown to be over (it ended,
+/// or its process is gone) and no tmux pane of it is left. `alive`: its process runs (`None`: not
+/// known); `pane`: its tmux pane is still there (`None`: it ran outside tmux, as far as is known).
+/// What cannot be told stays: a session known from its log only, or one without a process id.
+fn tidy_verdict(status: &str, alive: Option<bool>, pane: Option<bool>) -> bool {
+    let over = alive == Some(false) || (status == "ended" && alive != Some(true));
+    over && pane != Some(true)
+}
+
 /// Forgets the sessions heard of longest ago beyond [`SESSIONS_KEPT`].
 fn trim(inner: &mut Inner) {
     while inner.sessions.len() > SESSIONS_KEPT {
@@ -2158,6 +2209,23 @@ mod tests {
         set_part(&mut list, "focus".into(), None);
         assert!(list.is_empty());
     }
+
+    #[test]
+    fn tidying_takes_off_only_what_is_shown_to_be_over() {
+        // Over and outside tmux, or its pane gone
+        assert!(tidy_verdict("ended", None, None));
+        assert!(tidy_verdict("idle", Some(false), None));
+        assert!(tidy_verdict("ended", Some(false), Some(false)));
+        // Its tmux pane is still there: the user may go back to it
+        assert!(!tidy_verdict("ended", Some(false), Some(true)));
+        assert!(!tidy_verdict("ended", None, Some(true)));
+        // Its process runs
+        assert!(!tidy_verdict("idle", Some(true), None));
+        assert!(!tidy_verdict("ended", Some(true), None));
+        // Not known whether it runs: it stays
+        assert!(!tidy_verdict("idle", None, None));
+        assert!(!tidy_verdict("waiting", None, Some(false)));
+    }
 }
 
 /// The step a waiting session asks about: only when the question names that step's tool (as
@@ -2169,4 +2237,5 @@ fn asked_about(s: &Session) -> Option<String> {
     let step = s.step.as_deref()?;
     let tool = step.split(' ').next()?;
     (step != tool && s.message.as_deref().is_some_and(|m| m.contains(tool))).then(|| step.to_string())
+
 }

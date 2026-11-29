@@ -1586,6 +1586,25 @@ export function forgetSession(id: string): Promise<void> {
   return Promise.resolve();
 }
 
+/** What tidying up the list did: the sessions taken off and those that stayed. */
+export type Tidied = { removed: string[]; kept: string[] };
+
+/** Takes the given sessions off the list where they no longer run and no tmux pane of them is left;
+ * what runs, or cannot be told, stays. Like `forgetSession`, one comes back when it reports again. */
+export function tidySessions(ids: string[]): Promise<Tidied> {
+  if (live) return invoke("tidy_sessions", { ids });
+  // The preview has no tmux: over is what ended or whose process is known to be gone
+  const over = (s: Session) => s.alive === false || (s.status === "ended" && s.alive !== true);
+  const asked = mockAssistant.sessions.filter((s) => ids.includes(s.id));
+  const removed = asked.filter(over).map((s) => s.id);
+  const kept = ids.filter((id) => !removed.includes(id));
+  if (removed.length > 0) {
+    mockAssistant.sessions = mockAssistant.sessions.filter((s) => !removed.includes(s.id));
+    mockAssistantListeners.forEach((cb) => cb(mockWithWays(mockAssistant)));
+  }
+  return Promise.resolve({ removed, kept });
+}
+
 /** The user saw a session's finished turn: it waits no longer (until its next turn). */
 export function sessionSeen(id: string): Promise<void> {
   if (live) return invoke("session_seen", { id });

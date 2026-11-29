@@ -13,7 +13,11 @@ type Group = Weight | "other";
 const GROUPS: Group[] = ["must", "should", "could", "other"];
 const groupOf = (f: Finding): Group => f.weight ?? "other";
 const groupName = (g: Group) => ({ must: t("Must"), should: t("Should"), could: t("Could"), other: t("Other") })[g];
-const GROUP_TONE: Record<Group, string> = { must: "text-problem", should: "text-changed", could: "text-slate-400", other: "text-slate-400" };
+/** A weight as a chip in its state's colour, at each finding (user, 2026-11-30: easier to see). */
+const GROUP_CHIP: Record<Group, string> = { must: "bg-problem/20 text-problem", should: "bg-changed/20 text-changed", could: "bg-slate-500/20 text-slate-300", other: "bg-slate-500/15 text-slate-400" };
+function WeightChip({ group }: { group: Group }) {
+  return <span className={`inline-flex shrink-0 items-center rounded-full px-1.5 text-[10px] leading-4 font-semibold tracking-wide uppercase ${GROUP_CHIP[group]}`}>{groupName(group)}</span>;
+}
 /** How a finding's place reads: a line, a section, a file, or nothing (about the whole). */
 const placeOf = (f: Finding) => (f.path ? `${f.path}${f.line ? `:${f.line}` : f.section ? `#${f.section}` : ""}` : null);
 
@@ -189,7 +193,9 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
     <Overlay>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={t("Result of the review")} className="surface-overlay flex max-h-full w-[720px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
-        <h2 className="text-[14px] font-semibold text-slate-100">{t("Result of the review by “{who}”", { who: session.title ?? session.short })}</h2>
+        <h2 className="text-[14px] font-semibold text-slate-100">
+          {(handover?.kind === "accept" ? t("Result of the acceptance by “{who}”", { who: session.title ?? session.short }) : handover?.kind === "checkPlan" ? t("Objections to the plan by “{who}”", { who: session.title ?? session.short }) : t("Result of the review by “{who}”", { who: session.title ?? session.short }))}
+        </h2>
         {result.verdict && (
           <p className="rounded-md border border-overlay-line px-2.5 py-1.5">
             <span className="text-[11px] text-slate-500">{t("Verdict")} </span>
@@ -222,7 +228,7 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
                 <div className="flex items-center gap-2 px-2 py-1">
                   <button type="button" onClick={() => setFolded((s) => (s.has(g) ? new Set([...s].filter((x) => x !== g)) : new Set([...s, g])))} className="flex items-center gap-1">
                     <Fold className="size-3.5 text-slate-500" />
-                    <span className={`text-[12px] font-semibold ${GROUP_TONE[g]}`}>{groupName(g)}</span>
+                    <WeightChip group={g} />
                     <span className="text-[11px] text-slate-500">{list.length}</span>
                   </button>
                   <label className="ml-auto flex items-center gap-1 text-[11px] text-slate-400">
@@ -236,6 +242,9 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
                       <li key={i} className="flex items-start gap-2 px-2 py-1.5">
                         <input type="checkbox" checked={chosen.has(i)} onChange={() => toggle(i)} aria-label={t("Take this finding on")} className="mt-1 shrink-0" />
                         <span className="min-w-0 flex-1">
+                          <span className="mr-1.5 inline-flex align-[1px]">
+                            <WeightChip group={g} />
+                          </span>
                           <code className="mr-1.5 font-mono text-[11px] text-slate-500">{placeOf(f) ?? t("about the whole")}</code>
                           <span className="text-slate-200">{f.text}</span>
                         </span>

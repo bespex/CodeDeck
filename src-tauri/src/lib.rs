@@ -895,6 +895,13 @@ fn forget_session(id: String, app: AppHandle, window: WebviewWindow) -> Result<(
     Ok(())
 }
 
+/// Takes the given sessions off the list where they no longer run and no tmux pane of them is left;
+/// what runs, or cannot be told, stays.
+#[tauri::command]
+fn tidy_sessions(ids: Vec<String>, app: AppHandle, window: WebviewWindow) -> Result<bridge::Tidied, String> {
+    Ok(windows::of(&window)?.bridge().tidy(&app, &ids))
+}
+
 /// The user saw a session's finished turn: it waits no longer (until its next turn).
 #[tauri::command]
 fn session_seen(id: String, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
@@ -1859,6 +1866,7 @@ pub fn run() {
             start_rules,
             rename_session,
             forget_session,
+            tidy_sessions,
             session_seen,
             resume_session,
             harness_connections,

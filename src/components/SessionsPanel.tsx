@@ -30,11 +30,11 @@ import {
 } from "lucide-react";
 import { DRAG_TYPE } from "./FilesPanel";
 import { HookPanel } from "./AssistantStatus";
-import { Tooltip } from "./Tooltip";
+import { Tooltip, ToolTipBody } from "./Tooltip";
 import { changes } from "../changes";
 import { notes } from "../notes";
 import { markers } from "../markers";
-import { isTerminalDoor, pendingSession, forgetSession, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Entry, type Handover, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
+import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Entry, type Handover, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
 import { ReviewButton } from "./ReviewPicker";
 import { DialogueBadge, HandoverLine, ReviewOutcome } from "./ReviewOutcome";
 import { AcceptButton, RelayButton, SpecButton } from "./PlanOutcome";
@@ -274,6 +274,8 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
   const [showEarlier, setShowEarlier] = useState<boolean | null>(null);
   const earlierOpen = showEarlier ?? current.length === 0;
   const Fold = earlierOpen ? ChevronDown : ChevronRight;
+  // What the last tidying did, for a few seconds under the bar
+  const [tidied, setTidied] = useState<string | null>(null);
   const pending = usePending(look?.path, state.sessions);
   const waiting = useWaiting(state);
   const waits = new Map(waiting.map((s) => [s.id, needsYou(s) ?? undefined]));
@@ -327,16 +329,20 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
             )}
             {earlier.length > 0 && (
               <>
-                <button
-                  type="button"
-                  aria-expanded={earlierOpen}
-                  onClick={() => setShowEarlier(!earlierOpen)}
-                  className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-[11px] font-semibold tracking-wider text-slate-500 uppercase hover:text-slate-300"
-                >
-                  <Fold className="size-3.5" />
-                  {t("Earlier")}
-                  <span className="font-normal tracking-normal normal-case">{earlier.length}</span>
-                </button>
+                <div className="flex items-center pr-2">
+                  <button
+                    type="button"
+                    aria-expanded={earlierOpen}
+                    onClick={() => setShowEarlier(!earlierOpen)}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 px-3 py-1.5 text-left text-[11px] font-semibold tracking-wider text-slate-500 uppercase hover:text-slate-300"
+                  >
+                    <Fold className="size-3.5" />
+                    {t("Earlier")}
+                    <span className="font-normal tracking-normal normal-case">{earlier.length}</span>
+                  </button>
+                  <TidyEarlier sessions={earlier} onDone={setTidied} />
+                </div>
+                {tidied && <p className="px-3 pb-1.5 text-[11px] text-slate-400" role="status">{tidied}</p>}
                 {/* The latest first: the one to continue is most often the one that ran last */}
                 {earlierOpen && <ul className="flex flex-col gap-1.5 px-2 pb-2">{[...earlier].sort((a, b) => b.last - a.last).map((s) => item(s, true))}</ul>}
               </>
@@ -443,6 +449,48 @@ function Receipt({ session: s, aimed }: { session: Session; aimed: boolean }) {
  * about, the turn's last words, the step it works on); then the way into it. `wait`: it waits for
  * you (asks, or finished a turn you have not seen) and stands out, raised; it keeps its place.
  */
+/** Tidies up "Earlier": takes off the list what demonstrably no longer runs, outside tmux or with
+ * its tmux pane gone. Like "Remove from list", nothing is deleted: the conversation stays with the
+ * tool and can be continued from there, and a session that reports again comes back by itself. */
+function TidyEarlier({ sessions, onDone }: { sessions: Session[]; onDone: (said: string | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const tidy = async () => {
+    setBusy(true);
+    window.clearTimeout(timer.current);
+    let said: string;
+    try {
+      const { removed, kept } = await tidySessions(sessions.map((s) => s.id));
+      said =
+        removed.length === 0
+          ? t("Nothing to tidy up: every session here may still run.")
+          : kept.length === 0
+            ? t("Took {sessions} off the list.", { sessions: plural(removed.length, "session") })
+            : t("Took {sessions} off the list. Staying because they may still run: {kept}.", { sessions: plural(removed.length, "session"), kept: kept.length });
+    } catch (e) {
+      said = `${t("Could not tidy up:")} ${String(e)}`;
+    }
+    setBusy(false);
+    onDone(said);
+    timer.current = window.setTimeout(() => onDone(null), 6000);
+  };
+  return (
+    <Tooltip
+      content={
+        <ToolTipBody
+          label={t("Tidy up")}
+          says={t("Takes sessions off this list that no longer run and have no tmux session left. Nothing is deleted: a session comes back when it reports again.")}
+        />
+      }
+    >
+      <button type="button" disabled={busy} onClick={() => void tidy()} className="action-text flex items-center gap-1 px-1 text-[11px] text-slate-500 disabled:opacity-50">
+        <Eraser className="size-3.5" />
+        {t("Tidy up")}
+      </button>
+    </Tooltip>
+  );
+}
+
 function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, projectAccount, aimed, starting, review }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; projectAccount: string | undefined; aimed: boolean; starting: boolean; review?: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[] } }) {
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
