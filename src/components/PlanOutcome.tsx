@@ -39,7 +39,13 @@ export function SpecButton({ session, handover, ...props }: Common & { session: 
   const [open, setOpen] = useState(false);
   return (
     <span className="shrink-0" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-      <button type="button" onClick={() => setOpen(true)} title={t("Its specification: read, change, check, build")} className="flex h-[20px] items-center gap-1 rounded px-1 text-slate-300 hover:bg-overlay-hover hover:text-slate-50">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title={t("Its specification: read, change, check, build")}
+        // In the accent colour while it waits for you; quiet once it went on
+        className={`flex h-[20px] items-center gap-1 rounded px-1 font-medium hover:bg-overlay-hover ${handover.stage === "answered" ? "text-brand-soft hover:text-brand" : "text-slate-300 hover:text-slate-50"}`}
+      >
         <FileText className="size-3.5 shrink-0" />
         <span>{t("Specification")}</span>
       </button>

@@ -50,7 +50,8 @@ export function ReviewOutcome({ session, sessions, handovers, project, onError }
         type="button"
         onClick={() => setOpen(true)}
         title={got.result.verdict ?? t("Open the review's result")}
-        className="flex h-[20px] items-center gap-1 rounded px-1 text-slate-300 hover:bg-overlay-hover hover:text-slate-50"
+        // In the accent colour while the result waits for you (your move); quiet once it went on
+        className={`flex h-[20px] items-center gap-1 rounded px-1 font-medium hover:bg-overlay-hover ${!handover || handover.stage === "answered" ? "text-brand-soft hover:text-brand" : "text-slate-300 hover:text-slate-50"}`}
       >
         <ListChecks className="size-3.5 shrink-0" />
         <span>{count ? plural(count, "finding") : t("Result")}</span>
