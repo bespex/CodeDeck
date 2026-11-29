@@ -28,6 +28,8 @@ export interface HandoverSpec {
   /** Running sessions it may go to, the suggested one first; and whether a new one is offered */
   running: Session[];
   newSession: boolean;
+  /** An account a new session should not be in (the one that runs out, for a relief) */
+  avoid?: string | null;
 }
 
 /** The subject from the user's words: their first line, without a leading "Plan this:" and the like. */
@@ -45,7 +47,8 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
   const accounts = useAccounts();
   const choices = useMemo(() => reviewChoices(accounts, harnesses, { harness: null, account: null }), [accounts, harnesses]);
   const prefs = useMemo(() => reviewPrefs(project), [project]);
-  const fresh = choices.find((a) => a.dir === prefs.account && a.connected)?.dir ?? choices.find((a) => a.connected)?.dir ?? null;
+  const usable = choices.filter((a) => a.connected && a.dir !== spec.avoid);
+  const fresh = usable.find((a) => a.dir === prefs.account)?.dir ?? usable[0]?.dir ?? null;
   // `s:<id>` a running session, `a:<dir>` a new one in that account
   const [to, setTo] = useState<string | null>(() => (spec.running[0] ? `s:${spec.running[0].id}` : fresh ? `a:${fresh}` : null));
   const [text, setText] = useState(spec.template);
@@ -63,7 +66,7 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
       const subject = spec.subject ?? subjectOf(text);
       const request = {
         kind: spec.kind,
-        role: spec.role,
+        role: spec.role || null,
         readOnly: spec.readOnly,
         subject,
         title: spec.sessionTitle.replace("{subject}", subject),
@@ -114,7 +117,7 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
             ))}
             {spec.newSession &&
               choices.map((a) => (
-                <option key={a.dir} value={`a:${a.dir}`} disabled={!a.connected}>
+                <option key={a.dir} value={`a:${a.dir}`} disabled={!a.connected || a.dir === spec.avoid}>
                   {t("a new session in {account}", { account: `${a.name} · ${harnesses.find((h) => h.id === a.harness)?.shortName ?? ""}` })}
                   {a.connected ? "" : ` (${t("not connected")})`}
                 </option>

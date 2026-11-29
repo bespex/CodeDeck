@@ -90,3 +90,53 @@ export function buildOf(session: Session, handovers: Handover[]): Handover | und
 
 /** The specification a planner's handover left: its kept result, else its request (the plan to make). */
 export const specFileOf = (h: Handover) => h.result ?? h.file;
+
+/* ── The relay (docs/ARBEITSMODI.md 4, U12.4) ─────────────────────────────── */
+
+/** What a relief needs, for the request (English): what was asked, what it said, what is not committed. */
+export function relayText(who: string, asked: string[], report: string | null, changes: string): string {
+  const parts = [`You take over the work of ${who}. Go on from where it stands; do not redo what is done.`];
+  if (asked.length) parts.push("", `What ${who} was asked, its prompts word for word, oldest first:`, "", ...asked.flatMap((p, i) => [`${i + 1}.`, ...p.split("\n").map((l) => `> ${l}`), ""]));
+  if (report) parts.push("", `What ${who} said last:`, "", ...report.split("\n").map((l) => `> ${l}`));
+  if (changes) parts.push("", changes);
+  parts.push("", "If the project has a plan (ROADMAP.md, TODO.md), it says what comes next.");
+  return parts.join("\n");
+}
+
+/** Another account takes over the work of a session whose allowance runs out. */
+export function relieveSpec(session: Session, extra: string): HandoverSpec {
+  const who = session.title ?? session.short;
+  return {
+    kind: "relieve",
+    role: "relief",
+    readOnly: false,
+    heading: t("Relieve “{who}”", { who }),
+    subject: who,
+    sessionTitle: t("Relief: {subject}"),
+    from: session.id,
+    template: [t("Take over this work: the session “{who}” runs out of its allowance.", { who }), "", `${t("The next step:")} ${GAP}`].join("\n"),
+    extra,
+    // A new session in another account: a running one is busy with its own work
+    running: [],
+    newSession: true,
+    avoid: session.account,
+  };
+}
+
+/** The relieved session takes its work back once its allowance is there again. */
+export function giveBackSpec(relief: Session, original: Session, extra: string): HandoverSpec {
+  const who = original.title ?? original.short;
+  return {
+    kind: "giveBack",
+    role: "",
+    readOnly: false,
+    heading: t("Give the work back to “{who}”", { who }),
+    subject: who,
+    sessionTitle: "{subject}",
+    from: relief.id,
+    template: [t("Take your work back: “{relief}” went on with it while your allowance was used up.", { relief: relief.title ?? relief.short }), "", `${t("The next step:")} ${GAP}`].join("\n"),
+    extra,
+    running: [original],
+    newSession: false,
+  };
+}

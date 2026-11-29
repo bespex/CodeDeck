@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ClipboardCheck, FileText, Hammer, Lightbulb } from "lucide-react";
-import { keepHandoverResult, sessionReport, type Handover, type HarnessInfo, type RepoStatus, type Session } from "../backend";
+import { ClipboardCheck, FileText, Hammer, Lightbulb, Repeat } from "lucide-react";
+import { keepHandoverResult, sessionReport, type AccountUsage, type Handover, type HarnessInfo, type RepoStatus, type Session } from "../backend";
+import { limitsOf } from "../usage";
 import { changesText } from "../changes";
-import { acceptSpec, buildOf, buildSpec, checkPlanSpec, planSpec, specFileOf } from "../plans";
+import { acceptSpec, buildOf, buildSpec, checkPlanSpec, giveBackSpec, planSpec, relayText, relieveSpec, specFileOf } from "../plans";
 import { gather } from "../review";
 import { t } from "../i18n";
 import { HandoverDialog, type HandoverSpec } from "./HandoverDialog";
@@ -138,6 +139,51 @@ export function AcceptButton({ session, repos, ...props }: Common & { session: S
       <button type="button" onClick={open} title={t("The planner checks the work against its acceptance criteria")} className="flex h-[20px] items-center gap-1 rounded px-1 text-slate-300 hover:bg-overlay-hover hover:text-slate-50">
         <ClipboardCheck className="size-3.5 shrink-0" />
         <span className="hidden @[17rem]/card:inline">{t("Let it be accepted")}</span>
+      </button>
+      {spec && <HandoverDialog spec={spec} harnesses={props.harnesses} project={props.project} onError={props.onError} onClose={() => setSpec(null)} />}
+    </span>
+  );
+}
+
+/** Is an account's allowance nearly or wholly used, so that another should take over? */
+export function tight(usage: AccountUsage[], account: string | null | undefined, now: number): boolean {
+  // By how full it is, not by the pace: "too fast" alone is no reason to hand the work on
+  return limitsOf(usage.find((u) => u.account === account), now).some((l) => l.window.used >= 90);
+}
+
+/**
+ * The relay (docs/ARBEITSMODI.md 4): "Relieve" on the card of a session whose account runs out,
+ * another account goes on with what it was asked, what it said and what is not committed; "Give
+ * back" on the relief's card once the first account has its allowance again.
+ */
+export function RelayButton({ session, repos, usage, ...props }: Common & { session: Session; repos: RepoStatus[]; usage: AccountUsage[] }) {
+  const [spec, setSpec] = useState<HandoverSpec | null>(null);
+  const now = Date.now();
+  const relieved = props.handovers.filter((h) => h.kind === "relieve" && (h.to === session.id || h.to === session.place?.launched)).sort((a, b) => b.at - a.at)[0];
+  const original = relieved?.from ? props.sessions.find((s) => s.id === relieved.from && s.status !== "ended") : undefined;
+  const back = !!original && !tight(usage, original.account, now);
+  const relieve = !relieved && session.status !== "ended" && session.role !== "reviewer" && session.role !== "planner" && tight(usage, session.account, now);
+  if (!back && !relieve) return null;
+  const open = () =>
+    void gather(props.project, { kind: "session", session }, "uncommitted", repos, props.sessions)
+      .then((got) => {
+        const who = `the session "${session.title ?? session.short}"`;
+        const asked = got.asked.find((a) => a.who === (session.title ?? session.short))?.prompts ?? [];
+        const report = got.reports.find((r) => r.id === session.id)?.text ?? session.report;
+        const extra = relayText(who, asked, report ?? null, got.refs.length ? changesText(got.refs) : "");
+        setSpec(back && original ? giveBackSpec(session, original, extra) : relieveSpec(session, extra));
+      })
+      .catch(props.onError);
+  return (
+    <span className="shrink-0" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        onClick={open}
+        title={back ? t("Its allowance is there again: give the work back") : t("Its allowance runs out: let another account go on with this work")}
+        className={`flex h-[20px] items-center gap-1 rounded px-1 hover:bg-overlay-hover ${back ? "text-slate-300 hover:text-slate-50" : "text-changed"}`}
+      >
+        <Repeat className="size-3.5 shrink-0" />
+        <span className="hidden @[17rem]/card:inline">{back ? t("Give back") : t("Relieve")}</span>
       </button>
       {spec && <HandoverDialog spec={spec} harnesses={props.harnesses} project={props.project} onError={props.onError} onClose={() => setSpec(null)} />}
     </span>

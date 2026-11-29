@@ -1448,6 +1448,12 @@ if (!live && (new URLSearchParams(location.search).has("review") || new URLSearc
   }
 }
 
+// `?relay`: the working session's account has used up 95 % of its five hours
+if (!live && new URLSearchParams(location.search).has("relay")) {
+  mockAssistant.sessions[0].account = "/home/me/.claude-private";
+  mockAssistant.usage = mockAssistant.usage.map((u) => (u.account === "/home/me/.claude-private" ? { ...u, limits: [{ ...u.limits[0], used: 95 }, u.limits[1]] } : u));
+}
+
 const mockAssistantListeners = new Set<(state: AssistantState) => void>();
 
 export function assistantState(): Promise<AssistantState> {
