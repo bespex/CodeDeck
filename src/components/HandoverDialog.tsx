@@ -73,15 +73,15 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
         title: spec.sessionTitle.replace("{subject}", subject),
         purpose: null,
         from: spec.from,
-        prompt: t("Do what the file {file} asks."),
+        prompt: "", // the request itself, set below
         text: `# ${spec.heading}\n\n${text.trim()}\n\n${spec.extra}\n`,
         file: reviewFile(`${subject}-${spec.kind}`),
       };
       // At once, while the click still counts: after the first wait the window may not write to the
       // clipboard any more (practice test 2026-11-29: NotAllowedError)
       const running = to.startsWith("s:");
-      // A running session gets the request itself pasted; a new one starts with a line naming the file
-      if (running) request.prompt = wholePrompt(request.text);
+      // The request itself, pasted into a running session or as a new one's first prompt
+      request.prompt = wholePrompt(request.text);
       const copied = running ? navigator.clipboard.writeText(pasteText(request.prompt, request.file)) : Promise.resolve();
       if (to.startsWith("s:")) {
         const id = to.slice(2);

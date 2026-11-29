@@ -301,6 +301,7 @@ export async function startReview(project: string, account: string, source: Revi
           ? source.paths[0].path || "."
           : t("{n} files and folders", { n: source.paths.length });
   const paths = source.kind === "files" ? source.paths : [];
+  const text = requestText(request, got.refs, got.reports, paths);
   return startHandover(project, account, {
     kind: "review",
     role: "reviewer",
@@ -310,8 +311,9 @@ export async function startReview(project: string, account: string, source: Revi
     title: subject,
     purpose: purposeOf(request),
     from: source.kind === "session" ? source.session.id : null,
-    prompt: t("Review the work as the file {file} asks."),
-    text: requestText(request, got.refs, got.reports, paths),
+    // The request itself as its first prompt, not a pointer to its file (user, 2026-11-30)
+    prompt: wholePrompt(text),
+    text,
     file: reviewFile(subject),
   });
 }

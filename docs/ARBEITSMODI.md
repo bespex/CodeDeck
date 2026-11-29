@@ -80,8 +80,8 @@ Umsetzer, Ablösung. Wer nur liest, startet so, dass das Werkzeug es erzwingt (C
 was mitgeht), ihr Ergebnis daneben (`…-result.md`), eine Spezifikation in `.scratch/specs/` (auf Wunsch in
 `docs/`). Wer was an wen gab, steht in den Dateien und je Projekt im Backend, nicht nur im Browser-Speicher.
 
-**CodeDeck tippt nie in eine Session.** Eine neue Session bekommt den Auftrag als ersten Prompt (er nennt die
-Datei); eine laufende bekommt ihn **als ganzen Text** über die Zwischenablage, unter einer Zeile, die die Datei
+**CodeDeck tippt nie in eine Session.** Eine neue Session bekommt den Auftrag **als Text** als ersten Prompt (die
+Shell liest ihn beim Start aus einer Datei, weil ein tmux-Befehl nur etwa 16 KB fasst); eine laufende bekommt ihn **als ganzen Text** über die Zwischenablage, unter einer Zeile, die die Datei
 nennt (daran erkennt CodeDeck das Einfügen; die Datei bleibt als Protokoll), und sie öffnet sich dort, wo sie erreichbar ist: in der
 Desktop-App, sonst im Terminal (Entscheidung 13). Die Übergabe sagt jedes Mal, welcher Weg es ist und wo einzufügen
 ist.

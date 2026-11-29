@@ -34,6 +34,32 @@ pub struct StartWith<'a> {
     pub subject: Option<&'a str>,
 }
 
+/// Stands in the tool's command for its first prompt, read from a file by the shell (see `start`).
+const PROMPT_HERE: &str = "\u{1}codedeck-prompt\u{1}";
+
+/// One word of the start line: the first prompt as the shell's reading of its file, all else quoted.
+fn arg(a: &str, prompt_file: Option<&Path>) -> String {
+    match prompt_file.filter(|_| a == PROMPT_HERE) {
+        Some(file) => format!("\"$(cat {})\"", word(&file.display().to_string())),
+        None => word(a),
+    }
+}
+
+/// Writes a first prompt where the shell reads it as the session starts: in CodeDeck's state folder
+/// (not the project), one file per session; those older than a day are let go.
+fn launch_file(id: &str, text: &str) -> Result<std::path::PathBuf, String> {
+    let dir = crate::journal::state_dir().ok_or("no folder for CodeDeck's state")?.join("launch");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if old.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() > 86_400) {
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
+    let file = dir.join(format!("{}.txt", safe(id)));
+    std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(file)
+}
+
 /// Starts a session of `harness` for the project in a new tmux session, detached. `resume`
 /// continues that conversation; else a new one starts under a fresh id. Gives the id the session
 /// will report under, if the tool takes the one it is given (else only its environment carries it,
@@ -49,15 +75,27 @@ pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: 
             None => new_id()?,
         },
     };
-    let launched = harness
-        .launcher()
-        .ok_or("CodeDeck cannot start sessions of this tool")?
-        .launch(&Launch { id: &id, resume: resume.is_some(), name: &project, account, read_only: with.read_only, model: with.model, prompt: with.prompt });
+    // A first prompt does not go through tmux: a tmux command has room for some 16 KB, a request with
+    // quoted prompts may be longer. It waits in a file the shell reads as the tool starts, and the
+    // tool gets the text itself (user, 2026-11-30: no "read the file" for the session)
+    let prompt_file = match with.prompt {
+        Some(text) => Some(launch_file(&id, text)?),
+        None => None,
+    };
+    let launched = harness.launcher().ok_or("CodeDeck cannot start sessions of this tool")?.launch(&Launch {
+        id: &id,
+        resume: resume.is_some(),
+        name: &project,
+        account,
+        read_only: with.read_only,
+        model: with.model,
+        prompt: prompt_file.as_ref().map(|_| PROMPT_HERE),
+    });
     let name = free_name(&format!("codedeck-{}", safe(&project)));
     // Through the user's login shell: started from the desktop, CodeDeck's own PATH may lack the
     // folder the tool is installed in
     let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
-    let line = format!("exec {}", launched.argv.iter().map(|a| word(a)).collect::<Vec<_>>().join(" "));
+    let line = format!("exec {}", launched.argv.iter().map(|a| arg(a, prompt_file.as_deref())).collect::<Vec<_>>().join(" "));
     let mut command = Command::new("tmux");
     command.args(["new-session", "-d", "-s", &name, "-c"]).arg(root).args(["-e", &format!("{LAUNCHED}={id}")]);
     for (key, value) in &launched.env {
