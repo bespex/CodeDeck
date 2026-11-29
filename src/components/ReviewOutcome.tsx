@@ -3,9 +3,11 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, ListChecks } from "lucide-react";
 import { attachFor, giveHandover, handoverStage, keepHandoverResult, lineTexts, openFile, openSession, sessionReport, type Handover, type Session } from "../backend";
 import { addNote } from "../notes";
-import { dialogueOf, handoversTo } from "../review";
+import { dialogueOf, handoversTo, pasteText } from "../review";
 import { parseReview, weighOf, type Finding, type ReviewResult, type Weight } from "../reviewResult";
-import { plural, t } from "../i18n";
+import { plural, t, T } from "../i18n";
+import { useSessionMarks } from "../assistant";
+import { SessionBadge } from "./SessionBadge";
 
 type Group = Weight | "other";
 const GROUPS: Group[] = ["must", "should", "could", "other"];
@@ -102,6 +104,8 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
   const [target, setTarget] = useState<string>(() => known?.id ?? candidates[0]?.id ?? "");
   const coder = known ?? candidates.find((s) => s.id === target);
   const coderName = coder ? (coder.title ?? coder.short) : null;
+  const marks = useSessionMarks();
+  const coderMark = coder ? marks.of(coder.id) : undefined;
   const [report, setReport] = useState(text);
   // Must and should chosen, could and the rest left to the user
   const [chosen, setChosen] = useState<Set<number>>(() => new Set(result.findings.flatMap((f, i) => (f.weight === "must" || f.weight === "should" ? [i] : []))));
@@ -134,6 +138,12 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
    */
   const hand = async () => {
     setBusy(true);
+    const giving = alive && !!coder && !!handover;
+    const prompt = t("Work through what {file} asks.");
+    const file = handover ? `${handover.id}-return` : "";
+    // At once, while the click still counts: after the first wait the window may not write to the
+    // clipboard any more (practice test 2026-11-29: NotAllowedError)
+    const copied = navigator.clipboard.writeText(giving ? pasteText(prompt, file) : said);
     try {
       await keep();
       if (comments) {
@@ -142,8 +152,8 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
         placed.forEach((f, i) => addNote(f.path!, f.line!, codes[i] ?? "", `[${f.weight ?? "note"}] ${f.text}`, null, `review:${session.id}:${f.path}:${f.line}`));
         if (coder && placed.length) await attachFor(coder.id);
       }
-      if (alive && coder && handover) {
-        const paste = await giveHandover(project, coder.id, {
+      if (giving && coder && handover) {
+        await giveHandover(project, coder.id, {
           kind: "return",
           role: null,
           readOnly: false,
@@ -152,16 +162,16 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
           title: null,
           purpose: handover.purpose,
           from: session.id,
-          prompt: t("Work through what {file} asks."),
+          prompt,
           text: said,
-          file: `${handover.id}-return`,
+          file,
         });
         await handoverStage(project, handover.id, "returned", coder.id);
-        await navigator.clipboard.writeText(paste);
+        await copied;
         await openSession(project, coder.id, "terminal").catch(() => {});
         onClose();
       } else {
-        await navigator.clipboard.writeText(said);
+        await copied;
         setBusy(false);
         setDone(path ? t("The report is kept in {file} and the instruction is on the clipboard: paste it where the work goes on.", { file: path }) : t("The instruction is on the clipboard: paste it where the work goes on."));
       }
@@ -259,6 +269,7 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
         {!known && (
           <label className="flex flex-wrap items-center gap-2 text-[12px] text-slate-400">
             {t("Hand it over to")}
+            {coderMark && <SessionBadge mark={coderMark} />}
             <select value={target} onChange={(e) => setTarget(e.target.value)} className="max-w-full rounded-md border border-overlay-line bg-base px-1.5 py-0.5 text-slate-200">
               {candidates.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -304,7 +315,12 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
             onClick={() => void hand()}
             className="rounded-md bg-brand-fill px-3 py-1 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover disabled:opacity-40"
           >
-            {alive && handover ? t("Hand over to “{who}”", { who: coderName ?? "" }) : t("Keep and copy the instruction")}
+            {alive && handover ? (
+              // The session by its mark too: a title like the project's name alone says little
+              <T text="Hand over to {who}" who={<span className="inline-flex items-center gap-1">{coderMark && <SessionBadge mark={coderMark} />}{coderName}</span>} />
+            ) : (
+              t("Keep and copy the instruction")
+            )}
           </button>
         </div>
       </div>
@@ -331,12 +347,12 @@ function Reviewed({ reviewer, project, since, words }: { session: Session; revie
   const who = reviewer.title ?? reviewer.short;
   if (since) return <Badge words={words} tone="text-changed" title={t("It worked on after the review by “{who}”: let it look again", { who })} text={t("changed since the review")} />;
   if (!got) return null;
-  const must = weighOf(got.result.findings).must;
-  return must ? (
-    <Badge words={words} tone="text-problem" title={got.result.verdict ?? undefined} text={t("reviewed · {n} must", { n: must })} />
-  ) : (
-    <Badge words={words} tone="text-added" title={got.result.verdict ?? undefined} text={t("reviewed · nothing must")} />
-  );
+  // The reviewer's own weights, all of them: "nothing important" hid two "should" (practice test)
+  const n = weighOf(got.result.findings);
+  const parts = [n.must && t("{n} must", { n: n.must }), n.should && t("{n} should", { n: n.should }), n.could && t("{n} could", { n: n.could })].filter(Boolean) as string[];
+  const text = parts.length ? t("reviewed · {findings}", { findings: parts.join(", ") }) : got.result.findings.length ? t("reviewed · {n} notes", { n: got.result.findings.length }) : t("reviewed · no findings");
+  const tone = n.must ? "text-problem" : n.should ? "text-changed" : "text-added";
+  return <Badge words={words} tone={tone} title={got.result.verdict ?? undefined} text={text} />;
 }
 
 function Badge({ tone, title, text, words }: { tone: string; title?: string; text: string; words: boolean }) {
@@ -354,7 +370,8 @@ const doing = (kind: string) =>
   ({ review: t("reviews"), recheck: t("reviews again"), return: t("works through the findings of"), plan: t("plans"), checkPlan: t("checks the plan of"), build: t("builds"), accept: t("accepts"), relieve: t("takes over") })[kind] ?? t("works on");
 
 /** What to paste into a running session for a handover: one line naming its file. */
-export const pasteFor = (h: Handover) => (h.kind === "return" ? t("Work through what {file} asks.") : t("Review the work as the file {file} asks.")).replace("{file}", h.file);
+export const pasteFor = (h: Handover) =>
+  (h.kind === "return" ? t("Work through what {file} asks.") : h.kind === "review" || h.kind === "recheck" ? t("Review the work as the file {file} asks.") : t("Do what the file {file} asks.")).replace("{file}", h.file);
 
 /**
  * On the card of a session that took a handover (docs/ARBEITSMODI.md 5): what it does and for what,

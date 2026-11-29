@@ -227,6 +227,15 @@ export async function gather(project: string, source: ReviewSource, scope: Revie
 export const askedFor = (asked: Asked[], task: ReviewTask): Asked[] =>
   task === "none" ? [] : task === "last" ? asked.map((a) => ({ ...a, prompts: a.prompts.slice(-1) })) : asked;
 
+/** Where a handover's file lies, as the backend names it (`.scratch/handovers/<file>.md`, a plain name). */
+export function handoverPath(file: string): string {
+  const stem = file.replace(/[^A-Za-z0-9-]/g, "-").toLowerCase().replace(/^-+|-+$/g, "");
+  return `.scratch/handovers/${stem || "handover"}.md`;
+}
+
+/** What to paste into a running session for a handover: its first prompt with the file in it. */
+export const pasteText = (prompt: string, file: string) => prompt.trim().replace("{file}", handoverPath(file));
+
 /** The file the request goes into, e.g. `2026-11-29-1946-config-defaults`. */
 export function reviewFile(who: string, at = new Date()): string {
   const two = (n: number) => String(n).padStart(2, "0");
@@ -373,7 +382,11 @@ export function recheckTemplate(coder: Session, lastResult: string, focus: Focus
  */
 export async function recheck(project: string, reviewer: Session, coder: Session, request: string, got: Gathered): Promise<void> {
   const subject = coder.title ?? coder.short;
-  const paste = await giveHandover(project, reviewer.id, {
+  const file = reviewFile(`${subject}-recheck`);
+  const prompt = t("Review the work as the file {file} asks.");
+  // At once, while the click still counts: later the window may not write to the clipboard
+  const copied = navigator.clipboard.writeText(pasteText(prompt, file));
+  await giveHandover(project, reviewer.id, {
     kind: "recheck",
     role: "reviewer",
     readOnly: true,
@@ -381,11 +394,11 @@ export async function recheck(project: string, reviewer: Session, coder: Session
     title: null,
     purpose: purposeOf(request),
     from: coder.id,
-    prompt: t("Review the work as the file {file} asks."),
+    prompt,
     text: requestText(request, got.refs, got.reports),
-    file: reviewFile(`${subject}-recheck`),
+    file,
   });
-  await navigator.clipboard.writeText(paste);
+  await copied;
   await openSession(project, reviewer.id, "terminal");
 }
 

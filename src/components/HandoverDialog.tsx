@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { HarnessInfo, Session } from "../backend";
 import { giveHandover, openSession, startHandover } from "../backend";
 import { useAccounts } from "../accounts";
-import { GAP, reviewFile, reviewPrefs } from "../review";
+import { GAP, pasteText, reviewFile, reviewPrefs } from "../review";
 import { t } from "../i18n";
 import { reviewChoices } from "./ReviewPicker";
 
@@ -77,10 +77,13 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
         text: `# ${spec.heading}\n\n${text.trim()}\n\n${spec.extra}\n`,
         file: reviewFile(`${subject}-${spec.kind}`),
       };
+      // At once, while the click still counts: after the first wait the window may not write to the
+      // clipboard any more (practice test 2026-11-29: NotAllowedError)
+      const copied = to.startsWith("s:") ? navigator.clipboard.writeText(pasteText(request.prompt, request.file)) : Promise.resolve();
       if (to.startsWith("s:")) {
         const id = to.slice(2);
-        const paste = await giveHandover(project, id, request);
-        await navigator.clipboard.writeText(paste);
+        await giveHandover(project, id, request);
+        await copied;
         await openSession(project, id, "terminal").catch(() => {});
       } else {
         await startHandover(project, to.slice(2), request);
