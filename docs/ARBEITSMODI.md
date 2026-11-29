@@ -197,7 +197,31 @@ nur, was der alte Modus offen ließ; der Dialog fragt das, falls es etwas gibt (
 | Verbrauch | ja | prüfen | je Anbieter, meist nicht |
 | Hinweis | – | Hooks muss man in Codex einmal als vertrauenswürdig bestätigen | kostenlose Modelle über „Zen“ ohne Konto, die Auswahl wechselt |
 
-Angaben zu Codex und opencode aus deren Doku, **nicht selbst geprüft**; das klärt je eine Probe vor dem Adapter.
+Angaben zu Codex oben aus der Doku; die Probe unten ersetzt sie. opencode ist noch nicht geprüft.
+
+### 8.1 Probe Codex (2026-11-29, Codex CLI 0.172.0, Konto „go“, Modell gpt-6-luna)
+
+Aufbau: Testrepository in `.scratch/codex-probe/repo` mit `.codex/hooks.json`, ein Skript an allen 14 Ereignissen,
+das die Rohmeldung samt Prozesskette und Umgebung mitschreibt; Durchgang durch den Nutzer in tmux (Schreiben,
+Netz, Abbruch, Ende, Fortsetzen, nur lesend). Quellcode von Codex zum Nachlesen: `github.com/openai/codex`,
+`codex-rs/hooks/`.
+
+| Frage | Ergebnis | Folge für den Adapter |
+|---|---|---|
+| Ereignisse | SessionStart (`source`: startup/resume/…), UserPromptSubmit (`prompt`, `turn_id`), PreToolUse/PostToolUse, PermissionRequest, Stop (`last_assistant_message`), Interrupt (Esc), SessionEnd, dazu Pre/PostModelRequest (Tokens je Anfrage). Felder wie bei Claude: `session_id`, `cwd`, `transcript_path`, `hook_event_name`; Format von `hooks.json` wie Claudes `settings.json` | `translate` fast wie bei Claude; Interrupt beendet die Runde sauber, `cut_short` nicht nötig |
+| Startregeln | Klartext auf stdout von SessionStart kommt an (Testregel „PROBE“ in jeder Antwort befolgt, auch nach `resume`) | `reply` wie bei Claude |
+| Schreiben | Codex schrieb Dateien per Shell (`python3 -c …`, `touch`), nicht mit `apply_patch`; Werkzeug heißt im Hook `Bash`. Bei `apply_patch` (laut Quellcode) steht der ganze Patch in `tool_input.command`, Pfade nur aus `*** Add/Update/Delete File:` | Snapshot vor jedem `Bash` und `apply_patch` (wie Claude mit Bash); Pfade aus dem Patch lesen |
+| Erlaubnisfrage | `PermissionRequest` mit `tool_input.command` und `description` (Frage in Klartext, Sprache des Nutzers). Kein Notification-Ereignis. Im Arbeitsordner und bei `curl` (Netz gesperrt, Ausgabe leer) kam keine Frage | `PermissionRequest` → Waiting mit Befehl; „wartet auf Antwort“ gibt es nicht, eine Runde endet immer mit Stop oder Interrupt |
+| Nur lesend | `codex -s read-only`: Schreiben fragt um Erlaubnis (nicht verweigert); `sandbox_policy` steht in der Sitzungsliste | Prüfer mit `-s read-only -a on-request`; „nur lesend“ heißt bei Codex „fragt vor dem Schreiben“ |
+| Fortsetzen | `codex resume <id>` behält die ID, SessionStart mit `source: resume` | wie Claude `--resume` |
+| Wo der Hook läuft | **im Daemon** (`codex app-server --managed-daemon`, Elternprozess 1), nicht im Terminal: kein `TMUX`, keine Umgebung der Sitzung. Die Oberfläche (`codex` im tmux-Pane) hat den Projektordner als `cwd` | Ort der Sitzung nicht aus dem Hook, sondern aus dem Titel des tmux-Panes: mit `tui.terminal_title=[…,"thread-id"]` in der `config.toml` schreibt Codex die Sitzungs-ID hinein (gekürzt auf 29 Zeichen, geprüft 2026-11-29, auch mit Daemon); als `-c` beim Start schaltet es den Daemon ab; `--no-daemon` verworfen (D28) |
+| Laufende Sitzungen | `thread-writer-locks/<id>.lock` hält der Daemon auch für beendete Sitzungen: kein Zeichen für „läuft“ | `running` über Prozesse, nicht über Sperren |
+| Sitzungsliste | `$CODEX_HOME/state_5.sqlite`, Tabelle `threads`: `id`, `cwd`, `title`, `name` (Kurztitel von Codex), `model`, `sandbox_policy`, `approval_mode`, `tokens_used`, `rollout_path`, `archived` | `past_sessions` aus SQLite (nur lesend öffnen) |
+| Gesprächsprotokoll | `$CODEX_HOME/sessions/JJJJ/MM/TT/rollout-…-<id>.jsonl`; Zeilen `{timestamp,type,payload}`; schon im neuen Format: Prompts und Antworten als `event_msg` `item_completed` (`UserMessage`, `AgentMessage`, `CommandExecution`), Rundenende `task_complete` (`last_agent_message`), Abbruch `turn_aborted` | `read_log` neu schreiben; Format wandert gerade (`codex migrate-rollouts`), Lesen tolerant halten |
+| Verbrauch | `event_msg` `token_count`: `rate_limits.primary`/`secondary` mit `used_percent`, `window_minutes`, `resets_at`; dazu `plan_type`. Konto „go“: ein Fenster von 30 Tagen (43200 min), kein zweites; `/status` bestätigt es („Monthly limit … resets 29 Dec“) und nennt „Server: Local background server“ | Verbrauch aus dem Protokoll, beliebig viele Fenster mit eigener Länge |
+| Konten | alles unter `CODEX_HOME` (Vorgabe `~/.codex`): Anmeldung, Sitzungen, Daemon | Konto = ein `CODEX_HOME`-Verzeichnis, Start mit `CODEX_HOME=…` |
+| Vertrauen der Hooks | jeder Hook einmal bestätigen; Hash über Ereignis, Matcher und Befehl in `config.toml` (`[hooks.state."<datei>:<ereignis>:<i>:<j>"] trusted_hash`); Projekt-Hooks nur in vertrauten Ordnern. Die Prüfung in Codex zeigt nur Befehl und Datei, ein Feld für Herkunft oder Beschreibung gibt es nicht (nur `statusMessage` während des Laufs) | Hooks in `$CODEX_HOME/hooks.json` (für alle Projekte), Befehl stabil halten und selbsterklärend (`codedeck hook --harness codex`), `statusMessage` „CodeDeck“; nach „Verbinden“ den Nutzer einmal zu `/hooks` schicken und sagen, welche Hooks von CodeDeck sind |
+| Anweisungsdatei | `AGENTS.md` (auch `AGENTS.override.md`), `CLAUDE.md` nur über `project_doc_fallback_filenames` | `instruction_files` = `AGENTS.md`; Verweis auf `CLAUDE.md` wie in 6.2 |
 
 ## 9. Vorgehen
 

@@ -15,7 +15,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::usage::{Usage, Window};
+use crate::usage::{FIVE_HOURS, Usage, WEEK, Window};
+use super::common::{detail_of, iso_ms, shell_outputs};
 use super::{Attach, Background, Capabilities, Connection, Event, EventKind, Harness, Parked, Place, SessionInfo, Tmux};
 
 pub struct Claude;
@@ -75,14 +76,29 @@ impl Harness for Claude {
             // What the `SessionStart` hook prints is added to the session's context
             start_rules: true,
             past_sessions: true,
-            usage: true,
-            desktop_profiles: true,
-            // Worked out from `launch` and `attach`
+            // The rest follows from its parts
+            usage: false,
+            desktop_profiles: false,
             launch: false,
             background: false,
-            // `claude://` opens a session in the desktop app
-            desktop: true,
+            desktop: false,
         }
+    }
+
+    fn launcher(&self) -> Option<&dyn super::Launcher> {
+        Some(self)
+    }
+
+    fn desktop(&self) -> Option<&dyn super::Desktop> {
+        Some(self)
+    }
+
+    fn background(&self) -> Option<&dyn super::BackgroundJobs> {
+        Some(self)
+    }
+
+    fn allowance(&self) -> Option<&dyn super::Allowance> {
+        Some(self)
     }
 
     fn connections(&self) -> Vec<Connection> {
@@ -106,23 +122,7 @@ impl Harness for Claude {
         set_hooks(&dir, on)
     }
 
-    fn connect_usage(&self, account: &str, on: bool) -> Result<(), String> {
-        let dir = config_dirs()
-            .into_iter()
-            .find(|d| d.display().to_string() == account)
-            .ok_or_else(|| format!("{account}: not a Claude Code configuration CodeDeck knows"))?;
-        set_statusline(&dir, on)
-    }
 
-    fn translate_usage(&self, raw: &Value) -> Option<Usage> {
-        let window = |w: &Value| Some(Window { used: w["used_percentage"].as_f64()?, resets_at: w["resets_at"].as_u64()? });
-        let limits = &raw["rate_limits"];
-        let (five_hour, seven_day) = (window(&limits["five_hour"]), window(&limits["seven_day"]));
-        if five_hour.is_none() && seven_day.is_none() {
-            return None;
-        }
-        Some(Usage { account: account_of(raw["transcript_path"].as_str()), five_hour, seven_day })
-    }
 
     fn translate(&self, raw: &Value) -> Option<Event> {
         let name = raw["hook_event_name"].as_str()?;
@@ -157,9 +157,6 @@ impl Harness for Claude {
         })
     }
 
-    /// Remote Control: while a session is connected, Claude Code (2.1.199 and later) gives its hooks
-    /// the remote session's id, the same as in its claude.ai/code address. Gone when the connection
-    /// is, so this also tells whether the session is reachable right now.
     /// A configuration with session logs under `projects/` is in use. Without, a folder whose name
     /// says copy, backup or cleanup, or that holds nothing but settings files, is taken for a
     /// backup; any other is a configuration not used yet. `~/.claude` is never a backup.
@@ -183,93 +180,21 @@ impl Harness for Claude {
         if named || only_settings { AccountKind::Backup } else { AccountKind::Unused }
     }
 
-    /// Claude Desktop keeps its data in `~/.config/Claude`; a second profile is started with
-    /// `--user-data-dir`, by habit as `~/.config/claude-desktop-<name>`.
-    fn desktop_profiles(&self) -> Vec<String> {
-        let config = std::env::home_dir().unwrap_or_default().join(".config");
-        let mut found: Vec<String> = std::fs::read_dir(&config)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| {
-                let name = e.file_name().to_string_lossy().to_lowercase();
-                e.path().is_dir() && (name == "claude" || name.starts_with("claude-desktop"))
-            })
-            .map(|e| e.path().display().to_string())
-            .collect();
-        found.sort();
-        found
-    }
 
-    /// `--user-data-dir` makes the app keep everything in a folder of its own, created on the first
-    /// start; by habit `~/.config/claude-desktop-<name>`. A name already taken gets a number.
-    fn new_desktop_profile(&self, name: &str) -> Option<(String, Vec<String>)> {
-        let slug: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-        let slug = slug.trim_matches('-');
-        let base = std::env::home_dir()?.join(".config");
-        let stem = format!("claude-desktop-{}", if slug.is_empty() { "account" } else { slug });
-        let dir = (1..)
-            .map(|n| base.join(if n == 1 { stem.clone() } else { format!("{stem}-{n}") }))
-            .find(|d| !d.exists())?
-            .display()
-            .to_string();
-        let command = vec!["claude-desktop".to_string(), format!("--user-data-dir={dir}")];
-        Some((dir, command))
-    }
 
-    /// `claude --session-id <id>` (or `--resume <id>`) with a name and Remote Control, so that the
-    /// session is reachable from Claude Desktop, the browser and the phone at once (B2, B4). The
-    /// account is the configuration folder (`CLAUDE_CONFIG_DIR`).
-    fn launch(&self, launch: &crate::harness::Launch) -> Option<crate::harness::Launched> {
-        let argv = [
-            "claude",
-            if launch.resume { "--resume" } else { "--session-id" },
-            launch.id,
-            "-n",
-            launch.name,
-            "--remote-control",
-            launch.name,
-        ];
-        let env = launch.account.map(|dir| ("CLAUDE_CONFIG_DIR".to_string(), dir.to_string())).into_iter().collect();
-        Some(crate::harness::Launched { argv: argv.iter().map(|a| a.to_string()).collect(), env })
-    }
 
-    /// Claude Desktop opens `claude://claude.ai/<path>` as that claude.ai page in the app: for a
-    /// remote session exactly that session (tried 2026-11-17 on Linux, docs/SITZUNGEN.md B4). With
-    /// two app profiles `claude://` belongs to one of them, so with a profile known for the
-    /// account the app of that profile is started with the link; else the system's handler takes it.
-    fn desktop_command(&self, remote: &str, profile: Option<&str>) -> Option<Vec<String>> {
-        let link = format!("claude://claude.ai/{}", remote.strip_prefix("https://claude.ai/")?);
-        Some(match profile {
-            Some(dir) => vec!["claude-desktop".into(), format!("--user-data-dir={dir}"), link],
-            None => vec!["xdg-open".into(), link],
-        })
-    }
 
-    /// Background sessions (`/background`, `claude --bg`, Claude Code 2.1.32x) run in Claude Code's
-    /// daemon: `CLAUDE_CODE_SESSION_KIND=bg`, and the job folder is named after the handle that
-    /// `claude attach` takes (tried 2026-11-20 with 2.1.329).
-    fn background_job(&self, var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-        (var("CLAUDE_CODE_SESSION_KIND")? == "bg").then_some(())?;
-        let dir = var("CLAUDE_JOB_DIR")?;
-        Path::new(&dir).file_name()?.to_str().map(String::from)
-    }
 
-    fn parked(&self, project: &Path) -> Vec<Parked> {
-        config_dirs().iter().flat_map(|dir| parked_in(dir, project)).collect()
-    }
 
-    /// `claude attach <handle>` in the session's account. Leaving with Ctrl+Z keeps it running.
     #[cfg(test)]
     fn samples(&self) -> Vec<Value> {
         tests::RECORDED.iter().filter_map(|r| serde_json::from_str(r).ok()).collect()
     }
 
-    fn attach(&self, job: &str, account: Option<&str>) -> Option<crate::harness::Launched> {
-        let env = account.map(|dir| ("CLAUDE_CONFIG_DIR".to_string(), dir.to_string())).into_iter().collect();
-        Some(crate::harness::Launched { argv: vec!["claude".into(), "attach".into(), job.into()], env })
-    }
 
+    /// Remote Control: while a session is connected, Claude Code (2.1.199 and later) gives its hooks
+    /// the remote session's id, the same as in its claude.ai/code address. Gone when the connection
+    /// is, so this also tells whether the session is reachable right now.
     fn remote_link(&self, var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
         let id = var("CLAUDE_CODE_BRIDGE_SESSION_ID")?;
         let plain = id.starts_with("session_") && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
@@ -287,20 +212,6 @@ impl Harness for Claude {
         recent(project)
     }
 
-    /// Claude Code keeps a file per running process in `<config>/sessions/<pid>.json` (seen with
-    /// 2.1.327): the session's id, its folder, the process's start time, its tmux pane and its
-    /// Remote Control session. A file of a process that is gone may stay behind; the start time
-    /// lets [`crate::place::alive`] tell.
-    fn running(&self, project: &Path) -> Vec<(String, Place)> {
-        config_dirs()
-            .iter()
-            .flat_map(|dir| std::fs::read_dir(dir.join("sessions")).into_iter().flatten().flatten())
-            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-            .filter_map(|e| serde_json::from_slice::<Value>(&std::fs::read(e.path()).ok()?).ok())
-            .filter_map(|v| running_entry(&v, project))
-            .filter(|(_, place)| crate::place::alive(place) == Some(true))
-            .collect()
-    }
 
     /// Everything in a configuration (memory, settings, logs, to-dos) except its plans: a plan is
     /// written for the user to read and may be worth keeping in the project.
@@ -322,6 +233,130 @@ impl Harness for Claude {
 
     fn cut_short(&self, log: &Path, since: u64) -> bool {
         interrupted_after(log, since)
+    }
+}
+
+impl super::Launcher for Claude {
+    /// `claude --session-id <id>` (or `--resume <id>`) with a name and Remote Control, so that the
+    /// session is reachable from Claude Desktop, the browser and the phone at once (B2, B4). The
+    /// account is the configuration folder (`CLAUDE_CONFIG_DIR`).
+    fn launch(&self, launch: &crate::harness::Launch) -> crate::harness::Launched {
+        let argv = [
+            "claude",
+            if launch.resume { "--resume" } else { "--session-id" },
+            launch.id,
+            "-n",
+            launch.name,
+            "--remote-control",
+            launch.name,
+        ];
+        let env = launch.account.map(|dir| ("CLAUDE_CONFIG_DIR".to_string(), dir.to_string())).into_iter().collect();
+        crate::harness::Launched { argv: argv.iter().map(|a| a.to_string()).collect(), env, keeps_id: true }
+    }
+
+    /// Claude Code keeps a file per running process in `<config>/sessions/<pid>.json` (seen with
+    /// 2.1.327): the session's id, its folder, the process's start time, its tmux pane and its
+    /// Remote Control session. A file of a process that is gone may stay behind; the start time
+    /// lets [`crate::place::alive`] tell.
+    fn running(&self, project: &Path) -> Vec<(String, Place)> {
+        config_dirs()
+            .iter()
+            .flat_map(|dir| std::fs::read_dir(dir.join("sessions")).into_iter().flatten().flatten())
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|e| serde_json::from_slice::<Value>(&std::fs::read(e.path()).ok()?).ok())
+            .filter_map(|v| running_entry(&v, project))
+            .filter(|(_, place)| crate::place::alive(place) == Some(true))
+            .collect()
+    }
+}
+
+impl super::Desktop for Claude {
+    /// Claude Desktop opens `claude://claude.ai/<path>` as that claude.ai page in the app: for a
+    /// remote session exactly that session (tried 2026-11-17 on Linux, docs/SITZUNGEN.md B4). With
+    /// two app profiles `claude://` belongs to one of them, so with a profile known for the
+    /// account the app of that profile is started with the link; else the system's handler takes it.
+    fn command(&self, remote: &str, profile: Option<&str>) -> Option<Vec<String>> {
+        let link = format!("claude://claude.ai/{}", remote.strip_prefix("https://claude.ai/")?);
+        Some(match profile {
+            Some(dir) => vec!["claude-desktop".into(), format!("--user-data-dir={dir}"), link],
+            None => vec!["xdg-open".into(), link],
+        })
+    }
+
+    /// Claude Desktop keeps its data in `~/.config/Claude`; a second profile is started with
+    /// `--user-data-dir`, by habit as `~/.config/claude-desktop-<name>`.
+    fn profiles(&self) -> Vec<String> {
+        let config = std::env::home_dir().unwrap_or_default().join(".config");
+        let mut found: Vec<String> = std::fs::read_dir(&config)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                e.path().is_dir() && (name == "claude" || name.starts_with("claude-desktop"))
+            })
+            .map(|e| e.path().display().to_string())
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// `--user-data-dir` makes the app keep everything in a folder of its own, created on the first
+    /// start; by habit `~/.config/claude-desktop-<name>`. A name already taken gets a number.
+    fn new_profile(&self, name: &str) -> Option<(String, Vec<String>)> {
+        let slug: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let slug = slug.trim_matches('-');
+        let base = std::env::home_dir()?.join(".config");
+        let stem = format!("claude-desktop-{}", if slug.is_empty() { "account" } else { slug });
+        let dir = (1..)
+            .map(|n| base.join(if n == 1 { stem.clone() } else { format!("{stem}-{n}") }))
+            .find(|d| !d.exists())?
+            .display()
+            .to_string();
+        let command = vec!["claude-desktop".to_string(), format!("--user-data-dir={dir}")];
+        Some((dir, command))
+    }
+}
+
+impl super::BackgroundJobs for Claude {
+    /// Background sessions (`/background`, `claude --bg`, Claude Code 2.1.32x) run in Claude Code's
+    /// daemon: `CLAUDE_CODE_SESSION_KIND=bg`, and the job folder is named after the handle that
+    /// `claude attach` takes (tried 2026-11-20 with 2.1.329).
+    fn job(&self, var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+        (var("CLAUDE_CODE_SESSION_KIND")? == "bg").then_some(())?;
+        let dir = var("CLAUDE_JOB_DIR")?;
+        Path::new(&dir).file_name()?.to_str().map(String::from)
+    }
+
+    fn parked(&self, project: &Path) -> Vec<Parked> {
+        config_dirs().iter().flat_map(|dir| parked_in(dir, project)).collect()
+    }
+
+    /// `claude attach <handle>` in the session's account. Leaving with Ctrl+Z keeps it running.
+    fn attach(&self, job: &str, account: Option<&str>) -> crate::harness::Launched {
+        let env = account.map(|dir| ("CLAUDE_CONFIG_DIR".to_string(), dir.to_string())).into_iter().collect();
+        crate::harness::Launched { argv: vec!["claude".into(), "attach".into(), job.into()], env, keeps_id: true }
+    }
+}
+
+impl super::Allowance for Claude {
+    fn source(&self) -> super::UsageFrom {
+        super::UsageFrom::StatusLine
+    }
+
+    fn from_status_line(&self, raw: &Value) -> Option<Usage> {
+        let window = |w: &Value, minutes: u64| Some(Window { minutes, used: w["used_percentage"].as_f64()?, resets_at: w["resets_at"].as_u64()? });
+        let limits = &raw["rate_limits"];
+        let found = [window(&limits["five_hour"], FIVE_HOURS), window(&limits["seven_day"], WEEK)].into_iter().flatten().collect();
+        Usage::of(account_of(raw["transcript_path"].as_str()), found)
+    }
+
+    fn connect_status_line(&self, account: &str, on: bool) -> Result<(), String> {
+        let dir = config_dirs()
+            .into_iter()
+            .find(|d| d.display().to_string() == account)
+            .ok_or_else(|| format!("{account}: not a Claude Code configuration CodeDeck knows"))?;
+        set_statusline(&dir, on)
     }
 }
 
@@ -406,16 +441,6 @@ fn account_of(log: Option<&str>) -> String {
 /// What the user asked, as a turn is named after it. Claude Code also hands notices of its own in
 /// as a prompt (a background task finished: `<task-notification>…`); their raw markup would name the
 /// turn and its snapshots, so they get a short name instead.
-/// A shell command as it is shown while the session asks to run it: its first line, shortened.
-fn detail_of(command: &str) -> String {
-    let first = command.trim().lines().next().unwrap_or_default();
-    let mut shown: String = first.chars().take(200).collect();
-    if shown.len() < first.len() || command.trim().lines().nth(1).is_some() {
-        shown.push('…');
-    }
-    shown
-}
-
 fn plain_prompt(prompt: &str) -> String {
     let text = prompt.trim_start();
     if text.starts_with("<task-notification>") {
@@ -428,40 +453,6 @@ fn plain_prompt(prompt: &str) -> String {
 }
 
 /* ── Configurations and hooks ─────────────────────────────────────────────── */
-
-/// Every Claude Code configuration on this machine: `~/.claude`, the one `CLAUDE_CONFIG_DIR`
-/// points to, and other `~/.claude-*` folders that are one (with `projects/` or `settings.json`).
-/// Several are common: one per account, each started with its own `CLAUDE_CONFIG_DIR`. A
-/// CodeDeck started from the desktop menu does not see that variable, so all are looked for.
-/// The files a shell command names as its output: after `>`, `>>` and `tee`, absolute or from
-/// the home folder. Only a guess from the text; what does not appear on disk is never shown.
-fn shell_outputs(command: &str) -> Vec<String> {
-    let home = std::env::home_dir().unwrap_or_default();
-    let words: Vec<&str> = command.split_whitespace().collect();
-    let mut found = Vec::new();
-    for (i, word) in words.iter().enumerate() {
-        // `>file` and `> file`; `2>`, `&>` and `>&2` alike
-        let target = if let Some(at) = word.find('>') {
-            let after = word[at..].trim_start_matches('>');
-            if after.is_empty() { words.get(i + 1).copied() } else { Some(after) }
-        } else if *word == "tee" {
-            words[i + 1..].iter().find(|w| !w.starts_with('-')).copied()
-        } else {
-            None
-        };
-        let Some(target) = target.map(|t| t.trim_matches(|c| c == '"' || c == '\'' || c == ';')) else { continue };
-        let path = match target.strip_prefix("~/") {
-            Some(rest) => home.join(rest),
-            None if target.starts_with('/') => PathBuf::from(target),
-            None => continue,
-        };
-        let path = path.to_string_lossy().into_owned();
-        if !found.contains(&path) {
-            found.push(path);
-        }
-    }
-    found
-}
 
 /// One record of a running process (see [`Claude::running`]), if it is a session in `project`.
 fn running_entry(v: &Value, project: &Path) -> Option<(String, Place)> {
@@ -515,6 +506,10 @@ fn parked_in(dir: &Path, project: &Path) -> Vec<Parked> {
         .collect()
 }
 
+/// Every Claude Code configuration on this machine: `~/.claude`, the one `CLAUDE_CONFIG_DIR`
+/// points to, and other `~/.claude-*` folders that are one (with `projects/` or `settings.json`).
+/// Several are common: one per account, each started with its own `CLAUDE_CONFIG_DIR`. A
+/// CodeDeck started from the desktop menu does not see that variable, so all are looked for.
 fn config_dirs() -> Vec<PathBuf> {
     let home = std::env::home_dir().unwrap_or_default();
     let is_config = |d: &Path| d.join("projects").is_dir() || d.join("settings.json").is_file();
@@ -615,10 +610,12 @@ fn status_of(dir: &Path) -> Connection {
         other: found.iter().find(|c| **c != command).cloned(),
         command,
         usage: status.is_some(),
+        usage_from: super::UsageFrom::StatusLine,
         usage_keeps: match &status {
             Some((_, then)) => then.clone(),
             None => status_command.map(String::from).filter(|c| !c.trim().is_empty()),
         },
+        review: None,
     }
 }
 
@@ -923,26 +920,6 @@ fn parse<'a>(lines: impl Iterator<Item = &'a str>) -> SessionInfo {
     seen
 }
 
-/// `2026-11-13T14:48:56.098Z` to Unix milliseconds; only that form (UTC), as Claude Code writes.
-fn iso_ms(text: &str) -> Option<u64> {
-    let b = text.as_bytes();
-    if b.len() < 20 || b[4] != b'-' || b[10] != b'T' || !text.ends_with('Z') {
-        return None;
-    }
-    let num = |r: std::ops::Range<usize>| text.get(r)?.parse::<i64>().ok();
-    let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
-    let (h, min, s) = (num(11..13)?, num(14..16)?, num(17..19)?);
-    let ms = if b.get(19) == Some(&b'.') { num(20..23).unwrap_or(0) } else { 0 };
-    // Days since 1970-01-01 for a date in the proleptic Gregorian calendar
-    let (y, m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * m + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    u64::try_from(((days * 24 + h) * 60 + min) * 60 + s).ok().map(|secs| secs * 1000 + ms as u64)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -951,11 +928,11 @@ mod tests {
     fn knows_a_session_in_the_background_by_its_environment_and_its_process_file() {
         let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
         let bg = env(&[("CLAUDE_CODE_SESSION_KIND", "bg"), ("CLAUDE_JOB_DIR", "/c/jobs/1e4f9035")]);
-        assert_eq!(Claude.background_job(&bg).as_deref(), Some("1e4f9035"));
-        assert_eq!(Claude.background_job(&env(&[("CLAUDE_JOB_DIR", "/c/jobs/1e4f9035")])), None);
+        assert_eq!(crate::harness::BackgroundJobs::job(&Claude, &bg).as_deref(), Some("1e4f9035"));
+        assert_eq!(crate::harness::BackgroundJobs::job(&Claude, &env(&[("CLAUDE_JOB_DIR", "/c/jobs/1e4f9035")])), None);
         let v: Value = serde_json::from_str(r#"{"pid":71763,"sessionId":"1e4f9035-e7c9","cwd":"/p","procStart":"318088","kind":"bg","jobId":"1e4f9035"}"#).unwrap();
         assert_eq!(running_entry(&v, Path::new("/p")).unwrap().1.background.as_deref(), Some("1e4f9035"));
-        let attach = Claude.attach("1e4f9035", Some("/c")).unwrap();
+        let attach = crate::harness::BackgroundJobs::attach(&Claude, "1e4f9035", Some("/c"));
         assert_eq!((attach.argv.join(" "), attach.env), ("claude attach 1e4f9035".to_string(), vec![("CLAUDE_CONFIG_DIR".to_string(), "/c".to_string())]));
     }
 
@@ -1294,13 +1271,13 @@ mod tests {
             "session_id": "s1", "transcript_path": "/home/u/.claude-private/projects/-p/s1.jsonl",
             "rate_limits": { "five_hour": { "used_percentage": 23.5, "resets_at": 1738425600 }, "seven_day": { "used_percentage": 41.2, "resets_at": 1738857600 } },
         });
-        let usage = Claude.translate_usage(&raw).unwrap();
+        let usage = crate::harness::Allowance::from_status_line(&Claude, &raw).unwrap();
         assert_eq!(usage.account, "/home/u/.claude-private");
-        assert_eq!((usage.five_hour.unwrap().used, usage.seven_day.unwrap().resets_at), (23.5, 1738857600));
+        assert_eq!((usage.limits[0].minutes, usage.limits[0].used, usage.limits[1].minutes, usage.limits[1].resets_at), (FIVE_HOURS, 23.5, WEEK, 1738857600));
         // One limit may be absent; none at all (no subscription, no answer yet) is no usage
         let one = json!({ "transcript_path": "/h/.claude/projects/-p/s.jsonl", "rate_limits": { "seven_day": { "used_percentage": 3, "resets_at": 5 } } });
-        assert!(Claude.translate_usage(&one).unwrap().five_hour.is_none());
-        assert!(Claude.translate_usage(&json!({ "session_id": "s1" })).is_none());
+        assert_eq!(crate::harness::Allowance::from_status_line(&Claude, &one).unwrap().limits.iter().map(|w| w.minutes).collect::<Vec<_>>(), [WEEK]);
+        assert!(crate::harness::Allowance::from_status_line(&Claude, &json!({ "session_id": "s1" })).is_none());
         // The account of a session comes with its events, from the folder its log lies in
         let stop = json!({ "session_id": "s1", "hook_event_name": "Stop", "transcript_path": "/h/.claude-work/projects/-p/s1.jsonl" });
         assert_eq!(Claude.translate(&stop).unwrap().account.as_deref(), Some("/h/.claude-work"));

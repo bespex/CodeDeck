@@ -148,9 +148,15 @@ impl Harness for Starter {
     fn read_log(&self, _log: &Path) -> Option<SessionInfo> {
         None
     }
-    fn launch(&self, launch: &super::Launch) -> Option<super::Launched> {
+    fn launcher(&self) -> Option<&dyn super::Launcher> {
+        Some(self)
+    }
+}
+
+impl super::Launcher for Starter {
+    fn launch(&self, launch: &super::Launch) -> super::Launched {
         let env = launch.account.map(|a| ("FAKE_ACCOUNT".to_string(), a.to_string())).into_iter().collect();
-        Some(super::Launched { argv: vec!["fake-tool".into(), launch.id.into()], env })
+        super::Launched { argv: vec!["fake-tool".into(), launch.id.into()], env, keeps_id: true }
     }
 }
 

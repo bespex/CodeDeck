@@ -915,6 +915,10 @@ export interface HarnessInfo {
   /** Where space is short, e.g. "Claude" */
   shortName: string;
   capabilities: Capabilities;
+  /** Where in the tool the user approves new hooks; without it they run as soon as they are set */
+  hookReview?: string | null;
+  /** What connecting changes besides the hooks, a sentence in English (the key of its translation) */
+  connectAlso?: string | null;
 }
 
 /** A coding assistant session working in the project, as it reported or as its log tells. */
@@ -1000,8 +1004,10 @@ export interface Place {
   background?: string | null;
 }
 
-/** One limit of an account: the percentage used (it can pass 100) and when it starts over. */
+/** One limit of an account: its length, the percentage used (it can pass 100) and when it starts over. */
 export interface UsageWindow {
+  /** The length of the whole stretch: 300 for five hours, 10080 for a week, 43200 for 30 days */
+  minutes: number;
   used: number;
   /** Unix seconds */
   resetsAt: number;
@@ -1009,10 +1015,10 @@ export interface UsageWindow {
 
 /** What a tool last stated about one account's allowance (step 2.4); nothing here is estimated. */
 export interface AccountUsage {
-  /** The tool's account: for Claude Code its configuration folder, as `Connection.dir` says */
+  /** The tool's account: its configuration folder, as `Connection.dir` says */
   account: string;
-  fiveHour: UsageWindow | null;
-  sevenDay: UsageWindow | null;
+  /** Every limit it has, shortest first */
+  limits: UsageWindow[];
   /** Unix milliseconds */
   seen: number;
 }
@@ -1026,6 +1032,8 @@ export interface AssistantState {
   usage: AccountUsage[];
   /** The tools CodeDeck supports, the default one first */
   harnesses: HarnessInfo[];
+  /** `id` of the project's tool: the one its sessions start with, else its newest session's, else the default */
+  harness: string;
   /** In the order they came in, the newest first: a session keeps its place */
   sessions: Session[];
   /** Colour, short name and title of every session remembered for the project, also those no longer listed */
@@ -1092,6 +1100,8 @@ const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, a
 /** A second tool for the preview (`?tool=minimal`, docs/SITZUNGEN-PRUEFUNG.md K7): no start, no desktop
  *  app, no live status. Nothing it cannot do may be offered; the project then runs with it. */
 const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, attach: "clipboard", startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false };
+/** Codex as its adapter declares it: no desktop app, nothing in the background. */
+const CODEX: Capabilities = { ...MOCK_CAPABILITIES, desktopProfiles: false, background: false, desktop: false };
 const withMinimal = new URLSearchParams(window.location.search).get("tool") === "minimal";
 
 /** The mock's stand-in for `doors.rs` `ways`: what is offered for a session on the preview's computer. */
@@ -1122,13 +1132,18 @@ const mockAssistant: AssistantState = {
   heard: true,
   // One account at an easy pace, one that would use its week up before the reset
   usage: [
-    { account: "/home/me/.claude", fiveHour: { used: 38, resetsAt: Math.floor(Date.now() / 1000) + 4 * 3600 }, sevenDay: { used: 31, resetsAt: Math.floor(Date.now() / 1000) + 4 * 86400 }, seen: Date.now() - 20_000 },
-    { account: "/home/me/.claude-private", fiveHour: { used: 86, resetsAt: Math.floor(Date.now() / 1000) + 3 * 3600 }, sevenDay: { used: 48, resetsAt: Math.floor(Date.now() / 1000) + 3 * 86400 }, seen: Date.now() - 90_000 },
+    { account: "/home/me/.claude", limits: [{ minutes: 300, used: 38, resetsAt: Math.floor(Date.now() / 1000) + 4 * 3600 }, { minutes: 10080, used: 31, resetsAt: Math.floor(Date.now() / 1000) + 4 * 86400 }], seen: Date.now() - 20_000 },
+    { account: "/home/me/.claude-private", limits: [{ minutes: 300, used: 86, resetsAt: Math.floor(Date.now() / 1000) + 3 * 3600 }, { minutes: 10080, used: 48, resetsAt: Math.floor(Date.now() / 1000) + 3 * 86400 }], seen: Date.now() - 90_000 },
+    // Codex on a plan with one limit over 30 days
+    { account: "/home/me/.codex", limits: [{ minutes: 43200, used: 12, resetsAt: Math.floor(Date.now() / 1000) + 20 * 86400 }], seen: Date.now() - 60_000 },
   ],
   harnesses: [
     { id: "claude", name: "Claude Code", shortName: "Claude", capabilities: MOCK_CAPABILITIES },
+    { id: "codex", name: "Codex CLI", shortName: "Codex", capabilities: CODEX, hookReview: "/hooks", connectAlso: "It also adds the session's id to the terminal's title in config.toml (tui.terminal_title, kept as it was otherwise), by which CodeDeck finds the terminal a session runs in." },
     ...(withMinimal ? [{ id: "minimal", name: "Minimal Tool", shortName: "Minimal", capabilities: MINIMAL }] : []),
   ],
+  // `?tool=codex`: the project runs with Codex
+  harness: withMinimal ? "minimal" : new URLSearchParams(window.location.search).get("tool") === "codex" ? "codex" : "claude",
   sessions: [
     {
       id: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a",
@@ -1562,17 +1577,24 @@ export interface Connection {
   other: string | null;
   /** What the tool runs to report, for this CodeDeck */
   command: string;
-  /** CodeDeck sits on its status line and hears the usage from there */
+  /** CodeDeck hears the account's usage (see `usageFrom`) */
   usage: boolean;
+  /** How the usage reaches CodeDeck: CodeDeck on the tool's status line, set up on its own, or with
+   *  the hooks (connecting sets it up, and it is not taken off alone) */
+  usageFrom: "statusLine" | "hooks" | "none";
   /** The status line of the user's that stays in use alongside; `null`: there is none */
   usageKeeps: string | null;
   /** What it would run as the status line, for this CodeDeck (the one that stays is `--then` in it) */
   usageCommand?: string;
+  /** A tool that runs new hooks only once approved (`HarnessInfo.hookReview`): how many of
+   *  CodeDeck's hooks are; `null` for one that needs no approval or is not connected */
+  review: { approved: number; of: number } | null;
 }
 
 let mockConnections: Connection[] = [
-  { harness: "claude", dir: "/home/me/.claude", settings: "/home/me/.claude/settings.json", installed: true, other: null, command: "/usr/bin/codedeck hook", usage: true, usageKeeps: "bash /home/me/.claude/statusline.sh" },
-  { harness: "claude", dir: "/home/me/.claude-private", settings: "/home/me/.claude-private/settings.json", installed: false, other: null, command: "/usr/bin/codedeck hook", usage: true, usageKeeps: null },
+  { harness: "claude", dir: "/home/me/.claude", settings: "/home/me/.claude/settings.json", installed: true, other: null, command: "/usr/bin/codedeck hook", usage: true, usageFrom: "statusLine", usageKeeps: "bash /home/me/.claude/statusline.sh", review: null },
+  { harness: "claude", dir: "/home/me/.claude-private", settings: "/home/me/.claude-private/settings.json", installed: false, other: null, command: "/usr/bin/codedeck hook", usage: true, usageFrom: "statusLine", usageKeeps: null, review: null },
+  { harness: "codex", dir: "/home/me/.codex", settings: "/home/me/.codex/hooks.json", installed: true, other: null, command: "/usr/bin/codedeck hook --harness codex", usage: true, usageFrom: "hooks", usageKeeps: null, review: { approved: 5, of: 8 } },
 ];
 
 /** The connection of every tool and account found. */
@@ -1584,12 +1606,24 @@ export function harnessConnections(): Promise<Connection[]> {
 /** Makes the tool of one account (`dir`) report to CodeDeck, or stops that. */
 export function setHarnessConnection(harness: string, account: string, install: boolean): Promise<Connection[]> {
   if (live) return invoke("set_harness_connection", { harness, account, install });
-  mockConnections = mockConnections.map((c) => (c.harness === harness && c.dir === account ? { ...c, installed: install, other: null } : c));
+  mockConnections = mockConnections.map((c) =>
+    c.harness === harness && c.dir === account ? { ...c, installed: install, other: null, review: install && c.harness === "codex" ? { approved: 0, of: 8 } : null } : c,
+  );
   // As the backend: the account shows connected too, in every window (here: this one)
   const changed = mockAccounts.find((a) => a.harness === harness && a.dir === account);
   if (changed) changed.connected = install;
   mockAccountListeners.forEach((l) => l());
   return Promise.resolve(mockConnections);
+}
+
+/** Opens the tool of one account in a new terminal, to approve CodeDeck's hooks there. */
+export function reviewHooks(harness: string, account: string): Promise<void> {
+  if (live) return invoke("review_hooks", { harness, account });
+  // As if approved a moment later: the dialog sees it come
+  setTimeout(() => {
+    mockConnections = mockConnections.map((c) => (c.harness === harness && c.dir === account && c.review ? { ...c, review: { ...c.review, approved: c.review.of } } : c));
+  }, 1500);
+  return Promise.resolve();
 }
 
 /** Puts CodeDeck on the status line of one account (`dir`) to hear its usage, or takes it off. */
@@ -2323,6 +2357,7 @@ export interface Account {
 const mockAccounts: Account[] = [
   { harness: "claude", dir: "/home/me/.claude", name: "Work", color: "#7f95ff", mark: { kind: "icon", value: "briefcase" }, desktopProfile: "/home/me/.config/claude-desktop-work", kind: "used", connected: true },
   { harness: "claude", dir: "/home/me/.claude-private", name: "Private", color: "#4fc9bd", mark: { kind: "icon", value: "house" }, desktopProfile: null, kind: "used", connected: false },
+  { harness: "codex", dir: "/home/me/.codex", name: "codex", color: "#e8a33d", mark: null, desktopProfile: null, kind: "used", connected: true },
   { harness: "claude", dir: "/home/me/.claude-cleanup-2026", name: "claude-cleanup-2026", color: "#e391d0", mark: null, desktopProfile: null, kind: "backup", connected: false },
 ];
 const mockAccountListeners = new Set<() => void>();
@@ -2579,13 +2614,15 @@ export interface PendingSession {
   command: string | null;
   /** It can be opened in a terminal here (a terminal program was found) */
   door: boolean;
+  /** Its tool started and waits for the first prompt, before which it reports nothing (Codex) */
+  ready: boolean;
 }
 
 /** The sessions CodeDeck started in tmux for a project that nothing was heard of yet. */
 export function pendingSessions(project: string): Promise<PendingSession[]> {
   if (live) return invoke("pending_sessions", { project });
   const name = `codedeck-${project.split("/").pop()}-2`;
-  return Promise.resolve([{ name, id: "pending-mock", since: Date.now() - 60_000, command: mockStartCommand(project, name), door: !!mockPlatform().terminal }]);
+  return Promise.resolve([{ name, id: "pending-mock", since: Date.now() - 60_000, command: mockStartCommand(project, name), door: !!mockPlatform().terminal, ready: new URLSearchParams(location.search).get("tool") === "codex" }]);
 }
 
 function mockStartCommand(project: string, name: string): string {

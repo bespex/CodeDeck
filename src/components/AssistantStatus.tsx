@@ -50,7 +50,7 @@ export function HookPanel({ hooks, harness, heard }: { hooks: Connections; harne
             </div>
             {s.other && (
               <button type="button" disabled={!!busy} onClick={() => change(s, true)} className={`${button} bg-brand-fill text-on-accent hover:bg-brand-fill-hover`}>
-                {t("Use this one")}
+                {t("Switch to this CodeDeck")}
               </button>
             )}
             {s.installed ? (

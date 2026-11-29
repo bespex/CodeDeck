@@ -49,22 +49,19 @@ pub fn start_with(root: &Path) -> Result<(&'static dyn Harness, Option<String>),
     pick_tool(account, &accounts, tools)
 }
 
-/// Whether ▶ can start a session of the project here: a tool that starts, and tmux.
-pub fn can_start(root: &Path) -> bool {
-    crate::platform::get().tmux.is_some() && start_with(root).is_ok()
-}
-
 fn pick_tool(account: Option<String>, accounts: &[(String, &'static str)], tools: &[&'static dyn Harness]) -> Result<(&'static dyn Harness, Option<String>), String> {
     let of_account = account.as_ref().and_then(|dir| accounts.iter().find(|(d, _)| d == dir)).map(|(_, id)| *id);
     if let Some(id) = of_account {
         let tool = tools.iter().copied().find(|t| t.id() == id).ok_or("the project's account belongs to an unknown tool")?;
         return if tool.capabilities().launch { Ok((tool, account)) } else { Err(format!("CodeDeck cannot start sessions of {}", tool.name())) };
     }
+    // Without an account of its own the project starts the default tool (the first), as before there
+    // was a second one; one that is not installed is passed over
     let starting: Vec<&'static dyn Harness> = tools.iter().copied().filter(|t| t.capabilities().launch).collect();
-    match starting.as_slice() {
-        [one] => Ok((*one, account)),
-        [] => Err("CodeDeck cannot start sessions of any tool it knows".into()),
-        _ => Err("Which tool should start it? Choose an account for the project first".into()),
+    let installed = starting.iter().copied().find(|t| t.installed().is_some());
+    match (installed, starting.first()) {
+        (Some(tool), _) | (None, Some(&tool)) => Ok((tool, account)),
+        (None, None) => Err("CodeDeck cannot start sessions of any tool it knows".into()),
     }
 }
 
@@ -205,15 +202,16 @@ mod tests {
         let accounts = [("/cfg/fake".to_string(), "fake"), ("/cfg/starter".to_string(), "starter")];
         let (tool, account) = pick_tool(Some("/cfg/starter".into()), &accounts, tools).unwrap();
         assert_eq!(tool.id(), "starter");
-        let launched = tool.launch(&crate::harness::Launch { id: "s1", resume: false, name: "p", account: account.as_deref() }).unwrap();
+        let launched = tool.launcher().unwrap().launch(&crate::harness::Launch { id: "s1", resume: false, name: "p", account: account.as_deref() });
         assert_eq!(launched.argv, ["fake-tool", "s1"]);
         assert_eq!(launched.env, [("FAKE_ACCOUNT".to_string(), "/cfg/starter".to_string())]);
         // An account of a tool that cannot start: said, not started with another tool
         assert!(pick_tool(Some("/cfg/fake".into()), &accounts, tools).is_err());
         // No account: the only tool that starts
         assert_eq!(pick_tool(None, &accounts, tools).unwrap().0.id(), "starter");
-        // Two that start and no account: which one is the user's to say
-        assert!(pick_tool(None, &accounts, &[&Starter, &Starter]).is_err());
+        // Two that start and no account: the default one, the first
+        assert!(pick_tool(None, &accounts, &[&Starter, &Fake]).is_ok_and(|(t, _)| t.id() == "starter"));
+        assert!(pick_tool(None, &accounts, &[&Fake]).is_err());
     }
 
     #[test]

@@ -3,7 +3,7 @@ import { Anchor, ArrowLeft, ArrowRight, ArrowUpRight, AtSign, Bell, ChevronDown,
 import { machineSettings, setMachineSetting, windowHelp, type AssistantState } from "../backend";
 import { closeDialog, openDialog } from "../dialogs";
 import { t } from "../i18n";
-import { mainHarness } from "../assistant";
+import { projectHarness } from "../assistant";
 import { currentView, openView, type ViewId } from "../view";
 
 /** A guided tour through the real project window (docs/KONZEPT.md 4.8 "Tutorial"): one part after
@@ -358,7 +358,7 @@ function SampleSession() {
 /** For a coding agent that does not take attachments with the next prompt (asked of its
  *  capabilities, never its name): how they reach it instead, or that they do not. */
 function AttachNote({ assistant }: { assistant: AssistantState }) {
-  const { name, capabilities } = mainHarness(assistant);
+  const { name, capabilities } = projectHarness(assistant);
   if (capabilities.attach === "withNextPrompt") return null;
   return (
     <p className="rounded-md border border-changed/40 bg-changed/10 px-2.5 py-1.5 text-[12px] text-slate-200">

@@ -352,7 +352,7 @@ function Connect({ harness }: { harness: string }) {
             onClick={() => void connect(a.dir)}
             className="ml-auto shrink-0 rounded-md bg-brand-fill px-2 py-0.5 font-medium text-on-accent hover:bg-brand-fill-hover disabled:opacity-60"
           >
-            {of(a.dir)?.other ? t("Use this one") : t("Connect")}
+            {of(a.dir)?.other ? t("Switch to this CodeDeck") : t("Connect")}
           </button>
         </span>
       ))}

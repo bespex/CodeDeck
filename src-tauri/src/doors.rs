@@ -24,8 +24,18 @@ pub fn terminal(place: &Place, attach: Option<Launched>) -> Result<(), String> {
         }
         // Shown in a terminal already: that one comes to the front, as the desktop app's window
         // does, instead of a second terminal on the same session (X11 only; elsewhere a new one)
-        if crate::platform::get().x11 && crate::tmux::clients_of(&target).into_iter().any(raise_window_of) {
-            return Ok(());
+        // The window is told by its title, which CodeDeck sets only for the tmux sessions it started
+        // (older ones of its own get it now and are found from the next time on); for one the user
+        // made it changes nothing, and a terminal attached to it is not looked for: a new one is
+        // sure to show the right session
+        let title = tmux.session.as_deref().filter(|name| crate::tmux::ours(name)).map(|name| {
+            crate::tmux::name_windows(name);
+            crate::tmux::title_of(name)
+        });
+        if let Some(title) = &title {
+            if crate::platform::get().x11 && crate::tmux::clients_of(&target).into_iter().any(|client| raise_window_of(client, Some(title))) {
+                return Ok(());
+            }
         }
         return crate::terminal::open(&["tmux", "attach-session", "-t", &target]);
     }
@@ -33,7 +43,7 @@ pub fn terminal(place: &Place, attach: Option<Launched>) -> Result<(), String> {
     if !crate::platform::get().x11 {
         return Err("its terminal window cannot be brought to the front on this desktop (only under X11)".into());
     }
-    if raise_window_of(pid) {
+    if raise_window_of(pid, None) {
         Ok(())
     } else {
         Err("its terminal window could not be brought to the front (only possible under X11)".into())
@@ -42,7 +52,10 @@ pub fn terminal(place: &Place, attach: Option<Launched>) -> Result<(), String> {
 
 /// Brings the window that holds a process to the front: the first window whose process is the
 /// process itself or one of its ancestors (the terminal emulator the shell runs in).
-fn raise_window_of(pid: u32) -> bool {
+/// Brings the window of the terminal `pid` runs in to the front. A terminal program may own several
+/// windows in one process (GNOME Terminal): with `title`, only the window whose title begins with it
+/// counts, and none is raised if no title matches (better a new terminal than the wrong one).
+fn raise_window_of(pid: u32, title: Option<&str>) -> bool {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt, EventMask};
     let line = ancestors(pid);
@@ -59,8 +72,17 @@ fn raise_window_of(pid: u32) -> bool {
                 .and_then(|r| r.value32().and_then(|mut v| v.next()))
         };
         let windows: Vec<(u32, u32)> = list.value32()?.filter_map(|w| owner(w).map(|p| (w, p))).collect();
+        let (wm_name, utf8) = (atom("_NET_WM_NAME")?, atom("UTF8_STRING")?);
+        let name_of = |w: u32| {
+            conn.get_property(false, w, wm_name, utf8, 0, 1024).ok().and_then(|c| c.reply().ok()).map(|r| String::from_utf8_lossy(&r.value).into_owned()).unwrap_or_default()
+        };
         // The nearest ancestor that has a window: the terminal, not something further up
-        let window = line.iter().find_map(|p| windows.iter().find(|(_, owner)| owner == p).map(|(w, _)| *w))?;
+        let owner_pid = line.iter().copied().find(|p| windows.iter().any(|(_, owner)| owner == p))?;
+        let mut own = windows.iter().filter(|(_, owner)| *owner == owner_pid).map(|(w, _)| *w);
+        let window = match title {
+            Some(title) => own.find(|w| name_of(*w).starts_with(title))?,
+            None => own.next()?,
+        };
         // As a pager asks (source 2): Cinnamon grants the focus then, see `window::obey`
         let event = ClientMessageEvent::new(32, window, active, [2, x11rb::CURRENT_TIME, 0, 0, 0]);
         conn.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, event).ok()?;
@@ -104,7 +126,7 @@ mod tests {
 
 /// Runs a tool's command in a new terminal window, through the user's login shell (started from
 /// the desktop, CodeDeck's own PATH may lack the folder the tool is installed in).
-fn in_new_terminal(launched: &Launched) -> Result<(), String> {
+pub fn in_new_terminal(launched: &Launched) -> Result<(), String> {
     let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
     let env = launched.env.iter().map(|(k, v)| format!("{k}={}", crate::tmux::word(v)));
     let argv = launched.argv.iter().map(|a| crate::tmux::word(a));

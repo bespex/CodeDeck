@@ -420,10 +420,18 @@ bleibt derselbe.
 2. **Pflicht:** `id` (für `--harness`), `name` und `short_name` (Texte, Knöpfe), `declared` (Fähigkeiten, siehe
    unten), `connections`/`connect` (Hooks je Konto ein- und austragen), `translate`, `reply`, `past_sessions`,
    `read_log`. Wer nichts davon kann, gibt leer zurück; `connect` sagt dann in Worten, warum nicht.
-3. **Nach Bedarf**, alle mit leerem Rückfall: `launch` (Befehl und Umgebung zum Starten und Fortsetzen; tmux
-   übernimmt der Kern), `attach` (Sitzung im Hintergrund in einem Terminal öffnen), `desktop_command` (Sitzung in
-   der Desktop-App), `remote_link`, `running`, `background_job`, `parked`, `cut_short`, `translate_usage`/
-   `connect_usage`, `account_kind`, `desktop_profiles`/`new_desktop_profile`, `is_own_file`, `page_hosts`.
+3. **Nach Bedarf**, alle mit leerem Rückfall: `cut_short`, `account_kind`, `is_own_file`, `instruction_files`,
+   `page_hosts`, `hook_review` (wo der Nutzer neue Hooks freigibt; dann meldet `connections` je Konto in
+   `Connection::review`, wie viele freigegeben sind), `connect_also` (ein Satz, was „Verbinden“ außer den Hooks
+   ändert), `remote_link`. Läuft der Hook nicht im Prozess
+   der Sitzung (ein gemeinsamer Server des Werkzeugs), sagt `own_process` das, und `locate` findet die Sitzung auf
+   anderem Weg (Codex: Sitzungs-ID im Titel des tmux-Panes).
+   **Optionale Teile**, je ein eigener Trait, den der Adapter über eine Methode herausgibt: `launcher()` →
+   `Launcher` (Starten und Fortsetzen, tmux übernimmt der Kern; `Launched::keeps_id` sagt, ob das Werkzeug
+   CodeDecks Sitzungs-ID übernimmt; `running`; `waits_for_prompt` für ein Werkzeug, das sich erst mit dem ersten
+   Prompt meldet), `desktop()` → `Desktop` (Sitzung in der Desktop-App, Profile),
+   `background()` → `BackgroundJobs` (Sitzungen im Hintergrund, `attach`), `allowance()` → `Allowance`
+   (Verbrauch über eine Statuszeile oder mit den Hooks).
 4. `samples()` (nur in Tests) mit Rohmeldungen, wie das Werkzeug sie schickt, mindestens eine je Ereignisart.
 5. `cargo test`: Der Konformitätstest in `harness/mod.rs` prüft jeden Adapter.
 
@@ -436,18 +444,19 @@ bleibt derselbe.
 | `attach` | erklärt: `WithNextPrompt`, `Clipboard` oder `None` | Kopieren statt Anhängen |
 | `start_rules` | erklärt | keine Startregeln |
 | `past_sessions` | erklärt | nur Sitzungen ab dem Verbinden |
-| `usage` | erklärt | kein Verbrauch |
-| `desktop_profiles` | erklärt | keine Profile in den Einstellungen |
-| `desktop` | erklärt: `desktop_command` öffnet eine Sitzung | kein Knopf „Desktop“ |
-| `launch` | **abgeleitet:** `launch()` liefert einen Befehl | kein ▶, ＋, „Fortsetzen“, „Neu starten“ |
-| `background` | **abgeleitet:** `attach()` liefert einen Befehl | keine Terminal-Tür für Hintergrund-Sitzungen |
+| `usage` | **aus dem Teil** `allowance()` | kein Verbrauch |
+| `desktop_profiles` | **aus dem Teil** `desktop()`, wenn es `new_profile` kann | keine Profile in den Einstellungen |
+| `desktop` | **aus dem Teil** `desktop()` | kein Knopf „Desktop“ |
+| `launch` | **aus dem Teil** `launcher()` | kein ▶, ＋, „Fortsetzen“, „Neu starten“ |
+| `background` | **aus dem Teil** `background()` | keine Terminal-Tür für Hintergrund-Sitzungen |
 
-Abgeleitete Fähigkeiten trägt der Adapter nicht ein: `capabilities()` fragt die Methode. Was eine Sitzung konkret
+Fähigkeiten aus einem Teil trägt der Adapter nicht ein: `capabilities()` fragt, ob er den Teil hat; so können Fähigkeit und Methode nicht auseinanderlaufen. Was eine Sitzung konkret
 anbietet (Türen, Aktionen), entscheidet `doors::ways` aus Werkzeug, Rechner (`platform.rs`), Ort und Eigentum.
 
-**Konten.** Ein Konto ist bei Claude Code ein Konfigurationsordner (`connections`). Ein Werkzeug ohne Konten liefert
+**Konten.** Ein Konto ist bei Claude Code und Codex ein Konfigurationsordner (`connections`). Ein Werkzeug ohne Konten liefert
 keine; seine Sitzungen starten dann ohne Konto, mit der Standardkonfiguration des Werkzeugs. Gestartet wird mit dem
-Werkzeug des Projektkontos, sonst mit dem einzigen startfähigen (`projects::start_with`).
+Werkzeug des Projektkontos, sonst mit dem ersten installierten startfähigen (`projects::start_with`); danach richten sich
+auch Namen und Angebote im Fenster (`AssistantState.harness`).
 
 **Regeln.**
 

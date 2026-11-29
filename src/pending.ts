@@ -43,5 +43,5 @@ export function usePending(project: string | undefined, known: { id: string; las
       stop();
     };
   }, [project, every, knownKey]);
-  return list.filter((p) => !known.some((k) => k.id === p.id && k.last >= p.since)).map((p) => ({ ...p, waits: now - p.since > STARTING_FOR }));
+  return list.filter((p) => !known.some((k) => k.id === p.id && k.last >= p.since)).map((p) => ({ ...p, waits: !p.ready && now - p.since > STARTING_FOR }));
 }

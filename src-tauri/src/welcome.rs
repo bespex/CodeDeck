@@ -73,9 +73,11 @@ pub fn checks(platform: &Platform) -> Vec<Check> {
     let apt = crate::terminal::on_path("apt-get");
     let install = |package: &str| apt.then(|| format!("sudo apt install {package}"));
     let found = |yes: bool| if yes { Status::Found } else { Status::Missing };
+    // One coding tool is essential, not every one: the default tool is, the others help
     let mut all: Vec<Check> = crate::harness::all()
         .iter()
-        .map(|h| {
+        .enumerate()
+        .map(|(i, h)| {
             let path = h.installed();
             Check {
                 id: format!("tool:{}", h.id()),
@@ -84,7 +86,7 @@ pub fn checks(platform: &Platform) -> Vec<Check> {
                 url: h.homepage().map(String::from),
                 status: found(path.is_some()),
                 detail: None,
-                urgency: Urgency::Essential,
+                urgency: if i == 0 { Urgency::Essential } else { Urgency::Helpful },
                 install: None,
             }
         })

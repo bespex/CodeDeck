@@ -9,7 +9,7 @@
 
 import { useEffect, useState } from "react";
 import { assistantState, attach, onAssistantChanged, type AssistantState } from "./backend";
-import { mainHarness } from "./assistant";
+import { projectHarness } from "./assistant";
 import { recall, remember } from "./projectMemory";
 
 export interface Part<T> {
@@ -171,7 +171,7 @@ function heard(state: AssistantState) {
   const first = current === null;
   current = state;
   const was = enabled;
-  enabled = mainHarness(state).capabilities.attach === "withNextPrompt";
+  enabled = projectHarness(state).capabilities.attach === "withNextPrompt";
   if (enabled && (!was || first)) {
     // Now possible, or this window is new: what is here goes out, what only the backend still has
     // (from before the window was reloaded) is gone

@@ -17,7 +17,7 @@ import {
   type RepoStatus,
   type Snapshot,
 } from "../../backend";
-import { mainHarness, shortId, useSessionMarks } from "../../assistant";
+import { projectHarness, shortId, useSessionMarks } from "../../assistant";
 import { reviewKey, useReviewed } from "../../reviewed";
 import { turnShown, turnsOf, useTurnWriters, useWantedTurn, type Turn } from "../../turns";
 import { NoteSessionContext } from "../../notes";
@@ -205,7 +205,7 @@ export function ChangesView(props: Props) {
         key={turn.key}
         turn={turn}
         repo={turnRepo}
-        who={mainHarness(props.assistant).shortName}
+        who={projectHarness(props.assistant).shortName}
         several={git.repos.length > 1}
         selected={selected}
         onStart={() => onSelect({ kind: "snapshot", repo: turn.repo, hash: turn.from })}
@@ -216,7 +216,7 @@ export function ChangesView(props: Props) {
     title = turns.length > 0 ? <Scopes turns={turns} scope={null} onScope={setScope} repos={git.repos} /> : t("Uncommitted changes");
     body =
       git.repos.length === 0 ? (
-        <NoRepository git={git} tool={mainHarness(props.assistant).shortName} />
+        <NoRepository git={git} tool={projectHarness(props.assistant).shortName} />
       ) : dirty.length === 0 ? (
         <Empty>
           {t("Nothing uncommitted: every file is as in its last commit.")}

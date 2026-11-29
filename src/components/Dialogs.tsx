@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Copy, X } from "lucide-react";
-import { openWelcome, closeWindow, panelView, harnessList, onSettingsSection, type HarnessInfo, appInfo, autostartState, setAutostart, type AutostartState, machineSettings, setMachineSetting, onSettingsChanged, createDesktopProfile, desktopProfiles, setHarnessConnection, live, type Connection, globalShortcuts, onShortcutsChanged, openUrl, setAccount, trashAccount, type Account, type AppInfo, type AssistantState, type GlobalShortcut } from "../backend";
+import { openWelcome, closeWindow, panelView, harnessList, onSettingsSection, type HarnessInfo, appInfo, autostartState, setAutostart, type AutostartState, machineSettings, setMachineSetting, onSettingsChanged, createDesktopProfile, desktopProfiles, setHarnessConnection, harnessConnections, reviewHooks, live, type Connection, globalShortcuts, onShortcutsChanged, openUrl, setAccount, trashAccount, type Account, type AppInfo, type AssistantState, type GlobalShortcut } from "../backend";
 import { useAccounts } from "../accounts";
 import { useFileSettings } from "../fileView";
 import { GUIDE_DEFAULTS, GUIDE_ROLES } from "../guides";
@@ -234,6 +234,9 @@ export function SettingsWindow() {
   });
   const [harnesses, setHarnesses] = useState<HarnessInfo[]>([]);
   useEffect(() => void harnessList().then(setHarnesses).catch(() => {}), []);
+  // Within "Coding agents": one tool's page, or the overview of all (`?tool=<id>` opens one)
+  const [tool, setTool] = useState<string | null>(() => new URLSearchParams(window.location.search).get("tool"));
+  const shownTool = harnesses.find((h) => h.id === tool);
   useEffect(() => onSettingsSection((asked) => SECTIONS.some(([id]) => id === asked) && setSection(asked as SettingsSection)), []);
   return (
     <div className="flex h-screen flex-col bg-panel text-[13px] text-slate-300">
@@ -241,14 +244,33 @@ export function SettingsWindow() {
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-overlay-line p-2 sm:block sm:w-52 sm:border-r sm:border-b-0">
           {SECTIONS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setSection(id)}
-              className={`block shrink-0 rounded-md px-2.5 py-1.5 text-left whitespace-nowrap sm:w-full ${section === id ? "bg-overlay-hover text-slate-50" : "text-slate-300 hover:bg-overlay-hover/60"}`}
-            >
-              {t(label)}
-            </button>
+            <Fragment key={id}>
+              <button
+                type="button"
+                onClick={() => {
+                  setSection(id);
+                  setTool(null);
+                }}
+                className={`block shrink-0 rounded-md px-2.5 py-1.5 text-left whitespace-nowrap sm:w-full ${section === id && !tool ? "bg-overlay-hover text-slate-50" : "text-slate-300 hover:bg-overlay-hover/60"}`}
+              >
+                {t(label)}
+              </button>
+              {/* Each coding agent its own page, below its heading */}
+              {id === "tools" &&
+                harnesses.map((h) => (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => {
+                      setSection("tools");
+                      setTool(h.id);
+                    }}
+                    className={`block shrink-0 rounded-md py-1 pr-2.5 pl-2.5 text-left text-[12px] whitespace-nowrap sm:w-full sm:pl-6 ${section === "tools" && tool === h.id ? "bg-overlay-hover text-slate-50" : "text-slate-400 hover:bg-overlay-hover/60"}`}
+                  >
+                    {h.name}
+                  </button>
+                ))}
+            </Fragment>
           ))}
         </nav>
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
@@ -257,7 +279,8 @@ export function SettingsWindow() {
           {section === "theme" && <ThemeSettings />}
           {section === "notifications" && <Notifications />}
           {section === "files" && <FilesAndFolders />}
-          {section === "tools" && <Tools harnesses={harnesses} />}
+          {section === "tools" && !shownTool && <Tools harnesses={harnesses} open={setTool} />}
+          {section === "tools" && shownTool && <ToolPage harness={shownTool} />}
         </div>
       </div>
     </div>
@@ -640,11 +663,24 @@ function GuideNames() {
   );
 }
 
-/** One account: its name and colour, the desktop app's profile, what its folder is (step 3.2). */
-function AccountRow({ account, profiles, connection, hasProfiles }: { account: Account; profiles: string[]; connection: Connection | undefined; hasProfiles: boolean }) {
+/** One labelled line of an account's card: the label beside the value, above it when narrow. */
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="pt-0.5 text-[12px] text-slate-500">{label}</dt>
+      <dd className="min-w-0 pb-1.5 sm:pb-0">{children}</dd>
+    </>
+  );
+}
+
+/** One account as a card: name, mark and colour on top, below in labelled lines its folder, the
+ *  hooks (with the approval where the tool asks for one) and the desktop app's profile (step 3.2). */
+function AccountCard({ account, profiles, connection, harness }: { account: Account; profiles: string[]; connection: Connection | undefined; harness: HarnessInfo }) {
   const hooks = useConnections();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Connected to a tool that runs new hooks only once approved: the way to it follows at once
+  const [reviewing, setReviewing] = useState(false);
   const run = async (task: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -656,7 +692,14 @@ function AccountRow({ account, profiles, connection, hasProfiles }: { account: A
       setBusy(false);
     }
   };
-  const connect = (install: boolean) => run(async () => hooks.update(await setHarnessConnection(account.harness, account.dir, install)));
+  const connect = (install: boolean) =>
+    run(async () => {
+      const all = await setHarnessConnection(account.harness, account.dir, install);
+      hooks.update(all);
+      const review = all.find((c) => c.harness === account.harness && c.dir === account.dir)?.review;
+      if (install && harness.hookReview && review && review.approved < review.of) setReviewing(true);
+    });
+  const elsewhere = account.connected && !!connection?.other;
   const button = "shrink-0 rounded-md px-2.5 py-0.5 text-[12px] font-medium disabled:opacity-40";
   const [name, setName] = useState(account.name);
   const [confirm, setConfirm] = useState(false);
@@ -664,9 +707,15 @@ function AccountRow({ account, profiles, connection, hasProfiles }: { account: A
   useEffect(() => setName(account.name), [account.name]);
   const home = (p: string) => p.replace(/^\/home\/[^/]+/, "~");
   const options = [...new Set([...profiles, ...(account.desktopProfile ? [account.desktopProfile] : [])])];
+  // Whole class names: Tailwind finds only those it can read in the source
+  const [text, dot, state] = elsewhere
+    ? ["text-changed", "bg-changed", t("Connected to another CodeDeck")]
+    : account.connected
+      ? ["text-added", "bg-added", t("Connected")]
+      : ["text-slate-400", "bg-slate-600", t("Not connected")];
   return (
-    <li className="flex flex-col gap-2 border-b border-overlay-line/60 py-3">
-      <div className="flex items-center gap-2">
+    <li className="rounded-lg border border-overlay-line p-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {/* A hexagon: accounts never look like projects (circles) or sessions */}
         <button type="button" title={t("Change mark and colour…")} onClick={() => setPicking(true)} className="mark-switch flex shrink-0">
           <AccountMark account={account} size={22} />
@@ -677,71 +726,82 @@ function AccountRow({ account, profiles, connection, hasProfiles }: { account: A
           onBlur={() => name !== account.name && void setAccount(account.dir, "name", name)}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           aria-label={t("Name")}
-          className="w-full max-w-[14rem] min-w-0 rounded-md border border-overlay-line bg-base px-2 py-0.5 text-slate-100 outline-none focus:border-slate-500"
+          className="min-w-[8rem] flex-1 basis-40 rounded-md border border-overlay-line bg-base px-2 py-0.5 text-slate-100 outline-none focus:border-slate-500 sm:max-w-[16rem]"
         />
-        <span className="ml-auto flex shrink-0 items-center gap-2">
-          {/* Said in words: the button names the action, the dot and word the state */}
-          <span className={`flex items-center gap-1.5 text-[11px] font-medium ${account.connected ? "text-added" : "text-slate-400"}`}>
-            <span className={`size-2 rounded-full ${account.connected ? "bg-added" : "bg-slate-600"}`} />
-            {account.connected ? t("Connected") : t("Not connected")}
-          </span>
-          {connection?.other && (
-            <button type="button" disabled={busy} onClick={() => void connect(true)} className={`${button} bg-brand-fill text-on-accent hover:bg-brand-fill-hover`}>
-              {t("Use this one")}
-            </button>
-          )}
-          {account.connected ? (
-            <button type="button" disabled={busy} onClick={() => void connect(false)} className={`${button} border border-overlay-line hover:bg-overlay-hover`}>
-              {t("Disconnect")}
-            </button>
-          ) : (
-            <button type="button" disabled={busy || !live} onClick={() => void connect(true)} className={`${button} bg-brand-fill text-on-accent hover:bg-brand-fill-hover`}>
-              {t("Connect")}
-            </button>
-          )}
+        {/* Said in words: the button names the action, the dot and word the state */}
+        <span className={`ml-auto flex items-center gap-1.5 text-[11px] font-medium ${text}`}>
+          <span className={`size-2 rounded-full ${dot}`} />
+          {state}
         </span>
       </div>
-      {connection?.other && <p className="pl-8 text-[11px] text-changed">{t("runs another CodeDeck: {other}", { other: connection.other })}</p>}
-      {error && <p className="selectable pl-8 text-[12px] text-problem">{error}</p>}
-      {/* Its own line: beside the name the folder was cut off or covered (user, 2026-11-24) */}
-      <p className="flex items-baseline gap-2 pl-8 text-[12px] text-slate-400">
-        <span className="shrink-0">{t("Configuration folder")}</span>
-        <span className="selectable min-w-0 break-all font-mono text-slate-300" title={t("Where the hooks are put in: {file}", { file: `${account.dir}/settings.json` })}>
-          {home(account.dir)}
-        </span>
-      </p>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-8">
-        {hasProfiles && (
-        <label className="flex items-center gap-2 text-[12px] text-slate-400">
-          {t("Desktop App Profile")}
-          <select
-            value={account.desktopProfile ?? ""}
-            onChange={(e) => void setAccount(account.dir, "desktopProfile", e.target.value || null)}
-            className="rounded-md border border-overlay-line bg-base px-1.5 py-0.5 text-slate-200"
-          >
-            <option value="">{t("the app's default")}</option>
-            {options.map((p) => (
-              <option key={p} value={p}>
-                {home(p)}
-              </option>
-            ))}
-          </select>
-        </label>
+      <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+        <Field label={t("Configuration folder")}>
+          <span className="selectable font-mono text-[12px] break-all text-slate-300" title={connection?.settings}>
+            {home(account.dir)}
+          </span>
+        </Field>
+        <Field label={t("Hooks")}>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {elsewhere && connection?.other && (
+              <span className="min-w-0 text-[12px] text-slate-400" title={t("Every CodeDeck that is running hears them anyway: switch only if that one is gone or should not be used.")}>
+                <T text="run {other}" other={<code className="selectable font-mono text-[11px] break-all text-changed">{connection.other}</code>} />
+              </span>
+            )}
+            {connection?.other && (
+              <button type="button" disabled={busy} title={t("Its hooks then run this CodeDeck instead")} onClick={() => void connect(true)} className={`${button} border border-overlay-line hover:bg-overlay-hover`}>
+                {t("Switch to this CodeDeck")}
+              </button>
+            )}
+            {account.connected ? (
+              <button type="button" disabled={busy} onClick={() => void connect(false)} className={`${button} border border-overlay-line hover:bg-overlay-hover`}>
+                {t("Disconnect")}
+              </button>
+            ) : (
+              <button type="button" disabled={busy || !live} onClick={() => void connect(true)} className={`${button} bg-brand-fill text-on-accent hover:bg-brand-fill-hover`}>
+                {t("Connect")}
+              </button>
+            )}
+          </span>
+        </Field>
+        {account.connected && harness.hookReview && connection?.review && (
+          <Field label={t("Approval")}>
+            <ReviewState review={connection.review} harness={harness} onApprove={() => setReviewing(true)} />
+          </Field>
         )}
-        {hasProfiles && (
-          <button
-            type="button"
-            disabled={busy || !live}
-            title={t("Starts the desktop app with a folder of its own. Sign in there with this account; CodeDeck keeps the profile for it.")}
-            onClick={() => void run(() => createDesktopProfile(account.dir))}
-            className="action-text text-[12px] text-slate-300 disabled:opacity-40"
-          >
-            {t("Create a new profile…")}
-          </button>
+        {harness.capabilities.desktopProfiles && (
+          <Field label={t("Desktop App Profile")}>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <select
+                value={account.desktopProfile ?? ""}
+                onChange={(e) => void setAccount(account.dir, "desktopProfile", e.target.value || null)}
+                aria-label={t("Desktop App Profile")}
+                className="max-w-full min-w-0 rounded-md border border-overlay-line bg-base px-1.5 py-0.5 text-slate-200"
+              >
+                <option value="">{t("the app's default")}</option>
+                {options.map((p) => (
+                  <option key={p} value={p}>
+                    {home(p)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={busy || !live}
+                title={t("Starts the desktop app with a folder of its own. Sign in there with this account; CodeDeck keeps the profile for it.")}
+                onClick={() => void run(() => createDesktopProfile(account.dir))}
+                className="action-text text-[12px] text-slate-300 disabled:opacity-40"
+              >
+                {t("Create a new profile…")}
+              </button>
+            </span>
+          </Field>
         )}
-        {account.kind !== "used" &&
-          (confirm ? (
-            <span className="flex items-center gap-2 text-[12px]">
+      </dl>
+      {error && <p className="selectable mt-2 text-[12px] text-problem">{error}</p>}
+      {account.kind !== "used" && (
+        <div className="mt-2 flex justify-end">
+          {confirm ? (
+            <span className="flex flex-wrap items-center justify-end gap-2 text-[12px]">
               <span className="text-changed">{t("Move {folder} to the trash?", { folder: home(account.dir) })}</span>
               <button type="button" onClick={() => void trashAccount(account.dir)} className="rounded-md bg-problem px-2 py-0.5 text-white">
                 {t("Move to trash")}
@@ -754,8 +814,10 @@ function AccountRow({ account, profiles, connection, hasProfiles }: { account: A
             <button type="button" onClick={() => setConfirm(true)} className="action-text text-[12px] text-slate-400">
               {t("Delete folder…")}
             </button>
-          ))}
-      </div>
+          )}
+        </div>
+      )}
+      {reviewing && connection && <ReviewDialog harness={harness} account={account.dir} command={connection.command} onClose={() => setReviewing(false)} />}
       {picking && (
         <MarkPicker
           name={account.name}
@@ -776,42 +838,180 @@ function AccountRow({ account, profiles, connection, hasProfiles }: { account: A
   );
 }
 
+/** Approved in the tool, or what is still to do there. */
+function ReviewState({ review, harness, onApprove }: { review: { approved: number; of: number }; harness: HarnessInfo; onApprove: () => void }) {
+  const done = review.approved >= review.of;
+  return (
+    <p className={`flex flex-wrap items-center gap-x-2 text-[12px] ${done ? "text-added" : "text-changed"}`}>
+      <span>
+        {done
+          ? t("Hooks approved in {tool}", { tool: harness.shortName })
+          : review.approved === 0
+            ? t("Hooks not approved in {tool} yet: it does not run them", { tool: harness.shortName })
+            : t("{n} of {m} hooks approved in {tool}", { n: review.approved, m: review.of, tool: harness.shortName })}
+      </span>
+      {!done && (
+        <button type="button" onClick={onApprove} className="action-text text-[12px]">
+          {t("Approve now…")}
+        </button>
+      )}
+    </p>
+  );
+}
+
 /**
- * The AI tools, each with its accounts: connecting, name, mark and colour, the desktop app's
- * profile, backups to delete (step 3.2). One page, so a tool and what belongs to it stay together.
+ * Right after connecting a tool that runs new hooks only once approved: how, a way to open the
+ * tool, and the approval as it comes (read again every two seconds).
  */
-function Tools({ harnesses }: { harnesses: HarnessInfo[] }) {
+function ReviewDialog({ harness, account, command, onClose }: { harness: HarnessInfo; account: string; command: string; onClose: () => void }) {
+  const hooks = useConnections();
+  const [error, setError] = useState<string | null>(null);
+  const review = hooks.setups?.find((c) => c.harness === harness.id && c.dir === account)?.review ?? null;
+  const done = !!review && review.approved >= review.of;
+  useEffect(() => {
+    if (done) return;
+    const timer = window.setInterval(() => void harnessConnections().then(hooks.update).catch(() => {}), 2000);
+    return () => window.clearInterval(timer);
+  }, [done, hooks.update]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const code = (text: string) => <code className="font-mono text-[12px] text-slate-100">{text}</code>;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={t("Approve the hooks in {tool}", { tool: harness.shortName })} className="surface-overlay flex w-[440px] max-w-full flex-col gap-3 rounded-xl p-4 text-[13px] text-slate-300">
+        <h2 className="text-[14px] font-semibold text-slate-100">{t("Approve the hooks in {tool}", { tool: harness.shortName })}</h2>
+        <p>
+          <T text="{tool} runs CodeDeck's hooks only once you approved them. Open {tool}, type {where}, approve the hooks that run {command}, and quit it again." tool={harness.shortName} where={code(harness.hookReview ?? "")} command={code(command)} />
+        </p>
+        <p className={`flex items-center gap-2 text-[12px] font-medium ${done ? "text-added" : "text-changed"}`}>
+          <span className={`size-2 rounded-full ${done ? "bg-added" : "animate-pulse bg-changed"}`} />
+          {done ? t("All approved: CodeDeck hears {tool} now.", { tool: harness.shortName }) : review ? t("{n} of {m} approved, waiting…", { n: review.approved, m: review.of }) : t("Waiting…")}
+        </p>
+        {error && <p className="selectable text-[12px] text-problem">{error}</p>}
+        <div className="flex justify-end gap-2">
+          {!done && (
+            <button type="button" onClick={() => void reviewHooks(harness.id, account).catch((e) => setError(String(e)))} className="rounded-md bg-brand-fill px-3 py-1 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover">
+              {t("Open {tool} now", { tool: harness.shortName })}
+            </button>
+          )}
+          <button type="button" onClick={onClose} className="rounded-md border border-overlay-line px-3 py-1 text-[12px] hover:bg-overlay-hover">
+            {done ? t("Done") : t("Later")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** How one tool stands, in a dot and a few words: the same on the overview and on its page. */
+function toolState(h: HarnessInfo, accounts: Account[], setups: Connection[]): [string, string] {
+  const own = accounts.filter((a) => a.harness === h.id);
+  const connected = own.filter((a) => a.connected);
+  const unapproved = h.hookReview ? setups.filter((c) => c.harness === h.id && c.installed && c.review && c.review.approved < c.review.of).length : 0;
+  if (!own.length) return ["bg-slate-600", t("No configuration found")];
+  if (!connected.length) return ["bg-slate-500", own.length === 1 ? t("1 account, not connected") : t("{n} accounts, none connected", { n: own.length })];
+  if (unapproved) return ["bg-changed", t("{n} of {m} connected, hooks still to approve", { n: connected.length, m: own.length })];
+  return ["bg-added", t("{n} of {m} connected", { n: connected.length, m: own.length })];
+}
+
+/**
+ * "Coding agents" itself: what connecting does, in two sentences, and every tool as a card with
+ * its state and accounts; a card opens the tool's own page (one per tool, the list stays short).
+ */
+function Tools({ harnesses, open }: { harnesses: HarnessInfo[]; open: (id: string) => void }) {
+  const hooks = useConnections();
+  const accounts = useAccounts();
+  return (
+    <>
+      <p className="mb-4 max-w-prose text-[12px] text-slate-400">
+        {t("CodeDeck learns from your coding agents through their hooks: which session works where, what it writes, when it asks. Each configuration of an agent is an account with a name, mark and colour of its own.")}
+      </p>
+      <ul className="flex flex-col gap-2">
+        {harnesses.map((h) => {
+          const [tone, words] = toolState(h, accounts, hooks.setups ?? []);
+          const own = accounts.filter((a) => a.harness === h.id);
+          return (
+            <li key={h.id}>
+              <button type="button" onClick={() => open(h.id)} className="flex w-full flex-col gap-1.5 rounded-lg border border-overlay-line p-3 text-left hover:bg-overlay-hover/60">
+                <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className={`size-2 shrink-0 rounded-full ${tone}`} />
+                  <span className="font-medium text-slate-100">{h.name}</span>
+                  <span className="ml-auto text-[12px] text-slate-400">{words}</span>
+                </span>
+                {own.length > 0 && (
+                  <span className="flex flex-wrap gap-x-3 gap-y-1 pl-4">
+                    {own.map((a) => (
+                      <span key={a.dir} className="flex items-center gap-1.5 text-[12px] text-slate-300">
+                        <AccountMark account={a} size={14} />
+                        {a.name}
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/** One tool's page: its state, a sentence on connecting (the details folded away), its accounts. */
+function ToolPage({ harness: h }: { harness: HarnessInfo }) {
   const hooks = useConnections();
   const accounts = useAccounts();
   const [profiles, setProfiles] = useState<string[]>([]);
-  useEffect(() => void desktopProfiles().then(setProfiles), []);
-  const command = hooks.setups?.[0]?.command;
+  useEffect(() => void (h.capabilities.desktopProfiles ? desktopProfiles().then(setProfiles) : undefined), [h.capabilities.desktopProfiles]);
+  const own = accounts.filter((a) => a.harness === h.id);
+  const command = hooks.setups?.find((c) => c.harness === h.id)?.command;
+  const [tone, words] = toolState(h, accounts, hooks.setups ?? []);
+  const code = (text: string) => <code className="font-mono text-[11px] break-all">{text}</code>;
   return (
     <>
-      {harnesses.map((h) => {
-        const own = accounts.filter((a) => a.harness === h.id);
-        return (
-          <section key={h.id} className="mb-6">
-            <h3 className="mb-1 font-semibold text-slate-100">{h.name}</h3>
-            <p className="text-[12px] text-slate-500">
-              {t("Each configuration of {tool} is an account: its name, mark and colour show at projects and sessions.", { tool: h.name })}{" "}
-              <T
-                text="Connecting adds hooks to its settings that run {command}: they tell CodeDeck which AI session works where and which files it writes, and let CodeDeck keep a snapshot before the first write of a turn. Nothing else in the file changes; the file as it was is kept next to it."
-                command={<code className="font-mono text-[11px]">{command ?? "codedeck hook"}</code>}
-              />
-            </p>
-            {own.length ? (
-              <ul>
-                {own.map((a) => (
-                  <AccountRow key={a.dir} account={a} profiles={profiles} hasProfiles={h.capabilities.desktopProfiles} connection={hooks.setups?.find((c) => c.harness === a.harness && c.dir === a.dir)} />
-                ))}
-              </ul>
-            ) : (
-              <p className="py-3 text-[12px] text-slate-500">{t("No configuration found.")}</p>
-            )}
-          </section>
-        );
-      })}
+      <header className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 className="text-[15px] font-semibold text-slate-100">{h.name}</h3>
+        <span className="flex items-center gap-1.5 text-[12px] text-slate-400">
+          <span className={`size-2 rounded-full ${tone}`} />
+          {words}
+        </span>
+      </header>
+      <p className="max-w-prose text-[12px] text-slate-400">
+        {t("Connect each account whose sessions CodeDeck should follow.")}
+        {h.hookReview && ` ${t("{tool} runs CodeDeck's hooks only once you approved them there.", { tool: h.shortName })}`}
+      </p>
+      <details className="mt-1 mb-4 max-w-prose text-[12px] text-slate-500">
+        <summary className="action-text w-fit cursor-pointer text-slate-400">{t("What connecting does")}</summary>
+        <p className="mt-1">
+          <T
+            text="Connecting adds hooks to its settings that run {command}: they tell CodeDeck which AI session works where and which files it writes, and let CodeDeck keep a snapshot before the first write of a turn. Nothing else in the file changes; the file as it was is kept next to it."
+            command={code(command ?? "codedeck hook")}
+          />
+          {h.connectAlso && ` ${t(h.connectAlso)}`}
+        </p>
+        {h.hookReview && (
+          <p className="mt-1">
+            <T
+              text="{tool} runs new hooks only after you approved them: after connecting, type {where} in {tool} once and approve those that run {command}. The same again when the command changes (another CodeDeck installation)."
+              tool={h.shortName}
+              where={code(h.hookReview)}
+              command={code(command ?? "codedeck hook")}
+            />
+          </p>
+        )}
+      </details>
+      {own.length ? (
+        <ul className="flex flex-col gap-3">
+          {own.map((a) => (
+            <AccountCard key={a.dir} account={a} profiles={profiles} harness={h} connection={hooks.setups?.find((c) => c.harness === a.harness && c.dir === a.dir)} />
+          ))}
+        </ul>
+      ) : (
+        <p className="py-3 text-[12px] text-slate-500">{t("No configuration found.")}</p>
+      )}
     </>
   );
 }

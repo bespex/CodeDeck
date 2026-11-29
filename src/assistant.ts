@@ -5,7 +5,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { assistantState, harnessConnections, onAssistantChanged, onConnectionsChanged, type AssistantState, type Connection, type HarnessInfo } from "./backend";
 
-const EMPTY: AssistantState = { canStart: false, heard: false, usage: [], harnesses: [], sessions: [], identities: [], attachments: [], preview: null, delivered: null, target: null, any: false, held: false, targetLost: null, ruled: null, found: { outside: [], pages: [] } };
+const EMPTY: AssistantState = { canStart: false, heard: false, usage: [], harnesses: [], harness: "", sessions: [], identities: [], attachments: [], preview: null, delivered: null, target: null, any: false, held: false, targetLost: null, ruled: null, found: { outside: [], pages: [] } };
 
 /** Stands in until the backend told which tools there are: no name, nothing on offer. */
 const UNKNOWN: HarnessInfo = {
@@ -15,8 +15,9 @@ const UNKNOWN: HarnessInfo = {
   capabilities: { liveStatus: false, beforeWrite: false, attach: "none", startRules: false, pastSessions: false, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false },
 };
 
-/** The tool texts and offers go by: the default one. */
-export const mainHarness = (state: AssistantState): HarnessInfo => state.harnesses[0] ?? UNKNOWN;
+/** The tool texts and offers in the window go by: the project's (`AssistantState.harness`, the one
+ *  its sessions start with), else the default one. */
+export const projectHarness = (state: AssistantState): HarnessInfo => state.harnesses.find((h) => h.id === state.harness) ?? state.harnesses[0] ?? UNKNOWN;
 
 export function useAssistant(): AssistantState {
   const [state, setState] = useState<AssistantState>(EMPTY);
@@ -79,7 +80,8 @@ export function touchedFiles(state: AssistantState): Map<string, number> {
   return touched;
 }
 
-export const shortId = (id: string) => id.slice(0, 8);
+/** A session's id, short: its end, since ids made from the time (Codex) share their beginning. */
+export const shortId = (id: string) => id.replace(/-/g, "").slice(-8);
 
 /** What tells a session apart wherever it shows up. */
 export interface SessionMark {

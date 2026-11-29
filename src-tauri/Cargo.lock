@@ -519,6 +519,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
+ "toml_edit 0.19.15",
  "x11rb",
 ]
 

@@ -655,14 +655,14 @@ function ProjectRow({ project, name, drag, umbrella = false }: { project: Overvi
               <span className="flex size-4 shrink-0 items-center justify-center rounded border border-dashed border-slate-500/60 text-slate-400">
                 <Loader className="size-3 animate-spin [animation-duration:2.5s]" />
               </span>
-              <span className="min-w-0 flex-1 truncate text-slate-400">{t("Starting…")}</span>
+              <span className="min-w-0 flex-1 truncate text-slate-400">{p.ready ? t("Ready") : t("Starting…")}</span>
               <HoverTools show="group-hover/s:flex">
                 {p.door && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} onClick={() => void pendingSession(project.path, p.name, false).catch((e) => tell(String(e)))} />}
                 {p.command && <Tool icon={Copy} label={t("Copy how it was started")} says={p.command} onClick={() => copyCommand(p.command!)} />}
                 <ToolGap />
                 <Tool icon={Power} label={t("End this AI session (nothing is lost; it never began)")} onClick={() => void pendingSession(project.path, p.name, true).catch((e) => tell(String(e)))} />
               </HoverTools>
-              <span className={`shrink-0 text-[11px] ${p.waits ? "text-changed" : "text-slate-400"}`}>{p.waits ? t("may be asking") : t("starting")}</span>
+              <span className={`shrink-0 text-[11px] ${p.waits ? "text-changed" : "text-slate-400"}`}>{p.ready ? t("waits for your prompt") : p.waits ? t("may be asking") : t("starting")}</span>
             </li>
           ))}
           {sessions.map((s) => {

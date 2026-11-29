@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Gauge, GitCompareArrows, Hourglass, ListOrdered, MessageSquareQuote, Sparkles, Timer, Users, ZoomIn, ZoomOut, RotateCcw, CircleHelp } from "lucide-react";
 import { openFile, type AssistantState, type Snapshot } from "../../backend";
-import { mainHarness, shortId, useSessionMarks } from "../../assistant";
+import { projectHarness, shortId, useSessionMarks } from "../../assistant";
 import type { GitView } from "../../git";
 import { Toolbar, useFold } from "../blocks";
 import { SessionBadge } from "../SessionBadge";
@@ -83,7 +83,9 @@ export function ActivityView({ assistant, git, snapshots }: { assistant: Assista
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const asks = useMemo(() => asksOf(lines, from, live), [lines, from, liveKey]);
   const turns = turnsOf(git.repos, snapshots, assistant.sessions);
-  const usageTool = assistant.harnesses.find((h) => h.capabilities.usage) ?? mainHarness(assistant);
+  // Every tool that states a usage, named in the text: "Claude", or "Claude / Codex"
+  const usageTools = assistant.harnesses.filter((h) => h.capabilities.usage);
+  const usageTool = usageTools.length ? usageTools.map((h) => h.shortName).join(" / ") : projectHarness(assistant).shortName;
   return (
     <div className="flex min-h-full flex-col">
       <Toolbar>
@@ -108,8 +110,8 @@ export function ActivityView({ assistant, git, snapshots }: { assistant: Assista
           <ZoneHead
             icon={Gauge}
             title={t("Usage and what is left")}
-            says={t("Your accounts' allowance as {tool} states it; the outlook works with your pace so far.", { tool: usageTool.shortName })}
-            help={t("How much of each account's allowance is used, as {tool} states it to its status line: percent of the limit, and when it starts over. Nothing is estimated; only the warning (amber) is worked out: at the pace so far the limit would be used up before it starts over. The figures are the account's, not this project's, and come with a running session.", { tool: usageTool.name })}
+            says={t("Your accounts' allowance as {tool} states it; the outlook works with your pace so far.", { tool: usageTool })}
+            help={t("How much of each account's allowance is used, as {tool} states it: percent of the limit, and when it starts over. Nothing is estimated; only the warning (amber) is worked out: at the pace so far the limit would be used up before it starts over. The figures are the account's, not this project's, and come with a running session.", { tool: usageTool })}
           />
           <UsageCards assistant={assistant} onlySetUp />
         </Zone>

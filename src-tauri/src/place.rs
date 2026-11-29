@@ -17,14 +17,20 @@ const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "fish", "ksh", "busybox"]
 
 /// The place of the session whose hook this process is. `with_name` also asks tmux for the name of
 /// its session: that costs a process, so only a few kinds of message do it (the pane identifies it
-/// in between).
-pub fn here(harness: &dyn Harness, with_name: bool) -> Place {
+/// in between). `None`: this message says nothing about it, the place known before stays.
+pub fn here(harness: &dyn Harness, with_name: bool, session: &str) -> Option<Place> {
     let var = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
     let process = tool_process(Path::new("/proc"), std::process::id());
+    // A hook run by a server the tool shares between sessions: its process, environment and terminal
+    // are the server's. The tool may tell where the session is in another way; that costs a look at
+    // tmux, so only with the messages that ask for the name
+    if process.is_some_and(|(pid, _)| !harness.own_process(&cmdline(Path::new("/proc"), pid))) {
+        return if with_name { harness.locate(session) } else { None };
+    }
     // `TMUX_PANE` alone may be inherited from a shell that left tmux; `TMUX` says we are inside
     let tmux = var("TMUX").and(var("TMUX_PANE")).map(|pane| Tmux { session: if with_name { tmux_session(&pane) } else { None }, pane });
-    let background = harness.background_job(&var);
-    Place {
+    let background = harness.background().and_then(|b| b.job(&var));
+    Some(Place {
         pid: process.map(|p| p.0),
         since: process.map(|p| p.1),
         tmux,
@@ -33,7 +39,7 @@ pub fn here(harness: &dyn Harness, with_name: bool) -> Place {
         launched: if background.is_some() { None } else { var(LAUNCHED) },
         remote: harness.remote_link(&var),
         background,
-    }
+    })
 }
 
 /// The id CodeDeck gave a session it started, read from the environment of its process; `None` for
@@ -50,6 +56,59 @@ pub fn launched_by(pid: u32) -> Option<String> {
 pub fn alive(place: &Place) -> Option<bool> {
     let (pid, since) = (place.pid?, place.since?);
     Some(stat(Path::new("/proc"), pid).is_some_and(|s| s.start == since))
+}
+
+/// One pane of the running tmux server.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pane {
+    /// e.g. `%3`
+    pub pane: String,
+    /// The process tmux started in it
+    pub pid: u32,
+    pub session: String,
+    /// What the program in it set as the terminal's title
+    pub title: String,
+}
+
+/// Every pane of the tmux server, with the title its program set; empty without tmux. Like
+/// [`tmux_session`], it gives up after a second rather than hold a hook up.
+pub fn tmux_panes() -> Vec<Pane> {
+    let Some(out) = tmux_output(&["list-panes", "-a", "-F", "#{pane_id}\t#{pane_pid}\t#{session_name}\t#{pane_title}"]) else { return Vec::new() };
+    out.lines()
+        .filter_map(|line| {
+            let mut f = line.splitn(4, '\t');
+            Some(Pane { pane: f.next()?.to_string(), pid: f.next()?.parse().ok()?, session: f.next()?.to_string(), title: f.next().unwrap_or("").to_string() })
+        })
+        .collect()
+}
+
+/// The first process at or below `pid` whose command line `is` accepts, and its start time: the
+/// tool in a pane whose own process is the user's shell.
+pub fn process_below(pid: u32, is: &dyn Fn(&[String]) -> bool) -> Option<(u32, u64)> {
+    let proc = Path::new("/proc");
+    let parents: Vec<(u32, u32)> = std::fs::read_dir(proc)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter_map(|p| Some((p, stat(proc, p)?.ppid)))
+        .collect();
+    let mut queue = vec![pid];
+    while let Some(p) = queue.first().copied() {
+        queue.remove(0);
+        if is(&cmdline(proc, p)) {
+            return Some((p, stat(proc, p)?.start));
+        }
+        queue.extend(parents.iter().filter(|(_, parent)| *parent == p).map(|(child, _)| *child));
+    }
+    None
+}
+
+/// The command line of a process, word by word; empty when it is gone.
+fn cmdline(proc: &Path, pid: u32) -> Vec<String> {
+    std::fs::read(proc.join(pid.to_string()).join("cmdline"))
+        .map(|b| b.split(|c| *c == 0).filter(|w| !w.is_empty()).map(|w| String::from_utf8_lossy(w).into_owned()).collect())
+        .unwrap_or_default()
 }
 
 /// From `/proc/<pid>/stat`: the command name, the parent, the start time.
@@ -90,16 +149,16 @@ fn tool_process(proc: &Path, me: u32) -> Option<(u32, u64)> {
     None
 }
 
-/// The name of the tmux session a pane is in. A hook must not hang: a server that does not answer
-/// within a second gives no name.
+/// The name of the tmux session a pane is in.
 fn tmux_session(pane: &str) -> Option<String> {
-    let mut child = Command::new("tmux")
-        .args(["display-message", "-p", "-t", pane, "#{session_name}"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let name = tmux_output(&["display-message", "-p", "-t", pane, "#{session_name}"])?.trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// What tmux prints for these arguments. A hook must not hang: a server that does not answer
+/// within a second gives nothing.
+fn tmux_output(args: &[&str]) -> Option<String> {
+    let mut child = Command::new("tmux").args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let until = Instant::now() + Duration::from_secs(1);
     loop {
         match child.try_wait() {
@@ -113,8 +172,7 @@ fn tmux_session(pane: &str) -> Option<String> {
         }
     }
     let out = child.wait_with_output().ok().filter(|o| o.status.success())?;
-    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!name.is_empty()).then_some(name)
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 #[cfg(test)]

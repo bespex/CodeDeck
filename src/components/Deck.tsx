@@ -9,7 +9,7 @@ import { NoticesPanel } from "./NoticesPanel";
 import { WorkbenchView } from "./views/WorkbenchView";
 import { useScratchExpiry } from "../scratchExpiry";
 import type { AssistantState } from "../backend";
-import { mainHarness } from "../assistant";
+import { projectHarness } from "../assistant";
 import type { GitView } from "../git";
 import { lacksGit } from "./GitInit";
 import { useHistory, useSnapshots } from "../history";
@@ -184,7 +184,7 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
         })}
         {/* The question the open view answers: whole or not at all, half a question says nothing */}
         <WholeOrNothing className="mr-2 ml-auto text-[12px] text-slate-400 italic">
-          {views.find((v) => v.id === view)?.question(mainHarness(assistant).shortName)}
+          {views.find((v) => v.id === view)?.question(projectHarness(assistant).shortName)}
         </WholeOrNothing>
         <button
           type="button"

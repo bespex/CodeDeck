@@ -57,8 +57,10 @@ pub fn forward(args: &[String]) -> i32 {
     // Where it runs: a tmux session's name only when a session starts or a turn begins or ends,
     // the pane stands for it in between
     let named = matches!(event.kind, EventKind::SessionStarted | EventKind::PromptSubmitted | EventKind::TurnDone);
-    event.place = Some(crate::place::here(harness, named));
+    event.place = crate::place::here(harness, named, &event.session);
     let Ok(line) = serde_json::to_string(&event) else { return 0 };
+    // And what CodeDeck made of it, with where the session runs
+    record_raw(&line);
 
     let mut handed = Vec::new();
     let mut windows = 0;
@@ -91,6 +93,13 @@ pub fn forward(args: &[String]) -> i32 {
     if let Some(text) = harness.reply(&event, &handed) {
         print!("{text}");
     }
+    // After the answer is out: the windows need not wait for it
+    if let Some(usage) = harness.allowance().and_then(|a| a.with_event(&event)) {
+        if let Ok(line) = serde_json::to_string(&crate::usage::Message { usage }) {
+            let _ = std::io::stdout().flush();
+            broadcast(&line);
+        }
+    }
     0
 }
 
@@ -110,7 +119,8 @@ fn trace(event: &Event, outcome: &str) {
     }
 }
 
-/// Debug aid for checking what a tool really sends: every raw message is appended as one line to
+/// Debug aid for checking what a tool really sends: every raw message, and the event CodeDeck made
+/// of it (with the session's place), is appended as one line to
 /// the file named by `CODEDECK_HOOK_LOG` in the environment of the session, or, for a session that
 /// is already running (its environment cannot change), by the first line of
 /// `~/.local/state/codedeck/hook-log` (honouring `XDG_STATE_HOME`). Off by default, because the raw
@@ -173,6 +183,11 @@ pub fn command() -> String {
     format!("{} hook", program())
 }
 
+/// What another tool than the default one runs to report: its adapter translates.
+pub fn command_for(harness: &str) -> String {
+    format!("{} hook --harness {harness}", program())
+}
+
 /// What a tool runs as its status line so that CodeDeck hears the usage: `then` is the user's own
 /// status line, which keeps showing what it showed.
 pub fn statusline_command(then: Option<&str>) -> String {
@@ -193,7 +208,7 @@ pub fn statusline(args: &[String]) -> i32 {
     let _ = std::io::stdin().take(1024 * 1024).read_to_string(&mut input);
     let usage = harness::by_id(after("--harness").map(String::as_str))
         .zip(serde_json::from_str::<Value>(&input).ok())
-        .and_then(|(harness, raw)| harness.translate_usage(&raw));
+        .and_then(|(harness, raw)| harness.allowance()?.from_status_line(&raw));
     if let Some(usage) = &usage {
         if let Ok(line) = serde_json::to_string(&crate::usage::Message { usage: usage.clone() }) {
             broadcast(&line);
@@ -203,8 +218,13 @@ pub fn statusline(args: &[String]) -> i32 {
         Some(command) => chain(command, &input),
         None => {
             if let Some(usage) = usage {
-                let part = |label: &str, w: &Option<crate::usage::Window>| w.as_ref().map(|w| format!("{label} {:.0}%", w.used));
-                let parts: Vec<String> = [part("5h", &usage.five_hour), part("wk", &usage.seven_day)].into_iter().flatten().collect();
+                let label = |m: u64| match m {
+                    crate::usage::FIVE_HOURS => "5h".to_string(),
+                    crate::usage::WEEK => "wk".to_string(),
+                    m if m % 1440 == 0 => format!("{}d", m / 1440),
+                    m => format!("{}h", m / 60),
+                };
+                let parts: Vec<String> = usage.limits.iter().map(|w| format!("{} {:.0}%", label(w.minutes), w.used)).collect();
                 print!("{}", parts.join(" · "));
             }
             0

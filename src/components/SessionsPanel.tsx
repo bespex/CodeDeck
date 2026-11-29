@@ -40,7 +40,7 @@ import { usePending, type Pending } from "../pending";
 import { StartCommand, useSessionCommands } from "./SessionCommands";
 import { HoverTools, Tool, ToolGap } from "./RowTools";
 import { useContextMenu } from "./ContextMenu";
-import { mainHarness, shortId, useConnections, useSessionMarks, type SessionMark } from "../assistant";
+import { projectHarness, shortId, useConnections, useSessionMarks, type SessionMark } from "../assistant";
 import { SessionBadge, otherLine } from "./SessionBadge";
 import { HeaderBar } from "./HeaderBar";
 import { SidebarSummary } from "./SidebarSummary";
@@ -224,7 +224,7 @@ function Sessions({ state, onShowFile }: { state: AssistantState; onShowFile: (p
   const look = useProjectLook(undefined);
   const mine = useProjectAccount(state, look);
   const hooks = useConnections();
-  const harness = mainHarness(state);
+  const harness = projectHarness(state);
   const marks = useSessionMarks();
   const now = useNow();
   // Not the ones you are busy with: ended, never reported (known from the log only), or idle for hours
@@ -338,15 +338,19 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-2">
-          <span className="min-w-0 truncate font-medium text-slate-100">{t("Starting…")}</span>
+          <span className="min-w-0 truncate font-medium text-slate-100">{pending.ready ? t("Ready") : t("Starting…")}</span>
           {/* At first it starts; a tool silent for long most likely asks something */}
           {/* A guess, so a coloured word, not the amber pill of a real question */}
           <span className={`ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium ${pending.waits ? "text-changed" : PILL.quiet}`}>
-            {pending.waits ? t("may be asking") : t("starting")}
+            {pending.ready ? t("waits for your prompt") : pending.waits ? t("may be asking") : t("starting")}
           </span>
         </span>
         <span className="truncate text-[12px] text-slate-400">
-          {pending.waits ? t("Nothing reported yet: it may ask a question, e.g. whether to trust the folder.") : t("It reports in a moment")}
+          {pending.ready
+            ? t("Write your first prompt in its terminal: it reports only then.")
+            : pending.waits
+              ? t("Nothing reported yet: it may ask a question, e.g. whether to trust the folder.")
+              : t("It reports in a moment")}
         </span>
         {/* As every session: where it runs, the tools on the right while the mouse is on it */}
         <span className="flex h-[22px] items-center gap-1.5 text-[11px] text-slate-500">
@@ -926,7 +930,7 @@ function NextPrompt({ assistant, onPin, openPrompt, onOpenPrompt }: Props & { op
   const { connected } = useConnections();
   const marks = useSessionMarks();
   // What is offered follows the tool's capabilities, never its name
-  const { shortName, name, capabilities } = mainHarness(assistant);
+  const { shortName, name, capabilities } = projectHarness(assistant);
   const attaches = capabilities.attach === "withNextPrompt";
   const pins = files.use();
   const { delivered } = assistant;

@@ -8,12 +8,9 @@ import { plural, t } from "./i18n";
 
 export type Standing = "fine" | "near" | "pace" | "limit";
 
-/** The length of the limits, in seconds. */
-const FIVE_HOURS = 5 * 3600;
-const SEVEN_DAYS = 7 * 86400;
-
 export interface Limit {
-  key: "5h" | "wk";
+  /** Its length in minutes, as text: one limit per length */
+  key: string;
   /** As the interface says it */
   label: string;
   /** Length of the whole stretch in seconds */
@@ -38,18 +35,32 @@ export function standingOf(used: number, elapsed: number): Standing {
   return used >= 90 ? "near" : "fine";
 }
 
-function limit(key: Limit["key"], length: number, window: UsageWindow | null, nowSec: number): Limit | null {
-  // A tool drops a limit once it started over; one still in the figures we kept is stale
-  if (!window || window.resetsAt <= nowSec) return null;
-  const left = window.resetsAt - nowSec;
-  const elapsed = Math.min(1, Math.max(0, 1 - left / length));
-  return { key, label: key === "5h" ? t("Last 5 hours") : t("This week"), length, window, standing: standingOf(window.used, elapsed), elapsed, left };
+/** The name of a limit by its length: five hours, a week, a month (one tool counts 30 days), else
+ *  its length. */
+function labelOf(minutes: number): string {
+  if (minutes === 300) return t("Last 5 hours");
+  if (minutes === 7 * 1440) return t("This week");
+  if (minutes >= 28 * 1440 && minutes <= 31 * 1440) return t("This month");
+  return t("Limit over {span}", { span: span(minutes * 60) });
 }
 
-/** The limits of an account that are still current. */
+function limit(window: UsageWindow, nowSec: number): Limit | null {
+  const length = window.minutes * 60;
+  // A tool drops a limit once it started over; one still in the figures we kept is stale
+  if (window.resetsAt <= nowSec || length <= 0) return null;
+  const left = window.resetsAt - nowSec;
+  const elapsed = Math.min(1, Math.max(0, 1 - left / length));
+  return { key: String(window.minutes), label: labelOf(window.minutes), length, window, standing: standingOf(window.used, elapsed), elapsed, left };
+}
+
+/** The limits of an account that are still current, shortest first. */
 export function limitsOf(usage: AccountUsage | undefined, now: number): Limit[] {
   const sec = Math.floor(now / 1000);
-  return [limit("5h", FIVE_HOURS, usage?.fiveHour ?? null, sec), limit("wk", SEVEN_DAYS, usage?.sevenDay ?? null, sec)].filter((l): l is Limit => l !== null);
+  // Figures kept in the form before 2026-11-29 have no list
+  return (usage?.limits ?? [])
+    .map((w) => limit(w, sec))
+    .filter((l): l is Limit => l !== null)
+    .sort((a, b) => a.length - b.length);
 }
 
 const RANK: Record<Standing, number> = { fine: 0, near: 1, pace: 1, limit: 2 };

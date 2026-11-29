@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Paperclip, ScrollText } from "lucide-react";
 import { startRules, type AssistantState } from "../../backend";
-import { mainHarness, shortId, useSessionMarks } from "../../assistant";
+import { projectHarness, shortId, useSessionMarks } from "../../assistant";
 import { Section, Toolbar } from "../blocks";
 import { known, T, t } from "../../i18n";
 import { SessionBadge } from "../SessionBadge";
@@ -20,7 +20,7 @@ const time = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-
  * at its end; and the start rules. Where things are attached stays where they live.
  */
 export function NextPromptView({ assistant }: { assistant: AssistantState }) {
-  const harness = mainHarness(assistant);
+  const harness = projectHarness(assistant);
   const count = useAttachedCount();
   const marks = useSessionMarks();
   const { delivered } = assistant;
@@ -116,7 +116,7 @@ export function NextPromptView({ assistant }: { assistant: AssistantState }) {
 
 /** The fixed text every new session gets at its start, word for word, and who got it last: always in sight. */
 function StartRules({ assistant }: { assistant: AssistantState }) {
-  const harness = mainHarness(assistant);
+  const harness = projectHarness(assistant);
   const [rules, setRules] = useState<string | null>(null);
   const marks = useSessionMarks();
   useEffect(() => {

@@ -4,6 +4,8 @@
 //! compiled in; nothing outside an adapter names a tool, its files or its message fields.
 
 mod claude;
+mod codex;
+mod common;
 #[cfg(test)]
 pub mod fake;
 
@@ -28,18 +30,57 @@ pub trait Harness: Send + Sync {
     fn installed(&self) -> Option<String> {
         None
     }
-    /// What it can do as far as only the adapter knows it. `launch`, `background` (and nothing
-    /// else) need not be set here: [`Self::capabilities`] works them out from the methods.
+    /// What it can do as far as only the adapter knows it: how it reports and what it takes. What its
+    /// optional parts give (starting, the desktop app, the background, the usage) need not be set
+    /// here: [`Self::capabilities`] works it out from the parts it has.
     fn declared(&self) -> Capabilities;
-    /// What it can do: the declared abilities, and those that follow from its methods. An adapter
-    /// that cannot say how to start a session ([`Self::launch`]) cannot start one, whatever it
-    /// declares; the same for joining one in the background ([`Self::attach`]).
+    /// What it can do: the declared abilities, and those of its parts. A tool without a part cannot
+    /// do what it is for, whatever it declares.
     fn capabilities(&self) -> Capabilities {
-        let probe = Launch { id: "probe", resume: false, name: "probe", account: None };
-        Capabilities { launch: self.launch(&probe).is_some(), background: self.attach("probe", None).is_some(), ..self.declared() }
+        let desktop = self.desktop();
+        Capabilities {
+            launch: self.launcher().is_some(),
+            background: self.background().is_some(),
+            desktop: desktop.is_some(),
+            desktop_profiles: desktop.is_some_and(|d| d.new_profile("probe").is_some()),
+            usage: self.allowance().is_some(),
+            ..self.declared()
+        }
     }
+
+    /* Optional parts: what a tool has beyond reporting. `None`: it has nothing of the kind. */
+
+    /// Starting and continuing its sessions (in tmux), and seeing which run.
+    fn launcher(&self) -> Option<&dyn Launcher> {
+        None
+    }
+    /// Its desktop app: showing a session there, and its profiles per account.
+    fn desktop(&self) -> Option<&dyn Desktop> {
+        None
+    }
+    /// Sessions it keeps running in the background, without a terminal.
+    fn background(&self) -> Option<&dyn BackgroundJobs> {
+        None
+    }
+    /// How much of an account's allowance is used, as it tells it.
+    fn allowance(&self) -> Option<&dyn Allowance> {
+        None
+    }
+
+    /* What every tool has: how it is connected, what it reports, its logs and files. */
+
     /// Whether the tool reports to CodeDeck, per account.
     fn connections(&self) -> Vec<Connection>;
+    /// Where in the tool the user approves new hooks, for a tool that runs a hook only once the
+    /// user trusted it (e.g. a command typed there); `None`: hooks run as soon as they are set.
+    fn hook_review(&self) -> Option<&'static str> {
+        None
+    }
+    /// What connecting changes besides the hooks, in a sentence for the settings (English, the key
+    /// of its translation); `None`: nothing.
+    fn connect_also(&self) -> Option<&'static str> {
+        None
+    }
     /// Makes the tool of one account report to CodeDeck, or stops that.
     fn connect(&self, account: &str, on: bool) -> Result<(), String>;
     /// At start: connections this installation made earlier but that point to a program that is
@@ -49,16 +90,6 @@ pub trait Harness: Send + Sync {
     }
     /// A raw message of the tool as a neutral event; `None` for what CodeDeck does not use.
     fn translate(&self, raw: &Value) -> Option<Event>;
-    /// What the tool states about the account's allowance, from the raw message its status line
-    /// gets; `None` when it states nothing (no figures yet, an account without limits).
-    fn translate_usage(&self, _raw: &Value) -> Option<crate::usage::Usage> {
-        None
-    }
-    /// Puts CodeDeck on the tool's status line of one account, or takes it off again. A status
-    /// line the user has stays in use, and comes back untouched when it is taken off.
-    fn connect_usage(&self, _account: &str, _on: bool) -> Result<(), String> {
-        Err("this tool states no usage".to_string())
-    }
     /// What `codedeck hook` prints for the tool after the windows answered: how text handed
     /// over (with a prompt) or the start rules (with the start of a session) reach the session.
     fn reply(&self, event: &Event, handed: &[String]) -> Option<String>;
@@ -92,50 +123,21 @@ pub trait Harness: Send + Sync {
     fn account_kind(&self, _dir: &Path) -> AccountKind {
         AccountKind::Used
     }
-    /// The data folders of the tool's desktop app found on this computer, for choosing the one an
-    /// account belongs to.
-    fn desktop_profiles(&self) -> Vec<String> {
-        Vec::new()
-    }
-    /// A new profile of the desktop app for an account called `name`: the folder it will use and
-    /// the command that starts the app with it. The app creates the folder on its first start, so
-    /// the user signs in there. `None`: the tool's app has no profiles (`Capabilities::desktop_profiles`).
-    fn new_desktop_profile(&self, _name: &str) -> Option<(String, Vec<String>)> {
-        None
-    }
-    /// How to start a session of this tool (docs/SITZUNGEN.md B2): the command and the environment
-    /// it needs. `None`: CodeDeck cannot start sessions of this tool.
-    fn launch(&self, _launch: &Launch) -> Option<Launched> {
-        None
-    }
-    /// The command that shows a session in the tool's desktop app, from its remote link (see
-    /// [`Self::remote_link`]); `profile` is the app's data folder for the session's account, if the
-    /// user set one. `None`: the tool has no desktop app that can do this.
-    fn desktop_command(&self, _remote: &str, _profile: Option<&str>) -> Option<Vec<String>> {
-        None
-    }
     /// A link that reaches the session from another device or the browser, read from the
     /// environment its hooks run in (`var` looks a variable up); `None` while there is none.
     fn remote_link(&self, _var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
         None
     }
-    /// The sessions of the project whose process runs right now, with where it runs, as far as the
-    /// tool keeps a record of it. A log alone cannot tell a quiet running session from one whose
-    /// window was closed; after a restart of CodeDeck this can, before the session says anything.
-    fn running(&self, _project: &Path) -> Vec<(String, Place)> {
-        Vec::new()
+    /// Whether the process a hook runs under is the session's own, judged by its command line. A
+    /// tool that runs its sessions in a shared server runs the hooks there: that process outlives
+    /// the session, and its environment and terminal are not the session's.
+    fn own_process(&self, _cmdline: &[String]) -> bool {
+        true
     }
-    /// The handle of a session running in the background, read from the environment its hooks run
-    /// in (`var` looks a variable up); `None` for a session in a terminal.
-    fn background_job(&self, _var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-        None
-    }
-    /// The project's sessions the tool keeps in the background, running or not.
-    fn parked(&self, _project: &Path) -> Vec<Parked> {
-        Vec::new()
-    }
-    /// How to open a session that runs in the background in a terminal, from its handle.
-    fn attach(&self, _job: &str, _account: Option<&str>) -> Option<Launched> {
+    /// Where a session runs, for a tool whose hooks do not run in the session's process (see
+    /// [`Self::own_process`]): found another way, e.g. in what the tool shows in its terminal.
+    /// `None`: not found, the place known before stays.
+    fn locate(&self, _session: &str) -> Option<Place> {
         None
     }
     /// Raw messages as the tool sends them, one or more per kind of event it reports: the
@@ -143,6 +145,75 @@ pub trait Harness: Send + Sync {
     #[cfg(test)]
     fn samples(&self) -> Vec<Value> {
         Vec::new()
+    }
+}
+
+/// Starting sessions of a tool (docs/SITZUNGEN.md B2), see [`Harness::launcher`].
+pub trait Launcher: Send + Sync {
+    /// How to start a session: the command and the environment it needs.
+    fn launch(&self, launch: &Launch) -> Launched;
+    /// The sessions of the project whose process runs right now, with where it runs, as far as the
+    /// tool keeps a record of it. A log alone cannot tell a quiet running session from one whose
+    /// window was closed; after a restart of CodeDeck this can, before the session says anything.
+    fn running(&self, _project: &Path) -> Vec<(String, Place)> {
+        Vec::new()
+    }
+    /// For a tool that reports only with the first prompt: whether the title of the terminal it
+    /// runs in shows it started and waits for that prompt (not for an answer to a question).
+    fn waits_for_prompt(&self, _title: &str) -> bool {
+        false
+    }
+}
+
+/// A tool's desktop app, see [`Harness::desktop`].
+pub trait Desktop: Send + Sync {
+    /// The command that shows a session in the app, from its remote link (see
+    /// [`Harness::remote_link`]); `profile` is the app's data folder for the session's account, if the
+    /// user set one. `None`: this link is none the app opens.
+    fn command(&self, remote: &str, profile: Option<&str>) -> Option<Vec<String>>;
+    /// The app's data folders found on this computer, for choosing the one an account belongs to.
+    fn profiles(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// A new profile for an account called `name`: the folder it will use and the command that
+    /// starts the app with it. The app creates the folder on its first start, so the user signs in
+    /// there. `None`: the app has no profiles.
+    fn new_profile(&self, _name: &str) -> Option<(String, Vec<String>)> {
+        None
+    }
+}
+
+/// Sessions a tool runs in the background, hosted by itself without a terminal, see
+/// [`Harness::background`].
+pub trait BackgroundJobs: Send + Sync {
+    /// The handle of a session running in the background, read from the environment its hooks run
+    /// in (`var` looks a variable up); `None` for a session in a terminal.
+    fn job(&self, var: &dyn Fn(&str) -> Option<String>) -> Option<String>;
+    /// The project's sessions the tool keeps in the background, running or not.
+    fn parked(&self, project: &Path) -> Vec<Parked>;
+    /// How to open a session that runs in the background in a terminal, from its handle.
+    fn attach(&self, job: &str, account: Option<&str>) -> Launched;
+}
+
+/// How a tool tells the usage of an account, see [`Harness::allowance`]: to a status line CodeDeck
+/// sits on ([`Self::from_status_line`], set up with [`Self::connect_status_line`]), or in what its
+/// hooks can read ([`Self::with_event`]).
+pub trait Allowance: Send + Sync {
+    fn source(&self) -> UsageFrom;
+    /// What the tool states about the account's allowance, from the raw message its status line
+    /// gets; `None` when it states nothing (no figures yet, an account without limits).
+    fn from_status_line(&self, _raw: &Value) -> Option<crate::usage::Usage> {
+        None
+    }
+    /// Puts CodeDeck on the tool's status line of one account, or takes it off again. A status line
+    /// the user has stays in use, and comes back untouched when it is taken off.
+    fn connect_status_line(&self, _account: &str, _on: bool) -> Result<(), String> {
+        Err("this tool has no status line for CodeDeck".to_string())
+    }
+    /// What the tool states at the time of one of its events, for a tool that tells it in its log;
+    /// `None` when there is nothing new.
+    fn with_event(&self, _event: &Event) -> Option<crate::usage::Usage> {
+        None
     }
 }
 
@@ -269,7 +340,10 @@ pub enum AccountKind {
 
 /// A session CodeDeck starts.
 pub struct Launch<'a> {
-    /// The session's id, chosen by CodeDeck (a UUID), or the one of the conversation to continue
+    /// The session's id, chosen by CodeDeck (a UUID), or the one of the conversation to continue.
+    /// A tool may choose the id of a new session itself (see [`Launched::keeps_id`]): this one is then
+    /// only in the session's environment (`CODEDECK_SESSION`, [`Place::launched`]), and CodeDeck
+    /// knows the session by it until it reports under its own
     pub id: &'a str,
     /// Continue the conversation `id` instead of starting a new one under that id
     pub resume: bool,
@@ -283,6 +357,9 @@ pub struct Launch<'a> {
 pub struct Launched {
     pub argv: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// The session reports under the id it was given ([`Launch::id`]); `false`: the tool chooses one
+    /// for a new session itself
+    pub keeps_id: bool,
 }
 
 /// Where a session runs: what is needed to find it, to tell whether it is still alive, and to reach
@@ -372,10 +449,36 @@ pub struct Connection {
     pub other: Option<String>,
     /// What the tool runs to report, for this CodeDeck
     pub command: String,
-    /// CodeDeck sits on its status line and hears the usage from there
+    /// CodeDeck hears the account's usage (see `usage_from`)
     pub usage: bool,
-    /// The status line of the user's that stays in use alongside; `None`: there is none
+    /// How the usage reaches CodeDeck
+    pub usage_from: UsageFrom,
+    /// With `UsageFrom::StatusLine`: the status line of the user's that stays in use alongside;
+    /// `None`: there is none
     pub usage_keeps: Option<String>,
+    /// For a tool that runs new hooks only once the user approved them ([`Harness::hook_review`]):
+    /// how many of CodeDeck's hooks are approved; `None` for one that needs no approval
+    pub review: Option<Review>,
+}
+
+/// How many of CodeDeck's hooks the user approved in the tool.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+pub struct Review {
+    pub approved: usize,
+    pub of: usize,
+}
+
+/// How a tool tells CodeDeck the usage of an account.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum UsageFrom {
+    /// CodeDeck sits on the tool's status line, set up on its own ([`Harness::connect_usage`])
+    StatusLine,
+    /// It comes with the hooks: connecting sets it up, and it is not taken off alone
+    Hooks,
+    /// The tool does not tell it
+    #[allow(dead_code)] // no adapter of this kind yet
+    None,
 }
 
 /// A tool as the interface needs it.
@@ -386,17 +489,21 @@ pub struct HarnessInfo {
     pub name: &'static str,
     pub short_name: &'static str,
     pub capabilities: Capabilities,
+    /// See [`Harness::hook_review`]
+    pub hook_review: Option<&'static str>,
+    /// See [`Harness::connect_also`]
+    pub connect_also: Option<&'static str>,
 }
 
 impl HarnessInfo {
     pub fn of(harness: &dyn Harness) -> Self {
-        Self { id: harness.id(), name: harness.name(), short_name: harness.short_name(), capabilities: harness.capabilities() }
+        Self { id: harness.id(), name: harness.name(), short_name: harness.short_name(), capabilities: harness.capabilities(), hook_review: harness.hook_review(), connect_also: harness.connect_also() }
     }
 }
 
 /// Every tool CodeDeck supports; the first is the one it expects by default.
 pub fn all() -> &'static [&'static dyn Harness] {
-    &[&claude::Claude]
+    &[&claude::Claude, &codex::Codex]
 }
 
 /// The tool of that id; without one, the default.
@@ -419,16 +526,16 @@ mod tests {
 
     #[test]
     fn capabilities_match_what_the_adapter_does() {
-        let probe = Launch { id: "probe", resume: false, name: "probe", account: None };
         for h in adapters() {
             let c = h.capabilities();
-            assert_eq!(c.launch, h.launch(&probe).is_some(), "{}: launch", h.id());
-            assert_eq!(c.background, h.attach("probe", None).is_some(), "{}: background", h.id());
-            if !c.desktop {
-                assert!(h.desktop_command("https://example.org/x", None).is_none(), "{}: desktop", h.id());
-            }
+            assert_eq!(
+                (c.launch, c.background, c.desktop, c.usage),
+                (h.launcher().is_some(), h.background().is_some(), h.desktop().is_some(), h.allowance().is_some()),
+                "{}",
+                h.id()
+            );
             if !c.desktop_profiles {
-                assert!(h.new_desktop_profile("x").is_none(), "{}: desktop profiles", h.id());
+                assert!(h.desktop().is_none_or(|d| d.new_profile("x").is_none()), "{}: desktop profiles", h.id());
             }
             // From its log only it can still be continued: that is the tool's doing, not the session's
             let log = c.from_log_only();

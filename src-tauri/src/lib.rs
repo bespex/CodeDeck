@@ -916,7 +916,12 @@ fn harness_connections() -> Vec<Connection> {
 #[tauri::command]
 fn set_usage_connection(harness: String, account: String, install: bool) -> Result<Vec<Connection>, String> {
     let tool = harness::by_id(Some(&harness)).ok_or_else(|| format!("{harness}: not a tool CodeDeck knows"))?;
-    tool.connect_usage(&account, install)?;
+    let allowance = tool.allowance().ok_or("this tool states no usage")?;
+    // Usage that comes with the hooks is set up by connecting them
+    match allowance.source() {
+        harness::UsageFrom::Hooks => tool.connect(&account, install)?,
+        _ => allowance.connect_status_line(&account, install)?,
+    }
     Ok(harness_connections())
 }
 
@@ -929,6 +934,18 @@ fn set_harness_connection(harness: String, account: String, install: bool, app: 
     let _ = app.emit("connections_changed", ());
     let _ = app.emit("accounts_changed", ());
     Ok(harness_connections())
+}
+
+/// Opens the tool of one account in a new terminal, where the user approves CodeDeck's hooks (its
+/// `hook_review`, e.g. `/hooks` in Codex).
+#[tauri::command]
+fn review_hooks(harness: String, account: String) -> Result<(), String> {
+    let tool = harness::by_id(Some(&harness)).ok_or_else(|| format!("{harness}: not a tool CodeDeck knows"))?;
+    // Only for a tool that asks for it: a new session of its own is started for nothing else
+    tool.hook_review().ok_or("this tool runs CodeDeck's hooks without an approval")?;
+    let launcher = tool.launcher().ok_or("CodeDeck cannot start this tool")?;
+    let launched = launcher.launch(&harness::Launch { id: "", resume: false, name: "", account: Some(&account) });
+    doors::in_new_terminal(&launched)
 }
 
 /// Every open project for the overview: its sessions, what waits, what its window reported.
@@ -1110,7 +1127,7 @@ fn trash_account(dir: String, app: AppHandle) -> Result<(), String> {
 fn create_desktop_profile(dir: String, app: AppHandle) -> Result<String, String> {
     let account = accounts::list().into_iter().find(|a| a.dir == dir).ok_or("unknown account")?;
     let tool = harness::by_id(Some(&account.harness)).ok_or("unknown tool")?;
-    let (profile, command) = tool.new_desktop_profile(&account.name).ok_or("this tool's desktop app has no profiles")?;
+    let (profile, command) = tool.desktop().and_then(|d| d.new_profile(&account.name)).ok_or("this tool's desktop app has no profiles")?;
     let mut start = std::process::Command::new(&command[0]);
     start.args(&command[1..]);
     apps::detach(start)?;
@@ -1122,7 +1139,7 @@ fn create_desktop_profile(dir: String, app: AppHandle) -> Result<String, String>
 /// The desktop app's profiles found here, to pick the one an account belongs to.
 #[tauri::command]
 fn desktop_profiles() -> Vec<String> {
-    let mut all: Vec<String> = harness::all().iter().flat_map(|h| h.desktop_profiles()).collect();
+    let mut all: Vec<String> = harness::all().iter().flat_map(|h| h.desktop().map(|d| d.profiles()).unwrap_or_default()).collect();
     all.dedup();
     all
 }
@@ -1192,7 +1209,7 @@ async fn resume_session(project: String, session: String, app: AppHandle) -> Res
     // One the tool keeps in the background goes on there: joining it brings it back
     if let Some((tool, account, Some(place))) = bridge.session_place(&session).filter(|(_, _, p)| p.as_ref().is_some_and(|p| p.background.is_some())) {
         let job = place.background.clone().unwrap_or_default();
-        let attach = harness::by_id(Some(tool)).and_then(|t| t.attach(&job, account.as_deref()));
+        let attach = harness::by_id(Some(tool)).and_then(|t| Some(t.background()?.attach(&job, account.as_deref())));
         doors::terminal(&place, attach)?;
         return Ok(job);
     }
@@ -1295,6 +1312,8 @@ struct Pending {
     command: Option<String>,
     /// It can be opened in a terminal here (a terminal program was found)
     door: bool,
+    /// Its tool started and waits for the first prompt, before which it reports nothing
+    ready: bool,
 }
 
 /// The sessions started in tmux for a project that nothing was heard of yet.
@@ -1308,7 +1327,11 @@ async fn pending_sessions(project: String, app: AppHandle) -> Vec<Pending> {
         // Not `knows`: a continued conversation keeps its id, and its new process may wait for an
         // answer (trust the folder?) while the card still shows the ended one
         .filter(|s| !bridge.heard_since(&s.id, s.since))
-        .map(|s| Pending { command: tmux::command_of(&s.name), name: s.name, id: s.id, since: s.since, door: platform::get().terminal.is_some() })
+        .map(|s| {
+            let tool = harness::all().iter().find(|h| h.id() == s.harness);
+            let ready = tool.and_then(|h| h.launcher()).is_some_and(|l| l.waits_for_prompt(&s.title));
+            Pending { command: tmux::command_of(&s.name), name: s.name, id: s.id, since: s.since, door: platform::get().terminal.is_some(), ready }
+        })
         .collect()
 }
 
@@ -1397,7 +1420,7 @@ pub(crate) fn enter_session(app: &AppHandle, project: &Path, session: &str, door
     match if chosen.is_terminal() { "terminal" } else { "desktop" } {
         "terminal" => {
             // A session in the background is opened by its tool, in its account
-            let attach = place.background.as_deref().and_then(|job| harness::by_id(Some(harness))?.attach(job, account.as_deref()));
+            let attach = place.background.as_deref().and_then(|job| Some(harness::by_id(Some(harness))?.background()?.attach(job, account.as_deref())));
             doors::terminal(&place, attach)
         }
         "desktop" => {
@@ -1405,7 +1428,7 @@ pub(crate) fn enter_session(app: &AppHandle, project: &Path, session: &str, door
             let tool = harness::by_id(Some(harness)).ok_or("unknown tool")?;
             // The app's data folder for the session's account, as set under Settings → Accounts
             let profile = account.as_deref().and_then(accounts::desktop_profile);
-            let command = tool.desktop_command(remote, profile.as_deref()).ok_or("this tool has no desktop app to open it in")?;
+            let command = tool.desktop().and_then(|d| d.command(remote, profile.as_deref())).ok_or("this tool has no desktop app to open it in")?;
             let mut start = std::process::Command::new(&command[0]);
             start.args(&command[1..]);
             apps::detach(start)
@@ -1653,6 +1676,7 @@ pub fn run() {
             resume_session,
             harness_connections,
             set_harness_connection,
+            review_hooks,
             set_usage_connection,
             git_log,
             set_title_status,

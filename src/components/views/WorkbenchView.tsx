@@ -5,7 +5,7 @@ import { Bookmark, Brush, Map as MapIcon, Check, ChevronDown, ChevronRight, Eye,
 import { onFsChanged, openFile, showInFileManager, scratchList, scratchTrash, scratchTwins, type AssistantState, type WorkFile } from "../../backend";
 import { tidyPlan, type TidyGroup, type TidyItem } from "../../tidy";
 import { files as attachedFiles } from "../../files";
-import { mainHarness, shortId, useSessionMarks } from "../../assistant";
+import { projectHarness, shortId, useSessionMarks } from "../../assistant";
 import type { Markers } from "../../markers";
 import { TodoZone } from "./TodoZone";
 import { NewZone } from "./NewZone";
@@ -59,7 +59,7 @@ export function WorkbenchView({ marks, assistant }: { marks: Markers; assistant:
           </Zone>
         )}
         {/* One below the other: side by side, each was too narrow for its rows (U11.2) */}
-        <TodoZone marks={marks} harness={mainHarness(assistant)} plan={plan} />
+        <TodoZone marks={marks} harness={projectHarness(assistant)} plan={plan} />
         <NewZone files={(scratch.files ?? []).filter((f) => !isBackup(f))} outside={outside} pages={pages} asks={asks} />
       </div>
       <div className="mt-auto pt-4">

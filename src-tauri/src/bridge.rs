@@ -214,6 +214,9 @@ pub struct AssistantState {
     usage: Vec<crate::usage::Seen>,
     /// The tools CodeDeck supports, the default one first
     harnesses: Vec<HarnessInfo>,
+    /// The project's tool: the one its sessions start with (its account's), else the one of its
+    /// newest session, else the default. Names and offers in the window go by it
+    harness: &'static str,
     sessions: Vec<Session>,
     /// Colour, short name and title of every session remembered for the project, also those no
     /// longer listed: their snapshots stay
@@ -467,8 +470,12 @@ impl Bridge {
         for s in &mut sessions {
             s.above = s.from_above(&root);
         }
+        let start = crate::projects::start_with(&root);
+        let newest = sessions.iter().max_by_key(|s| s.last).map(|s| s.harness);
+        let harness = start.as_ref().ok().map(|(t, _)| t.id()).or(newest).or_else(|| harness::all().first().map(|h| h.id())).unwrap_or_default();
         AssistantState {
-            can_start: crate::projects::can_start(&self.current.get().root),
+            can_start: crate::platform::get().tmux.is_some() && start.is_ok(),
+            harness,
             heard: inner.heard,
             usage: inner.usage.list(),
             harnesses,
@@ -512,7 +519,7 @@ impl Bridge {
                 // Which of them run right now: a quiet session that runs must count as running
                 // (today's list must not start its conversation a second time)
                 for harness in harness::all() {
-                    for (id, mut place) in harness.running(&root) {
+                    for (id, mut place) in harness.launcher().map(|l| l.running(&root)).unwrap_or_default() {
                         // Started by CodeDeck? Its process says so, long before its next report
                         if let Some(pid) = place.pid.filter(|_| place.launched.is_none() && place.background.is_none()) {
                             place.launched = crate::place::launched_by(pid);
@@ -699,14 +706,14 @@ impl Bridge {
     }
 
     pub fn knows(&self, id: &str) -> bool {
-        self.inner.locked().sessions.contains_key(id)
+        self.inner.locked().heard_of(id, 0)
     }
 
     /// Whether a session was heard of at or after `since` (Unix ms). A conversation continued in
     /// tmux keeps its id, so being known says nothing about the new process: until that one
     /// reports, the card is the old one.
     pub fn heard_since(&self, id: &str, since: u64) -> bool {
-        self.inner.locked().sessions.get(id).is_some_and(|s| s.last >= since)
+        self.inner.locked().heard_of(id, since)
     }
 
     /// How many sessions ask something and how many finished a turn in the last `done_for` ms, as
@@ -865,6 +872,13 @@ struct Todo {
 }
 
 impl Inner {
+    /// Whether a session with this id was heard of at or after `since` (Unix ms): one that reports
+    /// under it, or one CodeDeck started under it whose tool chose an id of its own (see
+    /// [`crate::harness::Launch::id`]); only its environment still carries the one it was given.
+    fn heard_of(&self, id: &str, since: u64) -> bool {
+        self.sessions.values().any(|s| (s.id == id || s.place.as_ref().and_then(|p| p.launched.as_deref()) == Some(id)) && s.last >= since)
+    }
+
     /// Reads the identities kept for the project, unless they are the ones at hand.
     fn use_project(&mut self, root: &Path) {
         if self.project.as_deref() != Some(root) {
@@ -962,7 +976,7 @@ impl Inner {
         };
         let before = look(&self.sessions);
         for harness in harness::all() {
-            for parked in harness.parked(root) {
+            for parked in harness.background().map(|b| b.parked(root)).unwrap_or_default() {
                 apply_parked(&mut self.sessions, parked);
             }
         }
@@ -1485,6 +1499,7 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1525,7 +1540,7 @@ mod tests {
     fn a_finished_turn_waits_until_seen_and_a_permission_says_what_it_runs() {
         let root = Path::new("/p");
         let mut inner = Inner::default();
-        let mut step = |inner: &mut Inner, raw: &str, now: u64| {
+        let step = |inner: &mut Inner, raw: &str, now: u64| {
             let event = Fake.translate(&serde_json::from_str(raw).unwrap()).unwrap();
             inner.take_in(&event, &Fake, root, Vec::new, now);
         };
@@ -1552,7 +1567,7 @@ mod tests {
     fn a_session_sent_to_the_background_goes_on_there_and_its_terminal_with_another() {
         let root = Path::new("/p");
         let mut inner = Inner::default();
-        let mut step = |inner: &mut Inner, raw: &str, place: Place, now: u64| {
+        let step = |inner: &mut Inner, raw: &str, place: Place, now: u64| {
             let mut event = Fake.translate(&serde_json::from_str(raw).unwrap()).unwrap();
             event.place = Some(place);
             inner.take_in(&event, &Fake, root, Vec::new, now);
@@ -1575,6 +1590,19 @@ mod tests {
         let (c3, a1) = (&inner.sessions["c3"], &inner.sessions["a1"]);
         assert_eq!((c3.status, c3.message.as_deref(), c3.continues.as_deref()), ("waiting", Some("Commit now?"), Some("a1")));
         assert_eq!(a1.moved_to.as_deref(), Some("c3"));
+    }
+
+    #[test]
+    fn knows_a_started_session_that_reports_under_an_id_of_its_own() {
+        let root = Path::new("/p");
+        let mut inner = Inner::default();
+        let mut event = Fake.translate(&serde_json::from_str(r#"{"who":"tool-7","did":"started","in":"/p"}"#).unwrap()).unwrap();
+        event.place = Some(Place { launched: Some("given-1".into()), ..Default::default() });
+        inner.take_in(&event, &Fake, root, Vec::new, 50);
+        assert!(inner.heard_of("given-1", 0) && inner.heard_of("tool-7", 0));
+        // Heard of before the tmux session began: that one is still pending
+        assert!(!inner.heard_of("given-1", 60));
+        assert!(!inner.heard_of("other", 0));
     }
 
     #[test]

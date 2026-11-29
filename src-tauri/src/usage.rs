@@ -1,6 +1,6 @@
 //! How much of an account's allowance is used (step 2.4). The figures are the tool's: nothing is
-//! estimated here. A tool states them to its status line (see `hook::statusline`), which hands
-//! them to every window; they are kept per account, with when they were last seen, in
+//! estimated here. A tool states them to its status line (see `hook::statusline`) or in its log,
+//! read when one of its hooks runs (`Harness::usage_of`); either way they go to every window; they are kept per account, with when they were last seen, in
 //! `~/.local/state/codedeck/usage.json` so that a restart does not forget them.
 
 use std::collections::HashMap;
@@ -8,25 +8,39 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// One limit: the percentage used (it can pass 100) and when it starts over.
+/// One limit: how long it is, the percentage used (it can pass 100) and when it starts over.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Window {
+    /// The length of the whole stretch: 300 for five hours, 10080 for a week, 43200 for 30 days
+    pub minutes: u64,
     pub used: f64,
     /// Unix seconds
     pub resets_at: u64,
 }
 
-/// What a tool stated for one account, as the adapter makes it neutral. A limit the tool did not
-/// state is absent (it drops one once it has started over).
+/// What a tool stated for one account, as the adapter makes it neutral: every limit it has, of
+/// whatever length. A limit the tool did not state is absent (it drops one once it has started over).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
-    /// The tool's account: for Claude Code its configuration folder
+    /// The tool's account: its configuration folder
     pub account: String,
-    pub five_hour: Option<Window>,
-    pub seven_day: Option<Window>,
+    /// Shortest first
+    pub limits: Vec<Window>,
 }
+
+impl Usage {
+    /// With the limits in their order; `None` when there are none.
+    pub fn of(account: String, mut limits: Vec<Window>) -> Option<Self> {
+        limits.sort_by_key(|w| w.minutes);
+        (!limits.is_empty()).then_some(Self { account, limits })
+    }
+}
+
+/// Five hours and a week in minutes, the limits most tools have.
+pub const FIVE_HOURS: u64 = 300;
+pub const WEEK: u64 = 7 * 24 * 60;
 
 /// A message on a window's socket: the figures of one account.
 #[derive(Serialize, Deserialize)]
@@ -53,7 +67,8 @@ pub struct Store {
 }
 
 impl Store {
-    /// What an earlier window left; empty if nothing is there or it is unreadable.
+    /// What an earlier window left; empty if nothing is there or it is unreadable (also figures kept
+    /// in the form before 2026-11-29: the next statement of the tool brings them back).
     pub fn load() -> Self {
         Self::at(file())
     }
@@ -116,7 +131,7 @@ mod tests {
     use super::*;
 
     fn usage(used: f64) -> Usage {
-        Usage { account: "/h/.claude".into(), five_hour: Some(Window { used, resets_at: 100 }), seven_day: None }
+        Usage { account: "/h/.claude".into(), limits: vec![Window { minutes: FIVE_HOURS, used, resets_at: 100 }] }
     }
 
     #[test]

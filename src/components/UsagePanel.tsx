@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Gauge } from "lucide-react";
 import { setUsageConnection, type AssistantState, type Connection } from "../backend";
-import { mainHarness, useConnections } from "../assistant";
+import { projectHarness, useConnections } from "../assistant";
 import { accountLook, useAccounts as useNamedAccounts } from "../accounts";
 import { useNow } from "../attention";
 import { LOCALE, t } from "../i18n";
@@ -73,6 +73,32 @@ function Connect({ account, onDone }: { account: Connection; onDone: (c: Connect
     }
   };
   const button = "rounded-md px-2.5 py-1 font-medium disabled:opacity-40";
+  // A tool that tells the usage in its log: setting it up is connecting its hooks
+  if (account.usageFrom === "hooks") {
+    return (
+      <div className="flex flex-col gap-2 rounded-md border border-line bg-panel px-3 py-2">
+        <span className="text-slate-300">{t("Not connected yet. The figures come with the coding agent's hooks.")}</span>
+        {confirming ? (
+          <>
+            <span className="text-[12px] text-slate-400">{t("CodeDeck adds its hooks to {file}. Nothing else in the file changes. Before the first change, a backup copy is saved as {backup}.", { file: account.settings, backup: `${account.settings}.before-codedeck` })}</span>
+            <div className="flex gap-2">
+              <button type="button" disabled={busy} onClick={go} className={`${button} bg-brand-fill text-on-accent hover:bg-brand-fill-hover`}>
+                {t("Connect")}
+              </button>
+              <button type="button" disabled={busy} onClick={() => setConfirming(false)} className={`${button} border border-line hover:bg-raised`}>
+                {t("Cancel")}
+              </button>
+            </div>
+          </>
+        ) : (
+          <button type="button" onClick={() => setConfirming(true)} className={`${button} self-start border border-line hover:bg-raised`}>
+            {t("Connect…")}
+          </button>
+        )}
+        {error && <span className="selectable text-problem">{error}</span>}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-2 rounded-md border border-line bg-panel px-3 py-2">
       <span className="text-slate-300">{t("Not set up yet. The figures come with the coding agent's status line.")}</span>
@@ -142,7 +168,8 @@ export function UsageCards({ assistant, onlySetUp = false, account }: { assistan
             {accountLook(named, c.dir).name}
           </span>
           {/* Taken off in the status bar's pop-up; Activity only shows the figures */}
-          {c.usage && !onlySetUp && (
+          {/* Usage that comes with the hooks goes only with them, under Settings → Coding agents */}
+          {c.usage && !onlySetUp && c.usageFrom === "statusLine" && (
             <button type="button" onClick={() => void disconnect(c)} className="ml-auto text-[11px] text-slate-500 hover:text-slate-200">
               {t("Remove")}
             </button>
@@ -181,7 +208,7 @@ export function UsageCards({ assistant, onlySetUp = false, account }: { assistan
       {/* Accounts still to set up on top, apart from the ones that report */}
       {pending.length > 0 && (
         <>
-          <span className={heading}>{t("Other {tool} configurations: not set up yet", { tool: (assistant.harnesses.find((h) => h.capabilities.usage) ?? mainHarness(assistant)).shortName })}</span>
+          <span className={heading}>{t("Other {tool} configurations: not set up yet", { tool: (assistant.harnesses.find((h) => h.capabilities.usage) ?? projectHarness(assistant)).shortName })}</span>
           {pending.map(({ c, i }) => card(c, i))}
         </>
       )}

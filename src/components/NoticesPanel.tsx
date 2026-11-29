@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Check, ChevronDown, ChevronRight, Minus, X } from "lucide-react";
 import type { AssistantState, Capabilities } from "../backend";
-import { mainHarness, shortId, useSessionMarks } from "../assistant";
+import { projectHarness, shortId, useSessionMarks } from "../assistant";
 import { LOCALE, t } from "../i18n";
 import { noticesOf, useJournal } from "../timeline";
 import { useFold } from "./blocks";
@@ -62,7 +62,7 @@ const Heading = ({ children }: { children: string }) => (
 export function NoticesPanel({ assistant, git, view, onClose }: { assistant: AssistantState; git: GitView; view: ViewId; onClose: () => void }) {
   const marks = useSessionMarks();
   const lines = useJournal(assistant);
-  const tool = mainHarness(assistant).shortName;
+  const tool = projectHarness(assistant).shortName;
   const who = (id: string) => marks.of(id)?.title ?? t("session {id}", { id: shortId(id) });
   const notices = noticesOf(lines, who);
   const tools = useFold("notices.tools", true);
