@@ -43,113 +43,109 @@ CodeDeck steuert keine KI. Es kann nur beeinflussen, **was sie liest** und **wie
 Daraus folgt: Verlässlich sind Startparameter und Übergabe. Der Rollenauftrag ist eine gute Bitte. Das
 Konzept baut deshalb auf Starten und Weitergeben, nicht auf Kontrolle.
 
-## 3. Drei Bausteine, und der Modus als Bündel
+## 3. Ein Mechanismus: die Übergabe
 
-1. **Rollen als Startvorlagen.** „KI-Session starten als Prüfer“ heißt: das Konto der Rolle, ihr Modell (falls
-   gewählt), ihre Startweise (z. B. nur lesend) und ihr Rollenauftrag in den Startregeln. Eine Startvorlage ist ein
-   Menüeintrag am `+`, sonst nichts.
-2. **Weitergeben.** Das Ergebnis einer Runde (Änderungen, Bericht, offene Funde, Plan-Schritt) wird mit einem
-   Klick der nächste Prompt einer KI-Session der anderen Rolle. Du siehst ihn vorher im Reiter Nächster
-   Prompt und änderst, was du willst. Der Rückweg (Befunde an den Coder) ist dasselbe in Gegenrichtung.
-3. **Vorschläge.** An der Karte einer fertigen Runde steht die passende nächste Aktion („Prüfen lassen“), an
-   der Karte eines knappen Kontos „Ablösen“. Ein Vorschlag ist ein Knopf, kein Zwang; wer ihn nicht nimmt,
-   merkt nichts davon.
+Überarbeitet 2026-11-29 nach dem Bau von „Prüfen lassen“ (U12.1) und dem Prüfgespräch, **freigegeben** (Nutzer,
+2026-11-29): Prüfen, Plan prüfen, Umsetzen, Abnehmen und Ablösen sind dieselbe Bewegung. Arbeit geht mit einem
+Auftrag von A nach B, das Ergebnis kommt zurück. Gebaut wird sie einmal, nicht je Rolle.
 
-Ein **Modus** ist ein benanntes Bündel aus zwei oder drei Startvorlagen und den Vorschlägen, die dazu passen. Weil
-er nichts erzwingt, ist auch ein Wechsel leicht (Abschnitt 6.3).
+**Eine Übergabe** hat:
 
-Bausteine 1 und 2 helfen auch ohne Modus: „Prüfen lassen“ mit freier Wahl des Kontos ist auch im Modus
-„Allein“ nützlich. Deshalb werden sie zuerst gebaut (Abschnitt 9).
+- **Von:** eine KI-Session (ihre letzte Runde, ihr Gespräch), die Änderungen eines Repositorys (nicht committet,
+  nicht gepusht) oder Dateien und Ordner, wie sie sind (ein Konzept, eine Spezifikation).
+- **An:** eine Rolle und eine KI-Session: eine neue in einem Konto (und Modell) deiner Wahl, oder eine, die schon
+  läuft (der Prüfer von gestern, der Planer der Funktion, der Coder, dessen Arbeit es war).
+- **Auftrag:** in deinen Worten, aus einer Vorlage der Rolle vorbelegt, mit einer Lücke `[…]` für das, was nur du
+  weißt (wofür es da ist, worauf es diesmal ankommt). Vorher startet nichts.
+- **Was mitgeht:** je nach Rolle Änderungen (als Git-Befehle), Prompts und Schlussworte der beteiligten Sessions
+  (wörtlich, als Hinweis), eine Spezifikation, ein Bericht, gewählte Befunde.
+- **Ergebnis:** die Antwort von B als Bericht, bearbeitbar; gelesen daraus Urteil und Befunde (Gewicht, Stelle
+  freiwillig); daraus eine Anweisung an die nächste Session, vorbelegt und bearbeitbar.
 
-## 4. Die Modi
+| Übergabe | Rolle von B | schreibt B? | geht mit | Vorlage fragt |
+|---|---|---|---|---|
+| Prüfen | Prüfer | nein | Änderungen, Prompts, Schlussworte | Wofür ist es da? Worauf achten? |
+| Plan prüfen | Umsetzer | nein, „setze noch nichts um“ | Spezifikation | Was ist unklar, widersprüchlich, nicht umsetzbar? |
+| Umsetzen | Umsetzer | ja | freigegebene Spezifikation | „Plane die Umsetzung selbst; sag am Ende je Kriterium, wie es erfüllt ist“ |
+| Abnehmen | Planer | nein | Spezifikation, Änderungen | Ist jedes Abnahmekriterium erfüllt? |
+| Ablösen | Ablösung | ja | Prompts, Schlussworte, nicht Committetes, Plan | Wo stand die Arbeit, was ist der nächste Schritt? |
+| Zurückgeben | die vorige Session | ja | gewählte Befunde, Anweisung | wie das Ergebnis es vorschlägt |
+| Funktion planen | Planer | nein | deine grobe Beschreibung, das Projekt | Ziel, Verhalten, Grenzfälle, was nicht, Abnahmekriterien; kein Wie |
 
-| Modus | Rollen | Vorschläge |
-|---|---|---|
-| **Allein** | – | wie heute |
-| **Coder und Prüfer** | Coder (schreibt), Prüfer (startet nur lesend) | Runde des Coders fertig → „Prüfen lassen“; Prüfer fertig → „Befunde an den Coder“ |
-| **Staffel** | Hauptkonto, Ablösung (beide schreiben, nacheinander) | Hauptkonto knapp oder wartet auf Reset → „Ablösen“; nach dem Reset → „Zurückgeben“ |
-| **Planer und Umsetzer** | Planer (Plan, Dokumente), Umsetzer (Code) | am Plan-Schritt „Umsetzen lassen“; Etappe abgehakt → „Etappe abnehmen“ |
-| **Planer, Coder, Prüfer** | alle drei | der klassische Kreis: Plan-Schritt → „Umsetzen lassen“ → Runde fertig → „Prüfen lassen“ → „Befunde an den Coder“ → Etappe abgehakt → „Etappe abnehmen“ |
+**Rollen** sind ein Wort und ein Auftrag hinter den Startregeln (`rules.rs`), sonst nichts: Prüfer, Planer,
+Umsetzer, Ablösung. Wer nur liest, startet so, dass das Werkzeug es erzwingt (Claude Planmodus, Codex
+`-s read-only`). Eine Session behält ihre Rolle, wenn sie fortgesetzt wird.
 
-Intern sind die Modi mit Rollen ein Satz aus drei Plätzen (Planer, Coder bzw. Umsetzer, Prüfer), von denen
-einer oder zwei leer bleiben; Staffel ist ein eigener Fall (zwei Plätze derselben Art). Der Bau bleibt
-dadurch klein, angeboten werden trotzdem die benannten Modi.
+**Dateien statt Verborgenem.** Jede Übergabe ist eine Datei in `.scratch/handovers/<Zeit>-<Name>.md` (Auftrag,
+was mitgeht), ihr Ergebnis daneben (`…-result.md`), eine Spezifikation in `.scratch/specs/` (auf Wunsch in
+`docs/`). Wer was an wen gab, steht in den Dateien und je Projekt im Backend, nicht nur im Browser-Speicher.
 
-**Coder und Prüfer im Einzelnen** (zuerst bauen)
+**CodeDeck tippt nie in eine Session.** Eine neue Session bekommt den Auftrag als ersten Prompt (er nennt die
+Datei); eine laufende bekommt ihn über die Zwischenablage, ihr Terminal öffnet sich. Die Übergabe sagt jedes Mal,
+welcher der beiden Wege es ist.
 
-- Der Rollenauftrag des Prüfers bittet: nichts ändern, die gegebenen Änderungen gegen Aufgabe und Plan prüfen,
-  Befunde nach Gewicht ordnen, je Befund Datei, Zeile und Satz nennen.
-- „Prüfen lassen“ gibt mit: die Änderungen der Runde (als Git-Befehl, wie heute), den Bericht des Coders, den
-  Plan-Schritt, offene Funde aus „Schau dir das an“, deine Zeilenkommentare.
-- Die Antwort des Prüfers ist sein Bericht. CodeDeck übernimmt Befunde mit Datei und Zeile als
-  Zeilenkommentare in den Diff der Runde (mit dem Zeichen des Prüfers); was keine Zeile nennt, bleibt ein
-  Befund am Bericht. Zuerst wird der Bericht gelesen; eine Prüfdatei mit festem Format kommt nur, wenn
-  das unzuverlässig ist (Entscheidung 3).
-- „Befunde an den Coder“ hängt sie an den nächsten Prompt der Coder-Session. Du schreibst dort wie gewohnt.
+## 4. Freie Arbeit, Modi als Vorschläge
+
+**Freie Arbeit** (Standard, kein Modus): wie heute, dazu ein Eintrag **„Weitergeben …“** an der Karte einer
+fertigen Runde, im Kopf eines Repositorys und im Menü der Dateiliste. Er öffnet den Dialog der Übergabe; Rolle und
+Ziel wählst du dort.
+
+**Ein Modus** ist eine Vorbelegung, kein Ablauf: welche Rolle welches Konto (und Modell) hat, und welcher Vorschlag
+als Text auf dem Knopf steht. Was der Modus nicht vorschlägt, bleibt über den Pfeil am Knopf erreichbar.
+
+| Modus | Ziel | Rollen | Vorschlag auf dem Knopf |
+|---|---|---|---|
+| **Frei** | – | – | „Weitergeben …“ |
+| **Prüfen** | Arbeit aufteilen | Coder, Prüfer | fertige Runde → „Prüfen lassen“, bei vorhandenem Prüfer „Erneut prüfen lassen“; fertige Prüfung → „Zurückgeben“ |
+| **Planen und Umsetzen** | Arbeit aufteilen | Planer (auch Abnehmer), Umsetzer | Spezifikation → „Plan prüfen lassen“, dann „Umsetzen lassen“; fertige Runde → „Abnehmen lassen“ |
+| **Staffel** | übernehmen, wenn das Kontingent ausgeht | Hauptkonto, Ablösung | Kontingent ab 90 % oder wartet auf Reset → „Ablösen“; nach dem Reset → „Zurückgeben“ |
+
+Ein unabhängiger Prüfer ist in jedem Modus möglich (der Pfeil am Knopf): der Planer nimmt gegen seine Kriterien ab,
+ein frischer Prüfer sieht, was außerhalb liegt (Sicherheit, Code-Qualität).
 
 ## 5. Sichtbarkeit ohne Mehraufwand
 
-Genau zwei Stellen zeigen den Modus, und nur wenn er nicht „Allein“ ist:
+- **Karte einer KI-Session:** die Rolle als leises Wort vor dem Titel; **ein** Knopf für die nächste Übergabe
+  (Text = Vorschlag, Pfeil = die übrigen); **eine** Zeile Stand, nur wenn es einen gibt: „wird geprüft“,
+  „geprüft · 1 muss“, „seit der Prüfung geändert“, „Plan freigegeben“, „2 von 5 Kriterien offen“, „abgelöst durch
+  B“. Eine Session ohne Übergabe sieht aus wie heute.
+- **Werkbank, Zone „Übergaben“:** die Kette je Thema: was an wen ging, was zurückkam, was offen ist, die Dateien
+  dazu. Erledigtes klappt zu. Hier sieht man auch Übergaben von gestern und von einem anderen Rechner.
+- **Kopf der Sessionspalte:** nur in einem Modus eine Zeile mit den Rollen („Planer Opus · Umsetzer Sonnet“);
+  ein Klick öffnet die Vorbelegung. In freier Arbeit keine Zeile.
+- **Vor dem Commit:** im Kopf der Runde bzw. des Repositorys unter Änderungen „geprüft“, „abgenommen“ oder
+  „ungeprüft“, wenn es eine Übergabe dazu gab.
 
-```
-┌ Sessionspalte ───────────────────────────────┐
-│ Planer Opus · Coder Sonnet · Prüfer Codex +▾ │   ← ersetzt „Work ▾“: Modus in einer Zeile
-├──────────────────────────────────────────────┤
-│ [B] Coder · Per-client rate limit   ● fertig │   ← Rolle als leises Wort vor dem Titel,
-│     …                     [Prüfen lassen]    │     Werkzeug als Zeichen am Schild
-│ [E] Prüfer · Review Runde 7       ● arbeitet │
-└──────────────────────────────────────────────┘
-```
+**Was eine Session gerade tut, auch in den ersten Sekunden** (Nutzer, 2026-11-29: „Ist denn immer klar, was eine
+Session gerade tut? Insbesondere zu Beginn?“). Eine Session, die durch eine Übergabe entsteht oder eine bekommt, sagt
+es jederzeit in Worten:
 
-- **Kopf der Sessionspalte:** eine Zeile mit den Rollen; hinter jeder steht, was sie unterscheidet: das
-  Modell, wenn die Rollen dasselbe Werkzeug nutzen, sonst das Werkzeug. In schmaler Spalte nur die
-  Rollennamen, der Rest im Tooltip. Ein Klick öffnet den Dialog des Modus. Der Pfeil am `+` bietet je Rolle
-  „als …“ und „ohne Rolle …“ (jedes Konto).
-- **Karte einer KI-Session:** die Rolle als ein leises Wort vor dem Titel; das Werkzeug als kleines Zeichen
-  am Schild, nur wenn im Projekt KI-Sessions verschiedener Werkzeuge stehen. Eine KI-Session ohne Rolle
-  sieht aus wie heute.
+- **Titel von CodeDeck** beim Start, aus der Übergabe („Prüfung: Config defaults“, „Plan: Export als CSV“); änderbar
+  wie jeder Titel. Der Titel des Werkzeugs (aus dem ersten Prompt, bei allen Prüfern gleich) tritt dahinter zurück.
+- **Startkarte mit Rolle und Gegenstand:** „Prüfer für ‚Config defaults‘ wird gestartet · Codex Privat“ statt nur
+  „Wird gestartet…“; die Rolle steht gleich an der Karte, nicht erst nach der ersten Meldung.
+- **Zeile „Auftrag“ statt Prompt:** Gegenstand und Zweck („prüft Runde 7 von Claude Work · Wofür: …“); der Prompt
+  „Prüfe, wie in Datei … verlangt“ tritt zurück; ein Klick öffnet die Datei der Übergabe.
+- **Zustände einer Übergabe:** gegeben → *wartet auf Einfügen* (nur bei einer laufenden Session: Auftrag in der
+  Zwischenablage, Knopf zum erneuten Kopieren) → *arbeitet am Auftrag* (erkannt am Dateinamen der Übergabe in ihrem
+  Prompt) → *Ergebnis da* → *übergeben an …* oder *verworfen*.
+- **An der Karte des Gebenden** der Stand seiner Übergabe („wird geprüft“, „geprüft · 1 muss“, „seit der Prüfung
+  geändert“), an der Karte des Nehmenden der Stand seines Ergebnisses („Ergebnis offen“, „übergeben an Claude Work“).
 
-Alles Weitere erscheint nur, wenn es etwas zu sagen gibt: der Vorschlag als Knopf auf der Karte, „geprüft“
-oder „ungeprüft“ im Kopf einer Runde in Änderungen, die Rolle im Tooltip einer Runde. Rollen und Werkzeuge
-bekommen **keine** Farbe (4.7: Indigo bleibt „die KI“, Orange „dein Handeln“).
+Eine Session ohne Übergabe sieht aus wie heute.
+
+Rollen bekommen **keine** Farbe (4.7: Indigo bleibt „die KI“, Orange „dein Handeln“).
 
 ## 6. Einstellen
 
 ### 6.1 Je Projekt, mit wenigen Parametern
 
-**Projektmenü → „Arbeitsmodus …“** (auch für eine ganze Gruppe). Gespeichert in `projects.json`, wie Konto und
-Tagesliste. Neue Projekte starten mit „Allein“.
+**Projektmenü → „Arbeitsmodus …“** (auch für eine Gruppe), gespeichert in `projects.json`. Neue Projekte arbeiten
+frei. Sichtbar sind je Rolle Konto und Modell („wie im Konto“ oder aus `Harness::models`), unter „Mehr“ die
+Vorlagen der Rollen und die Schwelle der Staffel. Gespeichert werden nur Abweichungen. Der Dialog der Übergabe
+merkt sich außerdem je Projekt, was du zuletzt gewählt hast (Konto, Chips); das gilt auch in freier Arbeit.
 
-```
-Arbeitsmodus für orbit-api
-  ○ Allein   ● Coder und Prüfer   ○ Staffel   ○ Planer und Umsetzer
-
-  Coder    [⬡ Work · Claude    ▾]  [wie im Konto ▾]
-  Prüfer   [⬡ Privat · Codex   ▾]  [wie im Konto ▾]   ✓ startet nur lesend
-
-  ▸ Mehr: Rollenaufträge ansehen und ändern · Prüfumfang · Schwelle der Staffel
-                                              [Abbrechen] [Übernehmen]
-```
-
-Jeder Parameter hat einen Standard, mit dem der Modus ohne Zutun läuft; sichtbar sind nur Konto und Modell
-der Rollen, alles andere liegt unter „Mehr“. Gespeichert werden nur Abweichungen.
-
-**Modell je Rolle.** Die zweite Auswahl an jeder Rolle steht auf „wie im Konto“ (das, was das Werkzeug
-ohnehin nimmt). Die Liste liefert der Adapter (`Harness::models`): bei Claude die Kurznamen Opus, Sonnet,
-Haiku, die immer auf das aktuelle Modell zeigen; bei Codex, was die CLI für das Abo anbietet (Probe).
-Gestartet wird mit dem Startparameter des Werkzeugs (Claude `--model`, Codex `-m`). Das Modell einer
-KI-Session steht wie heute im Tooltip ihrer Karte.
-
-| Modus | Parameter unter „Mehr“ | Standard |
-|---|---|---|
-| alle | Rollenauftrag je Rolle (als vorbereiteter Prompt in `.scratch/prompts/`) | mitgelieferter Text |
-| Coder und Prüfer | Prüfumfang: die Runde / alles nicht Committete | die Runde |
-| Staffel | Ablösen vorschlagen ab | 90 % oder Reset |
-| Staffel | Ablösung innerhalb eines Kontos mit anderem Modell (z. B. Opus → Sonnet) | – (Konto und Modell der Ablösung bestimmen das) |
-| Planer und Umsetzer | Abnahme je Etappe / je Schritt | je Etappe |
-
-Bewusst **kein** Parameter „automatisch prüfen“ im ersten Wurf (Freiheit vor Ablauf); er kann später als
-Option kommen, wenn er sich im Alltag wünschenswert zeigt.
+Bewusst **kein** „automatisch weitergeben“: jede Übergabe beginnt mit dir.
 
 ### 6.2 Werkzeuge und Konten
 
@@ -174,14 +170,14 @@ nur, was der alte Modus offen ließ; der Dialog fragt das, falls es etwas gibt (
 
 - **KI-Sessions mit einer Rolle** laufen weiter und behalten ihre Rolle bis zu ihrem Ende; ihre Startregeln
   lassen sich nachträglich nicht ändern.
-- **Offene Befunde** des Prüfers werden normale Zeilenkommentare.
-- **Dateien** (ein angelegter Verweis, Rollenaufträge in `.scratch/prompts/`) bleiben liegen.
+- **Offene Übergaben** bleiben in der Zone „Übergaben“ und lassen sich weiterführen.
+- **Dateien** (Übergaben, Ergebnisse, Spezifikationen, ein angelegter Verweis) bleiben liegen.
 
 ## 7. Wie CodeDeck die Rolle einer KI-Session kennt
 
-- **Von CodeDeck gestartet:** Die Rolle wird beim Start mitgegeben (`CODEDECK_ROLE`, wie heute
-  `CODEDECK_SESSION`). `codedeck hook` liest sie beim Ereignis „Session beginnt“ und gibt den passenden
-  Rollenauftrag mit den Startregeln aus.
+- **Von CodeDeck gestartet:** Die Rolle steht an der tmux-Session (`@codedeck-role`) und im Fenster unter der
+  Start-ID; meldet sich die Session, übernimmt sie die Rolle, auch wenn das Werkzeug eine eigene ID wählt
+  (`Identity.role`). Mit den Startregeln geht der Rollenauftrag (gebaut in U12.1).
 - **Von Hand gestartet:** keine Rolle, außer das Konto gehört eindeutig zu einer Rolle. Die Karte bietet
   leise „Rolle geben“ an; nötig ist das nicht.
 - Eine fortgesetzte KI-Session behält ihre Rolle (je Projekt gespeichert, wie Farbe und Kurzname).
@@ -225,21 +221,27 @@ Netz, Abbruch, Ende, Fortsetzen, nur lesend). Quellcode von Codex zum Nachlesen:
 
 ## 9. Vorgehen
 
-1. **Weitergeben und Startvorlage, ohne Modus, mit Claude allein.** „Prüfen lassen“ an der Karte einer fertigen
-   Runde (Konto frei wählbar, nur lesend, Rollenauftrag), neue Anhangsart „Bericht“, Befunde mit Datei und
-   Zeile als Zeilenkommentare, „Befunde an …“ zurück. Prüfbar mit zwei Claude-Konten oder einem Konto
-   zweimal; nützlich auch ohne Modus.
-2. **Codex-Adapter.** Probe (Hooks, Konten, Verbrauch, nur lesend), dann Adapter. Danach geht Schritt 1 mit
-   Codex als Prüfer.
-3. **Modus „Coder und Prüfer“** als dünne Schicht: Dialog mit Konto und Modell je Rolle, Rollenzeile im Kopf,
-   Rolle an der Karte, `+` mit Rollen, Vorschlag „Prüfen lassen“ als Standardaktion.
-4. **Staffel**, auch innerhalb eines Kontos mit anderem Modell (Opus → Sonnet); mit Claude allein möglich.
-5. **opencode-Adapter** (Plugin-Weg; prüft, ob die Schnittstelle auch ohne Hooks trägt).
-6. **Planer und Umsetzer** und **Planer, Coder, Prüfer** (der Planer-Platz kommt zu den vorhandenen Rollen).
+Stand 2026-11-29 (freigegeben):
 
-Prüfung nach Schritt 3: In einem Projekt im Modus Coder und Prüfer eine Runde mit zwei Klicks prüfen lassen,
-die Befunde stehen im Diff und gehen mit einem Klick zurück; eine KI-Session ohne Rolle lässt sich jederzeit
-starten; im Modus Allein ist kein Unterschied zu heute zu sehen.
+1. **Prüfen lassen** (U12.1, gebaut): Dialog, Prüfer nur lesend, Ergebnis als Bericht, Anweisung zurück; auch für
+   Repositorys und Dateien.
+2. **Codex-Adapter** (U12.2, gebaut).
+3. **Die Übergabe als ein Mechanismus** (U12.3): „Prüfen lassen“ und das Prüfgespräch umbauen zu „Weitergeben …“
+   mit Rolle, Ziel (neue oder laufende Session) und Vorlage; Ergebnis-Dialog für jede Antwort; Übergaben als Dateien
+   in `.scratch/handovers/`, die Kette je Projekt im Backend; Zone „Übergaben“ in der Werkbank; ein Knopf und eine
+   Zeile Stand an der Karte. Prüfen funktioniert danach wie heute.
+4. **Planen und Umsetzen** (U12.6): Rollen Planer (auch Abnehmer) und Umsetzer; „Funktion planen lassen“,
+   Spezifikation in `.scratch/specs/`, „Plan prüfen lassen“ durch den Umsetzer, Freigabe, „Umsetzen lassen“,
+   „Abnehmen lassen“ gegen die Kriterien.
+5. **Staffel** (U12.4): „Ablösen“ ab 90 % oder beim Warten auf Reset, „Zurückgeben“ danach; auch innerhalb eines
+   Kontos mit anderem Modell.
+6. **Modi als Vorbelegung** (U12.7): Projektmenü „Arbeitsmodus …“, Konto und Modell je Rolle (`Harness::models`),
+   Vorschlag auf dem Knopf, Rollenzeile im Kopf der Sessionspalte.
+7. **opencode-Adapter** (U12.5).
+
+Prüfung: Ein Prüfgespräch und ein Durchlauf Planen → Plan prüfen → Umsetzen → Abnehmen gehen über „Weitergeben …“,
+jeder Schritt ist als Datei und in der Zone „Übergaben“ nachzulesen; ohne Modus und ohne Übergabe sieht CodeDeck aus
+wie heute.
 
 ## 10. Entscheidungen (Nutzer, 2026-11-28)
 
