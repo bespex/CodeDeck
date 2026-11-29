@@ -676,6 +676,11 @@ impl Bridge {
         self.tell(app, ASSISTANT_CHANGED, self.state());
     }
 
+    /// The request file of a handover, project-relative.
+    pub fn state_handover_file(&self, id: &str) -> Option<String> {
+        self.inner.locked().handovers.iter().find(|h| h.id == id).map(|h| h.file.clone())
+    }
+
     /// A handover moves on by the user's hand: its result kept, gone on to a session, or let go.
     pub fn change_handover(&self, app: &AppHandle, id: &str, change: impl FnOnce(&mut crate::handovers::Handover)) -> Result<(), String> {
         {

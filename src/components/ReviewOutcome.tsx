@@ -1,9 +1,9 @@
 import { Overlay } from "./Overlay";
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, ListChecks } from "lucide-react";
-import { attachFor, giveHandover, handoverStage, keepHandoverResult, lineTexts, openFile, openSession, sessionReport, type Handover, type Session } from "../backend";
+import { attachFor, giveHandover, handoverStage, handoverText, keepHandoverResult, lineTexts, openFile, openSession, sessionReport, type Handover, type Session } from "../backend";
 import { addNote } from "../notes";
-import { dialogueOf, handoversTo, pasteText } from "../review";
+import { dialogueOf, handoversTo, pasteText, wholePrompt } from "../review";
 import { parseReview, weighOf, type Finding, type ReviewResult, type Weight } from "../reviewResult";
 import { plural, t, T } from "../i18n";
 import { useSessionMarks } from "../assistant";
@@ -137,7 +137,7 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
     const file = handover ? `${handover.id}-return` : "";
     // The instruction itself goes into the terminal, so one sees what was handed over; its first line
     // names the handover's file, by which CodeDeck knows it was pasted
-    const prompt = `${t("Handover {file}:")}\n\n${said}`;
+    const prompt = wholePrompt(said);
     // At once, while the click still counts: after the first wait the window may not write to the
     // clipboard any more (practice test 2026-11-29: NotAllowedError)
     const copied = navigator.clipboard.writeText(giving ? pasteText(prompt, file) : said);
@@ -377,10 +377,6 @@ function Badge({ tone, title, text, words }: { tone: string; title?: string; tex
 const doing = (kind: string) =>
   ({ review: t("reviews"), recheck: t("reviews again"), return: t("works through the findings of"), plan: t("plans"), checkPlan: t("checks the plan of"), build: t("builds"), accept: t("accepts"), relieve: t("takes over") })[kind] ?? t("works on");
 
-/** What to paste into a running session for a handover: one line naming its file. */
-export const pasteFor = (h: Handover) =>
-  (h.kind === "return" ? t("Work through what {file} asks.") : h.kind === "review" || h.kind === "recheck" ? t("Review the work as the file {file} asks.") : t("Do what the file {file} asks.")).replace("{file}", h.file);
-
 /**
  * On the card of a session that took a handover (docs/ARBEITSMODI.md 5): what it does and for what,
  * the request one click away; while its request waits on the clipboard, that it does, with a way to
@@ -389,6 +385,19 @@ export const pasteFor = (h: Handover) =>
 export function HandoverLine({ session, sessions, handovers, project }: { session: Session; sessions: Session[]; handovers: Handover[]; project?: string }) {
   const h = handoversTo(session, handovers)[0];
   const [copied, setCopied] = useState(false);
+  // Read beforehand: the clipboard takes text only at the click, not after a wait
+  const [request, setRequest] = useState<string | null>(null);
+  const pasting = h?.stage === "pasting";
+  useEffect(() => {
+    if (!pasting || !project || !h) return;
+    let alive = true;
+    void handoverText(project, h.id)
+      .then((text) => alive && setRequest(text))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [pasting, project, h?.id]);
   if (!h) return null;
   const to = h.returnedTo ? sessions.find((s) => s.id === h.returnedTo) : undefined;
   return (
@@ -424,8 +433,9 @@ export function HandoverLine({ session, sessions, handovers, project }: { sessio
           </span>
           <button
             type="button"
+            disabled={request === null}
             onClick={() =>
-              void navigator.clipboard.writeText(pasteFor(h)).then(() => {
+              void navigator.clipboard.writeText(wholePrompt(request ?? "").replace("{file}", h.file)).then(() => {
                 setCopied(true);
                 setTimeout(() => setCopied(false), 2000);
               })

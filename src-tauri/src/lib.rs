@@ -1304,6 +1304,18 @@ async fn keep_handover_result(project: String, id: String, text: String, app: Ap
     Ok(relative)
 }
 
+/// The text of a handover's request, to paste it whole into the session that takes it.
+#[tauri::command]
+async fn handover_text(project: String, id: String, app: AppHandle) -> Result<String, String> {
+    let root = Project::open(Path::new(&project))?.root;
+    let file = windows::bridge_for(&app, &root).state_handover_file(&id).ok_or("that handover is not known (any more)")?;
+    // Only a handover's own file, inside the project
+    if !file.starts_with(&format!("{}/handovers/", scratch::DIR)) || file.contains("..") {
+        return Err("not a handover's file".into());
+    }
+    std::fs::read_to_string(root.join(&file)).map_err(|e| format!("{file}: {e}"))
+}
+
 /// A handover moves on by the user's hand: its result went on to `to`, or it is let go (`dropped`).
 #[tauri::command]
 async fn handover_stage(project: String, id: String, stage: handovers::Stage, to: Option<String>, app: AppHandle) -> Result<(), String> {
@@ -1856,6 +1868,7 @@ pub fn run() {
             give_handover,
             keep_handover_result,
             handover_stage,
+            handover_text,
             session_prompts,
             session_report,
             line_texts,

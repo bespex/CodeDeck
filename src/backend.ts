@@ -1720,6 +1720,12 @@ export function giveHandover(project: string, session: string, request: Handover
   return Promise.resolve(request.prompt.replace("{file}", path));
 }
 
+/** The text of a handover's request, to paste it whole. */
+export function handoverText(project: string, id: string): Promise<string> {
+  if (live) return invoke("handover_text", { project, id });
+  return Promise.resolve("# Review request\n\n(mock)");
+}
+
 /** Keeps a handover's result as the user edited it. Its project-relative path. */
 export function keepHandoverResult(project: string, id: string, text: string): Promise<string> {
   if (live) return invoke("keep_handover_result", { project, id, text });

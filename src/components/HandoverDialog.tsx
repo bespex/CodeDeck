@@ -1,9 +1,9 @@
 import { Overlay } from "./Overlay";
 import { useEffect, useMemo, useState } from "react";
 import type { HarnessInfo, Session } from "../backend";
-import { giveHandover, openSession, startHandover } from "../backend";
+import { giveHandover, openSession, startHandover, type HandoverRequest } from "../backend";
 import { useAccounts } from "../accounts";
-import { GAP, pasteText, reviewFile, reviewPrefs } from "../review";
+import { GAP, pasteText, reviewFile, reviewPrefs, wholePrompt } from "../review";
 import { t } from "../i18n";
 import { reviewChoices } from "./ReviewPicker";
 
@@ -65,7 +65,7 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
     setBusy(true);
     try {
       const subject = spec.subject ?? subjectOf(text);
-      const request = {
+      const request: HandoverRequest = {
         kind: spec.kind,
         role: spec.role || null,
         readOnly: spec.readOnly,
@@ -79,7 +79,10 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
       };
       // At once, while the click still counts: after the first wait the window may not write to the
       // clipboard any more (practice test 2026-11-29: NotAllowedError)
-      const copied = to.startsWith("s:") ? navigator.clipboard.writeText(pasteText(request.prompt, request.file)) : Promise.resolve();
+      const running = to.startsWith("s:");
+      // A running session gets the request itself pasted; a new one starts with a line naming the file
+      if (running) request.prompt = wholePrompt(request.text);
+      const copied = running ? navigator.clipboard.writeText(pasteText(request.prompt, request.file)) : Promise.resolve();
       if (to.startsWith("s:")) {
         const id = to.slice(2);
         await giveHandover(project, id, request);

@@ -237,6 +237,13 @@ export function handoverPath(file: string): string {
 /** What to paste into a running session for a handover: its first prompt with the file in it. */
 export const pasteText = (prompt: string, file: string) => prompt.trim().replace("{file}", handoverPath(file));
 
+/**
+ * What a running session gets pasted: the request itself, so that one sees what one sends (user,
+ * 2026-11-30: "if we must paste, why a file and not the text?"), under a line naming its file,
+ * by which CodeDeck knows it was pasted and which keeps the record. `{file}` as in `pasteText`.
+ */
+export const wholePrompt = (text: string) => `${t("Handover {file}:")}\n\n${text.trim()}`;
+
 /** The file the request goes into, e.g. `2026-11-29-1946-config-defaults`. */
 export function reviewFile(who: string, at = new Date()): string {
   const two = (n: number) => String(n).padStart(2, "0");
@@ -385,7 +392,8 @@ export function recheckTemplate(coder: Session, lastResult: string, focus: Focus
 export async function recheck(project: string, reviewer: Session, coder: Session, request: string, got: Gathered): Promise<void> {
   const subject = coder.title ?? coder.short;
   const file = reviewFile(`${subject}-recheck`);
-  const prompt = t("Review the work as the file {file} asks.");
+  const text = requestText(request, got.refs, got.reports);
+  const prompt = wholePrompt(text);
   // At once, while the click still counts: later the window may not write to the clipboard
   const copied = navigator.clipboard.writeText(pasteText(prompt, file));
   await giveHandover(project, reviewer.id, {
@@ -397,7 +405,7 @@ export async function recheck(project: string, reviewer: Session, coder: Session
     purpose: purposeOf(request),
     from: coder.id,
     prompt,
-    text: requestText(request, got.refs, got.reports),
+    text,
     file,
   });
   await copied;
