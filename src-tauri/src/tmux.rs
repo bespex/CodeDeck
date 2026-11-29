@@ -29,6 +29,9 @@ pub struct StartWith<'a> {
     /// The id to give a new session, chosen beforehand (e.g. to aim attachments at it before it
     /// starts); `None`: a fresh one
     pub id: Option<&'a str>,
+    /// The title CodeDeck gives it from its handover (`@codedeck-subject`): its card says what it is
+    /// for from the start, and it keeps that name when it reports
+    pub subject: Option<&'a str>,
 }
 
 /// Starts a session of `harness` for the project in a new tmux session, detached. `resume`
@@ -77,6 +80,9 @@ pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: 
     let _ = run(Command::new("tmux").args(["set-option", "-t", &format!("={name}:"), "@codedeck-harness", harness.id()]));
     if let Some(role) = with.role {
         let _ = run(Command::new("tmux").args(["set-option", "-t", &format!("={name}:"), "@codedeck-role", role]));
+    }
+    if let Some(subject) = with.subject {
+        let _ = run(Command::new("tmux").args(["set-option", "-t", &format!("={name}:"), "@codedeck-subject", subject]));
     }
     name_windows(&name);
     Ok((launched.keeps_id.then_some(id.clone()), name, id))
@@ -133,6 +139,8 @@ pub struct Started {
     pub harness: String,
     /// The role it was started in, if any (see [`StartWith::role`])
     pub role: Option<String>,
+    /// The title CodeDeck gave it, if any (see [`StartWith::subject`])
+    pub subject: Option<String>,
 }
 
 /// Ends the tmux session a session runs in. The tool keeps its conversation; it can be continued.
@@ -172,7 +180,7 @@ pub fn clients_of(target: &str) -> Vec<u32> {
 /// id CodeDeck put into its environment (`CODEDECK_SESSION`); which project it is for is told by the
 /// tmux option set at the start, or, for older ones, by the name.
 pub fn started_for(root: &Path) -> Vec<Started> {
-    let Ok(out) = Command::new("tmux").args(["list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}\t#{session_created}\t#{@codedeck-project}\t#{@codedeck-harness}\t#{@codedeck-role}\t#{pane_title}"]).output() else {
+    let Ok(out) = Command::new("tmux").args(["list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}\t#{session_created}\t#{@codedeck-project}\t#{@codedeck-harness}\t#{@codedeck-role}\t#{@codedeck-subject}\t#{pane_title}"]).output() else {
         return Vec::new();
     };
     let base = format!("codedeck-{}", safe(&root.file_name().map_or_else(|| "project".into(), |n| n.to_string_lossy().into_owned())));
@@ -184,6 +192,7 @@ pub fn started_for(root: &Path) -> Vec<Started> {
         let project = f.next().unwrap_or("");
         let harness = f.next().unwrap_or("").to_string();
         let role = f.next().filter(|r| !r.is_empty()).map(String::from);
+        let subject = f.next().filter(|r| !r.is_empty()).map(String::from);
         // Last: a title may hold anything, a tab too
         let title = f.collect::<Vec<_>>().join("\t");
         let mine = if project.is_empty() {
@@ -195,7 +204,7 @@ pub fn started_for(root: &Path) -> Vec<Started> {
         let id = crate::place::launched_by(pid);
         if let (true, Some(id)) = (mine, id) {
             if !found.iter().any(|s| s.name == name) {
-                found.push(Started { name: name.to_string(), id, since, title, harness, role });
+                found.push(Started { name: name.to_string(), id, since, title, harness, role, subject });
             }
         }
     }

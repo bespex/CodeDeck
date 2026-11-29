@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ScanSearch } from "lucide-react";
-import type { Account, HarnessInfo, RepoStatus, Session } from "../backend";
+import type { Account, Handover, HarnessInfo, RepoStatus, Session } from "../backend";
 import { useAccounts } from "../accounts";
 import { askedFor, dialogueOf, doneAsking, focusLabel, focusOf, focusStart, GAP, gather, keepPrefs, looksLikeDocuments, onReviewAsked, recheck, recheckTemplate, reviewAsked, reviewerOf, reviewPrefs, reviewTemplate, scopesOf, startReview, type Focus, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource, type ReviewTask } from "../review";
 import { t } from "../i18n";
@@ -20,6 +20,8 @@ export function reviewChoices(accounts: Account[], harnesses: HarnessInfo[], of:
 export interface ReviewProps {
   source: ReviewSource;
   sessions: Session[];
+  /** The project's handovers: who reviewed whose work before */
+  handovers: Handover[];
   repos: RepoStatus[];
   harnesses: HarnessInfo[];
   project: string;
@@ -30,7 +32,7 @@ export interface ReviewProps {
 export function ReviewButton(props: ReviewProps & { framed?: boolean }) {
   const [open, setOpen] = useState(false);
   // Reviewed before, and it worked on since: the next step of the dialogue is a second look
-  const state = props.source.kind === "session" ? dialogueOf(props.source.session, props.sessions) : null;
+  const state = props.source.kind === "session" ? dialogueOf(props.source.session, props.sessions, props.handovers) : null;
   const again = state?.kind === "reviewed" && state.since;
   return (
     <span className="shrink-0" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
@@ -90,7 +92,7 @@ export function ReviewHost(props: Omit<ReviewProps, "source" | "onError"> & { on
  * from these, with a gap `[…]` the user fills: what the work is for) and who reviews. Nothing starts
  * before "Review", and not while the gap is there.
  */
-export function ReviewDialog({ source, sessions, repos, harnesses, project, onError, onClose }: ReviewProps & { onClose: () => void }) {
+export function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, onError, onClose }: ReviewProps & { onClose: () => void }) {
   const accounts = useAccounts();
   const session = source.kind === "session" ? source.session : null;
   const choices = useMemo(
@@ -100,9 +102,9 @@ export function ReviewDialog({ source, sessions, repos, harnesses, project, onEr
   const prefs = useMemo(() => reviewPrefs(project), [project]);
   // The reviewer that reviewed this session's work before and still runs: it knows its last review
   const prior = useMemo(() => {
-    const found = session ? reviewerOf(session.id, sessions) : null;
+    const found = session ? reviewerOf(session.id, sessions, handovers) : null;
     return found && found.session.status !== "ended" ? found : null;
-  }, [session, sessions]);
+  }, [session, sessions, handovers]);
   const SAME = "same";
   const [account, setAccount] = useState<string | null>(() => (prior && session && (session.turnDone ?? 0) > (prior.session.turnDone ?? 0) ? SAME : null));
   const remembered = choices.find((a) => a.dir === prefs.account && a.connected)?.dir;
@@ -133,7 +135,7 @@ export function ReviewDialog({ source, sessions, repos, harnesses, project, onEr
   }, [scope]);
   const offered =
     same && session && prior
-      ? recheckTemplate(session, `.scratch/reviews/${prior.reviewed.file ?? "review"}-result.md`, focus)
+      ? recheckTemplate(session, prior.handover.result ?? prior.handover.file, focus)
       : reviewTemplate(scope, source, focus, askedFor(got?.asked ?? [], task));
   // Offered until the user writes in it; their words are never replaced
   const [prompt, setPrompt] = useState<string | null>(null);
@@ -151,7 +153,7 @@ export function ReviewDialog({ source, sessions, repos, harnesses, project, onEr
     if (!chosen || !got) return;
     setBusy(true);
     if (!same) keepPrefs(project, chosen, kind, focus);
-    const going = same && prior && session ? recheck(project, prior.session, prior.reviewed, text, got, session.title ?? session.short) : startReview(project, chosen, source, text, got);
+    const going = same && prior && session ? recheck(project, prior.session, session, text, got) : startReview(project, chosen, source, text, got);
     void going
       .then(onClose)
       .catch((e) => {
@@ -289,8 +291,8 @@ export function ReviewDialog({ source, sessions, repos, harnesses, project, onEr
         </div>
         <p className="text-[11px] text-slate-500">
           {source.kind === "files"
-            ? t("The request and what to review go into a file in .scratch/reviews/ that its first prompt names; it reads the files as they are now.")
-            : t("The request, the changes and the sessions' closing words go into a file in .scratch/reviews/ that its first prompt names; your attachments stay for the session they are meant for.")}
+            ? t("The request and what to review go into a file in .scratch/handovers/ that its first prompt names; it reads the files as they are now.")
+            : t("The request, the changes and the sessions' closing words go into a file in .scratch/handovers/ that its first prompt names; your attachments stay for the session they are meant for.")}
         </p>
         <div className="flex items-center justify-end gap-2">
           {gap && <span className="mr-auto text-[11px] text-changed">{t("Replace {gap} with your words first.", { gap: GAP })}</span>}

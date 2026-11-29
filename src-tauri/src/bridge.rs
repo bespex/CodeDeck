@@ -220,6 +220,8 @@ pub struct AssistantState {
     /// newest session, else the default. Names and offers in the window go by it
     harness: &'static str,
     sessions: Vec<Session>,
+    /// The project's handovers, oldest first (docs/ARBEITSMODI.md 3)
+    handovers: Vec<crate::handovers::Handover>,
     /// Colour, short name and title of every session remembered for the project, also those no
     /// longer listed: their snapshots stay
     identities: Vec<IdentityInfo>,
@@ -284,7 +286,9 @@ pub struct IdentityInfo {
 struct Inner {
     heard: bool,
     /// Roles of sessions CodeDeck started, by the id it gave them, until they first report
-    roles: HashMap<String, String>,
+    roles: HashMap<String, Expected>,
+    /// The project's handovers (docs/ARBEITSMODI.md 3), kept in CodeDeck's state folder
+    handovers: Vec<crate::handovers::Handover>,
     /// The tools' logs were read once: until then, what runs here is not known yet
     loaded: bool,
     sessions: HashMap<String, Session>,
@@ -494,6 +498,7 @@ impl Bridge {
             target_lost: inner.target_lost.clone(),
             ruled: inner.ruled.clone(),
             found: inner.found.view(),
+            handovers: inner.handovers.clone(),
         }
     }
 
@@ -537,7 +542,7 @@ impl Bridge {
                 // Started in a role before this window was there, and silent since
                 for started in crate::tmux::started_for(&root) {
                     if let Some(role) = started.role {
-                        inner.roles.entry(started.id).or_insert(role);
+                        inner.roles.entry(started.id).or_insert(Expected { role, title: started.subject });
                     }
                 }
                 trim(&mut inner);
@@ -654,8 +659,36 @@ impl Bridge {
 
     /// A session CodeDeck just started in a role, by the id it gave it: the session takes the role
     /// on when it first reports.
-    pub fn expect_role(&self, launched: &str, role: &str) {
-        self.inner.locked().roles.insert(launched.to_string(), role.to_string());
+    pub fn expect_role(&self, launched: &str, role: &str, title: Option<&str>) {
+        self.inner.locked().roles.insert(launched.to_string(), Expected { role: role.to_string(), title: title.map(String::from) });
+    }
+
+    /// A handover given (docs/ARBEITSMODI.md 3); the windows hear of it.
+    pub fn add_handover(&self, app: &AppHandle, handover: crate::handovers::Handover) {
+        {
+            let mut inner = self.inner.locked();
+            let root = self.current.get().root.clone();
+            inner.use_project(&root);
+            inner.handovers.retain(|h| h.id != handover.id);
+            inner.handovers.push(handover);
+            crate::handovers::save(&root, &inner.handovers);
+        }
+        self.tell(app, ASSISTANT_CHANGED, self.state());
+    }
+
+    /// A handover moves on by the user's hand: its result kept, gone on to a session, or let go.
+    pub fn change_handover(&self, app: &AppHandle, id: &str, change: impl FnOnce(&mut crate::handovers::Handover)) -> Result<(), String> {
+        {
+            let mut inner = self.inner.locked();
+            let root = self.current.get().root.clone();
+            inner.use_project(&root);
+            let handover = inner.handovers.iter_mut().find(|h| h.id == id).ok_or("that handover is not known (any more)")?;
+            change(handover);
+            handover.changed = now_ms();
+            crate::handovers::save(&root, &inner.handovers);
+        }
+        self.tell(app, ASSISTANT_CHANGED, self.state());
+        Ok(())
     }
 
     /// Takes a session off the list until it reports again.
@@ -921,6 +954,7 @@ impl Inner {
     fn use_project(&mut self, root: &Path) {
         if self.project.as_deref() != Some(root) {
             self.identities = identity::load(root);
+            self.handovers = crate::handovers::load(root, now_ms());
             self.found = findings::load(root);
             self.project = Some(root.to_path_buf());
             let open = open_turns_file().map(|f| load_open(&f, root, now_ms())).unwrap_or_default();
@@ -1203,10 +1237,13 @@ impl Inner {
         // Started in a role: it takes it on when it first reports, under whatever id it chose
         if session.role.is_none() {
             let launched = e.place.as_ref().and_then(|p| p.launched.clone()).unwrap_or_else(|| e.session.clone());
-            if let Some(role) = self.roles.remove(&launched) {
-                self.identities.set_role(&e.session, &role);
+            if let Some(expected) = self.roles.remove(&launched) {
+                self.identities.set_role(&e.session, &expected.role);
                 if let Some(s) = self.sessions.get_mut(&e.session) {
-                    s.role = Some(role);
+                    s.role = Some(expected.role);
+                }
+                if let Some(title) = expected.title.as_deref() {
+                    self.rename(&e.session, Some(title), None);
                 }
             }
         }
@@ -1316,6 +1353,18 @@ impl Inner {
                 s.got(now, labels);
             }
         }
+        // A handover taken on (its prompt names the file), or answered (the turn of its session ended)
+        let launched = e.place.as_ref().and_then(|p| p.launched.clone());
+        let moved = match e.kind {
+            EventKind::PromptSubmitted => e.prompt.as_deref().is_some_and(|p| crate::handovers::on_prompt(&mut self.handovers, &e.session, launched.as_deref(), p, now)),
+            EventKind::TurnDone => crate::handovers::on_turn_done(&mut self.handovers, &e.session, now),
+            _ => false,
+        };
+        if moved {
+            if let Some(root) = self.project.clone() {
+                crate::handovers::save(&root, &self.handovers);
+            }
+        }
         if e.kind == EventKind::PromptSubmitted {
             // Only a tool that adds the text to the prompt takes it, and only the session it is
             // meant for; otherwise it keeps waiting
@@ -1385,6 +1434,14 @@ impl Inner {
         session.last = session.last.max(info.last);
         self.apply(&id, info, harness, root);
     }
+}
+
+/// What a session started in a role takes on when it first reports: its role, and the title CodeDeck
+/// gave it from its handover (the tool's own, made from its first prompt, would be the same for all).
+#[derive(Clone, Debug)]
+pub struct Expected {
+    pub role: String,
+    pub title: Option<String>,
 }
 
 /// The place a message reports, taking the place known before into account: not every message asks
@@ -1667,7 +1724,7 @@ mod tests {
         let root = Path::new("/p");
         let mut inner = Inner::default();
         // Started by CodeDeck as reviewer under "given-1", with the attachments aimed at it
-        inner.roles.insert("given-1".into(), rules::REVIEWER.into());
+        inner.roles.insert("given-1".into(), Expected { role: rules::REVIEWER.into(), title: Some("Review: Config".into()) });
         inner.target = Some("given-1".into());
         let mut event = Fake.translate(&serde_json::from_str(r#"{"who":"tool-7","did":"started","in":"/p"}"#).unwrap()).unwrap();
         event.place = Some(Place { launched: Some("given-1".into()), ..Default::default() });

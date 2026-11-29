@@ -109,7 +109,7 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
   return (
     <main className="deck-stage relative flex min-h-0 min-w-0 flex-col bg-base">
       {/* "Review it" asked for where no sessions are at hand, e.g. the file list's menu */}
-      {projectPath && <ReviewHost sessions={assistant.sessions} repos={git.repos} harnesses={assistant.harnesses} project={projectPath} />}
+      {projectPath && <ReviewHost sessions={assistant.sessions} handovers={assistant.handovers} repos={git.repos} harnesses={assistant.harnesses} project={projectPath} />}
       <Tooltip
         area
         className="block shrink-0"

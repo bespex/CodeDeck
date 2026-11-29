@@ -1060,6 +1060,36 @@ export interface AssistantState {
   ruled: { session: string; at: number } | null;
   /** What the project's sessions left outside it (2.2) */
   found: Found;
+  /** The project's handovers, oldest first (docs/ARBEITSMODI.md 3) */
+  handovers: Handover[];
+}
+
+/** Where a handover stands: given to a new session, on the clipboard for a running one, taken on, answered, gone on, let go. */
+export type HandoverStage = "given" | "pasting" | "working" | "answered" | "returned" | "dropped";
+
+/** Work gone with a request to a session in a role, and its result (docs/ARBEITSMODI.md 3). */
+export interface Handover {
+  /** The request file's name without `.md` */
+  id: string;
+  at: number;
+  /** `review`, `recheck`, `plan`, `checkPlan`, `build`, `accept`, `relieve`, `return` */
+  kind: string;
+  role: string | null;
+  /** What it is about, in the user's language */
+  subject: string;
+  /** What the work is for, in the user's words */
+  purpose: string | null;
+  /** The session whose work it is */
+  from: string | null;
+  /** The session that takes it: its id, or the id CodeDeck gave it until it reports */
+  to: string | null;
+  /** The request file, project-relative */
+  file: string;
+  /** The result file, once kept */
+  result: string | null;
+  stage: HandoverStage;
+  returnedTo: string | null;
+  changed: number;
 }
 
 /** Files left outside the project and pages published elsewhere, by the project's sessions. */
@@ -1369,6 +1399,7 @@ const mockAssistant: AssistantState = {
   held: false,
   targetLost: null,
   ruled: { session: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a", at: Date.now() - 20 * 60_000 },
+  handovers: [],
   found: {
     outside: [
       {
@@ -1400,10 +1431,21 @@ const mockAssistant: AssistantState = {
 };
 /** The titles the tool gave the mock sessions, to go back to */
 const mockToolTitles = new Map(mockAssistant.sessions.map((s) => [s.id, s.title]));
-// `?review`: the finished session is a reviewer, to see its findings
-if (!live && new URLSearchParams(location.search).has("review")) {
+// `?review`: the finished session is a reviewer, to see its findings; `?handovers` also a chain of
+// handovers between the sessions
+if (!live && (new URLSearchParams(location.search).has("review") || new URLSearchParams(location.search).has("handovers"))) {
   const done = mockAssistant.sessions.find((s) => s.status === "idle" && s.turnDone != null);
   if (done) done.role = "reviewer";
+  if (done && new URLSearchParams(location.search).has("handovers")) {
+    const coder = mockAssistant.sessions[0];
+    const now = Date.now();
+    const base = { role: "reviewer", result: null, returnedTo: null };
+    mockAssistant.handovers = [
+      { ...base, id: "2026-11-29-1810-rate-limit", at: now - 50 * 60_000, kind: "review", subject: coder.title ?? "Rate limit", purpose: "Mails schneller zuordnen", from: coder.id, to: done.id, file: ".scratch/handovers/2026-11-29-1810-rate-limit.md", stage: "answered", changed: now - 40 * 60_000 },
+      { ...base, id: "2026-11-29-1700-docs", at: now - 3 * 3600_000, kind: "review", subject: "docs/", purpose: null, from: null, to: "gone", file: ".scratch/handovers/2026-11-29-1700-docs.md", result: ".scratch/handovers/2026-11-29-1700-docs-result.md", stage: "dropped", changed: now - 2 * 3600_000 },
+      { ...base, role: null, id: "2026-11-29-1755-rate-limit-return", at: now - 30 * 60_000, kind: "return", subject: done.title ?? "Config defaults", purpose: "Mails schneller zuordnen", from: done.id, to: coder.id, file: ".scratch/handovers/2026-11-29-1755-rate-limit-return.md", stage: "pasting", changed: now - 30 * 60_000 },
+    ];
+  }
 }
 
 const mockAssistantListeners = new Set<(state: AssistantState) => void>();
@@ -1632,12 +1674,61 @@ export function setHarnessConnection(harness: string, account: string, install: 
   return Promise.resolve(mockConnections);
 }
 
-/** Starts a session in `account` as a reviewer: only reading where its tool can, with the reviewer's
- *  brief; `request` goes into `.scratch/reviews/<file>.md`, its first prompt is `prompt`, in which
- *  `{file}` stands for that file. The tmux session's name. */
-export function startReviewer(project: string, account: string, prompt: string, request: string, file: string): Promise<string> {
-  if (live) return invoke("start_reviewer", { project, account, prompt, request, file });
-  return Promise.resolve("reviewer-mock");
+/** A handover as the dialog makes it (docs/ARBEITSMODI.md 3). */
+export interface HandoverRequest {
+  kind: string;
+  role: string | null;
+  readOnly: boolean;
+  subject: string;
+  /** The new session's title */
+  title: string | null;
+  purpose: string | null;
+  from: string | null;
+  /** Its first prompt, `{file}` standing for the request's file */
+  prompt: string;
+  /** The request's text, for the file */
+  text: string;
+  /** The file's name, without folder and `.md` */
+  file: string;
+}
+
+let mockHandovers = 0;
+
+/** Starts a session in `account` that takes the handover. The handover's id. */
+export function startHandover(project: string, account: string, request: HandoverRequest): Promise<string> {
+  if (live) return invoke("start_handover", { project, account, request });
+  mockHandovers += 1;
+  const now = Date.now();
+  mockAssistant.handovers = [...mockAssistant.handovers, { id: request.file, at: now, kind: request.kind, role: request.role, subject: request.subject, purpose: request.purpose, from: request.from, to: `mock-taker-${mockHandovers}`, file: `.scratch/handovers/${request.file}.md`, result: null, stage: "given", returnedTo: null, changed: now }];
+  mockChanged();
+  return Promise.resolve(request.file);
+}
+
+/** Gives the handover to a session that runs already. What to paste there. */
+export function giveHandover(project: string, session: string, request: HandoverRequest): Promise<string> {
+  const path = `.scratch/handovers/${request.file}.md`;
+  if (live) return invoke("give_handover", { project, session, request });
+  const now = Date.now();
+  mockAssistant.handovers = [...mockAssistant.handovers, { id: request.file, at: now, kind: request.kind, role: request.role, subject: request.subject, purpose: request.purpose, from: request.from, to: session, file: path, result: null, stage: "pasting", returnedTo: null, changed: now }];
+  mockChanged();
+  return Promise.resolve(request.prompt.replace("{file}", path));
+}
+
+/** Keeps a handover's result as the user edited it. Its project-relative path. */
+export function keepHandoverResult(project: string, id: string, text: string): Promise<string> {
+  if (live) return invoke("keep_handover_result", { project, id, text });
+  const path = `.scratch/handovers/${id}-result.md`;
+  mockAssistant.handovers = mockAssistant.handovers.map((h) => (h.id === id ? { ...h, result: path } : h));
+  mockChanged();
+  return Promise.resolve(path);
+}
+
+/** A handover moves on by the user's hand: gone on to `to`, or let go. */
+export function handoverStage(project: string, id: string, stage: HandoverStage, to: string | null = null): Promise<void> {
+  if (live) return invoke("handover_stage", { project, id, stage, to });
+  mockAssistant.handovers = mockAssistant.handovers.map((h) => (h.id === id ? { ...h, stage, returnedTo: to ?? h.returnedTo, changed: Date.now() } : h));
+  mockChanged();
+  return Promise.resolve();
 }
 
 /** What a session said at the end of its latest turn, in full; `null` when its log is not known. */
@@ -1646,12 +1737,6 @@ export function sessionReport(project: string, session: string): Promise<string 
   return Promise.resolve(
     "## Geprüft\n\nDen Diff der Runde, config.rs mit seinen Aufrufern und die Tests der Konfiguration.\n\n## Befunde\n\n[must] src/config.rs:42 – Ein leerer Wert in der Umgebung überschreibt den alten Standard statt auf ihn zurückzufallen.\n[should] tests/config.rs:18 – Der Test prüft nur den Fall mit gesetzter Variable.\n[could] Die README nennt die neuen Variablen nicht.\n\n## Urteil\n\nFast fertig: erst den leeren Wert abfangen.",
   );
-}
-
-/** Keeps a reviewer's result as the user edited it, in `.scratch/reviews/<file>.md`. Its project-relative path. */
-export function saveReview(project: string, file: string, text: string): Promise<string> {
-  if (live) return invoke("save_review", { project, file, text });
-  return Promise.resolve(`.scratch/reviews/${file}.md`);
 }
 
 /** The text of single lines of the project's files (`[path, line]`, line from 1); empty where none. */
@@ -2666,13 +2751,16 @@ export interface PendingSession {
   door: boolean;
   /** Its tool started and waits for the first prompt, before which it reports nothing (Codex) */
   ready: boolean;
+  /** The role it was started in and the title CodeDeck gave it, for a handover */
+  role: string | null;
+  subject: string | null;
 }
 
 /** The sessions CodeDeck started in tmux for a project that nothing was heard of yet. */
 export function pendingSessions(project: string): Promise<PendingSession[]> {
   if (live) return invoke("pending_sessions", { project });
   const name = `codedeck-${project.split("/").pop()}-2`;
-  return Promise.resolve([{ name, id: "pending-mock", since: Date.now() - 60_000, command: mockStartCommand(project, name), door: !!mockPlatform().terminal, ready: new URLSearchParams(location.search).get("tool") === "codex" }]);
+  return Promise.resolve([{ name, id: "pending-mock", since: Date.now() - 60_000, command: mockStartCommand(project, name), door: !!mockPlatform().terminal, ready: new URLSearchParams(location.search).get("tool") === "codex", role: null, subject: null }]);
 }
 
 function mockStartCommand(project: string, name: string): string {

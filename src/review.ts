@@ -2,10 +2,10 @@
 // reviewer should check, in their words; CodeDeck offers a template with what it knows (what the
 // sessions were asked, what to look at) and a gap `[…]` the user must fill: what the work is for,
 // which CodeDeck never knows for sure. The request and the changes go into a file in
-// `.scratch/reviews/`; the reviewer's first prompt names it. Not as attachments: those wait for the
+// `.scratch/handovers/`; the reviewer's first prompt names it. Not as attachments: those wait for the
 // session the user meant them for.
 
-import { gitSnapshots, openSession, saveReview, sessionPrompts, startReviewer, type RepoStatus, type Session, type Snapshot } from "./backend";
+import { giveHandover, gitSnapshots, openSession, sessionPrompts, startHandover, type Handover, type RepoStatus, type Session, type Snapshot } from "./backend";
 import { changeRef, changesText, EMPTY_TREE, short, type ChangeRef, type ChangeScope } from "./changes";
 import { t } from "./i18n";
 import { turnsOf, type Turn } from "./turns";
@@ -244,49 +244,30 @@ export function requestText(request: string, refs: ChangeRef[], said: Report[], 
   return parts.join("\n") + "\n";
 }
 
-/** Whose work a reviewer reviews, by the id CodeDeck gave the reviewer; kept on this computer. */
-export interface Reviewed {
-  /** The session whose work it is; `null` for the changes of a repository */
-  of: string | null;
-  project: string;
-  at: number;
-  /** The name of its files in `.scratch/reviews/`: `<file>.md` the request, `<file>-result.md` the result */
-  file?: string;
+/** The line of the request that says what the work is for, as the user filled it in (for the card). */
+export function purposeOf(request: string): string | null {
+  const head = t("What it is for:");
+  const line = request.split("\n").find((l) => l.trim().startsWith(head));
+  const said = line?.trim().slice(head.length).trim();
+  return said && !said.includes(GAP) ? said : null;
 }
 
-const REVIEWED_KEY = "codedeck.reviewed";
-
-function reviewedAll(): Record<string, Reviewed> {
-  try {
-    return JSON.parse(localStorage.getItem(REVIEWED_KEY) ?? "{}") as Record<string, Reviewed>;
-  } catch {
-    return {};
-  }
-}
-
-/** Whose work the reviewer `session` reviews, if CodeDeck started it. */
-export function reviewedBy(session: Session): Reviewed | null {
-  return reviewedAll()[session.place?.launched ?? session.id] ?? reviewedAll()[session.id] ?? null;
-}
-
-function remember(reviewer: string, reviewed: Reviewed) {
-  // A month is plenty: older reviews are done with
-  const fresh = Object.entries(reviewedAll()).filter(([, r]) => Date.now() - r.at < 30 * 86_400_000);
-  try {
-    localStorage.setItem(REVIEWED_KEY, JSON.stringify(Object.fromEntries([...fresh, [reviewer, reviewed]])));
-  } catch {
-    // Without storage the findings still come; only the way back to the session is not offered
-  }
-}
-
-/** Starts the reviewer in `account` with the request, and remembers whose work it reviews. */
+/** Starts the reviewer in `account` with the request: a handover (docs/ARBEITSMODI.md 3). Its id. */
 export async function startReview(project: string, account: string, source: ReviewSource, request: string, got: Gathered): Promise<string> {
-  const who = source.kind === "session" ? (source.session.title ?? source.session.short) : source.kind === "repo" ? source.repo.name : (source.paths[0]?.path.split("/").pop() || "files");
-  const file = reviewFile(who);
+  const subject = source.kind === "session" ? (source.session.title ?? source.session.short) : source.kind === "repo" ? source.repo.name : (source.paths.length === 1 ? source.paths[0].path || "." : t("{n} files and folders", { n: source.paths.length }));
   const paths = source.kind === "files" ? source.paths : [];
-  const id = await startReviewer(project, account, t("Review the work as the file {file} asks."), requestText(request, got.refs, got.reports, paths), file);
-  remember(id, { of: source.kind === "session" ? source.session.id : null, project, at: Date.now(), file });
-  return id;
+  return startHandover(project, account, {
+    kind: "review",
+    role: "reviewer",
+    readOnly: true,
+    subject,
+    title: t("Review: {subject}", { subject }),
+    purpose: purposeOf(request),
+    from: source.kind === "session" ? source.session.id : null,
+    prompt: t("Review the work as the file {file} asks."),
+    text: requestText(request, got.refs, got.reports, paths),
+    file: reviewFile(subject),
+  });
 }
 
 /* ── Asking for a review from anywhere ───────────────────────────────────── */
@@ -341,14 +322,22 @@ export function keepPrefs(project: string, account: string, kind: ReviewKind, fo
   }
 }
 
-/** The reviewer that last reviewed the work of `coder`, if it is still listed. */
-export function reviewerOf(coder: string, sessions: Session[]): { session: Session; reviewed: Reviewed } | null {
-  const all = Object.entries(reviewedAll())
-    .filter(([, r]) => r.of === coder)
-    .sort(([, a], [, b]) => b.at - a.at);
-  for (const [id, reviewed] of all) {
-    const session = sessions.find((s) => s.id === id || s.place?.launched === id);
-    if (session) return { session, reviewed };
+/** The session a handover went to, if it is listed (by its id, or the one CodeDeck gave it). */
+export function takerOf(h: Handover, sessions: Session[]): Session | undefined {
+  return h.to ? sessions.find((s) => s.id === h.to || s.place?.launched === h.to) : undefined;
+}
+
+/** The handovers a session took, newest first. */
+export function handoversTo(session: Session, handovers: Handover[]): Handover[] {
+  return handovers.filter((h) => h.to === session.id || (!!session.place?.launched && h.to === session.place.launched)).sort((a, b) => b.at - a.at);
+}
+
+/** The latest review of `coder`'s work whose reviewer is still listed. */
+export function reviewerOf(coder: string, sessions: Session[], handovers: Handover[]): { session: Session; handover: Handover } | null {
+  const reviews = handovers.filter((h) => h.from === coder && h.role === "reviewer" && h.stage !== "dropped").sort((a, b) => b.at - a.at);
+  for (const handover of reviews) {
+    const session = takerOf(handover, sessions);
+    if (session) return { session, handover };
   }
   return null;
 }
@@ -366,29 +355,39 @@ export function recheckTemplate(coder: Session, lastResult: string, focus: Focus
 }
 
 /**
- * Hands a new request to a reviewer that runs already: the request goes into a new file, the short
- * prompt that names it onto the clipboard, and the reviewer's terminal opens (CodeDeck never types
- * into a session). The reviewer's record follows the new file, so that its result is kept beside it.
+ * Hands a new request to a reviewer that runs already: the request goes into a file, what to paste
+ * there onto the clipboard, and the reviewer's terminal opens (CodeDeck never types into a session).
+ * The handover waits until the reviewer's prompt names the file.
  */
-export async function recheck(project: string, reviewer: Session, reviewed: Reviewed, request: string, got: Gathered, coderName: string): Promise<void> {
-  const file = reviewFile(`${coderName}-recheck`);
-  const path = await saveReview(project, file, requestText(request, got.refs, got.reports));
-  await navigator.clipboard.writeText(t("Review the work as the file {file} asks.").replace("{file}", path));
-  remember(reviewer.place?.launched ?? reviewer.id, { ...reviewed, at: Date.now(), file });
+export async function recheck(project: string, reviewer: Session, coder: Session, request: string, got: Gathered): Promise<void> {
+  const subject = coder.title ?? coder.short;
+  const paste = await giveHandover(project, reviewer.id, {
+    kind: "recheck",
+    role: "reviewer",
+    readOnly: true,
+    subject,
+    title: null,
+    purpose: purposeOf(request),
+    from: coder.id,
+    prompt: t("Review the work as the file {file} asks."),
+    text: requestText(request, got.refs, got.reports),
+    file: reviewFile(`${subject}-recheck`),
+  });
+  await navigator.clipboard.writeText(paste);
   await openSession(project, reviewer.id, "terminal");
 }
 
 /** Where the review dialogue of `coder` stands, for its card. */
-export type DialogueState = { kind: "none" } | { kind: "reviewing"; reviewer: Session } | { kind: "reviewed"; reviewer: Session; since: boolean };
+export type DialogueState = { kind: "none" } | { kind: "reviewing"; reviewer: Session; handover: Handover } | { kind: "reviewed"; reviewer: Session; handover: Handover; since: boolean };
 
 /**
- * `reviewing` while its reviewer works on it; `reviewed` once it answered, with `since` when the coder
+ * `reviewing` until its reviewer answered; `reviewed` once it did, with `since` when the coder
  * finished a turn after that answer (the review no longer covers the latest work).
  */
-export function dialogueOf(coder: Session, sessions: Session[]): DialogueState {
-  const found = reviewerOf(coder.id, sessions);
+export function dialogueOf(coder: Session, sessions: Session[], handovers: Handover[]): DialogueState {
+  const found = reviewerOf(coder.id, sessions, handovers);
   if (!found) return { kind: "none" };
-  const { session: reviewer } = found;
-  if (reviewer.status === "working" || reviewer.status === "waiting" || reviewer.turnDone == null) return { kind: "reviewing", reviewer };
-  return { kind: "reviewed", reviewer, since: (coder.turnDone ?? 0) > (reviewer.turnDone ?? 0) };
+  const { session: reviewer, handover } = found;
+  if (handover.stage === "given" || handover.stage === "pasting" || handover.stage === "working") return { kind: "reviewing", reviewer, handover };
+  return { kind: "reviewed", reviewer, handover, since: (coder.turnDone ?? 0) > handover.changed };
 }

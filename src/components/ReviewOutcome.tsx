@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, ListChecks } from "lucide-react";
-import { attachFor, lineTexts, openSession, saveReview, sessionReport, type Session } from "../backend";
+import { attachFor, giveHandover, handoverStage, keepHandoverResult, lineTexts, openFile, openSession, sessionReport, type Handover, type Session } from "../backend";
 import { addNote } from "../notes";
-import { dialogueOf, reviewedBy, reviewFile } from "../review";
+import { dialogueOf, handoversTo } from "../review";
 import { parseReview, weighOf, type Finding, type ReviewResult, type Weight } from "../reviewResult";
 import { plural, t } from "../i18n";
 
@@ -33,8 +33,10 @@ function useResult(project: string, session: Session): { text: string; result: R
  * On the card of a reviewer whose turn ended: its verdict in the tooltip, how many findings and how
  * heavy, and the way to its result (docs/ARBEITSMODI.md 10.9–10.10).
  */
-export function ReviewOutcome({ session, sessions, project, onError }: { session: Session; sessions: Session[]; project: string; onError: (e: unknown) => void }) {
+export function ReviewOutcome({ session, sessions, handovers, project, onError }: { session: Session; sessions: Session[]; handovers: Handover[]; project: string; onError: (e: unknown) => void }) {
   const got = useResult(project, session);
+  // The handover it answered: where its result is kept, and whose work it was
+  const handover = handoversTo(session, handovers).find((h) => h.stage !== "given" && h.stage !== "pasting") ?? null;
   const [open, setOpen] = useState(false);
   if (!got) return null;
   const n = weighOf(got.result.findings);
@@ -51,14 +53,14 @@ export function ReviewOutcome({ session, sessions, project, onError }: { session
         <span>{count ? plural(count, "finding") : t("Result")}</span>
         {n.must > 0 && <span className="text-problem">({t("{n} must", { n: n.must })})</span>}
       </button>
-      {open && <ResultDialog session={session} sessions={sessions} project={project} text={got.text} result={got.result} onError={onError} onClose={() => setOpen(false)} />}
+      {open && <ResultDialog session={session} sessions={sessions} handover={handover} project={project} text={got.text} result={got.result} onError={onError} onClose={() => setOpen(false)} />}
     </span>
   );
 }
 
 /** The instruction for the session whose work it was, as offered: the result's file and the chosen findings. */
-export function instructionFor(path: string, chosen: Finding[], verdict: string | null): string {
-  const lines = [t("Work through the review in {file}.", { file: path })];
+export function instructionFor(path: string | null, chosen: Finding[], verdict: string | null): string {
+  const lines = [path ? t("Work through the review in {file}.", { file: path }) : t("Work through the review below.")];
   if (verdict) lines.push("", `${t("Its verdict:")} ${verdict}`);
   if (chosen.length) {
     lines.push("", t("Take on these findings:"));
@@ -74,11 +76,9 @@ export function instructionFor(path: string, chosen: Finding[], verdict: string 
  * the report, puts the instruction on the clipboard and opens that session's terminal (CodeDeck never
  * types into a session); findings with a line can go into the diff as line comments too.
  */
-function ResultDialog({ session, sessions, project, text, result, onError, onClose }: { session: Session; sessions: Session[]; project: string; text: string; result: ReviewResult; onError: (e: unknown) => void; onClose: () => void }) {
-  const reviewed = reviewedBy(session);
-  const file = `${reviewed?.file ?? reviewFile(session.title ?? session.short)}-result`;
-  const path = `.scratch/reviews/${file}.md`;
-  const coder = reviewed?.of ? sessions.find((s) => s.id === reviewed.of) : undefined;
+function ResultDialog({ session, sessions, handover, project, text, result, onError, onClose }: { session: Session; sessions: Session[]; handover: Handover | null; project: string; text: string; result: ReviewResult; onError: (e: unknown) => void; onClose: () => void }) {
+  const path = handover ? `.scratch/handovers/${handover.id}-result.md` : null;
+  const coder = handover?.from ? sessions.find((s) => s.id === handover.from) : undefined;
   const coderName = coder ? (coder.title ?? coder.short) : null;
   const [report, setReport] = useState(text);
   // Must and should chosen, could and the rest left to the user
@@ -86,6 +86,7 @@ function ResultDialog({ session, sessions, project, text, result, onError, onClo
   const [folded, setFolded] = useState<Set<Group>>(() => new Set(["could", "other"]));
   const picked = result.findings.filter((_, i) => chosen.has(i));
   const offered = instructionFor(path, picked, result.verdict);
+  const alive = !!coder && coder.status !== "ended";
   const [instruction, setInstruction] = useState<string | null>(null);
   const said = instruction ?? offered;
   const [comments, setComments] = useState(false);
@@ -102,7 +103,13 @@ function ResultDialog({ session, sessions, project, text, result, onError, onClo
       const of = result.findings.flatMap((f, i) => (groupOf(f) === g ? [i] : []));
       return on ? new Set([...s, ...of]) : new Set([...s].filter((i) => !of.includes(i)));
     });
-  const keep = () => saveReview(project, file, report);
+  // Without a handover (a reviewer from before handovers were kept) the report stays in its log
+  const keep = () => (handover ? keepHandoverResult(project, handover.id, report) : Promise.resolve(null));
+  /**
+   * The instruction goes to the session whose work it was as a handover of its own: a file with the
+   * instruction, a line naming it on the clipboard, its terminal opens. Without such a session the
+   * instruction itself is copied, to go wherever the user wants.
+   */
   const hand = async () => {
     setBusy(true);
     try {
@@ -113,19 +120,39 @@ function ResultDialog({ session, sessions, project, text, result, onError, onClo
         placed.forEach((f, i) => addNote(f.path!, f.line!, codes[i] ?? "", `[${f.weight ?? "note"}] ${f.text}`, null, `review:${session.id}:${f.path}:${f.line}`));
         if (coder && placed.length) await attachFor(coder.id);
       }
-      await navigator.clipboard.writeText(said);
-      if (coder && coder.status !== "ended") {
+      if (alive && coder && handover) {
+        const paste = await giveHandover(project, coder.id, {
+          kind: "return",
+          role: null,
+          readOnly: false,
+          // What the session that goes on works through: this reviewer's findings
+          subject: session.title ?? session.short,
+          title: null,
+          purpose: handover.purpose,
+          from: session.id,
+          prompt: t("Work through what {file} asks."),
+          text: said,
+          file: `${handover.id}-return`,
+        });
+        await handoverStage(project, handover.id, "returned", coder.id);
+        await navigator.clipboard.writeText(paste);
         await openSession(project, coder.id, "terminal").catch(() => {});
         onClose();
       } else {
+        await navigator.clipboard.writeText(said);
         setBusy(false);
-        setDone(t("The report is kept in {file} and the instruction is on the clipboard: paste it where the work goes on.", { file: path }));
+        setDone(path ? t("The report is kept in {file} and the instruction is on the clipboard: paste it where the work goes on.", { file: path }) : t("The instruction is on the clipboard: paste it where the work goes on."));
       }
     } catch (e) {
       setBusy(false);
       onError(e);
     }
   };
+  const drop = () =>
+    handover &&
+    void handoverStage(project, handover.id, "dropped")
+      .then(onClose)
+      .catch(onError);
   const label = "text-[12px] font-medium text-slate-400";
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -147,7 +174,7 @@ function ResultDialog({ session, sessions, project, text, result, onError, onClo
             aria-label={t("Report")}
             className="mt-1 w-full resize-y rounded-md border border-overlay-line bg-base px-2 py-1.5 font-mono text-[12px] text-slate-100 outline-none focus:border-slate-500"
           />
-          <span className="text-[11px] text-slate-500">{t("Kept as {file} when you hand over or keep it.", { file: path })}</span>
+          {path && <span className="text-[11px] text-slate-500">{t("Kept as {file} when you hand over or keep it.", { file: path })}</span>}
         </details>
 
         <section className="flex flex-col gap-1">
@@ -216,25 +243,32 @@ function ResultDialog({ session, sessions, project, text, result, onError, onClo
           <button type="button" onClick={onClose} className="rounded-md border border-overlay-line px-3 py-1 text-[12px] hover:bg-overlay-hover">
             {done ? t("Close") : t("Cancel")}
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void keep()
-                .then((p) => setDone(t("Kept as {file}.", { file: p })))
-                .catch(onError)
-            }
-            className="rounded-md border border-overlay-line px-3 py-1 text-[12px] hover:bg-overlay-hover disabled:opacity-40"
-          >
-            {t("Keep the report")}
-          </button>
+          {handover && (
+            <button type="button" disabled={busy} onClick={drop} title={t("Nothing goes on from this review; it stays readable in its file")} className="mr-auto rounded-md px-3 py-1 text-[12px] text-slate-400 hover:bg-overlay-hover disabled:opacity-40">
+              {t("Let it go")}
+            </button>
+          )}
+          {handover && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void keep()
+                  .then((p) => p && setDone(t("Kept as {file}.", { file: p })))
+                  .catch(onError)
+              }
+              className="rounded-md border border-overlay-line px-3 py-1 text-[12px] hover:bg-overlay-hover disabled:opacity-40"
+            >
+              {t("Keep the report")}
+            </button>
+          )}
           <button
             type="button"
             disabled={busy || !said.trim()}
             onClick={() => void hand()}
             className="rounded-md bg-brand-fill px-3 py-1 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover disabled:opacity-40"
           >
-            {coder && coder.status !== "ended" ? t("Hand over to “{who}”", { who: coderName ?? "" }) : t("Keep and copy the instruction")}
+            {alive && handover ? t("Hand over to “{who}”", { who: coderName ?? "" }) : t("Keep and copy the instruction")}
           </button>
         </div>
       </div>
@@ -247,32 +281,79 @@ function ResultDialog({ session, sessions, project, text, result, onError, onClo
  * reviewed; reviewed, with what is left that must be done; or changed since, so that a second look
  * is due. Nothing for a session nobody reviewed.
  */
-export function DialogueBadge({ session, sessions, project }: { session: Session; sessions: Session[]; project: string }) {
-  const state = dialogueOf(session, sessions);
+export function DialogueBadge({ session, sessions, handovers, project, words = false }: { session: Session; sessions: Session[]; handovers: Handover[]; project: string; words?: boolean }) {
+  const state = dialogueOf(session, sessions, handovers);
   const reviewer = state.kind === "none" ? null : state.reviewer;
   if (!reviewer) return null;
-  if (state.kind === "reviewing") return <Badge tone="text-ai" title={t("“{who}” reviews its work", { who: reviewer.title ?? reviewer.short })} text={t("being reviewed")} />;
-  return <Reviewed session={session} reviewer={reviewer} project={project} since={state.kind === "reviewed" && state.since} />;
+  if (state.kind === "reviewing") return <Badge words={words} tone="text-ai" title={t("“{who}” reviews its work", { who: reviewer.title ?? reviewer.short })} text={t("being reviewed")} />;
+  return <Reviewed session={session} reviewer={reviewer} project={project} since={state.kind === "reviewed" && state.since} words={words} />;
 }
 
-function Reviewed({ reviewer, project, since }: { session: Session; reviewer: Session; project: string; since: boolean }) {
+function Reviewed({ reviewer, project, since, words }: { session: Session; reviewer: Session; project: string; since: boolean; words: boolean }) {
   const got = useResult(project, reviewer);
   const who = reviewer.title ?? reviewer.short;
-  if (since) return <Badge tone="text-changed" title={t("It worked on after the review by “{who}”: let it look again", { who })} text={t("changed since the review")} />;
+  if (since) return <Badge words={words} tone="text-changed" title={t("It worked on after the review by “{who}”: let it look again", { who })} text={t("changed since the review")} />;
   if (!got) return null;
   const must = weighOf(got.result.findings).must;
   return must ? (
-    <Badge tone="text-problem" title={got.result.verdict ?? undefined} text={t("reviewed · {n} must", { n: must })} />
+    <Badge words={words} tone="text-problem" title={got.result.verdict ?? undefined} text={t("reviewed · {n} must", { n: must })} />
   ) : (
-    <Badge tone="text-added" title={got.result.verdict ?? undefined} text={t("reviewed · nothing must")} />
+    <Badge words={words} tone="text-added" title={got.result.verdict ?? undefined} text={t("reviewed · nothing must")} />
   );
 }
 
-function Badge({ tone, title, text }: { tone: string; title?: string; text: string }) {
+function Badge({ tone, title, text, words }: { tone: string; title?: string; text: string; words: boolean }) {
   return (
     <span title={title} className={`flex h-[20px] shrink-0 items-center gap-1 px-1 text-[11px] ${tone}`}>
       <ListChecks className="size-3.5 shrink-0" />
-      <span className="hidden @[19rem]/card:inline">{text}</span>
+      {/* On a card only where there is room; elsewhere (the head of a repository) always */}
+      <span className={words ? "" : "hidden @[19rem]/card:inline"}>{text}</span>
+    </span>
+  );
+}
+
+/** What a session is asked to do with a handover, as a verb for its card. */
+const doing = (kind: string) =>
+  ({ review: t("reviews"), recheck: t("reviews again"), return: t("works through the findings of"), plan: t("plans"), checkPlan: t("checks the plan of"), build: t("builds"), accept: t("accepts"), relieve: t("takes over") })[kind] ?? t("works on");
+
+/** What to paste into a running session for a handover: one line naming its file. */
+export const pasteFor = (h: Handover) => (h.kind === "return" ? t("Work through what {file} asks.") : t("Review the work as the file {file} asks.")).replace("{file}", h.file);
+
+/**
+ * On the card of a session that took a handover (docs/ARBEITSMODI.md 5): what it does and for what,
+ * the request one click away; while its request waits on the clipboard, that it does, with a way to
+ * copy it again; once its result went on or was let go, that.
+ */
+export function HandoverLine({ session, sessions, handovers }: { session: Session; sessions: Session[]; handovers: Handover[] }) {
+  const h = handoversTo(session, handovers)[0];
+  const [copied, setCopied] = useState(false);
+  if (!h) return null;
+  const to = h.returnedTo ? sessions.find((s) => s.id === h.returnedTo) : undefined;
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5 text-[12px]" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <button type="button" onClick={() => void openFile(h.file, "view")} title={t("Open its request: {file}", { file: h.file })} className="action-text min-w-0 truncate text-left text-slate-300">
+        {doing(h.kind)} <span className="text-slate-100">{h.subject}</span>
+        {h.purpose && <span className="text-slate-400"> · {t("for")}: {h.purpose}</span>}
+      </button>
+      {h.stage === "pasting" && (
+        <span className="flex items-center gap-2 text-changed">
+          <span className="min-w-0 truncate">{t("Its request is on the clipboard, not pasted yet")}</span>
+          <button
+            type="button"
+            onClick={() =>
+              void navigator.clipboard.writeText(pasteFor(h)).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              })
+            }
+            className="action-text shrink-0"
+          >
+            {copied ? t("Copied") : t("Copy again")}
+          </button>
+        </span>
+      )}
+      {h.stage === "returned" && <span className="text-slate-400">{t("Result handed over to “{who}”", { who: to ? (to.title ?? to.short) : "?" })}</span>}
+      {h.stage === "dropped" && <span className="text-slate-500">{t("Result let go")}</span>}
     </span>
   );
 }

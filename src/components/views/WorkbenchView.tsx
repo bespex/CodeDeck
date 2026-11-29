@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { HandoversZone } from "./HandoversZone";
 import { NewsTag, newsClass } from "../News";
 import { markSeen, reportNews, scratchKey, useNews } from "../../news";
 import { Bookmark, Brush, Map as MapIcon, Check, ChevronDown, ChevronRight, Eye, FileText, Folder, FolderOpen, FolderSearch, GripVertical, SquarePen, Trash2 } from "lucide-react";
@@ -58,6 +59,8 @@ export function WorkbenchView({ marks, assistant }: { marks: Markers; assistant:
             <PlanTile plan={plan} />
           </Zone>
         )}
+        {/* What went between sessions and where it stands: first, it is what one comes back to */}
+        <HandoversZone handovers={assistant.handovers} sessions={assistant.sessions} />
         {/* One below the other: side by side, each was too narrow for its rows (U11.2) */}
         <TodoZone marks={marks} harness={projectHarness(assistant)} plan={plan} />
         <NewZone files={(scratch.files ?? []).filter((f) => !isBackup(f))} outside={outside} pages={pages} asks={asks} />

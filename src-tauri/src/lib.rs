@@ -22,6 +22,7 @@ mod icon;
 pub mod hook;
 mod hub;
 mod identity;
+mod handovers;
 mod journal;
 mod markers;
 mod place;
@@ -1176,13 +1177,13 @@ fn start_in(app: &AppHandle, root: &Path, fresh: bool) -> Result<Option<String>,
     Ok(Some(name))
 }
 
-/// Writes a review's file (`.scratch/reviews/<file>.md`: a request, or a reviewer's result), where the
-/// user sees it in the Workbench. Its project-relative path.
-fn write_review(root: &Path, file: &str, text: &str) -> Result<String, String> {
+/// Writes a handover's file (`.scratch/handovers/<file>.md`: a request, or a result), where the user
+/// sees it in the Workbench. Its project-relative path.
+fn write_handover(root: &Path, file: &str, text: &str) -> Result<String, String> {
     // A plain name, inside the folder: it comes from the interface, still it names a path
     let stem: String = file.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '-' }).collect();
     let stem = stem.trim_matches('-');
-    let relative = format!("{}/reviews/{}.md", scratch::DIR, if stem.is_empty() { "review" } else { stem });
+    let relative = format!("{}/handovers/{}.md", scratch::DIR, if stem.is_empty() { "handover" } else { stem });
     let path = root.join(&relative);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -1191,11 +1192,128 @@ fn write_review(root: &Path, file: &str, text: &str) -> Result<String, String> {
     Ok(relative)
 }
 
-/// Keeps a reviewer's result, as the user edited it, next to its request. Its project-relative path.
+/// A handover as the interface asks for it (docs/ARBEITSMODI.md 3).
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HandoverRequest {
+    /// `review`, `recheck`, `plan`, `checkPlan`, `build`, `accept`, `relieve`, `return`
+    kind: String,
+    /// The role of the session that takes it, if any
+    role: Option<String>,
+    /// Start it only reading (where its tool can)
+    read_only: bool,
+    /// What it is about, for the interface; also the new session's title
+    subject: String,
+    /// The title the new session gets, e.g. `Review: Config defaults`
+    title: Option<String>,
+    /// What the work is for, in the user's words
+    purpose: Option<String>,
+    /// The session whose work it is
+    from: Option<String>,
+    /// Its first prompt (a sentence in the user's language), `{file}` standing for the request's file
+    prompt: String,
+    /// The request's text, for the file
+    text: String,
+    /// The file's name, without folder and `.md`
+    file: String,
+}
+
+fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stage) -> handovers::Handover {
+    let now = bridge::now_ms();
+    handovers::Handover {
+        id: Path::new(file).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        at: now,
+        kind: r.kind.clone(),
+        role: r.role.clone(),
+        subject: r.subject.clone(),
+        purpose: r.purpose.clone().map(|p| p.chars().take(200).collect()),
+        from: r.from.clone(),
+        to: Some(to.to_string()),
+        file: file.to_string(),
+        result: None,
+        stage,
+        returned_to: None,
+        changed: now,
+    }
+}
+
+/// Starts a session that takes a handover (docs/ARBEITSMODI.md 3): in the account the user chose,
+/// in its role (with the role's brief after the start rules), only reading where asked and its tool
+/// can, titled after the handover, at once with its first prompt, which names the request's file in
+/// `.scratch/handovers/`. Not as attachments: those wait for the session the user meant them for;
+/// and a long text has no room in a tmux command. The handover's id.
 #[tauri::command]
-async fn save_review(project: String, file: String, text: String) -> Result<String, String> {
+async fn start_handover(project: String, account: String, request: HandoverRequest, app: AppHandle) -> Result<String, String> {
+    if request.text.trim().is_empty() || !request.prompt.contains("{file}") {
+        return Err("say what is to be done".into());
+    }
     let root = Project::open(Path::new(&project))?.root;
-    write_review(&root, &file, &text)
+    let harness = accounts::list().into_iter().find(|a| a.dir == account).map(|a| a.harness).ok_or("that account is not known")?;
+    let tool = harness::by_id(Some(harness)).ok_or("the account belongs to an unknown tool")?;
+    let capabilities = tool.capabilities();
+    if !capabilities.launch {
+        return Err(format!("CodeDeck cannot start sessions of {}", tool.name()));
+    }
+    let relative = write_handover(&root, &request.file, &request.text)?;
+    let first = request.prompt.trim().replace("{file}", &relative);
+    let bridge = windows::bridge_for(&app, &root);
+    let id = tmux::new_id()?;
+    let title = request.title.clone().unwrap_or_else(|| request.subject.clone());
+    if let Some(role) = request.role.as_deref() {
+        bridge.expect_role(&id, role, Some(&title));
+    }
+    let with = tmux::StartWith {
+        role: request.role.as_deref(),
+        read_only: request.read_only && capabilities.read_only,
+        prompt: Some(&first),
+        id: Some(&id),
+        model: None,
+        subject: Some(&title),
+    };
+    tmux::start(&root, tool, Some(&account), None, &with)?;
+    let handover = handover_of(&request, &relative, &id, handovers::Stage::Given);
+    let hid = handover.id.clone();
+    bridge.add_handover(&app, handover);
+    started(&app);
+    Ok(hid)
+}
+
+/// Gives a handover to a session that runs already: its request goes into a file, and what to paste
+/// there (its first prompt, naming the file) comes back for the clipboard. CodeDeck never types into
+/// a session; the handover waits until a prompt of that session names the file.
+#[tauri::command]
+async fn give_handover(project: String, session: String, request: HandoverRequest, app: AppHandle) -> Result<String, String> {
+    if request.text.trim().is_empty() || !request.prompt.contains("{file}") {
+        return Err("say what is to be done".into());
+    }
+    let root = Project::open(Path::new(&project))?.root;
+    let relative = write_handover(&root, &request.file, &request.text)?;
+    let bridge = windows::bridge_for(&app, &root);
+    bridge.add_handover(&app, handover_of(&request, &relative, &session, handovers::Stage::Pasting));
+    Ok(request.prompt.trim().replace("{file}", &relative))
+}
+
+/// Keeps a handover's result as the user edited it, next to its request (`<id>-result.md`). Its
+/// project-relative path.
+#[tauri::command]
+async fn keep_handover_result(project: String, id: String, text: String, app: AppHandle) -> Result<String, String> {
+    let root = Project::open(Path::new(&project))?.root;
+    let relative = write_handover(&root, &format!("{id}-result"), &text)?;
+    let kept = relative.clone();
+    windows::bridge_for(&app, &root).change_handover(&app, &id, |h| h.result = Some(kept))?;
+    Ok(relative)
+}
+
+/// A handover moves on by the user's hand: its result went on to `to`, or it is let go (`dropped`).
+#[tauri::command]
+async fn handover_stage(project: String, id: String, stage: handovers::Stage, to: Option<String>, app: AppHandle) -> Result<(), String> {
+    let root = Project::open(Path::new(&project))?.root;
+    windows::bridge_for(&app, &root).change_handover(&app, &id, |h| {
+        h.stage = stage;
+        if to.is_some() {
+            h.returned_to = to;
+        }
+    })
 }
 
 /// What a session said at the end of its latest turn, in full (a reviewer's findings).
@@ -1227,36 +1345,6 @@ async fn line_texts(project: String, places: Vec<(String, usize)>) -> Vec<String
 #[tauri::command]
 async fn session_prompts(project: String, session: String, since: u64, app: AppHandle) -> Vec<String> {
     windows::bridge_for(&app, Path::new(&project)).prompts_of(&session, since)
-}
-
-/// Starts a session as the reviewer of other work (docs/UMSETZUNG.md U12.1): in the account the
-/// user chose, only reading where its tool can, with the reviewer's brief. The review request (the
-/// user's words, the changes, the closing words: `request`) goes into `.scratch/reviews/<file>.md`,
-/// where the user sees it too; the first prompt is `prompt`, a sentence in the user's language in
-/// which `{file}` stands for that file. Not as attachments: those wait for the session the user meant
-/// them for; and a long text has no room in a tmux command. The id CodeDeck gave the reviewer
-/// ([`harness::Place::launched`]), by which the interface knows whose work it reviews.
-#[tauri::command]
-async fn start_reviewer(project: String, account: String, prompt: String, request: String, file: String, app: AppHandle) -> Result<String, String> {
-    if request.trim().is_empty() || !prompt.contains("{file}") {
-        return Err("say what to review".into());
-    }
-    let root = Project::open(Path::new(&project))?.root;
-    let harness = accounts::list().into_iter().find(|a| a.dir == account).map(|a| a.harness).ok_or("that account is not known")?;
-    let tool = harness::by_id(Some(harness)).ok_or("the account belongs to an unknown tool")?;
-    let capabilities = tool.capabilities();
-    if !capabilities.launch {
-        return Err(format!("CodeDeck cannot start sessions of {}", tool.name()));
-    }
-    let relative = write_review(&root, &file, &request)?;
-    let first = prompt.trim().replace("{file}", &relative);
-    let bridge = windows::bridge_for(&app, &root);
-    let id = tmux::new_id()?;
-    bridge.expect_role(&id, rules::REVIEWER);
-    let with = tmux::StartWith { role: Some(rules::REVIEWER), read_only: capabilities.read_only, prompt: Some(&first), id: Some(&id), model: None };
-    tmux::start(&root, tool, Some(&account), None, &with)?;
-    started(&app);
-    Ok(id)
 }
 
 /// Tells every window that a session was started in tmux: its "Starting…" row shows at once, not
@@ -1397,6 +1485,10 @@ struct Pending {
     door: bool,
     /// Its tool started and waits for the first prompt, before which it reports nothing
     ready: bool,
+    /// The role it was started in and the title CodeDeck gave it, for a handover: its card says
+    /// what it is for from the start
+    role: Option<String>,
+    subject: Option<String>,
 }
 
 /// The sessions started in tmux for a project that nothing was heard of yet.
@@ -1413,7 +1505,7 @@ async fn pending_sessions(project: String, app: AppHandle) -> Vec<Pending> {
         .map(|s| {
             let tool = harness::all().iter().find(|h| h.id() == s.harness);
             let ready = tool.and_then(|h| h.launcher()).is_some_and(|l| l.waits_for_prompt(&s.title));
-            Pending { command: tmux::command_of(&s.name), name: s.name, id: s.id, since: s.since, door: platform::get().terminal.is_some(), ready }
+            Pending { command: tmux::command_of(&s.name), name: s.name, id: s.id, since: s.since, door: platform::get().terminal.is_some(), ready, role: s.role, subject: s.subject }
         })
         .collect()
 }
@@ -1760,10 +1852,12 @@ pub fn run() {
             harness_connections,
             set_harness_connection,
             review_hooks,
-            start_reviewer,
+            start_handover,
+            give_handover,
+            keep_handover_result,
+            handover_stage,
             session_prompts,
             session_report,
-            save_review,
             line_texts,
             set_usage_connection,
             git_log,

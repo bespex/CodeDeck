@@ -20,6 +20,7 @@ import {
 import { projectHarness, shortId, useSessionMarks } from "../../assistant";
 import { useProjectLook } from "../../projectLook";
 import { ReviewButton } from "../ReviewPicker";
+import { DialogueBadge } from "../ReviewOutcome";
 import { reviewKey, useReviewed } from "../../reviewed";
 import { turnShown, turnsOf, useTurnWriters, useWantedTurn, type Turn } from "../../turns";
 import { NoteSessionContext } from "../../notes";
@@ -678,7 +679,14 @@ function RepoChanges(props: {
         {!direct &&
           writers.map((w) => {
             const mark = marks.of(w);
-            return mark ? <SessionBadge key={w} mark={mark} /> : null;
+            const writer = props.assistant.sessions.find((s) => s.id === w);
+            // Before the commit: whether its work was reviewed, and what must still be done (docs/ARBEITSMODI.md 5)
+            return mark ? (
+              <span key={w} className="flex items-center">
+                <SessionBadge mark={mark} />
+                {writer && props.project && <DialogueBadge session={writer} sessions={props.assistant.sessions} handovers={props.assistant.handovers} project={props.project} words />}
+              </span>
+            ) : null;
           })}
         <span className="ml-auto flex items-center gap-3 text-[11px] text-slate-500 tabular-nums">
           {hints > 0 && (
@@ -722,6 +730,7 @@ function RepoChanges(props: {
                     framed
                     source={{ kind: "repo", repo }}
                     sessions={props.assistant.sessions}
+                    handovers={props.assistant.handovers}
                     repos={git.repos}
                     harnesses={props.assistant.harnesses}
                     project={props.project}
