@@ -16,21 +16,40 @@ pub fn new_id() -> Result<String, String> {
     std::fs::read_to_string("/proc/sys/kernel/random/uuid").map(|s| s.trim().to_string()).map_err(|e| format!("no id: {e}"))
 }
 
+/// How a session starts besides tool and account: as a role (e.g. a reviewer), only reading, with a
+/// model and a first prompt. The default is a plain session.
+#[derive(Default)]
+pub struct StartWith<'a> {
+    /// The role it plays (`reviewer`): kept with the tmux session (`@codedeck-role`), so that the
+    /// session gets it when it first reports, even after CodeDeck restarted meanwhile
+    pub role: Option<&'a str>,
+    pub read_only: bool,
+    pub model: Option<&'a str>,
+    pub prompt: Option<&'a str>,
+    /// The id to give a new session, chosen beforehand (e.g. to aim attachments at it before it
+    /// starts); `None`: a fresh one
+    pub id: Option<&'a str>,
+}
+
 /// Starts a session of `harness` for the project in a new tmux session, detached. `resume`
 /// continues that conversation; else a new one starts under a fresh id. Gives the id the session
 /// will report under, if the tool takes the one it is given (else only its environment carries it,
-/// see [`Launch::id`]), and the tmux session's name.
-pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: Option<&str>) -> Result<(Option<String>, String), String> {
+/// see [`Launch::id`]), the tmux session's name, and the id CodeDeck gave it (the same as the
+/// first, or the one in its environment).
+pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: Option<&str>, with: &StartWith) -> Result<(Option<String>, String, String), String> {
     crate::platform::need_tmux()?;
     let project = root.file_name().map_or_else(|| "project".into(), |n| n.to_string_lossy().into_owned());
     let id = match resume {
         Some(id) => id.to_string(),
-        None => new_id()?,
+        None => match with.id {
+            Some(id) => id.to_string(),
+            None => new_id()?,
+        },
     };
     let launched = harness
         .launcher()
         .ok_or("CodeDeck cannot start sessions of this tool")?
-        .launch(&Launch { id: &id, resume: resume.is_some(), name: &project, account });
+        .launch(&Launch { id: &id, resume: resume.is_some(), name: &project, account, read_only: with.read_only, model: with.model, prompt: with.prompt });
     let name = free_name(&format!("codedeck-{}", safe(&project)));
     // Through the user's login shell: started from the desktop, CodeDeck's own PATH may lack the
     // folder the tool is installed in
@@ -56,8 +75,11 @@ pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: 
     let _ = run(Command::new("tmux").args(["set-option", "-t", &format!("={name}:"), "@codedeck-tool", &tool]));
     // Which tool runs in it, for what only that tool's adapter can read (e.g. whether it is ready)
     let _ = run(Command::new("tmux").args(["set-option", "-t", &format!("={name}:"), "@codedeck-harness", harness.id()]));
+    if let Some(role) = with.role {
+        let _ = run(Command::new("tmux").args(["set-option", "-t", &format!("={name}:"), "@codedeck-role", role]));
+    }
     name_windows(&name);
-    Ok((launched.keeps_id.then_some(id), name))
+    Ok((launched.keeps_id.then_some(id.clone()), name, id))
 }
 
 /// A terminal showing the tmux session gets its name in the window's title (see [`title_of`]): one
@@ -109,6 +131,8 @@ pub struct Started {
     pub title: String,
     /// The `id` of the tool in it; empty for one started before CodeDeck noted it
     pub harness: String,
+    /// The role it was started in, if any (see [`StartWith::role`])
+    pub role: Option<String>,
 }
 
 /// Ends the tmux session a session runs in. The tool keeps its conversation; it can be continued.
@@ -148,7 +172,7 @@ pub fn clients_of(target: &str) -> Vec<u32> {
 /// id CodeDeck put into its environment (`CODEDECK_SESSION`); which project it is for is told by the
 /// tmux option set at the start, or, for older ones, by the name.
 pub fn started_for(root: &Path) -> Vec<Started> {
-    let Ok(out) = Command::new("tmux").args(["list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}\t#{session_created}\t#{@codedeck-project}\t#{@codedeck-harness}\t#{pane_title}"]).output() else {
+    let Ok(out) = Command::new("tmux").args(["list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}\t#{session_created}\t#{@codedeck-project}\t#{@codedeck-harness}\t#{@codedeck-role}\t#{pane_title}"]).output() else {
         return Vec::new();
     };
     let base = format!("codedeck-{}", safe(&root.file_name().map_or_else(|| "project".into(), |n| n.to_string_lossy().into_owned())));
@@ -159,6 +183,7 @@ pub fn started_for(root: &Path) -> Vec<Started> {
         let since = f.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0) * 1000;
         let project = f.next().unwrap_or("");
         let harness = f.next().unwrap_or("").to_string();
+        let role = f.next().filter(|r| !r.is_empty()).map(String::from);
         // Last: a title may hold anything, a tab too
         let title = f.collect::<Vec<_>>().join("\t");
         let mine = if project.is_empty() {
@@ -170,7 +195,7 @@ pub fn started_for(root: &Path) -> Vec<Started> {
         let id = crate::place::launched_by(pid);
         if let (true, Some(id)) = (mine, id) {
             if !found.iter().any(|s| s.name == name) {
-                found.push(Started { name: name.to_string(), id, since, title, harness });
+                found.push(Started { name: name.to_string(), id, since, title, harness, role });
             }
         }
     }

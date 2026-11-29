@@ -252,3 +252,34 @@ starten; im Modus Allein ist kein Unterschied zu heute zu sehen.
 4. Vorgehen wie in Abschnitt 9; als zweite KI zuerst Codex, opencode danach zum kostenlosen Testen.
 5. Kein „automatisch prüfen“ im ersten Wurf.
 6. Je Rolle lässt sich neben dem Konto ein Modell wählen (Standard: wie im Konto).
+7. Die Prüfung bestimmt der Nutzer (Praxistest 2026-11-29: ein Klick legte zu viel fest, der letzte Prompt allein
+   ist oft nicht der Auftrag, die Ausgabe kam auf Englisch). „Prüfen lassen“ öffnet einen Dialog: Was (die Runde
+   oder alles nicht Committete; im Kopf eines Repositorys: nicht committet oder nicht gepusht), Prompts (die der
+   beteiligten Sessions, wörtlich aus ihren Protokollen: alle seit dem letzten Commit, nur der letzte, keine),
+   Worauf achten (Erfüllt den Zweck, Fehler & Randfälle, Architektur, Lesbarkeit, UI/UX, Texte & Übersetzung,
+   Tests, Sicherheit, Leistung). Daraus ist der Prüfauftrag vorbelegt, frei änderbar, in der Sprache der
+   Oberfläche; die Prompts stehen darin nur als Hinweis, denn CodeDeck weiß nie sicher, wofür die Arbeit da ist:
+   das schreibt der Nutzer an die Stelle `[…]`, vorher startet nichts. Der Prüfer antwortet in dieser Sprache.
+8. Das Übergebene (Änderungen als Git-Befehle, Auftrag, Schlussworte) geht nicht als Anhang, sondern in eine Datei
+   in `.scratch/reviews/`, die der erste Prompt nennt: Anhänge warten auf die Session, für die der Nutzer sie
+   gedacht hat, und ein langer Text passt in keinen tmux-Befehl.
+9. Die Antwort des Prüfers hat drei Teile: Geprüft, Befunde (`[must|should|could] Pfad:Zeile – Satz`), Urteil.
+   Befunde mit Zeile werden Zeilenkommentare im Diff der geprüften Arbeit, die übrigen stehen im Kopf; der
+   Nutzer übernimmt, ändert oder verwirft sie. „An <Coder> übergeben“ hängt die übernommenen Befunde und das
+   Urteil an den nächsten Prompt des Coders, öffnet sein Terminal und legt einen Satz zum Weiterarbeiten in die
+   Zwischenablage (CodeDeck tippt nie in eine Session).
+10. Das Ergebnis einer Prüfung ist ihr Bericht, nicht eine Liste von Zeilen (Nutzer, 2026-11-29: Architektur,
+    Lesbarkeit oder ein Konzept haben keine Zeile; 100 Zeilenbefunde wären unbrauchbar). CodeDeck speichert die
+    Antwort des Prüfers als `.scratch/reviews/<Name>-result.md`, der Nutzer kann sie vorher ändern. Befunde sind
+    ein Inhaltsverzeichnis: Gewicht, freiwillig eine Stelle (Zeile, Datei, Abschnitt), Befunde zum Ganzen
+    ausdrücklich erwünscht; der Rollenauftrag verlangt Gewichtung (etwa zehn ausgeführte Befunde, Wiederkehrendes
+    als einer, Kleinigkeiten gezählt). Übergeben wird eine Anweisung an den Coder, vorbelegt aus den gewählten
+    Befunden und dem Verweis auf den Bericht, vom Nutzer frei änderbar; Zeilenkommentare nur auf Wunsch.
+    Als Nächstes: Prüfen von Dokumenten und Konzepten aus der Dateiliste (eine Datei, ein Ordner, ohne Diff).
+11. Statt eines Modus „Coder und Prüfer“ mit Einstellungsdialog: das **Prüfgespräch** (Nutzer, 2026-11-29: „Es wird
+    ein Dialog zwischen Coder und Prüfer mit dem Benutzer als Vermittler“). Coder liefert, Prüfer prüft, der Nutzer
+    wählt, was weitergeht, über so viele Runden wie nötig. CodeDeck gibt dazu (a) einen dauerhaften Prüfer: eine
+    erneute Prüfung geht an dieselbe Prüfer-Session, die die letzte Prüfung kennt („sind die Befunde behoben?“),
+    oder auf Wunsch an eine neue; (b) den Stand des Gesprächs: an der Karte des Coders und im Kopf der Runde
+    „geprüft · n muss offen“ oder „ungeprüft“, vor dem Commit sichtbar; (c) Vorgaben, die sich der Dialog je Projekt
+    merkt (Prüfer, Chips). Rollenzeile, `+` mit Rollen und Modell je Rolle kommen erst mit Staffel und Planer.

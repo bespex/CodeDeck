@@ -898,6 +898,8 @@ export interface Capabilities {
   background: boolean;
   /** A session reachable remotely can be shown in its desktop app */
   desktop: boolean;
+  /** A session can be started so that it only reads (a reviewer) */
+  readOnly: boolean;
 }
 
 /** A way into a session: its desktop app, or a terminal (attached to tmux, joining it in the background, or its own window to the front) */
@@ -924,6 +926,8 @@ export interface HarnessInfo {
 /** A coding assistant session working in the project, as it reported or as its log tells. */
 export interface Session {
   id: string;
+  /** The role it was started in (`reviewer`); `null` for a session without one */
+  role: string | null;
   /** `id` of the tool it runs in, see `AssistantState.harnesses` */
   harness: string;
   /** What is possible with this session; less than its tool's while it is known from its log only */
@@ -1095,11 +1099,11 @@ export interface Attachment {
   rev: number;
 }
 
-const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, attach: "withNextPrompt", startRules: true, pastSessions: true, usage: true, desktopProfiles: true, launch: true, background: true, desktop: true };
+const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, attach: "withNextPrompt", startRules: true, pastSessions: true, usage: true, desktopProfiles: true, launch: true, background: true, desktop: true, readOnly: true };
 
 /** A second tool for the preview (`?tool=minimal`, docs/SITZUNGEN-PRUEFUNG.md K7): no start, no desktop
  *  app, no live status. Nothing it cannot do may be offered; the project then runs with it. */
-const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, attach: "clipboard", startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false };
+const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, attach: "clipboard", startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false };
 /** Codex as its adapter declares it: no desktop app, nothing in the background. */
 const CODEX: Capabilities = { ...MOCK_CAPABILITIES, desktopProfiles: false, background: false, desktop: false };
 const withMinimal = new URLSearchParams(window.location.search).get("tool") === "minimal";
@@ -1147,6 +1151,7 @@ const mockAssistant: AssistantState = {
   sessions: [
     {
       id: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a",
+      role: null,
       harness: "claude",
       doors: [],
       actions: [],
@@ -1186,6 +1191,7 @@ const mockAssistant: AssistantState = {
     },
     {
       id: "b07e11d4-6c3a-4f2e-8d90-1a2b3c4d5e6f",
+      role: null,
       harness: "claude",
       doors: [],
       actions: [],
@@ -1216,6 +1222,7 @@ const mockAssistant: AssistantState = {
     },
     {
       id: "c41d7e02-5b9f-4a3c-8e21-9d0f1a2b3c4d",
+      role: null,
       harness: "claude",
       doors: [],
       actions: [],
@@ -1246,6 +1253,7 @@ const mockAssistant: AssistantState = {
     },
     {
       id: "d92a0b13-7c4e-4d5f-9a6b-0e1f2a3b4c5d",
+      role: null,
       harness: "claude",
       doors: [],
       actions: [],
@@ -1278,6 +1286,7 @@ const mockAssistant: AssistantState = {
     {
       // Sent to the background (no terminal): its turn ended with a question the tool recorded
       id: "e5b81c24-9d3a-4e7f-8c12-3a4b5c6d7e8f",
+      role: null,
       harness: "claude",
       doors: [],
       actions: [],
@@ -1312,6 +1321,7 @@ const mockAssistant: AssistantState = {
             // The second tool, started by CodeDeck in tmux, with a remote link: only its terminal is a
             // way in, it can be stopped but not restarted (its tool does not start)
             id: "f1a2b3c4-0000-4000-8000-00000000000f",
+            role: null,
             harness: "minimal",
             doors: [],
             actions: [],
@@ -1390,6 +1400,12 @@ const mockAssistant: AssistantState = {
 };
 /** The titles the tool gave the mock sessions, to go back to */
 const mockToolTitles = new Map(mockAssistant.sessions.map((s) => [s.id, s.title]));
+// `?review`: the finished session is a reviewer, to see its findings
+if (!live && new URLSearchParams(location.search).has("review")) {
+  const done = mockAssistant.sessions.find((s) => s.status === "idle" && s.turnDone != null);
+  if (done) done.role = "reviewer";
+}
+
 const mockAssistantListeners = new Set<(state: AssistantState) => void>();
 
 export function assistantState(): Promise<AssistantState> {
@@ -1614,6 +1630,40 @@ export function setHarnessConnection(harness: string, account: string, install: 
   if (changed) changed.connected = install;
   mockAccountListeners.forEach((l) => l());
   return Promise.resolve(mockConnections);
+}
+
+/** Starts a session in `account` as a reviewer: only reading where its tool can, with the reviewer's
+ *  brief; `request` goes into `.scratch/reviews/<file>.md`, its first prompt is `prompt`, in which
+ *  `{file}` stands for that file. The tmux session's name. */
+export function startReviewer(project: string, account: string, prompt: string, request: string, file: string): Promise<string> {
+  if (live) return invoke("start_reviewer", { project, account, prompt, request, file });
+  return Promise.resolve("reviewer-mock");
+}
+
+/** What a session said at the end of its latest turn, in full; `null` when its log is not known. */
+export function sessionReport(project: string, session: string): Promise<string | null> {
+  if (live) return invoke("session_report", { project, session });
+  return Promise.resolve(
+    "## Geprüft\n\nDen Diff der Runde, config.rs mit seinen Aufrufern und die Tests der Konfiguration.\n\n## Befunde\n\n[must] src/config.rs:42 – Ein leerer Wert in der Umgebung überschreibt den alten Standard statt auf ihn zurückzufallen.\n[should] tests/config.rs:18 – Der Test prüft nur den Fall mit gesetzter Variable.\n[could] Die README nennt die neuen Variablen nicht.\n\n## Urteil\n\nFast fertig: erst den leeren Wert abfangen.",
+  );
+}
+
+/** Keeps a reviewer's result as the user edited it, in `.scratch/reviews/<file>.md`. Its project-relative path. */
+export function saveReview(project: string, file: string, text: string): Promise<string> {
+  if (live) return invoke("save_review", { project, file, text });
+  return Promise.resolve(`.scratch/reviews/${file}.md`);
+}
+
+/** The text of single lines of the project's files (`[path, line]`, line from 1); empty where none. */
+export function lineTexts(project: string, places: [string, number][]): Promise<string[]> {
+  if (live) return invoke("line_texts", { project, places });
+  return Promise.resolve(places.map(() => ""));
+}
+
+/** What a session was asked since `since` (Unix ms), word for word from its log, oldest first. */
+export function sessionPrompts(project: string, session: string, since: number): Promise<string[]> {
+  if (live) return invoke("session_prompts", { project, session, since });
+  return Promise.resolve(["Make the config read its defaults from the environment, keep the old values as fallback.", "Update the README and the config tests too."]);
 }
 
 /** Opens the tool of one account in a new terminal, to approve CodeDeck's hooks there. */

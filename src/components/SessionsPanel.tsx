@@ -34,7 +34,9 @@ import { Tooltip } from "./Tooltip";
 import { changes } from "../changes";
 import { notes } from "../notes";
 import { markers } from "../markers";
-import { isTerminalDoor, pendingSession, forgetSession, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type Entry, type ProjectInfo, type Session } from "../backend";
+import { isTerminalDoor, pendingSession, forgetSession, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type Entry, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
+import { ReviewButton } from "./ReviewPicker";
+import { DialogueBadge, ReviewOutcome } from "./ReviewOutcome";
 import { useProjectAccount, useProjectLook } from "../projectLook";
 import { usePending, type Pending } from "../pending";
 import { StartCommand, useSessionCommands } from "./SessionCommands";
@@ -91,13 +93,16 @@ export function SessionsPanel(props: Props) {
     <aside data-tour="sessions" className={`zone-side grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] ${rows} border-r border-line bg-panel`}>
       <HeaderBar project={props.project} />
       <SidebarSummary git={props.git} assistant={props.assistant} project={props.project} />
-      <Sessions state={props.assistant} onShowFile={props.onShowFile} />
+      <Sessions state={props.assistant} repos={props.git.repos} onShowFile={props.onShowFile} />
       <NextPrompt {...props} openPrompt={openPrompt} onOpenPrompt={setOpenPrompt} />
     </aside>
   );
 }
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+/** A role's name in the interface. */
+const roleName = (role: string) => (role === "reviewer" ? t("Reviewer") : role);
+
 const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortId(s.id) });
 const markOf = (s: Session, known: SessionMark | null): SessionMark =>
   known ?? { color: `var(--color-session-${s.color})`, short: s.short, title: s.title };
@@ -220,7 +225,7 @@ function headline(s: Session): { text: string; from: "step" | "prompt" | "messag
   return s.prompt ? prompt : { text: t("Nothing written"), from: "result" };
 }
 
-function Sessions({ state, onShowFile }: { state: AssistantState; onShowFile: (path: string) => void }) {
+function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: RepoStatus[]; onShowFile: (path: string) => void }) {
   const look = useProjectLook(undefined);
   const mine = useProjectAccount(state, look);
   const hooks = useConnections();
@@ -262,6 +267,7 @@ function Sessions({ state, onShowFile }: { state: AssistantState; onShowFile: (p
         projectAccount={mine.account?.dir}
         aimed={state.attachments.length > 0 && state.target === s.id}
         starting={pending.some((p) => p.id === s.id)}
+        review={{ sessions: state.sessions, repos, harnesses: state.harnesses }}
       />
     );
   };
@@ -405,7 +411,7 @@ function Receipt({ session: s, aimed }: { session: Session; aimed: boolean }) {
  * about, the turn's last words, the step it works on); then the way into it. `wait`: it waits for
  * you (asks, or finished a turn you have not seen) and stands out, raised; it keeps its place.
  */
-function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, projectAccount, aimed, starting }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; projectAccount: string | undefined; aimed: boolean; starting: boolean }) {
+function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, projectAccount, aimed, starting, review }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; projectAccount: string | undefined; aimed: boolean; starting: boolean; review?: { sessions: Session[]; repos: RepoStatus[]; harnesses: HarnessInfo[] } }) {
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const marks = useSessionMarks();
@@ -541,6 +547,8 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex items-center gap-2">
+            {/* The role as a quiet word before the title (docs/ARBEITSMODI.md 5) */}
+            {s.role && <span className="shrink-0 text-[12px] text-slate-400">{roleName(s.role)}</span>}
             <span className={`min-w-0 truncate font-medium ${s.status === "ended" ? "text-slate-300" : "text-slate-100"}`}>{titleOf(s)}</span>
             {/* Beside the title, where one looks: the card folds out (a line of its own cost a row per card) */}
             <Chevron className="-ml-1 size-3.5 shrink-0 text-slate-500" />
@@ -615,6 +623,12 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 <span className="hidden @[17rem]/card:inline">{t("See the turn")}</span>
               </button>
             )}
+            {/* A reviewer whose turn ended: its findings, and the way back with them */}
+            {s.role === "reviewer" && s.status === "idle" && s.turnDone != null && review && projectPath && <ReviewOutcome session={s} sessions={review.sessions} project={projectPath} onError={fail} />}
+            {/* Where its review dialogue stands, if anyone reviewed its work */}
+            {s.role !== "reviewer" && review && projectPath && <DialogueBadge session={s} sessions={review.sessions} project={projectPath} />}
+            {/* A reviewer's own turn is reviewed by nobody: its findings go back instead */}
+            {finished && review && projectPath && s.role !== "reviewer" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
             <Receipt session={s} aimed={aimed} />
             <span className="flex-1" />
             <HoverTools show="group-hover/session:flex group-has-[:focus-visible]/session:flex" open={!!menu.element}>

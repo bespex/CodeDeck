@@ -21,6 +21,8 @@ import { Tooltip, ToolTipBody } from "./Tooltip";
 import { Splitter } from "./Splitter";
 import { usePerProject } from "../projectMemory";
 import type { Side } from "../layout";
+import { ReviewHost } from "./ReviewPicker";
+import { useProjectLook } from "../projectLook";
 
 
 /** Four views for the four questions that come up when working with an assistant; `who` is its name. */
@@ -50,6 +52,7 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
   // Old scratch files go to the trash by the rules, whether or not the Workbench is open (U8.5)
   useScratchExpiry(assistant);
   const commits = useHistory(git.repos);
+  const projectPath = useProjectLook(undefined)?.path;
   const { snapshots, reload: reloadSnapshots } = useSnapshots(git.repos);
   const marks = useMarkers();
   const attachedCount = useAttachedCount();
@@ -105,6 +108,8 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
 
   return (
     <main className="deck-stage relative flex min-h-0 min-w-0 flex-col bg-base">
+      {/* "Review it" asked for where no sessions are at hand, e.g. the file list's menu */}
+      {projectPath && <ReviewHost sessions={assistant.sessions} repos={git.repos} harnesses={assistant.harnesses} project={projectPath} />}
       <Tooltip
         area
         className="block shrink-0"

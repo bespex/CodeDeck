@@ -106,6 +106,7 @@ impl Harness for Codex {
             launch: false,
             background: false,
             desktop: false,
+            read_only: true,
         }
     }
 
@@ -206,6 +207,10 @@ impl Harness for Codex {
         recent(project)
     }
 
+    fn prompts(&self, log: &Path) -> Vec<(u64, String)> {
+        prompts_in(log)
+    }
+
     fn read_log(&self, log: &Path) -> Option<SessionInfo> {
         read(log)
     }
@@ -259,6 +264,14 @@ impl super::Launcher for Codex {
         if launch.resume {
             argv.extend(["resume".into(), launch.id.into()]);
         }
+        // Unlike `-c`, these keep Codex's daemon (tried 2026-11-29)
+        if launch.read_only {
+            argv.extend(["-s".into(), "read-only".into()]);
+        }
+        if let Some(model) = launch.model {
+            argv.extend(["-m".into(), model.into()]);
+        }
+        argv.extend(launch.prompt.map(String::from));
         let env = launch.account.map(|dir| ("CODEX_HOME".to_string(), dir.to_string())).into_iter().collect();
         // A continued conversation keeps its id; a new one gets an id from Codex
         Launched { argv, env, keeps_id: launch.resume }
@@ -723,6 +736,31 @@ fn name_in_index(text: &str, id: &str) -> Option<String> {
         .and_then(|v| v["thread_name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(String::from))
 }
 
+/// The user's prompts in a whole log, in the newer form (`item_completed` of a `UserMessage`) or the
+/// older one (`user_message`); a log has one of them, never both.
+fn prompts_in(path: &Path) -> Vec<(u64, String)> {
+    let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
+    prompts_of(&text)
+}
+
+fn prompts_of(text: &str) -> Vec<(u64, String)> {
+    let mut newer = Vec::new();
+    let mut older = Vec::new();
+    for entry in text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+        let at = entry["timestamp"].as_str().and_then(iso_ms).unwrap_or(0);
+        let payload = &entry["payload"];
+        if entry["type"] != "event_msg" {
+            continue;
+        }
+        if payload["type"] == "item_completed" && payload["item"]["type"] == "UserMessage" {
+            newer.extend(text_of(&payload["item"]).map(|t| (at, t)));
+        } else if payload["type"] == "user_message" {
+            older.extend(payload["message"].as_str().filter(|m| !m.trim().is_empty()).map(|m| (at, m.to_string())));
+        }
+    }
+    if newer.is_empty() { older } else { newer }
+}
+
 /// The text of a message item: `content` as a list of `{text}` parts.
 fn text_of(item: &Value) -> Option<String> {
     let text: String = item["content"].as_array()?.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n");
@@ -929,12 +967,15 @@ mod tests {
 
     #[test]
     fn starts_with_its_id_in_the_title_in_the_account() {
-        let new = crate::harness::Launcher::launch(&Codex, &Launch { id: "x", resume: false, name: "p", account: Some("/h/.codex-work") });
+        let new = crate::harness::Launcher::launch(&Codex, &Launch { id: "x", resume: false, name: "p", account: Some("/h/.codex-work"), ..Default::default() });
         // No `-c`: it would switch off Codex's daemon
         assert_eq!(new.argv, ["codex"]);
         assert_eq!(new.env, [("CODEX_HOME".to_string(), "/h/.codex-work".to_string())]);
         assert!(!new.keeps_id);
-        let again = crate::harness::Launcher::launch(&Codex, &Launch { id: "01a2", resume: true, name: "p", account: None });
+        let again = crate::harness::Launcher::launch(&Codex, &Launch { id: "01a2", resume: true, name: "p", account: None, ..Default::default() });
+        // A reviewer: only reading, a model, and the first prompt last
+        let review = crate::harness::Launcher::launch(&Codex, &Launch { read_only: true, model: Some("gpt-x"), prompt: Some("Review it"), ..Default::default() });
+        assert_eq!(review.argv, ["codex", "-s", "read-only", "-m", "gpt-x", "Review it"]);
         assert_eq!((again.argv[..3].join(" "), again.env.len(), again.keeps_id), ("codex resume 01a2".to_string(), 0, true));
     }
 
@@ -977,6 +1018,21 @@ mod tests {
         let config = "[hooks.state]\n\n[hooks.state.\"/h/.codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"x\"\n\n[hooks.state.\"/h/.codex/hooks.json:stop:1:0\"]\ntrusted_hash = \"y\"\n\n[hooks.state.\"/h/.codex/hooks.json:user_prompt_submit:0:0\"]\ntrusted_hash = \"z\"\n";
         assert_eq!(review_of(file, &hooks, config).approved, 2);
         assert_eq!(snake("UserPromptSubmit"), "user_prompt_submit");
+    }
+
+    #[test]
+    fn lists_the_users_prompts_word_for_word() {
+        let newer = [
+            r#"{"timestamp":"2026-11-29T10:00:00.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"Build it\nwith care"}]}}}"#,
+            r#"{"timestamp":"2026-11-29T10:01:00.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":[{"type":"Text","text":"Done"}]}}}"#,
+            r#"{"timestamp":"2026-11-29T10:02:00.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"Go on"}]}}}"#,
+        ]
+        .join("\n");
+        let found = prompts_of(&newer);
+        assert_eq!(found.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["Build it\nwith care", "Go on"]);
+        assert!(found[0].0 < found[1].0);
+        let older = r#"{"timestamp":"2026-11-29T10:00:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"Old style"}}"#;
+        assert_eq!(prompts_of(older), [(found[0].0, "Old style".to_string())]);
     }
 
     #[test]

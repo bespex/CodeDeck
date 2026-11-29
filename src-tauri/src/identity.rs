@@ -29,6 +29,9 @@ pub struct Identity {
     /// Taken off the list by the user; it comes back when the session reports again
     #[serde(default)]
     pub hidden: bool,
+    /// The role it was started in (`reviewer`, docs/ARBEITSMODI.md 7); kept when it continues
+    #[serde(default)]
+    pub role: Option<String>,
     /// Unix milliseconds: first and last heard of
     pub first: u64,
     pub seen: u64,
@@ -89,7 +92,7 @@ impl Identities {
                 break;
             }
         }
-        let identity = Identity { color, short, name: None, title: None, hidden: false, first: now, seen: now };
+        let identity = Identity { color, short, name: None, title: None, hidden: false, role: None, first: now, seen: now };
         self.sessions.insert(id.to_string(), identity.clone());
         self.dirty = true;
         identity
@@ -115,6 +118,14 @@ impl Identities {
     pub fn set_title(&mut self, id: &str, title: Option<&str>) {
         if let Some(i) = self.sessions.get_mut(id).filter(|i| title.is_some() && i.title.as_deref() != title) {
             i.title = title.map(String::from);
+            self.dirty = true;
+        }
+    }
+
+    /// The role a session was started in.
+    pub fn set_role(&mut self, id: &str, role: &str) {
+        if let Some(i) = self.sessions.get_mut(id).filter(|i| i.role.as_deref() != Some(role)) {
+            i.role = Some(role.to_string());
             self.dirty = true;
         }
     }

@@ -202,7 +202,7 @@ mod tests {
         let accounts = [("/cfg/fake".to_string(), "fake"), ("/cfg/starter".to_string(), "starter")];
         let (tool, account) = pick_tool(Some("/cfg/starter".into()), &accounts, tools).unwrap();
         assert_eq!(tool.id(), "starter");
-        let launched = tool.launcher().unwrap().launch(&crate::harness::Launch { id: "s1", resume: false, name: "p", account: account.as_deref() });
+        let launched = tool.launcher().unwrap().launch(&crate::harness::Launch { id: "s1", resume: false, name: "p", account: account.as_deref(), ..Default::default() });
         assert_eq!(launched.argv, ["fake-tool", "s1"]);
         assert_eq!(launched.env, [("FAKE_ACCOUNT".to_string(), "/cfg/starter".to_string())]);
         // An account of a tool that cannot start: said, not started with another tool

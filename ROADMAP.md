@@ -140,14 +140,14 @@ Status: in Arbeit
 Ziel: Zwei oder drei KIs arbeiten in einem Projekt in Rollen zusammen (Coder und Prüfer, Staffel, Planer und Umsetzer, Planer, Coder, Prüfer), je Rolle mit Konto und auf Wunsch Modell; CodeDeck startet in einer Rolle, gibt Arbeit mit einem Klick weiter und schlägt den nächsten Schritt vor, ohne etwas zu erzwingen (Nutzer, 2026-11-28; Konzept `docs/ARBEITSMODI.md`).
 Voraussetzung: Konzept freigegeben 2026-11-28; vorher der Praxistest der offenen Etappen. Vorrang (Nutzer, 2026-11-29): als Nächstes nach dem Praxistest, beginnend mit U12.2 (Codex), dann die Arbeitsmodi.
 
-- [ ] U12.1 „Prüfen lassen“ ohne Modus, mit Claude allein: an der Karte einer fertigen Runde, Konto frei wählbar, nur lesend (Planmodus), Rollenauftrag über die Startregeln (`CODEDECK_ROLE`); Anhangsart „Bericht“; Befunde mit Datei und Zeile aus dem Bericht als Zeilenkommentare; „Befunde an …“ zurück.
+- [~] U12.1 „Prüfen lassen“ ohne Modus (Plan in `docs/UMSETZUNG.md` U12.1; Schritte 1–7 gebaut 2026-11-29, nach drei Praxistests umgebaut: Ergebnis ist ein bearbeitbarer Bericht, Anweisung an den Coder bearbeitbar; Dokumente und Ordner aus der Dateiliste prüfen 7a gebaut; in Arbeit: Praxistest, Abschluss 8), mit Claude allein: an der Karte einer fertigen Runde, Konto frei wählbar, nur lesend (Planmodus), Rollenauftrag über die Startregeln (`CODEDECK_ROLE`); Anhangsart „Bericht“; Befunde mit Datei und Zeile aus dem Bericht als Zeilenkommentare; „Befunde an …“ zurück.
 - [~] U12.2 Codex-Adapter: Probe erledigt (Tabelle in `docs/ARBEITSMODI.md` 8.1), Adapter `harness/codex.rs` gebaut und im Praxistest 2026-11-29 bestanden (in Arbeit: Praxistest Remote Control über den Codex-Daemon offen).
-- [ ] U12.3 Modus „Coder und Prüfer“: Dialog „Arbeitsmodus …“ je Projekt und Gruppe mit Konto und Modell je Rolle (`Harness::models`, Startparameter), Rollenzeile oben in der Sessionspalte, Rolle an der Karte, `+` mit Rollen, „Prüfen lassen“ als Vorschlag, Prüfstand im Kopf der Runde, Verweis `AGENTS.md` auf Wunsch.
+- [~] U12.3 (gebaut 2026-11-29; in Arbeit: Praxistest) Prüfgespräch statt Modus „Coder und Prüfer“ (`docs/ARBEITSMODI.md` 10.11): erneute Prüfung an dieselbe Prüfer-Session („sind die Befunde behoben?“), Stand des Gesprächs an der Karte des Coders und im Kopf der Runde („geprüft · n muss offen“ / „ungeprüft“), Vorgaben des Dialogs je Projekt gemerkt. Rollenzeile, `+` mit Rollen und Modell je Rolle erst mit U12.4/U12.6.
 - [ ] U12.4 Modus „Staffel“: Verbrauch beider Konten, „Ablösen“ und „Zurückgeben“ mit Übergabe; auch innerhalb eines Kontos mit anderem Modell (Opus → Sonnet).
 - [ ] U12.5 opencode-Adapter über ein Plugin (kostenlose Modelle über Zen zum Testen).
 - [ ] U12.6 Modi „Planer und Umsetzer“ und „Planer, Coder, Prüfer“: „Umsetzen lassen“ am Plan-Schritt, „Etappe abnehmen“.
 
-Prüfung: Im Modus Coder und Prüfer eine Runde von Claude mit zwei Klicks von Codex nur lesend prüfen lassen; die Befunde stehen im Diff und gehen mit einem Klick zurück; eine KI-Session ohne Rolle lässt sich jederzeit starten; im Modus Allein ist kein Unterschied zu heute zu sehen.
+Prüfung: Ein Prüfgespräch über zwei Runden: eine Runde von Claude von Codex nur lesend prüfen lassen, die gewählten Befunde an Claude übergeben, die Korrektur von derselben Codex-Session erneut prüfen lassen; der Stand („geprüft · nichts offen“) steht an der Runde, bevor committet wird. Ohne Prüfung sieht alles aus wie heute.
 
 ## MVP 4: Für andere benutzbar
 Status: in Arbeit

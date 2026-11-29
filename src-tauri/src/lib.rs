@@ -944,7 +944,7 @@ fn review_hooks(harness: String, account: String) -> Result<(), String> {
     // Only for a tool that asks for it: a new session of its own is started for nothing else
     tool.hook_review().ok_or("this tool runs CodeDeck's hooks without an approval")?;
     let launcher = tool.launcher().ok_or("CodeDeck cannot start this tool")?;
-    let launched = launcher.launch(&harness::Launch { id: "", resume: false, name: "", account: Some(&account) });
+    let launched = launcher.launch(&harness::Launch { id: "", resume: false, name: "", account: Some(&account), ..Default::default() });
     doors::in_new_terminal(&launched)
 }
 
@@ -1171,9 +1171,92 @@ fn start_in(app: &AppHandle, root: &Path, fresh: bool) -> Result<Option<String>,
     }
     // The project's tool, not simply the first one (docs/SITZUNGEN-PRUEFUNG.md K6)
     let (tool, account) = projects::start_with(root)?;
-    let (_, name) = tmux::start(root, tool, account.as_deref(), if fresh { None } else { resume.as_deref() })?;
+    let (_, name, _) = tmux::start(root, tool, account.as_deref(), if fresh { None } else { resume.as_deref() }, &tmux::StartWith::default())?;
     started(app);
     Ok(Some(name))
+}
+
+/// Writes a review's file (`.scratch/reviews/<file>.md`: a request, or a reviewer's result), where the
+/// user sees it in the Workbench. Its project-relative path.
+fn write_review(root: &Path, file: &str, text: &str) -> Result<String, String> {
+    // A plain name, inside the folder: it comes from the interface, still it names a path
+    let stem: String = file.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '-' }).collect();
+    let stem = stem.trim_matches('-');
+    let relative = format!("{}/reviews/{}.md", scratch::DIR, if stem.is_empty() { "review" } else { stem });
+    let path = root.join(&relative);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(relative)
+}
+
+/// Keeps a reviewer's result, as the user edited it, next to its request. Its project-relative path.
+#[tauri::command]
+async fn save_review(project: String, file: String, text: String) -> Result<String, String> {
+    let root = Project::open(Path::new(&project))?.root;
+    write_review(&root, &file, &text)
+}
+
+/// What a session said at the end of its latest turn, in full (a reviewer's findings).
+#[tauri::command]
+async fn session_report(project: String, session: String, app: AppHandle) -> Option<String> {
+    windows::bridge_for(&app, Path::new(&project)).full_report(&session)
+}
+
+/// The text of single lines of files in the project (`path` project-relative, `line` from 1), for
+/// line comments made elsewhere (a reviewer's findings): empty where there is no such line. Never a
+/// file outside the project.
+#[tauri::command]
+async fn line_texts(project: String, places: Vec<(String, usize)>) -> Vec<String> {
+    let root = Path::new(&project);
+    let Ok(root) = root.canonicalize() else { return vec![String::new(); places.len()] };
+    places
+        .iter()
+        .map(|(path, line)| {
+            let file = root.join(path);
+            let inside = file.canonicalize().is_ok_and(|f| f.starts_with(&root));
+            let text = if inside { std::fs::read_to_string(&file).unwrap_or_default() } else { String::new() };
+            text.lines().nth(line.saturating_sub(1)).unwrap_or_default().to_string()
+        })
+        .collect()
+}
+
+/// What a session was asked since `since` (Unix milliseconds), word for word from its log, oldest
+/// first: the task its reviewer checks the work against.
+#[tauri::command]
+async fn session_prompts(project: String, session: String, since: u64, app: AppHandle) -> Vec<String> {
+    windows::bridge_for(&app, Path::new(&project)).prompts_of(&session, since)
+}
+
+/// Starts a session as the reviewer of other work (docs/UMSETZUNG.md U12.1): in the account the
+/// user chose, only reading where its tool can, with the reviewer's brief. The review request (the
+/// user's words, the changes, the closing words: `request`) goes into `.scratch/reviews/<file>.md`,
+/// where the user sees it too; the first prompt is `prompt`, a sentence in the user's language in
+/// which `{file}` stands for that file. Not as attachments: those wait for the session the user meant
+/// them for; and a long text has no room in a tmux command. The id CodeDeck gave the reviewer
+/// ([`harness::Place::launched`]), by which the interface knows whose work it reviews.
+#[tauri::command]
+async fn start_reviewer(project: String, account: String, prompt: String, request: String, file: String, app: AppHandle) -> Result<String, String> {
+    if request.trim().is_empty() || !prompt.contains("{file}") {
+        return Err("say what to review".into());
+    }
+    let root = Project::open(Path::new(&project))?.root;
+    let harness = accounts::list().into_iter().find(|a| a.dir == account).map(|a| a.harness).ok_or("that account is not known")?;
+    let tool = harness::by_id(Some(harness)).ok_or("the account belongs to an unknown tool")?;
+    let capabilities = tool.capabilities();
+    if !capabilities.launch {
+        return Err(format!("CodeDeck cannot start sessions of {}", tool.name()));
+    }
+    let relative = write_review(&root, &file, &request)?;
+    let first = prompt.trim().replace("{file}", &relative);
+    let bridge = windows::bridge_for(&app, &root);
+    let id = tmux::new_id()?;
+    bridge.expect_role(&id, rules::REVIEWER);
+    let with = tmux::StartWith { role: Some(rules::REVIEWER), read_only: capabilities.read_only, prompt: Some(&first), id: Some(&id), model: None };
+    tmux::start(&root, tool, Some(&account), None, &with)?;
+    started(&app);
+    Ok(id)
 }
 
 /// Tells every window that a session was started in tmux: its "Starting…" row shows at once, not
@@ -1216,7 +1299,7 @@ async fn resume_session(project: String, session: String, app: AppHandle) -> Res
     let (tool, account) = bridge.resume_info(&session)?;
     let tool = harness::by_id(Some(tool)).ok_or("unknown tool")?;
     let account = account.or_else(|| projects::list().into_iter().find(|p| p.path == root).and_then(|p| p.account));
-    let (_, name) = tmux::start(&root, tool, account.as_deref(), Some(&session))?;
+    let (_, name, _) = tmux::start(&root, tool, account.as_deref(), Some(&session), &tmux::StartWith::default())?;
     started(&app);
     Ok(name)
 }
@@ -1292,7 +1375,7 @@ async fn stop_session(project: String, session: String, restart: bool, app: AppH
         std::thread::sleep(std::time::Duration::from_millis(600));
         let tool = harness::by_id(Some(harness_id)).ok_or("unknown tool")?;
         let account = projects::list().into_iter().find(|p| p.path == root).and_then(|p| p.account).or(account);
-        tmux::start(&root, tool, account.as_deref(), Some(&session))?;
+        tmux::start(&root, tool, account.as_deref(), Some(&session), &tmux::StartWith::default())?;
         started(&app);
     }
     Ok(())
@@ -1677,6 +1760,11 @@ pub fn run() {
             harness_connections,
             set_harness_connection,
             review_hooks,
+            start_reviewer,
+            session_prompts,
+            session_report,
+            save_review,
+            line_texts,
             set_usage_connection,
             git_log,
             set_title_status,

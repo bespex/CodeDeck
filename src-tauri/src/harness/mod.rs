@@ -97,6 +97,12 @@ pub trait Harness: Send + Sync {
     fn past_sessions(&self, project: &Path) -> Vec<SessionInfo>;
     /// What one log says about its session.
     fn read_log(&self, log: &Path) -> Option<SessionInfo>;
+    /// The user's prompts in one log, oldest first, each with its time (Unix milliseconds) and
+    /// word for word: what a session was asked to do, e.g. for its reviewer. Empty where the log
+    /// does not keep them.
+    fn prompts(&self, _log: &Path) -> Vec<(u64, String)> {
+        Vec::new()
+    }
     /// The user stopped the running turn after `since` (Unix milliseconds). A tool does not say
     /// so with an event, but its log may: without this a session stays "working" or "waiting"
     /// until the next prompt.
@@ -242,6 +248,8 @@ pub struct Capabilities {
     pub background: bool,
     /// A session reachable remotely can be shown in its desktop app ([`Harness::desktop_command`])
     pub desktop: bool,
+    /// A session can be started so that it only reads ([`Launch::read_only`])
+    pub read_only: bool,
 }
 
 impl Capabilities {
@@ -339,6 +347,7 @@ pub enum AccountKind {
 }
 
 /// A session CodeDeck starts.
+#[derive(Default)]
 pub struct Launch<'a> {
     /// The session's id, chosen by CodeDeck (a UUID), or the one of the conversation to continue.
     /// A tool may choose the id of a new session itself (see [`Launched::keeps_id`]): this one is then
@@ -351,6 +360,13 @@ pub struct Launch<'a> {
     pub name: &'a str,
     /// The tool's account (for Claude Code its configuration folder); `None`: the default
     pub account: Option<&'a str>,
+    /// Only reading: it may look, not write (a reviewer). Only asked of a tool that can
+    /// ([`Capabilities::read_only`])
+    pub read_only: bool,
+    /// The model, as the tool names it; `None`: the account's own choice
+    pub model: Option<&'a str>,
+    /// The first prompt: the session begins working at once
+    pub prompt: Option<&'a str>,
 }
 
 /// What starts it: the program and its arguments, and environment variables to set.

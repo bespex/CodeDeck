@@ -75,6 +75,8 @@ pub struct Session {
     renamed: bool,
     /// The model of its latest answer, from its log
     model: Option<String>,
+    /// The role it was started in (`reviewer`), `None` for a session without one
+    role: Option<String>,
     /// What it is waiting for
     message: Option<String>,
     /// What it is doing or did last, e.g. `Write docs/api.md`
@@ -281,6 +283,8 @@ pub struct IdentityInfo {
 #[derive(Default)]
 struct Inner {
     heard: bool,
+    /// Roles of sessions CodeDeck started, by the id it gave them, until they first report
+    roles: HashMap<String, String>,
     /// The tools' logs were read once: until then, what runs here is not known yet
     loaded: bool,
     sessions: HashMap<String, Session>,
@@ -530,6 +534,12 @@ impl Bridge {
                     }
                 }
                 inner.take_parked(&root);
+                // Started in a role before this window was there, and silent since
+                for started in crate::tmux::started_for(&root) {
+                    if let Some(role) = started.role {
+                        inner.roles.entry(started.id).or_insert(role);
+                    }
+                }
                 trim(&mut inner);
                 inner.loaded = true;
                 inner.save_identities();
@@ -642,6 +652,12 @@ impl Bridge {
         Ok((s.harness, s.account.clone()))
     }
 
+    /// A session CodeDeck just started in a role, by the id it gave it: the session takes the role
+    /// on when it first reports.
+    pub fn expect_role(&self, launched: &str, role: &str) {
+        self.inner.locked().roles.insert(launched.to_string(), role.to_string());
+    }
+
     /// Takes a session off the list until it reports again.
     pub fn forget(&self, app: &AppHandle, id: &str) {
         {
@@ -669,6 +685,28 @@ impl Bridge {
 
     /// Reads a session's log again and takes in what it says (its name, its Remote Control link);
     /// the window hears of it. Whether the link is known now; `None` when there is no log.
+    /// What a session was asked, word for word from its log: its prompts since `since` (Unix
+    /// milliseconds), oldest first. Empty when its log is not known or keeps none.
+    pub fn prompts_of(&self, id: &str, since: u64) -> Vec<String> {
+        let found = {
+            let inner = self.inner.locked();
+            inner.sessions.get(id).and_then(|s| Some((inner.logs.get(id)?.clone(), harness::by_id(Some(s.harness))?)))
+        };
+        let Some((log, harness)) = found else { return Vec::new() };
+        harness.prompts(&log).into_iter().filter(|(at, _)| *at >= since).map(|(_, text)| text).collect()
+    }
+
+    /// What a session said at the end of its latest turn, in full and as it said it (the list shows
+    /// it as one shortened line), from its log.
+    pub fn full_report(&self, id: &str) -> Option<String> {
+        let (log, harness) = {
+            let inner = self.inner.locked();
+            let session = inner.sessions.get(id)?;
+            (inner.logs.get(id)?.clone(), harness::by_id(Some(session.harness))?)
+        };
+        harness.read_log(&log)?.report
+    }
+
     pub fn refresh_from_log(&self, app: &AppHandle, id: &str) -> Option<bool> {
         let (log, harness) = {
             let inner = self.inner.locked();
@@ -1016,6 +1054,7 @@ impl Inner {
             let mut session = new_session(id, harness);
             (session.renamed, session.title) = (identity.name.is_some(), identity.shown_title());
             (session.color, session.short, session.started, session.last) = (identity.color, identity.short, identity.first, now);
+            session.role = identity.role;
             self.sessions.insert(id.to_string(), session);
             self.take_back(id);
         }
@@ -1110,7 +1149,8 @@ impl Inner {
     /// one prompts first would be chance.
     fn meant_for(&self, id: &str) -> bool {
         match &self.target {
-            Some(t) => t == id,
+            // Aimed at a session before it started: it reports under that id, or carries it
+            Some(t) => t == id || self.sessions.get(id).and_then(|s| s.place.as_ref()).and_then(|p| p.launched.as_deref()) == Some(t.as_str()),
             None => self.any || self.receivers().iter().all(|r| *r == id),
         }
     }
@@ -1159,6 +1199,16 @@ impl Inner {
         }
         if let Some(place) = &e.place {
             session.place = Some(moved_to(session.place.take(), place));
+        }
+        // Started in a role: it takes it on when it first reports, under whatever id it chose
+        if session.role.is_none() {
+            let launched = e.place.as_ref().and_then(|p| p.launched.clone()).unwrap_or_else(|| e.session.clone());
+            if let Some(role) = self.roles.remove(&launched) {
+                self.identities.set_role(&e.session, &role);
+                if let Some(s) = self.sessions.get_mut(&e.session) {
+                    s.role = Some(role);
+                }
+            }
         }
         // Another session reports from the process this one ran in: it is not there any more (after
         // `/clear`, or sent to the background, the terminal goes on with a new conversation)
@@ -1254,10 +1304,16 @@ impl Inner {
         }
         // A fresh session (not one resumed with what it knew) gets the rules, if its tool can take them
         if e.kind == EventKind::SessionStarted && capabilities.start_rules && !e.resumed {
-            context = Some(rules::START_RULES.to_string());
+            let role = self.sessions.get(&e.session).and_then(|s| s.role.as_deref()).and_then(rules::role_rules);
+            context = Some(match role {
+                Some(brief) => format!("{}\n\n{brief}", rules::START_RULES),
+                None => rules::START_RULES.to_string(),
+            });
             self.ruled = Some(Ruled { session: e.session.clone(), at: now });
             if let Some(s) = self.sessions.get_mut(&e.session) {
-                s.got(now, vec!["Start rules".to_string()]);
+                let mut labels = vec!["Start rules".to_string()];
+                labels.extend(role.map(|_| "Role brief".to_string()));
+                s.got(now, labels);
             }
         }
         if e.kind == EventKind::PromptSubmitted {
@@ -1386,6 +1442,7 @@ fn new_session(id: &str, harness: &dyn Harness) -> Session {
         log_title: None,
         renamed: false,
         model: None,
+        role: None,
         message: None,
         step: None,
         turn_done: None,
@@ -1603,6 +1660,27 @@ mod tests {
         // Heard of before the tmux session began: that one is still pending
         assert!(!inner.heard_of("given-1", 60));
         assert!(!inner.heard_of("other", 0));
+    }
+
+    #[test]
+    fn a_session_started_as_reviewer_takes_its_role_brief_and_what_was_aimed_at_it() {
+        let root = Path::new("/p");
+        let mut inner = Inner::default();
+        // Started by CodeDeck as reviewer under "given-1", with the attachments aimed at it
+        inner.roles.insert("given-1".into(), rules::REVIEWER.into());
+        inner.target = Some("given-1".into());
+        let mut event = Fake.translate(&serde_json::from_str(r#"{"who":"tool-7","did":"started","in":"/p"}"#).unwrap()).unwrap();
+        event.place = Some(Place { launched: Some("given-1".into()), ..Default::default() });
+        let context = inner.take_in(&event, &Prompting, root, Vec::new, 50).unwrap().context.unwrap();
+        assert!(context.starts_with(rules::START_RULES) && context.ends_with(rules::REVIEWER_RULES));
+        assert_eq!(inner.sessions["tool-7"].role.as_deref(), Some(rules::REVIEWER));
+        assert_eq!(inner.identities.get("tool-7").and_then(|i| i.role.clone()).as_deref(), Some(rules::REVIEWER));
+        // The attachments are its, under the id it chose itself
+        assert!(inner.meant_for("tool-7") && !inner.meant_for("other"));
+        // A session without a role gets the rules alone
+        let plain = Fake.translate(&serde_json::from_str(r#"{"who":"b2","did":"started","in":"/p"}"#).unwrap()).unwrap();
+        assert_eq!(inner.take_in(&plain, &Prompting, root, Vec::new, 60).unwrap().context.as_deref(), Some(rules::START_RULES));
+        assert_eq!(inner.sessions["b2"].role, None);
     }
 
     #[test]

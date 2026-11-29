@@ -39,10 +39,12 @@ import {
   Trash2,
   LocateFixed,
   FilterX,
+  ScanSearch,
 } from "lucide-react";
 import { onFsChanged, openPath, openSettings, openTerminalIn, pathCreate, pathMove, pathRename, pathStats, pathTrash, projectFiles, readDir, showInFileManager, tokensFor, type Entry, type ProjectInfo, type RepoStatus } from "../backend";
 import { hiddenBy, isImportant, onReveal, onScratchKind, under, useFileMarks, useFileSettings, type FileSettings } from "../fileView";
 import { GUIDE_ROLES, rereadGuides, useGuides } from "../guides";
+import { askReview } from "../review";
 import { setGuideRole, type GuideRole } from "../backend";
 import type { FileMarks } from "../backend";
 import { useHintFiles } from "../markers";
@@ -1031,6 +1033,7 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
       divider: true,
       run: () => (pinned ? tree.onUnpin(path) : tree.onPin(entry)),
     },
+    { icon: ScanSearch, label: t("Review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
     { icon: Highlighter, label: important ? t("Remove the important mark") : t("Mark as important"), run: () => tree.setMark("important", path, !important) },
     ...(entry.isDir ? [] : [guideItem(path, tree)]),
     why
@@ -1099,6 +1102,7 @@ function manyMenu(paths: string[], tree: TreeState): MenuItem[] {
   const entries = paths.map((path): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), isDir: !!tree.listings[path], size: 0 }));
   return [
     { icon: Paperclip, label: t("Attach to next prompt"), run: () => entries.filter((e) => !tree.pinned.has(e.path)).forEach((e) => tree.onPin(e)) },
+    { icon: ScanSearch, label: t("Review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
     { icon: Highlighter, label: t("Mark as important"), run: () => paths.forEach((path) => tree.setMark("important", path, true)) },
     { icon: EyeOff, label: t("Hide"), run: () => paths.forEach((path) => tree.setMark("hidden", path, true)) },
     { icon: Copy, label: t("Copy the paths in the project"), divider: true, run: () => void navigator.clipboard.writeText(paths.join("\n")) },

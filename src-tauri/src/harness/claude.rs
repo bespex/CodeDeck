@@ -82,6 +82,7 @@ impl Harness for Claude {
             launch: false,
             background: false,
             desktop: false,
+            read_only: true,
         }
     }
 
@@ -227,6 +228,10 @@ impl Harness for Claude {
         &["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"]
     }
 
+    fn prompts(&self, log: &Path) -> Vec<(u64, String)> {
+        prompts_in(log)
+    }
+
     fn read_log(&self, log: &Path) -> Option<SessionInfo> {
         read(log)
     }
@@ -239,19 +244,22 @@ impl Harness for Claude {
 impl super::Launcher for Claude {
     /// `claude --session-id <id>` (or `--resume <id>`) with a name and Remote Control, so that the
     /// session is reachable from Claude Desktop, the browser and the phone at once (B2, B4). The
-    /// account is the configuration folder (`CLAUDE_CONFIG_DIR`).
+    /// account is the configuration folder (`CLAUDE_CONFIG_DIR`). Only reading is the plan mode,
+    /// in which Claude Code changes nothing; a first prompt goes last.
     fn launch(&self, launch: &crate::harness::Launch) -> crate::harness::Launched {
-        let argv = [
-            "claude",
-            if launch.resume { "--resume" } else { "--session-id" },
-            launch.id,
-            "-n",
-            launch.name,
-            "--remote-control",
-            launch.name,
-        ];
+        let mut argv: Vec<String> = ["claude", if launch.resume { "--resume" } else { "--session-id" }, launch.id, "-n", launch.name, "--remote-control", launch.name]
+            .iter()
+            .map(|a| a.to_string())
+            .collect();
+        if launch.read_only {
+            argv.extend(["--permission-mode".into(), "plan".into()]);
+        }
+        if let Some(model) = launch.model {
+            argv.extend(["--model".into(), model.into()]);
+        }
+        argv.extend(launch.prompt.map(String::from));
         let env = launch.account.map(|dir| ("CLAUDE_CONFIG_DIR".to_string(), dir.to_string())).into_iter().collect();
-        crate::harness::Launched { argv: argv.iter().map(|a| a.to_string()).collect(), env, keeps_id: true }
+        crate::harness::Launched { argv, env, keeps_id: true }
     }
 
     /// Claude Code keeps a file per running process in `<config>/sessions/<pid>.json` (seen with
@@ -840,6 +848,20 @@ fn recent(root: &Path) -> Vec<SessionInfo> {
     found
 }
 
+/// The user's own prompts in a log, the whole of it: not tools' results, not Claude Code's notices.
+fn prompts_in(path: &Path) -> Vec<(u64, String)> {
+    let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
+    text.lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|e| e["type"] == "user" && e["isMeta"] != true)
+        .filter_map(|e| {
+            let text = e["message"]["content"].as_str()?;
+            // A notice (a finished background task, a command's output) is no prompt
+            (plain_prompt(text) == text && !text.trim().is_empty()).then(|| (e["timestamp"].as_str().and_then(iso_ms).unwrap_or(0), text.to_string()))
+        })
+        .collect()
+}
+
 /// Reads the end of one log; `None` when it says nothing usable.
 fn read(path: &Path) -> Option<SessionInfo> {
     let mut file = File::open(path).ok()?;
@@ -924,6 +946,32 @@ fn parse<'a>(lines: impl Iterator<Item = &'a str>) -> SessionInfo {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn lists_the_users_prompts_but_not_results_or_notices() {
+        let dir = std::env::temp_dir().join(format!("codedeck-prompts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("s1.jsonl");
+        let lines = [
+            r#"{"type":"user","timestamp":"2026-11-13T10:00:00.000Z","message":{"role":"user","content":"Fix the limiter\nand test it"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-13T10:01:00.000Z","message":{"role":"user","content":[{"type":"tool_result","content":"done"}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-13T10:02:00.000Z","message":{"role":"user","content":"<task-notification>x</task-notification>"}}"#,
+            r#"{"type":"user","timestamp":"2026-11-13T10:03:00.000Z","message":{"role":"user","content":"Go on"}}"#,
+        ];
+        std::fs::write(&log, lines.join("\n")).unwrap();
+        let found: Vec<String> = prompts_in(&log).into_iter().map(|(_, t)| t).collect();
+        assert_eq!(found, ["Fix the limiter\nand test it", "Go on"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn starts_a_reviewer_in_plan_mode_with_its_first_prompt() {
+        let launch = crate::harness::Launch { id: "s1", name: "p", read_only: true, model: Some("opus"), prompt: Some("Review it"), ..Default::default() };
+        let argv = crate::harness::Launcher::launch(&Claude, &launch).argv;
+        assert_eq!(argv[7..], ["--permission-mode", "plan", "--model", "opus", "Review it"]);
+        let plain = crate::harness::Launcher::launch(&Claude, &crate::harness::Launch { id: "s1", name: "p", ..Default::default() }).argv;
+        assert_eq!(plain.len(), 7);
+    }
     #[test]
     fn knows_a_session_in_the_background_by_its_environment_and_its_process_file() {
         let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());

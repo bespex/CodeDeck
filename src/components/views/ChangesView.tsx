@@ -18,6 +18,8 @@ import {
   type Snapshot,
 } from "../../backend";
 import { projectHarness, shortId, useSessionMarks } from "../../assistant";
+import { useProjectLook } from "../../projectLook";
+import { ReviewButton } from "../ReviewPicker";
 import { reviewKey, useReviewed } from "../../reviewed";
 import { turnShown, turnsOf, useTurnWriters, useWantedTurn, type Turn } from "../../turns";
 import { NoteSessionContext } from "../../notes";
@@ -59,6 +61,7 @@ interface Props {
 
 export function ChangesView(props: Props) {
   const { git, point, commits, snapshots, onRestored, selected, onShowNow, onSelect } = props;
+  const projectPath = useProjectLook(undefined)?.path;
   // After a message was changed the commit has a new hash: the one at the same place is shown
   const [rewritten, setRewritten] = useState<{ repo: string; index: number; hashes: string } | null>(null);
   useEffect(() => {
@@ -234,7 +237,19 @@ export function ChangesView(props: Props) {
       ) : (
         <div className="flex flex-col gap-5 p-4">
           {dirty.map((repo) => (
-            <RepoChanges key={repo.path} repo={repo} git={git} several={git.repos.length > 1} selected={selected} turns={turns} writing={writing} snapshots={snapshots} found={shownFound.filter((f) => f.repo.path === repo.path)} />
+            <RepoChanges
+              key={repo.path}
+              repo={repo}
+              git={git}
+              several={git.repos.length > 1}
+              selected={selected}
+              turns={turns}
+              writing={writing}
+              snapshots={snapshots}
+              found={shownFound.filter((f) => f.repo.path === repo.path)}
+              assistant={props.assistant}
+              project={projectPath}
+            />
           ))}
           {/* Repositories without changes: one line, not a card each (U10.3) */}
           {git.repos.length > dirty.length && (
@@ -584,8 +599,12 @@ function RepoChanges(props: {
   snapshots: Snapshot[];
   /** What "Look at this" found in this repository's changes */
   found: Found[];
+  /** For "Review it": the sessions and tools, and the project */
+  assistant: AssistantState;
+  project: string | undefined;
 }) {
   const { repo, git, several } = props;
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const marks = useSessionMarks();
   const ended = useTurnWriters(repo.path, props.turns);
   // Edits to a file that is already modified do not change the status, only the disk
@@ -698,6 +717,20 @@ function RepoChanges(props: {
             {files.length > 0 && (
               <span className="ml-auto flex items-center gap-2">
                 <AttachChange />
+                {props.project && (
+                  <ReviewButton
+                    framed
+                    source={{ kind: "repo", repo }}
+                    sessions={props.assistant.sessions}
+                    repos={git.repos}
+                    harnesses={props.assistant.harnesses}
+                    project={props.project}
+                    onError={(e) => {
+                      setReviewError(String(e));
+                      setTimeout(() => setReviewError(null), 6000);
+                    }}
+                  />
+                )}
                 <DirqButton truncated={patch?.truncated} />
                 <Tooltip content={<span>{t("Jumps to the commit message at the end of this card")}</span>}>
                   <button type="button" onClick={toCommit} className="flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-slate-300 hover:bg-raised hover:text-slate-100">
@@ -709,6 +742,7 @@ function RepoChanges(props: {
             )}
           </div>
           {error && <p className="selectable mt-2 text-problem">{error}</p>}
+          {reviewError && <p className="selectable mt-2 text-problem">{reviewError}</p>}
           {patch && <StructureTree patch={patch} files={files} repo={repo} onDone={git.refresh} selected={props.selected} who={who} bare weightOf={weightOf} />}
           {/* The commit at the end of the card: what is still open first, then the message */}
           <div ref={commitRef} className="-mx-3 mt-2 -mb-3 scroll-mb-3 border-t border-line/60 bg-raised/30 px-3 pt-2 pb-1">

@@ -370,6 +370,48 @@ Umzug der Website `bespex.github.io/codedeck/manual/de/`. Menüpunkt „Handbuch
   - *Dateien:* `src-tauri/src/usage.rs`, `src/usage.ts`, `src-tauri/src/harness/claude.rs`, `src-tauri/src/hook.rs`,
     `src/components/SessionsPanel.tsx`, `src/components/views/ChangesView.tsx` (Kurzbericht), `src/components/AttachmentList.tsx`.
 
+## U12.1 „Prüfen lassen“ ohne Modus
+
+Plan vom 2026-11-29 (Konzept `docs/ARBEITSMODI.md` 3, 4 und 7; Nutzer: „Plane die Umsetzung und beginne dann“).
+Ziel: An der Karte einer fertigen Runde startet „Prüfen lassen“ mit zwei Klicks (Konto wählen, Starten) eine
+KI-Session als Prüfer, nur lesend, die gleich mit der Prüfung beginnt; ihre Befunde mit Datei und Zeile stehen
+danach als Zeilenkommentare im Diff der Runde und gehen mit „Befunde an …“ zurück an die Session, die die Runde
+gemacht hat. Ohne Modus, jedes Konto wählbar, auch dasselbe.
+
+Geprüft (2026-11-29): Claude startet nur lesend mit `--permission-mode plan`, Modell `--model`, erster Prompt als
+Argument. Codex mit `-s read-only` und `-m`, erster Prompt als Argument; anders als `-c` behalten beide Schalter
+den Daemon (`/status`: „Local background server“, „Read Only“).
+
+Schritte:
+1. **Start mit Vorgaben** (Backend): `Launch` bekommt `read_only`, `model` und `prompt`; jeder Adapter setzt sie in
+   seine Schalter um, `Capabilities.read_only` sagt, ob er nur lesend starten kann. `tmux::start` nimmt sie
+   als `StartWith` entgegen. Tests je Adapter.
+2. **Rolle einer Session**: `Identity.role` (je Projekt in `sessions.json`, bleibt beim Fortsetzen); beim Start
+   gemerkt unter der Start-ID (`Place::launched`) und beim ersten Melden der Session übertragen, auch wenn das
+   Werkzeug eine eigene ID wählt. `Session.role` geht ans Frontend.
+3. **Rollenauftrag**: Text des Prüfers in `rules.rs` (`role_rules`), kommt mit den Startregeln (`SessionStarted`),
+   sichtbar im Reiter Nächster Prompt. Bittet: nichts ändern, prüfen gegen Aufgabe und Plan, Befunde nach
+   Gewicht, je Befund eine Zeile `Pfad:Zeile – Satz`.
+4. **Übergabe beim Start** (nach dem Praxistest geändert, `docs/ARBEITSMODI.md` 10.7–8): Die Prompts einer
+   Session wörtlich aus ihrem Protokoll (`Harness::prompts`, Befehl `session_prompts`); Änderungen, Auftrag und
+   Schlussworte in `.scratch/reviews/<Zeit>-<Session>.md` (`start_reviewer` schreibt sie), der erste Prompt ist
+   der Prüfauftrag des Nutzers und nennt die Datei. Anhänge können auf eine Session zielen, die erst startet
+   (`meant_for` über `Place::launched`), gebraucht für Schritt 7.
+5. **Oberfläche**: „Prüfen lassen“ an der Karte einer fertigen Runde öffnet den Dialog (Was, Auftrag, Worauf
+   achten, Prüfauftrag, Prüfer; Vorschlag für den Prüfer: ein Konto eines anderen Werkzeugs, sonst ein anderes,
+   sonst dasselbe); die Rolle als leises Wort vor dem Titel der Karte.
+6. **Ergebnis** (`docs/ARBEITSMODI.md` 10.10): Die Antwort des Prüfers ist sein Bericht, bearbeitbar und gespeichert
+   als `.scratch/reviews/<Name>-result.md`; daraus gelesen Urteil und Befunde (Gewicht, freiwillig Zeile, Datei oder
+   Abschnitt), an der Karte „n Befunde (k muss)“, im Dialog nach Gewicht zum Übernehmen. Tests
+   `tools/review-test.mjs`.
+7. **Zurück**: „An <Coder> übergeben“: die Anweisung (vorbelegt aus den gewählten Befunden und dem Verweis auf den
+   Bericht, frei änderbar) in die Zwischenablage, sein Terminal auf; Befunde mit Zeile auf Wunsch als
+   Zeilenkommentare an seinen nächsten Prompt.
+7a. **Dokumente und Konzepte prüfen**: „Prüfen lassen“ im Kontextmenü der Dateiliste für eine Datei oder einen
+   Ordner, ohne Diff; Chips für Dokumente (Vollständigkeit, Widersprüche, Verständlichkeit, Umsetzbarkeit).
+8. **Abschluss**: `cargo test`, `tsc`, Vorschau, `KONZEPT.md` (Karte, Nächster Prompt), Notiz; Praxistest mit
+   Claude als Coder und Codex als Prüfer.
+
 ## U8 und U9: Leitdateien und Werkbank
 
 Vom Nutzer gewünscht und freigegeben (2026-11-27). Hintergrund: Die globalen Regeln des Nutzers führen neben
