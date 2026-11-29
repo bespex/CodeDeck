@@ -401,7 +401,8 @@ export async function recheck(project: string, reviewer: Session, coder: Session
     file,
   });
   await copied;
-  await openSession(project, reviewer.id, "terminal");
+  // Where it can be reached: its desktop app first, else its terminal (as a double click on its card)
+  await openSession(project, reviewer.id, "auto").catch(() => {});
 }
 
 /** Where the review dialogue of `coder` stands, for its card. */

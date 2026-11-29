@@ -84,7 +84,7 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
         const id = to.slice(2);
         await giveHandover(project, id, request);
         await copied;
-        await openSession(project, id, "terminal").catch(() => {});
+        await openSession(project, id, "auto").catch(() => {});
       } else {
         await startHandover(project, to.slice(2), request);
       }
@@ -130,7 +130,7 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
           </select>
           <span className="text-[11px] text-slate-500">
             {running
-              ? t("Its terminal opens and the prompt is on the clipboard: paste it there.")
+              ? t("The instruction goes to the clipboard and the session opens, in its desktop app where it can be reached there, else in its terminal: paste it there and send it.")
               : spec.readOnly
                 ? t("It starts only reading, with the request as its first prompt.")
                 : t("It starts with the request as its first prompt.")}

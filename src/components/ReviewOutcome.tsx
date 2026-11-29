@@ -165,7 +165,9 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
         });
         await handoverStage(project, handover.id, "returned", coder.id);
         await copied;
-        await openSession(project, coder.id, "terminal").catch(() => {});
+        // Where it can be reached: its desktop app first, else its terminal (user, 2026-11-30: most
+        // work happens in the desktop app; tmux would turn people away)
+        await openSession(project, coder.id, "auto").catch(() => {});
         onClose();
       } else {
         await copied;
@@ -288,6 +290,9 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
           {t("Also put the findings with a line into the diff as line comments (they go with the next prompt)")}
         </label>
 
+        {alive && handover && !done && (
+          <p className="text-[11px] text-slate-500">{t("The instruction goes to the clipboard and the session opens, in its desktop app where it can be reached there, else in its terminal: paste it there and send it.")}</p>
+        )}
         {done && <p className="rounded-md border border-added/40 px-2.5 py-1.5 text-[12px] text-added">{done}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-md border border-overlay-line px-3 py-1 text-[12px] hover:bg-overlay-hover">
@@ -409,7 +414,13 @@ export function HandoverLine({ session, sessions, handovers }: { session: Sessio
       </button>
       {h.stage === "pasting" && (
         <span className="flex items-center gap-2 text-changed">
-          <span className="min-w-0 truncate">{t("Its request is on the clipboard, not pasted yet")}</span>
+          {/* Short, a narrow card cut the sentence; the rest in the tooltip */}
+          <span
+            className="min-w-0 truncate"
+            title={`${session.doors.includes("desktop") ? t("On the clipboard: paste it in the desktop app and send it") : t("On the clipboard: paste it in its terminal and send it")}. ${t("CodeDeck never types into a session: paste it there and send it")}`}
+          >
+            {session.doors.includes("desktop") ? t("Paste it in the desktop app") : t("Paste it in its terminal")}
+          </span>
           <button
             type="button"
             onClick={() =>

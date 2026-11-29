@@ -282,7 +282,7 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
                 </option>
               ))}
             </select>
-            {same && <span className="text-[11px] text-slate-500">{t("Its terminal opens and the prompt is on the clipboard: paste it there.")}</span>}
+            {same && <span className="text-[11px] text-slate-500">{t("The instruction goes to the clipboard and the session opens, in its desktop app where it can be reached there, else in its terminal: paste it there and send it.")}</span>}
             {!same && reviewer && (
               <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
                 <AccountMark account={reviewer} size={12} />

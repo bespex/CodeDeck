@@ -81,8 +81,9 @@ was mitgeht), ihr Ergebnis daneben (`…-result.md`), eine Spezifikation in `.sc
 `docs/`). Wer was an wen gab, steht in den Dateien und je Projekt im Backend, nicht nur im Browser-Speicher.
 
 **CodeDeck tippt nie in eine Session.** Eine neue Session bekommt den Auftrag als ersten Prompt (er nennt die
-Datei); eine laufende bekommt ihn über die Zwischenablage, ihr Terminal öffnet sich. Die Übergabe sagt jedes Mal,
-welcher der beiden Wege es ist.
+Datei); eine laufende bekommt ihn über die Zwischenablage, und sie öffnet sich dort, wo sie erreichbar ist: in der
+Desktop-App, sonst im Terminal (Entscheidung 13). Die Übergabe sagt jedes Mal, welcher Weg es ist und wo einzufügen
+ist.
 
 ## 4. Freie Arbeit und das Sessionpaar
 
@@ -339,3 +340,10 @@ wie heute.
     in allen anderen Modi sofort. Die abgelöste Session der Staffel bleibt im Paar und kann nach dem Reset wieder
     übernehmen. Kontextgröße sichtbar machen ist wichtiger als Erneuern; gebrochene Partner zeigen und eine
     Reparatur vorschlagen; der Partner als kompakte Zeile, solange nichts von ihm ansteht. Später ein Trio.
+13. **Übergeben an eine laufende Session bleibt Kopieren und Einfügen, die Desktop-App zuerst** (Nutzer,
+    2026-11-30: „wir arbeiten fast ausschließlich in der Desktop-App von Claude; tmux wäre ein Bruch, der viele
+    abbringt“). Erwogen und verworfen: CodeDeck schreibt über tmux in die Eingabe (setzt tmux voraus, bricht die
+    Regel „nie in eine Session schreiben“); das Gespräch in einem zweiten Prozess fortsetzen (zwei Prozesse auf
+    einem Gespräch). Später zu prüfen: eine Runde über den Codex-Daemon (`app-server`) starten, ohne Terminal. Die
+    Anweisung kommt in die Zwischenablage, die Session öffnet sich in der Desktop-App, sonst im Terminal; Dialog und
+    Karte sagen, wo einzufügen ist; erkannt wird das Einfügen am Prompt, auch aus der Desktop-App.
