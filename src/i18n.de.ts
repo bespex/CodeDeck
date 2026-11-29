@@ -980,6 +980,7 @@ export const de: Record<string, string> = {
   "may be asking": "fragt vielleicht",
   "Ready": "Bereit",
   "Reviewer": "Prüfer",
+  "Not pasted: it worked on something else": "Nicht eingefügt: sie hat inzwischen anderes bearbeitet",
   "Paste it in the desktop app": "In der Desktop-App einfügen",
   "Paste it in its terminal": "Im Terminal einfügen",
   "The instruction goes to the clipboard and the session opens, in its desktop app where it can be reached there, else in its terminal: paste it there and send it.": "Die Anweisung kommt in die Zwischenablage, und die Session öffnet sich, in der Desktop-App, wenn sie dort erreichbar ist, sonst im Terminal: dort einfügen und absenden.",

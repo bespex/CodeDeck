@@ -609,7 +609,14 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           {/* What counts now, in full width: the question and what it is about; the turn's last words; the step.
               Under "Earlier" a card is two lines until it is opened: ten old sessions must not fill the column */}
           {/* What it does for a handover, and where that stands (docs/ARBEITSMODI.md 5) */}
-          {review && !(earlier && !open) && <HandoverLine session={s} sessions={review.sessions} handovers={review.handovers} />}
+          {review && !(earlier && !open) && <HandoverLine session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} />}
+          {/* Where its review stands is a state, not an action: up here, not among the buttons below
+              (user, 2026-11-30: the foot grew too wide) */}
+          {s.role !== "reviewer" && review && projectPath && !(earlier && !open) && (
+            <span className="-ml-1 flex">
+              <DialogueBadge session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} words />
+            </span>
+          )}
           {earlier && !open ? null : s.status === "waiting" ? (
             <span className="flex flex-col gap-1 text-[12px]">
               {/* Not amber as well: frame, pill and "Answer" call already (four times amber per card was too loud) */}
@@ -665,7 +672,6 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               <RelayButton session={s} repos={review.repos} usage={review.usage} sessions={review.sessions} handovers={review.handovers} harnesses={review.harnesses} project={projectPath} onError={fail} />
             )}
             {/* Where its review dialogue stands, if anyone reviewed its work */}
-            {s.role !== "reviewer" && review && projectPath && <DialogueBadge session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} />}
             {/* A reviewer's own turn is reviewed by nobody: its findings go back instead */}
             {/* At every finished turn, not only one CodeDeck saw files in: a turn may write with the shell alone */}
             {s.status === "idle" && s.turnDone != null && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}

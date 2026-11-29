@@ -49,13 +49,13 @@ export function ReviewOutcome({ session, sessions, handovers, project, onError }
       <button
         type="button"
         onClick={() => setOpen(true)}
-        title={got.result.verdict ?? t("Open the review's result")}
+        // The weights in the tooltip: the foot of a card has no room for them (user, 2026-11-30)
+        title={[[n.must && t("{n} must", { n: n.must }), n.should && t("{n} should", { n: n.should }), n.could && t("{n} could", { n: n.could })].filter(Boolean).join(", "), got.result.verdict ?? t("Open the review's result")].filter(Boolean).join("\n")}
         // In the accent colour while the result waits for you (your move); quiet once it went on
         className={`flex h-[20px] items-center gap-1 rounded px-1 font-medium hover:bg-overlay-hover ${!handover || handover.stage === "answered" ? "text-brand-soft hover:text-brand" : "text-slate-300 hover:text-slate-50"}`}
       >
         <ListChecks className="size-3.5 shrink-0" />
         <span>{count ? plural(count, "finding") : t("Result")}</span>
-        {n.must > 0 && <span className="text-problem">({t("{n} must", { n: n.must })})</span>}
       </button>
       {open && <ResultDialog session={session} sessions={sessions} handover={handover} project={project} text={got.text} result={got.result} onError={onError} onClose={() => setOpen(false)} />}
     </span>
@@ -386,7 +386,7 @@ export const pasteFor = (h: Handover) =>
  * the request one click away; while its request waits on the clipboard, that it does, with a way to
  * copy it again; once its result went on or was let go, that.
  */
-export function HandoverLine({ session, sessions, handovers }: { session: Session; sessions: Session[]; handovers: Handover[] }) {
+export function HandoverLine({ session, sessions, handovers, project }: { session: Session; sessions: Session[]; handovers: Handover[]; project?: string }) {
   const h = handoversTo(session, handovers)[0];
   const [copied, setCopied] = useState(false);
   if (!h) return null;
@@ -414,12 +414,13 @@ export function HandoverLine({ session, sessions, handovers }: { session: Sessio
       </button>
       {h.stage === "pasting" && (
         <span className="flex items-center gap-2 text-changed">
-          {/* Short, a narrow card cut the sentence; the rest in the tooltip */}
+          {/* Short, a narrow card cut the sentence; the rest in the tooltip. Did the session finish a turn
+              since, it got something else instead (practice test 2026-11-30: an own prompt) */}
           <span
             className="min-w-0 truncate"
             title={`${session.doors.includes("desktop") ? t("On the clipboard: paste it in the desktop app and send it") : t("On the clipboard: paste it in its terminal and send it")}. ${t("CodeDeck never types into a session: paste it there and send it")}`}
           >
-            {session.doors.includes("desktop") ? t("Paste it in the desktop app") : t("Paste it in its terminal")}
+            {(session.turnDone ?? 0) > h.at ? t("Not pasted: it worked on something else") : session.doors.includes("desktop") ? t("Paste it in the desktop app") : t("Paste it in its terminal")}
           </span>
           <button
             type="button"
@@ -431,8 +432,13 @@ export function HandoverLine({ session, sessions, handovers }: { session: Sessio
             }
             className="action-text shrink-0"
           >
-            {copied ? t("Copied") : t("Copy again")}
+            {copied ? t("Copied") : t("Copy")}
           </button>
+          {project && (
+            <button type="button" onClick={() => void handoverStage(project, h.id, "dropped")} title={t("Nothing goes on from it; its files stay")} className="action-text shrink-0 text-slate-400">
+              {t("Let it go")}
+            </button>
+          )}
         </span>
       )}
       {h.stage === "returned" && <span className="text-slate-400">{t("Result handed over to “{who}”", { who: to ? (to.title ?? to.short) : "?" })}</span>}
