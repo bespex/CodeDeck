@@ -84,35 +84,82 @@ was mitgeht), ihr Ergebnis daneben (`…-result.md`), eine Spezifikation in `.sc
 Datei); eine laufende bekommt ihn über die Zwischenablage, ihr Terminal öffnet sich. Die Übergabe sagt jedes Mal,
 welcher der beiden Wege es ist.
 
-## 4. Freie Arbeit, Modi als Vorschläge
+## 4. Freie Arbeit und das Sessionpaar
 
-**Freie Arbeit** (Standard, kein Modus): wie heute, dazu ein Eintrag **„Weitergeben …“** an der Karte einer
-fertigen Runde, im Kopf eines Repositorys und im Menü der Dateiliste. Er öffnet den Dialog der Übergabe; Rolle und
-Ziel wählst du dort.
+Überarbeitet 2026-11-29 (Nutzer: „ein Sessionpaar, das wir fest verknüpfen, auch optisch“); ersetzt die Modi als
+Vorbelegung je Projekt (frühere U12.7). Ein Modus gehört nicht zum Projekt, sondern zu einer Aufgabe: zu einem
+**Paar** aus zwei Sessions, die zusammenarbeiten. In einem Projekt kann ein Feature mit Planer laufen und daneben
+ein Bugfix frei.
 
-**Ein Modus** ist eine Vorbelegung, kein Ablauf: welche Rolle welches Konto (und Modell) hat, und welcher Vorschlag
-als Text auf dem Knopf steht. Was der Modus nicht vorschlägt, bleibt über den Pfeil am Knopf erreichbar.
+**Freie Arbeit** (Standard): Jede Session startet neutral, wie heute. Einzelne Übergaben (eine Prüfung aus
+Änderungen oder der Dateiliste) gehen weiterhin ohne Paar.
 
-| Modus | Ziel | Rollen | Vorschlag auf dem Knopf |
-|---|---|---|---|
-| **Frei** | – | – | „Weitergeben …“ |
-| **Prüfen** | Arbeit aufteilen | Coder, Prüfer | fertige Runde → „Prüfen lassen“, bei vorhandenem Prüfer „Erneut prüfen lassen“; fertige Prüfung → „Zurückgeben“ |
-| **Planen und Umsetzen** | Arbeit aufteilen | Planer (auch Abnehmer), Umsetzer | Spezifikation → „Plan prüfen lassen“, dann „Umsetzen lassen“; fertige Runde → „Abnehmen lassen“ |
-| **Staffel** | übernehmen, wenn das Kontingent ausgeht | Hauptkonto, Ablösung | Kontingent ab 90 % oder wartet auf Reset → „Ablösen“; nach dem Reset → „Zurückgeben“ |
+**Ein Paar entsteht später**, an der Karte einer Session: „Partner …“ wählt den Modus, die Rolle der vorhandenen
+Session (bei Planen und Umsetzen: ist sie Planer oder Umsetzer?), Konto und Modell des Partners, oder eine
+vorhandene Session als Partner. Der Partner startet **sofort**; nur bei der Staffel startet er **nach einer
+Regel** (siehe unten).
 
-Ein unabhängiger Prüfer ist in jedem Modus möglich (der Pfeil am Knopf): der Planer nimmt gegen seine Kriterien ab,
-ein frischer Prüfer sieht, was außerhalb liegt (Sicherheit, Code-Qualität).
+| Modus | Paar | was im Paar-Kopf als nächster Schritt steht |
+|---|---|---|
+| **Prüfen** | Coder, Prüfer (nur lesend) | Runde fertig → „Prüfen lassen“; Prüfung fertig → „Zurückgeben“; korrigiert → „Erneut prüfen lassen“ |
+| **Planen und Umsetzen** | Planer (nur lesend, nimmt auch ab), Umsetzer | „Plan prüfen lassen“ → „Einwände an den Planer“ → „Umsetzen lassen“ → „Abnehmen lassen“ → „Zurückgeben“ |
+| **Staffel** | zwei Konten, beide schreiben, **immer genau eine am Zug** | am Zug knapp → Partner übernimmt (Regel); nach dem Reset → „Zurück übernehmen“ |
+
+**Im Paar nennt jede Aktion ihr Ziel**: Übergaben gehen an den Partner, die Auswahl „Wer übernimmt“ entfällt. Der
+Dialog behält Auftrag mit `[…]`, Vorlage und Ergebnis, wie in Abschnitt 3.
+
+**Später ein Trio** (Planer, Umsetzer, Prüfer): dieselben Regeln, ein Block mit drei Plätzen. Erst, wenn das Paar
+sich im Alltag bewährt hat.
+
+### 4.1 Die Staffel als Paar
+
+Die abgelöste Session bleibt im Paar: Nach dem Reset kann sie wieder übernehmen. Damit nie zwei Sessions zugleich
+im selben Arbeitsbaum schreiben, ist immer genau eine **am Zug**; die andere steht als „pausiert“ im Paar.
+
+- **Regel zum Übernehmen** (je Paar zuschaltbar): Hat die Session am Zug ein Limit von 90 % erreicht **und** ist
+  ihre Runde zu Ende (oder wartet sie auf den Reset), startet bzw. weckt CodeDeck den Partner mit der Übergabe
+  (Prompts, Schlussworte, nicht Committetes). Mitten in einer Runde nie.
+- **Zurück übernehmen**: Ist das Konto der pausierten Session wieder frei, schlägt der Paar-Kopf es vor (keine Regel
+  im ersten Wurf); die Übergabe geht an die laufende pausierte Session (Zwischenablage, Terminal).
+- Ohne Regel bleibt es beim Vorschlag „Ablösen“ wie heute (gebaut in U12.4).
+
+### 4.2 Kontextgröße und Erneuern
+
+Ein Partner läuft oft viele Runden mit und sammelt Kontext; er wird teurer, unschärfer und betriebsblind.
+
+- **Sichtbar** an jeder Karte (nicht nur im Paar): wie voll ihr Kontext ist, als kleiner Balken mit Prozent;
+  Quelle je Werkzeug aus dem Gesprächsprotokoll (Codex: `token_count` mit Kontextfenster; Claude: Verbrauch der
+  letzten Antwort; vor dem Bau prüfen, gemeinsam mit U11.5).
+- **Erneuern** im Paar-Kopf: eine neue Session in derselben Rolle und demselben Konto übernimmt den Platz, mit den
+  Dateien des Paars (letzte Spezifikation, letzter Bericht) als Übergabe; die alte endet. Vorgeschlagen ab etwa
+  70 % Kontext, nie automatisch.
+
+### 4.3 Lebensdauer und gebrochene Paare
+
+Das Paar ist im Backend gespeichert, nicht an Prozessen; es übersteht Neustarts von CodeDeck und von Sessions.
+Was nicht mehr stimmt, zeigt der Paar-Kopf mit einem Vorschlag zur Reparatur:
+
+| gebrochen | Anzeige | Vorschlag |
+|---|---|---|
+| Partner beendet (Prozess weg) | „Partner beendet“ | „Fortsetzen“ (dasselbe Gespräch) oder „Erneuern“ |
+| Partner nicht mehr bekannt (Log weg, anderer Rechner) | „Partner fehlt“ | „Neuen Partner starten“ mit den Dateien des Paars |
+| Übergabe hängt (lange „wartet auf Einfügen“) | „Auftrag nicht eingefügt“ | „Erneut kopieren“ oder „Verwerfen“ |
+| Konto des Partners nicht verbunden oder gesperrt | „Konto nicht bereit“ | „Verbinden“ bzw. „anderes Konto“ |
+
+Ein Paar endet, wenn der Nutzer es auflöst; nach einem Commit mit erledigtem Prüf- oder Abnahmestand schlägt der
+Paar-Kopf das vor.
 
 ## 5. Sichtbarkeit ohne Mehraufwand
 
-- **Karte einer KI-Session:** die Rolle als leises Wort vor dem Titel; **ein** Knopf für die nächste Übergabe
-  (Text = Vorschlag, Pfeil = die übrigen); **eine** Zeile Stand, nur wenn es einen gibt: „wird geprüft“,
+- **Karte einer KI-Session:** die Rolle als leises Wort vor dem Titel; im Paar steht der nächste Schritt im
+  Paar-Kopf, ohne Paar **ein** Knopf für die nächste Übergabe (Text = Vorschlag); **eine** Zeile Stand, nur wenn es einen gibt: „wird geprüft“,
   „geprüft · 1 muss“, „seit der Prüfung geändert“, „Plan freigegeben“, „2 von 5 Kriterien offen“, „abgelöst durch
   B“. Eine Session ohne Übergabe sieht aus wie heute.
 - **Werkbank, Zone „Übergaben“:** die Kette je Thema: was an wen ging, was zurückkam, was offen ist, die Dateien
   dazu. Erledigtes klappt zu. Hier sieht man auch Übergaben von gestern und von einem anderen Rechner.
-- **Kopf der Sessionspalte:** nur in einem Modus eine Zeile mit den Rollen („Planer Opus · Umsetzer Sonnet“);
-  ein Klick öffnet die Vorbelegung. In freier Arbeit keine Zeile.
+- **Paar in der Sessionspalte:** ein Block mit einer Kopfzeile (Modus, Zustand, Kontext, der **eine** nächste
+  Schritt) und der Hauptkarte; der Partner als kompakte Zeile darunter, die zur ganzen Karte wird, wenn er wartet,
+  fertig oder gebrochen ist. Ein Paar ohne Neues lässt sich zuklappen. Keine Zeile im Kopf der Sessionspalte.
 - **Vor dem Commit:** im Kopf der Runde bzw. des Repositorys unter Änderungen „geprüft“, „abgenommen“ oder
   „ungeprüft“, wenn es eine Übergabe dazu gab.
 
@@ -138,14 +185,13 @@ Rollen bekommen **keine** Farbe (4.7: Indigo bleibt „die KI“, Orange „dein
 
 ## 6. Einstellen
 
-### 6.1 Je Projekt, mit wenigen Parametern
+### 6.1 Beim Zuschalten eines Partners
 
-**Projektmenü → „Arbeitsmodus …“** (auch für eine Gruppe), gespeichert in `projects.json`. Neue Projekte arbeiten
-frei. Sichtbar sind je Rolle Konto und Modell („wie im Konto“ oder aus `Harness::models`), unter „Mehr“ die
-Vorlagen der Rollen und die Schwelle der Staffel. Gespeichert werden nur Abweichungen. Der Dialog der Übergabe
-merkt sich außerdem je Projekt, was du zuletzt gewählt hast (Konto, Chips); das gilt auch in freier Arbeit.
+Kein Einstellungsdialog je Projekt: Modus, Rolle, Konto und Modell des Partners wählt man an der Karte, wenn das
+Paar entsteht („Partner …“); Modell aus `Harness::models` oder „wie im Konto“. Der Dialog merkt sich je Projekt,
+was zuletzt gewählt war. Bei der Staffel kommt die Regel „übernehmen ab 90 % nach dem Rundenende“ als Haken dazu.
 
-Bewusst **kein** „automatisch weitergeben“: jede Übergabe beginnt mit dir.
+Bewusst **kein** automatisches Übergeben außerhalb der Staffel: jede Prüfung, jede Abnahme beginnt mit dir.
 
 ### 6.2 Werkzeuge und Konten
 
@@ -235,8 +281,10 @@ Stand 2026-11-29 (freigegeben):
    „Abnehmen lassen“ gegen die Kriterien.
 5. **Staffel** (U12.4): „Ablösen“ ab 90 % oder beim Warten auf Reset, „Zurückgeben“ danach; auch innerhalb eines
    Kontos mit anderem Modell.
-6. **Modi als Vorbelegung** (U12.7): Projektmenü „Arbeitsmodus …“, Konto und Modell je Rolle (`Harness::models`),
-   Vorschlag auf dem Knopf, Rollenzeile im Kopf der Sessionspalte.
+6. **Sessionpaar** (U12.7, ersetzt die Modi je Projekt): Paar im Backend, optisch verbunden, Modus im Paar-Kopf,
+   Partner von Hand zuschalten (sofort), Übergaben im Paar ohne Zielauswahl; der eine nächste Schritt im
+   Paar-Kopf; gebrochene Partner mit Reparatur; Kontextgröße an jeder Karte und „Erneuern“; Staffel als Paar mit
+   „am Zug“ und der Regel zum Übernehmen; Modell beim Zuschalten. Danach, nach Erfahrung: das Trio.
 7. **opencode-Adapter** (U12.5).
 
 Prüfung: Ein Prüfgespräch und ein Durchlauf Planen → Plan prüfen → Umsetzen → Abnehmen gehen über „Weitergeben …“,
@@ -285,3 +333,9 @@ wie heute.
     oder auf Wunsch an eine neue; (b) den Stand des Gesprächs: an der Karte des Coders und im Kopf der Runde
     „geprüft · n muss offen“ oder „ungeprüft“, vor dem Commit sichtbar; (c) Vorgaben, die sich der Dialog je Projekt
     merkt (Prüfer, Chips). Rollenzeile, `+` mit Rollen und Modell je Rolle kommen erst mit Staffel und Planer.
+12. **Sessionpaar statt Modus je Projekt** (Nutzer, 2026-11-29): Die erste Session startet neutral; an ihrer Karte
+    wird ein Partner mit Modus zugeschaltet; beide sind fest und sichtbar verknüpft, der Modus steht am Paar. Nur
+    in der Staffel startet der Partner nach einer Regel (und nur, wenn die Session am Zug ihre Runde beendet hat);
+    in allen anderen Modi sofort. Die abgelöste Session der Staffel bleibt im Paar und kann nach dem Reset wieder
+    übernehmen. Kontextgröße sichtbar machen ist wichtiger als Erneuern; gebrochene Partner zeigen und eine
+    Reparatur vorschlagen; der Partner als kompakte Zeile, solange nichts von ihm ansteht. Später ein Trio.
