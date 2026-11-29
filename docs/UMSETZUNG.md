@@ -378,7 +378,7 @@ KI-Session als Prüfer, nur lesend, die gleich mit der Prüfung beginnt; ihre Be
 danach als Zeilenkommentare im Diff der Runde und gehen mit „Befunde an …“ zurück an die Session, die die Runde
 gemacht hat. Ohne Modus, jedes Konto wählbar, auch dasselbe.
 
-Geprüft (2026-11-29): Claude startet nur lesend mit `--permission-mode plan`, Modell `--model`, erster Prompt als
+Geprüft (2026-11-29): Claude startet nur lesend ohne die schreibenden Werkzeuge (`--disallowedTools`; der Planmodus taugt nicht, Praxistest: Claude gibt die Prüfung als Plan aus und wartet auf Freigabe), Modell `--model`, erster Prompt als
 Argument. Codex mit `-s read-only` und `-m`, erster Prompt als Argument; anders als `-c` behalten beide Schalter
 den Daemon (`/status`: „Local background server“, „Read Only“).
 

@@ -658,7 +658,8 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
             {/* Where its review dialogue stands, if anyone reviewed its work */}
             {s.role !== "reviewer" && review && projectPath && <DialogueBadge session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} />}
             {/* A reviewer's own turn is reviewed by nobody: its findings go back instead */}
-            {finished && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
+            {/* At every finished turn, not only one CodeDeck saw files in: a turn may write with the shell alone */}
+            {s.status === "idle" && s.turnDone != null && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
             <Receipt session={s} aimed={aimed} />
             <span className="flex-1" />
             <HoverTools show="group-hover/session:flex group-has-[:focus-visible]/session:flex" open={!!menu.element}>

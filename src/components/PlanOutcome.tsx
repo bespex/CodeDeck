@@ -1,3 +1,4 @@
+import { Overlay } from "./Overlay";
 import { useEffect, useState } from "react";
 import { ClipboardCheck, FileText, Hammer, Lightbulb, Repeat } from "lucide-react";
 import { keepHandoverResult, sessionReport, type AccountUsage, type Handover, type HarnessInfo, type RepoStatus, type Session } from "../backend";
@@ -79,6 +80,7 @@ function SpecDialog({ session, handover, sessions, handovers, harnesses, project
   };
   if (next) return <HandoverDialog spec={next} harnesses={harnesses} project={project} onError={onError} onClose={onClose} />;
   return (
+    <Overlay>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={t("Specification")} className="surface-overlay flex max-h-full w-[720px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
         <h2 className="text-[14px] font-semibold text-slate-100">{t("Specification: {subject}", { subject })}</h2>
@@ -118,6 +120,7 @@ function SpecDialog({ session, handover, sessions, handovers, harnesses, project
         </div>
       </div>
     </div>
+    </Overlay>
   );
 }
 

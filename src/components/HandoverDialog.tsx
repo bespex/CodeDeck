@@ -1,3 +1,4 @@
+import { Overlay } from "./Overlay";
 import { useEffect, useMemo, useState } from "react";
 import type { HarnessInfo, Session } from "../backend";
 import { giveHandover, openSession, startHandover } from "../backend";
@@ -92,6 +93,7 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
   };
   const running = to?.startsWith("s:") ?? false;
   return (
+    <Overlay>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       <div role="dialog" aria-modal="true" aria-label={spec.heading} className="surface-overlay flex max-h-full w-[600px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
         <h2 className="text-[14px] font-semibold text-slate-100">{spec.heading}</h2>
@@ -143,5 +145,6 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
         </div>
       </div>
     </div>
+    </Overlay>
   );
 }

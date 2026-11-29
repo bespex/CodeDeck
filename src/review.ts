@@ -253,8 +253,20 @@ export function purposeOf(request: string): string | null {
 }
 
 /** Starts the reviewer in `account` with the request: a handover (docs/ARBEITSMODI.md 3). Its id. */
-export async function startReview(project: string, account: string, source: ReviewSource, request: string, got: Gathered): Promise<string> {
-  const subject = source.kind === "session" ? (source.session.title ?? source.session.short) : source.kind === "repo" ? source.repo.name : (source.paths.length === 1 ? source.paths[0].path || "." : t("{n} files and folders", { n: source.paths.length }));
+export async function startReview(project: string, account: string, source: ReviewSource, request: string, got: Gathered, scope: ReviewScope): Promise<string> {
+  // What it is about, with how much of it: "prüft Maillet" said too little (practice test 2026-11-29)
+  const subject =
+    source.kind === "session"
+      ? scope === "turn"
+        ? (source.session.title ?? source.session.short)
+        : t("uncommitted changes of {who}", { who: source.session.title ?? source.session.short })
+      : source.kind === "repo"
+        ? scope === "unpushed"
+          ? t("changes not pushed yet in {repo}", { repo: source.repo.name })
+          : t("uncommitted changes in {repo}", { repo: source.repo.name })
+        : source.paths.length === 1
+          ? source.paths[0].path || "."
+          : t("{n} files and folders", { n: source.paths.length });
   const paths = source.kind === "files" ? source.paths : [];
   return startHandover(project, account, {
     kind: "review",

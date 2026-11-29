@@ -1,3 +1,4 @@
+import { Overlay } from "./Overlay";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ScanSearch } from "lucide-react";
 import type { Account, Handover, HarnessInfo, RepoStatus, Session } from "../backend";
@@ -153,7 +154,7 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
     if (!chosen || !got) return;
     setBusy(true);
     if (!same) keepPrefs(project, chosen, kind, focus);
-    const going = same && prior && session ? recheck(project, prior.session, session, text, got) : startReview(project, chosen, source, text, got);
+    const going = same && prior && session ? recheck(project, prior.session, session, text, got) : startReview(project, chosen, source, text, got, scope);
     void going
       .then(onClose)
       .catch((e) => {
@@ -172,6 +173,7 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
       : t("Review {what}", { what: source.paths.length === 1 ? source.paths[0].path || "." : t("{n} files and folders", { n: source.paths.length }) });
   const unpushed = source.kind === "repo" && !source.repo.upstream;
   return (
+    <Overlay>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={title} className="surface-overlay flex max-h-full w-[600px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
         <h2 className="text-[14px] font-semibold text-slate-100">{title}</h2>
@@ -310,5 +312,6 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
         </div>
       </div>
     </div>
+    </Overlay>
   );
 }

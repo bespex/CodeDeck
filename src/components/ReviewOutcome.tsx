@@ -1,3 +1,4 @@
+import { Overlay } from "./Overlay";
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, ListChecks } from "lucide-react";
 import { attachFor, giveHandover, handoverStage, keepHandoverResult, lineTexts, openFile, openSession, sessionReport, type Handover, type Session } from "../backend";
@@ -92,7 +93,14 @@ export function instructionFor(path: string | null, chosen: Finding[], verdict: 
  */
 function ResultDialog({ session, sessions, handover, project, text, result, onError, onClose }: { session: Session; sessions: Session[]; handover: Handover | null; project: string; text: string; result: ReviewResult; onError: (e: unknown) => void; onClose: () => void }) {
   const path = handover ? `.scratch/handovers/${handover.id}-result.md` : null;
-  const coder = handover?.from ? sessions.find((s) => s.id === handover.from) : undefined;
+  const known = handover?.from ? sessions.find((s) => s.id === handover.from) : undefined;
+  // Without a session whose work it was (a repository's or files' review): the user picks one that
+  // runs, the most recently busy first, or only copies the instruction
+  const candidates = sessions
+    .filter((s) => s.id !== session.id && s.status !== "ended" && s.capabilities.liveStatus && s.role !== "reviewer" && s.role !== "planner")
+    .sort((a, b) => b.last - a.last);
+  const [target, setTarget] = useState<string>(() => known?.id ?? candidates[0]?.id ?? "");
+  const coder = known ?? candidates.find((s) => s.id === target);
   const coderName = coder ? (coder.title ?? coder.short) : null;
   const [report, setReport] = useState(text);
   // Must and should chosen, could and the rest left to the user
@@ -169,6 +177,7 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
       .catch(onError);
   const label = "text-[12px] font-medium text-slate-400";
   return (
+    <Overlay>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={t("Result of the review")} className="surface-overlay flex max-h-full w-[720px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
         <h2 className="text-[14px] font-semibold text-slate-100">{t("Result of the review by “{who}”", { who: session.title ?? session.short })}</h2>
@@ -247,6 +256,19 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
             className="w-full resize-y rounded-md border border-overlay-line bg-base px-2 py-1.5 text-[13px] text-slate-100 outline-none focus:border-slate-500"
           />
         </label>
+        {!known && (
+          <label className="flex flex-wrap items-center gap-2 text-[12px] text-slate-400">
+            {t("Hand it over to")}
+            <select value={target} onChange={(e) => setTarget(e.target.value)} className="max-w-full rounded-md border border-overlay-line bg-base px-1.5 py-0.5 text-slate-200">
+              {candidates.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title ?? s.short}
+                </option>
+              ))}
+              <option value="">{t("nobody: only copy the instruction")}</option>
+            </select>
+          </label>
+        )}
         <label className="flex items-center gap-2 text-[12px] text-slate-400">
           <input type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} />
           {t("Also put the findings with a line into the diff as line comments (they go with the next prompt)")}
@@ -287,6 +309,7 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
         </div>
       </div>
     </div>
+    </Overlay>
   );
 }
 

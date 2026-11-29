@@ -241,19 +241,23 @@ impl Harness for Claude {
     }
 }
 
+/// The tools a session started only reading may not use: those that write files.
+const READ_ONLY_DENIED: &str = "Edit,Write,MultiEdit,NotebookEdit";
+
 impl super::Launcher for Claude {
     /// `claude --session-id <id>` (or `--resume <id>`) with a name and Remote Control, so that the
     /// session is reachable from Claude Desktop, the browser and the phone at once (B2, B4). The
-    /// account is the configuration folder (`CLAUDE_CONFIG_DIR`). Only reading is the plan mode,
-    /// in which Claude Code changes nothing; a first prompt goes last.
+    /// account is the configuration folder (`CLAUDE_CONFIG_DIR`). Only reading: the tools that write
+    /// files are taken away (not the plan mode: there Claude Code gives its answer as a plan and waits
+    /// for it to be accepted, tried 2026-11-29); a shell command still asks as always. The list comes
+    /// before the other options, which end it: after it, a first prompt would count as one more
+    /// tool. A first prompt goes last.
     fn launch(&self, launch: &crate::harness::Launch) -> crate::harness::Launched {
-        let mut argv: Vec<String> = ["claude", if launch.resume { "--resume" } else { "--session-id" }, launch.id, "-n", launch.name, "--remote-control", launch.name]
-            .iter()
-            .map(|a| a.to_string())
-            .collect();
+        let mut argv: Vec<String> = ["claude", if launch.resume { "--resume" } else { "--session-id" }, launch.id].iter().map(|a| a.to_string()).collect();
         if launch.read_only {
-            argv.extend(["--permission-mode".into(), "plan".into()]);
+            argv.extend(["--disallowedTools".into(), READ_ONLY_DENIED.into()]);
         }
+        argv.extend(["-n", launch.name, "--remote-control", launch.name].iter().map(|a| a.to_string()));
         if let Some(model) = launch.model {
             argv.extend(["--model".into(), model.into()]);
         }
@@ -965,10 +969,12 @@ mod tests {
     }
 
     #[test]
-    fn starts_a_reviewer_in_plan_mode_with_its_first_prompt() {
+    fn starts_a_reviewer_without_the_tools_that_write_and_with_its_first_prompt() {
         let launch = crate::harness::Launch { id: "s1", name: "p", read_only: true, model: Some("opus"), prompt: Some("Review it"), ..Default::default() };
         let argv = crate::harness::Launcher::launch(&Claude, &launch).argv;
-        assert_eq!(argv[7..], ["--permission-mode", "plan", "--model", "opus", "Review it"]);
+        // The tools that write are taken away, right after the id: the next option ends their list
+        assert_eq!(argv[3..6], ["--disallowedTools", READ_ONLY_DENIED, "-n"]);
+        assert_eq!(argv[9..], ["--model", "opus", "Review it"]);
         let plain = crate::harness::Launcher::launch(&Claude, &crate::harness::Launch { id: "s1", name: "p", ..Default::default() }).argv;
         assert_eq!(plain.len(), 7);
     }

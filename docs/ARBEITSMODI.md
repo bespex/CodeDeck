@@ -73,7 +73,7 @@ Auftrag von A nach B, das Ergebnis kommt zurück. Gebaut wird sie einmal, nicht 
 | Funktion planen | Planer | nein | deine grobe Beschreibung, das Projekt | Ziel, Verhalten, Grenzfälle, was nicht, Abnahmekriterien; kein Wie |
 
 **Rollen** sind ein Wort und ein Auftrag hinter den Startregeln (`rules.rs`), sonst nichts: Prüfer, Planer,
-Umsetzer, Ablösung. Wer nur liest, startet so, dass das Werkzeug es erzwingt (Claude Planmodus, Codex
+Umsetzer, Ablösung. Wer nur liest, startet so, dass das Werkzeug es erzwingt (Claude ohne die schreibenden Werkzeuge, `--disallowedTools`; nicht der Planmodus, dort wartet Claude auf die Freigabe eines Plans, Codex
 `-s read-only`). Eine Session behält ihre Rolle, wenn sie fortgesetzt wird.
 
 **Dateien statt Verborgenem.** Jede Übergabe ist eine Datei in `.scratch/handovers/<Zeit>-<Name>.md` (Auftrag,
@@ -235,7 +235,7 @@ nur, was der alte Modus offen ließ; der Dialog fragt das, falls es etwas gibt (
 | Ereignisse je Schritt | Hooks (heute) | Hooks nach demselben Muster: SessionStart, UserPromptSubmit, PreToolUse (auch `apply_patch`), PermissionRequest, Stop u. a.; Text von SessionStart geht in den Kontext (laut offizieller Doku, Stand 2026-11) | Plugins (JS/TS) bzw. Server mit Ereignisstrom |
 | Startregeln je Rolle | ja | ja, über SessionStart | über ein Plugin, prüfen |
 | Snapshot vor dem Schreiben | ja | über PreToolUse, prüfen | über Plugin-Ereignis, prüfen |
-| Nur lesend starten | Planmodus | Sandbox „read-only“ | Agent ohne Schreibrechte, prüfen |
+| Nur lesend starten | ohne schreibende Werkzeuge (`--disallowedTools Edit,Write,MultiEdit,NotebookEdit`) | Sandbox „read-only“ | Agent ohne Schreibrechte, prüfen |
 | Verbrauch | ja | prüfen | je Anbieter, meist nicht |
 | Hinweis | – | Hooks muss man in Codex einmal als vertrauenswürdig bestätigen | kostenlose Modelle über „Zen“ ohne Konto, die Auswahl wechselt |
 
