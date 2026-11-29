@@ -126,14 +126,30 @@ export function reviewTemplate(scope: ReviewScope, source: ReviewSource, focus: 
     lines.push("", t("The session “{who}” was asked:", { who: a.who }), ...a.prompts.flatMap((p, i) => [...(i ? [">"] : []), ...quote(p)]));
   }
   // "Look closely at" read as "also": the review went over everything (practice test 2026-11-29)
-  if (focus.length) lines.push("", t("Review with regard to:"), ...focus.map((f) => `- ${focusLabel(f)}: ${focusMeans(f)}`));
-  return lines.join("\n");
+  return withFocus(lines.join("\n"), focus, t("Review with regard to:"));
 }
 
 /** Files and folders, named for the request in the language of the interface. */
 function filesNamed(paths: ReviewPath[]): string {
   if (paths.length === 1) return paths[0].dir ? t("the folder “{path}”", { path: paths[0].path || "." }) : t("the file “{path}”", { path: paths[0].path });
   return t("these files and folders: {list}", { list: paths.map((p) => (p.dir ? `${p.path}/` : p.path)).join(", ") });
+}
+
+/**
+ * The request with its focus section as the chips say: the heading and its `- ` lines replaced in
+ * place, so that the user's own changes elsewhere stay (practice test 2026-11-30: once the text was
+ * edited the chips did nothing); appended when the user removed it; gone without chips.
+ */
+export function withFocus(text: string, focus: Focus[], heading: string): string {
+  const block = focus.length ? [heading, ...focus.map((f) => `- ${focusLabel(f)}: ${focusMeans(f)}`)].join("\n") : "";
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => l.trim() === heading);
+  if (start < 0) return block ? `${text.trimEnd()}\n\n${block}` : text;
+  let end = start + 1;
+  while (end < lines.length && lines[end].trimStart().startsWith("- ")) end += 1;
+  const before = lines.slice(0, start).join("\n").trimEnd();
+  const after = lines.slice(end).join("\n").trim();
+  return [before, block, after].filter(Boolean).join("\n\n");
 }
 
 /** Turns of one session that ended together (one per repository it wrote in): its latest turn. */
@@ -380,8 +396,7 @@ export function recheckTemplate(coder: Session, lastResult: string, focus: Focus
     "",
     `${t("Review this time with regard to:")} ${GAP}`,
   ];
-  if (focus.length) lines.push("", t("As before, with regard to:"), ...focus.map((f) => `- ${focusLabel(f)}: ${focusMeans(f)}`));
-  return lines.join("\n");
+  return withFocus(lines.join("\n"), focus, t("As before, with regard to:"));
 }
 
 /**

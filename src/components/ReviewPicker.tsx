@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ScanSearch } from "lucide-react";
 import type { Account, Handover, HarnessInfo, RepoStatus, Session } from "../backend";
 import { useAccounts } from "../accounts";
-import { askedFor, dialogueOf, doneAsking, focusLabel, focusOf, focusStart, GAP, gather, keepPrefs, looksLikeDocuments, onReviewAsked, recheck, recheckTemplate, reviewAsked, reviewerOf, reviewPrefs, reviewTemplate, scopesOf, startReview, type Focus, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource, type ReviewTask } from "../review";
+import { askedFor, dialogueOf, doneAsking, focusLabel, focusOf, focusStart, GAP, gather, keepPrefs, looksLikeDocuments, onReviewAsked, recheck, recheckTemplate, reviewAsked, reviewerOf, reviewPrefs, reviewTemplate, scopesOf, startReview, withFocus, type Focus, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource, type ReviewTask } from "../review";
 import { t } from "../i18n";
 import { AccountMark } from "./ProjectMark";
 
@@ -118,8 +118,10 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
   const [kind, setKind] = useState<ReviewKind>(() => (source.kind === "files" && looksLikeDocuments(source.paths) ? "document" : "code"));
   const [focus, setFocus] = useState<Focus[]>(() => prefs.focus?.[kind] ?? focusStart(kind));
   const chooseKind = (k: ReviewKind) => {
+    const next = prefs.focus?.[k] ?? focusStart(k);
     setKind(k);
-    setFocus(prefs.focus?.[k] ?? focusStart(k));
+    setFocus(next);
+    if (prompt !== null) setPrompt(withFocus(prompt, next, t("Review with regard to:")));
   };
   const [got, setGot] = useState<Gathered | null>(null);
   useEffect(() => {
@@ -162,7 +164,13 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
         onError(e);
       });
   };
-  const toggle = (f: Focus) => setFocus((list) => (list.includes(f) ? list.filter((x) => x !== f) : [...list, f]));
+  // The chips also change the user's own text: only its focus section (`withFocus`)
+  const heading = same ? t("As before, with regard to:") : t("Review with regard to:");
+  const toggle = (f: Focus) => {
+    const next = focus.includes(f) ? focus.filter((x) => x !== f) : [...focus, f];
+    setFocus(next);
+    if (prompt !== null) setPrompt(withFocus(prompt, next, heading));
+  };
   const row = "grid grid-cols-1 gap-1 sm:grid-cols-[6.5rem_minmax(0,1fr)] sm:items-start sm:gap-3";
   const label = "pt-0.5 text-[12px] text-slate-500";
   const title =
