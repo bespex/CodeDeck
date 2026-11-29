@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, FileText, Handshake } from "lucide-react";
-import { handoverStage, openFile, type Handover, type HandoverStage, type Session } from "../../backend";
+import { handoverStage, openFile, type Handover, type HandoverStage, type HarnessInfo, type Session } from "../../backend";
+import { PlanButton } from "../PlanOutcome";
 import { useProjectLook } from "../../projectLook";
 import { takerOf } from "../../review";
 import { t } from "../../i18n";
@@ -22,10 +23,18 @@ const open = (h: Handover) => h.stage !== "returned" && h.stage !== "dropped";
  * Handovers (docs/ARBEITSMODI.md 5): the chain of what went to whom and where it stands, newest
  * first, the request and the result one click away. Done ones fold away. Only when there are any.
  */
-export function HandoversZone({ handovers, sessions }: { handovers: Handover[]; sessions: Session[] }) {
+export function HandoversZone({ handovers, sessions, harnesses }: { handovers: Handover[]; sessions: Session[]; harnesses: HarnessInfo[] }) {
   const project = useProjectLook(undefined)?.path;
   const [all, setAll] = useState(false);
-  if (!handovers.length) return null;
+  const [error, setError] = useState<string | null>(null);
+  const plan = project ? <PlanButton sessions={sessions} handovers={handovers} harnesses={harnesses} project={project} onError={(e) => setError(String(e))} /> : null;
+  if (!handovers.length)
+    return (
+      <Zone section="ai">
+        <ZoneHead icon={Handshake} title={t("Handovers")} aside={plan} says={t("Let a feature be planned, or a turn reviewed from its card: what goes between sessions shows here")} />
+        {error && <p className="selectable text-[12px] text-problem">{error}</p>}
+      </Zone>
+    );
   const newest = [...handovers].sort((a, b) => b.at - a.at);
   const waiting = newest.filter(open);
   const shown = all ? newest : waiting.length ? waiting : newest.slice(0, 3);
@@ -35,7 +44,8 @@ export function HandoversZone({ handovers, sessions }: { handovers: Handover[]; 
   };
   return (
     <Zone section="ai">
-      <ZoneHead icon={Handshake} title={t("Handovers")} count={waiting.length} says={t("What went from one session to another, and where it stands; each is a file you can read")} />
+      <ZoneHead icon={Handshake} title={t("Handovers")} count={waiting.length} aside={plan} says={t("What went from one session to another, and where it stands; each is a file you can read")} />
+      {error && <p className="selectable text-[12px] text-problem">{error}</p>}
       <ul className="flex flex-col">
         {shown.map((h) => {
           const taker = takerOf(h, sessions);

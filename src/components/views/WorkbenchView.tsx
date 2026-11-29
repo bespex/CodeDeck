@@ -60,7 +60,7 @@ export function WorkbenchView({ marks, assistant }: { marks: Markers; assistant:
           </Zone>
         )}
         {/* What went between sessions and where it stands: first, it is what one comes back to */}
-        <HandoversZone handovers={assistant.handovers} sessions={assistant.sessions} />
+        <HandoversZone handovers={assistant.handovers} sessions={assistant.sessions} harnesses={assistant.harnesses} />
         {/* One below the other: side by side, each was too narrow for its rows (U11.2) */}
         <TodoZone marks={marks} harness={projectHarness(assistant)} plan={plan} />
         <NewZone files={(scratch.files ?? []).filter((f) => !isBackup(f))} outside={outside} pages={pages} asks={asks} />

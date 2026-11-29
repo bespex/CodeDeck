@@ -37,6 +37,8 @@ import { markers } from "../markers";
 import { isTerminalDoor, pendingSession, forgetSession, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type Entry, type Handover, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
 import { ReviewButton } from "./ReviewPicker";
 import { DialogueBadge, HandoverLine, ReviewOutcome } from "./ReviewOutcome";
+import { AcceptButton, SpecButton } from "./PlanOutcome";
+import { handoversTo } from "../review";
 import { useProjectAccount, useProjectLook } from "../projectLook";
 import { usePending, type Pending } from "../pending";
 import { StartCommand, useSessionCommands } from "./SessionCommands";
@@ -102,6 +104,26 @@ export function SessionsPanel(props: Props) {
 const time = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 /** A role's name in the interface. */
 const roleName = (role: string) => ({ reviewer: t("Reviewer"), planner: t("Planner"), builder: t("Builder"), relief: t("Relief") })[role] ?? role;
+
+/**
+ * What a session that answered a handover offers, by what it answered (docs/ARBEITSMODI.md 3): a
+ * planner's specification, or the findings of a review, a plan check or an acceptance; and for a
+ * builder that built something, "Let it be accepted".
+ */
+function Outcome({ session: s, review, project, onError }: { session: Session; review: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[] }; project: string; onError: (e: unknown) => void }) {
+  const answered = handoversTo(s, review.handovers).find((h) => h.stage !== "given" && h.stage !== "pasting");
+  const common = { sessions: review.sessions, handovers: review.handovers, harnesses: review.harnesses, project, onError };
+  return (
+    <>
+      {answered && s.role === "planner" && (answered.kind === "plan" || answered.kind === "return") ? (
+        <SpecButton session={s} handover={answered} {...common} />
+      ) : (answered && answered.kind !== "build" && answered.kind !== "return") || s.role === "reviewer" ? (
+        <ReviewOutcome session={s} sessions={review.sessions} handovers={review.handovers} project={project} onError={onError} />
+      ) : null}
+      <AcceptButton session={s} repos={review.repos} {...common} />
+    </>
+  );
+}
 
 const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortId(s.id) });
 const markOf = (s: Session, known: SessionMark | null): SessionMark =>
@@ -628,11 +650,11 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               </button>
             )}
             {/* A reviewer whose turn ended: its findings, and the way back with them */}
-            {s.role === "reviewer" && s.status === "idle" && s.turnDone != null && review && projectPath && <ReviewOutcome session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} onError={fail} />}
+            {s.status === "idle" && s.turnDone != null && review && projectPath && <Outcome session={s} review={review} project={projectPath} onError={fail} />}
             {/* Where its review dialogue stands, if anyone reviewed its work */}
             {s.role !== "reviewer" && review && projectPath && <DialogueBadge session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} />}
             {/* A reviewer's own turn is reviewed by nobody: its findings go back instead */}
-            {finished && review && projectPath && s.role !== "reviewer" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
+            {finished && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
             <Receipt session={s} aimed={aimed} />
             <span className="flex-1" />
             <HoverTools show="group-hover/session:flex group-has-[:focus-visible]/session:flex" open={!!menu.element}>

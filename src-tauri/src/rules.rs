@@ -18,11 +18,37 @@ Rules from CodeDeck, the app the user watches this project with. They are always
 /// is what holds.
 pub const REVIEWER: &str = "reviewer";
 
+pub const PLANNER: &str = "planner";
+pub const BUILDER: &str = "builder";
+
 /// What a session started in `role` gets after the start rules; `None` for a role CodeDeck does
 /// not know.
 pub fn role_rules(role: &str) -> Option<&'static str> {
-    (role == REVIEWER).then_some(REVIEWER_RULES)
+    match role {
+        REVIEWER => Some(REVIEWER_RULES),
+        PLANNER => Some(PLANNER_RULES),
+        BUILDER => Some(BUILDER_RULES),
+        _ => None,
+    }
 }
+
+/// The planner's brief (docs/ARBEITSMODI.md 3): the what, not the how; later it accepts the work
+/// against its own criteria. Its answers are specifications and acceptances CodeDeck keeps as files.
+pub const PLANNER_RULES: &str = "\
+You were started by CodeDeck as the planner of a feature. Your role:
+- Change nothing: do not write, move or delete files, and run no command that changes the project or its Git state. Read the project as much as you need.
+- Each request comes as a file your prompt names. Answer in the language of the user's words in it.
+- When asked to plan: write a functional specification: the goal, who it is for, how it behaves (also when things go wrong), the edge cases, what is out of scope, and acceptance criteria, numbered K1, K2, …, each one checkable. Say what, never how: no files, classes or steps of implementation; the builder plans those. Name open questions instead of guessing.
+- When given objections or questions about your specification: answer them and give the whole revised specification.
+- When asked to accept: check the work against each acceptance criterion, as ## Checked, ## Findings and ## Verdict; an unmet criterion is a finding `[must] K3 – what is missing`, with a place `path:line` where there is one.";
+
+/// The builder's brief, for a session started as one: it plans the implementation itself.
+pub const BUILDER_RULES: &str = "\
+You were started by CodeDeck as the builder of a feature another session specified. Your role:
+- Each request comes as a file your prompt names; answer in the language of the user's words in it.
+- When asked to check a specification: change nothing yet. Say what is unclear, contradictory, not feasible as asked or missing, as ## Checked, ## Findings (`[must|should|could]`, a place `path#section` or `K3` where there is one) and ## Verdict.
+- When asked to build: plan the implementation yourself, in the project's style, then build it. At the end, list each acceptance criterion and how it is met, or why not.";
+
 
 /// The reviewer's brief. What to look at and how closely is the user's, in the first prompt; the
 /// brief says how to work and how to answer, so that CodeDeck can read the findings (`[must]`,

@@ -59,8 +59,22 @@ export function ReviewOutcome({ session, sessions, handovers, project, onError }
 }
 
 /** The instruction for the session whose work it was, as offered: the result's file and the chosen findings. */
-export function instructionFor(path: string | null, chosen: Finding[], verdict: string | null): string {
-  const lines = [path ? t("Work through the review in {file}.", { file: path }) : t("Work through the review below.")];
+export function instructionFor(path: string | null, chosen: Finding[], verdict: string | null, kind = "review"): string {
+  // What the session that goes on does with it: a planner revises its specification by the
+  // builder's objections; a builder works through an acceptance or a review
+  const first =
+    kind === "checkPlan"
+      ? path
+        ? t("Revise your specification by the objections in {file}, and give it whole again.", { file: path })
+        : t("Revise your specification by the objections below, and give it whole again.")
+      : kind === "accept"
+        ? path
+          ? t("Work through the acceptance in {file}: meet the criteria still open.", { file: path })
+          : t("Work through the acceptance below: meet the criteria still open.")
+        : path
+          ? t("Work through the review in {file}.", { file: path })
+          : t("Work through the review below.");
+  const lines = [first];
   if (verdict) lines.push("", `${t("Its verdict:")} ${verdict}`);
   if (chosen.length) {
     lines.push("", t("Take on these findings:"));
@@ -85,7 +99,7 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
   const [chosen, setChosen] = useState<Set<number>>(() => new Set(result.findings.flatMap((f, i) => (f.weight === "must" || f.weight === "should" ? [i] : []))));
   const [folded, setFolded] = useState<Set<Group>>(() => new Set(["could", "other"]));
   const picked = result.findings.filter((_, i) => chosen.has(i));
-  const offered = instructionFor(path, picked, result.verdict);
+  const offered = instructionFor(path, picked, result.verdict, handover?.kind);
   const alive = !!coder && coder.status !== "ended";
   const [instruction, setInstruction] = useState<string | null>(null);
   const said = instruction ?? offered;
