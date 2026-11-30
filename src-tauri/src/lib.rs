@@ -23,6 +23,7 @@ pub mod hook;
 mod hub;
 mod identity;
 mod handovers;
+mod pairs;
 mod journal;
 mod markers;
 mod place;
@@ -1158,7 +1159,7 @@ const SILENT_START: &str = "A session started earlier";
 /// Starts a session of a project in tmux (docs/SITZUNGEN.md B2), with the project's AI
 /// configuration and Remote Control. `fresh`: a new conversation; else the latest one that did not
 /// end is continued, and nothing starts while one runs already. The tmux session's name.
-fn start_in(app: &AppHandle, root: &Path, fresh: bool) -> Result<Option<String>, String> {
+fn start_in(app: &AppHandle, root: &Path, fresh: bool, with: &tmux::StartWith) -> Result<Option<String>, String> {
     let bridge = windows::bridge_for(app, root);
     let (running, resume) = bridge.start_info();
     if running && !fresh {
@@ -1179,7 +1180,7 @@ fn start_in(app: &AppHandle, root: &Path, fresh: bool) -> Result<Option<String>,
     }
     // The project's tool, not simply the first one (docs/SITZUNGEN-PRUEFUNG.md K6)
     let (tool, account) = projects::start_with(root)?;
-    let (_, name, _) = tmux::start(root, tool, account.as_deref(), if fresh { None } else { resume.as_deref() }, &tmux::StartWith::default())?;
+    let (_, name, _) = tmux::start(root, tool, account.as_deref(), if fresh { None } else { resume.as_deref() }, with)?;
     started(app);
     Ok(Some(name))
 }
@@ -1223,6 +1224,9 @@ struct HandoverRequest {
     text: String,
     /// The file's name, without folder and `.md`
     file: String,
+    /// The pair it is given within, if any
+    #[serde(default)]
+    pair: Option<String>,
 }
 
 fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stage) -> handovers::Handover {
@@ -1240,6 +1244,7 @@ fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stag
         result: None,
         stage,
         returned_to: None,
+        pair: r.pair.clone(),
         changed: now,
     }
 }
@@ -1298,6 +1303,42 @@ async fn give_handover(project: String, session: String, request: HandoverReques
     let bridge = windows::bridge_for(&app, &root);
     bridge.add_handover(&app, handover_of(&request, &relative, &session, handovers::Stage::Pasting));
     Ok(request.prompt.trim().replace("{file}", &relative))
+}
+
+/// One member of a pair as the interface names it: a session's id (or the id CodeDeck started it
+/// under) and its role.
+#[derive(serde::Deserialize)]
+struct PairMember {
+    id: String,
+    role: Option<String>,
+}
+
+/// Binds two sessions of the project into a pair (docs/ARBEITSMODI.md 4): running ones, or one CodeDeck
+/// just started, by the id it gave it. `mode` is `review`, `planBuild` or `relay`. The pair's id.
+#[tauri::command]
+async fn pair_add(project: String, mode: pairs::Mode, members: Vec<PairMember>, name: Option<String>, app: AppHandle) -> Result<String, String> {
+    let root = Project::open(Path::new(&project))?.root;
+    let now = bridge::now_ms();
+    let members = members.into_iter().map(|m| pairs::Member { id: m.id, role: m.role, since: now }).collect();
+    let pair = pairs::Pair::new(tmux::new_id()?, mode, members, name, now).ok_or("a pair is two different sessions")?;
+    let id = pair.id.clone();
+    windows::bridge_for(&app, &root).add_pair(&app, pair)?;
+    Ok(id)
+}
+
+/// Dissolves a pair: its sessions go on as free ones, its handovers stay as they are.
+#[tauri::command]
+async fn pair_close(project: String, id: String, app: AppHandle) -> Result<(), String> {
+    let root = Project::open(Path::new(&project))?.root;
+    windows::bridge_for(&app, &root).change_pair(&app, &id, |p| p.closed = p.closed.or(Some(bridge::now_ms())))
+}
+
+/// Names a pair after its task; an empty name takes it back.
+#[tauri::command]
+async fn pair_rename(project: String, id: String, name: String, app: AppHandle) -> Result<(), String> {
+    let root = Project::open(Path::new(&project))?.root;
+    let name = Some(name.trim().to_string()).filter(|n| !n.is_empty());
+    windows::bridge_for(&app, &root).change_pair(&app, &id, |p| p.name = name)
 }
 
 /// Keeps a handover's result as the user edited it, next to its request (`<id>-result.md`). Its
@@ -1373,11 +1414,14 @@ fn started(app: &AppHandle) {
 }
 
 /// Starts a session in one project: `fresh` a new conversation, else the last one continues.
-/// `None` when one runs there already (and `fresh` is false).
+/// `None` when one runs there already (and `fresh` is false). A new one may get its first prompt and
+/// start only reading (the start field of the session column, U13.0).
 #[tauri::command]
-async fn start_session(project: String, fresh: bool, app: AppHandle) -> Result<Option<String>, String> {
+async fn start_session(project: String, fresh: bool, prompt: Option<String>, read_only: Option<bool>, app: AppHandle) -> Result<Option<String>, String> {
     let root = Project::open(Path::new(&project))?.root;
-    start_in(&app, &root, fresh)
+    let prompt = prompt.filter(|p| fresh && !p.trim().is_empty());
+    let with = tmux::StartWith { prompt: prompt.as_deref(), read_only: fresh && read_only.unwrap_or(false), ..Default::default() };
+    start_in(&app, &root, fresh, &with)
 }
 
 /// Continues one conversation of a project in tmux, the one the user picked (not, as
@@ -1445,7 +1489,7 @@ fn today(app: &AppHandle) -> Result<(Vec<String>, Vec<String>), String> {
     let (mut started, mut skipped) = (Vec::new(), Vec::new());
     for project in projects::list().into_iter().filter(|p| p.daily) {
         let name = project.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        match start_in(app, &project.path, false) {
+        match start_in(app, &project.path, false, &tmux::StartWith::default()) {
             Ok(Some(_)) => {
                 started.push(name);
                 // A breath between two: every tool start reads its configuration and logs in
@@ -1876,6 +1920,9 @@ pub fn run() {
             give_handover,
             keep_handover_result,
             handover_stage,
+            pair_add,
+            pair_close,
+            pair_rename,
             handover_text,
             session_prompts,
             session_report,

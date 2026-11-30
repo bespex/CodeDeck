@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use crate::usage::{FIVE_HOURS, Usage, WEEK, Window};
 use super::common::{detail_of, iso_ms, shell_outputs};
-use super::{Attach, Background, Capabilities, Connection, Event, EventKind, Harness, Parked, Place, SessionInfo, Tmux};
+use super::{Attach, Background, Capabilities, Connection, Context, Event, EventKind, Harness, Parked, Place, SessionInfo, Tmux};
 
 pub struct Claude;
 
@@ -367,6 +367,15 @@ impl super::Allowance for Claude {
         Usage::of(account_of(raw["transcript_path"].as_str()), found)
     }
 
+    /// `context_window` (documented for the status line): the window's size, and what the latest
+    /// answer read, counted as Claude Code counts its own share (input only)
+    fn context_from_status_line(&self, raw: &Value) -> Option<(String, Context)> {
+        let id = raw["session_id"].as_str().filter(|s| !s.is_empty())?;
+        let context = &raw["context_window"];
+        let used = input_tokens(&context["current_usage"])?;
+        Some((id.to_string(), Context { used, window: context["context_window_size"].as_u64().filter(|w| *w > 0) }))
+    }
+
     fn connect_status_line(&self, account: &str, on: bool) -> Result<(), String> {
         let dir = config_dirs()
             .into_iter()
@@ -452,6 +461,27 @@ fn account_of(log: Option<&str>) -> String {
             .filter(|d| !d.is_empty())
             .unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".claude").display().to_string())
     })
+}
+
+/// A model id as people say it: `claude-opus-5-5` is "Opus 5.5", a date at the end left out. Ids of
+/// another form (the family after the version) keep their parts, without the vendor's name.
+fn model_name(id: &str) -> String {
+    let bare = id.strip_prefix("claude-").unwrap_or(id);
+    let mut parts = bare.split('-');
+    let family = parts.next().unwrap_or_default();
+    let version: Vec<&str> = parts.filter(|p| !(p.len() == 8 && p.bytes().all(|b| b.is_ascii_digit()))).collect();
+    let numbers = !version.is_empty() && version.iter().all(|v| !v.is_empty() && v.len() <= 2 && v.bytes().all(|b| b.is_ascii_digit()));
+    match family.chars().next() {
+        Some(first) if first.is_ascii_alphabetic() && numbers => format!("{}{} {}", first.to_ascii_uppercase(), &family[1..], version.join(".")),
+        _ => bare.to_string(),
+    }
+}
+
+/// What one answer read: its input, written to the cache and read from it. `None` when the usage is
+/// missing or all zero (right after `/compact` until the next answer).
+fn input_tokens(usage: &Value) -> Option<u64> {
+    let total: u64 = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].iter().filter_map(|k| usage[*k].as_u64()).sum();
+    (total > 0).then_some(total)
 }
 
 /// What the user asked, as a turn is named after it. Claude Code also hands notices of its own in
@@ -884,6 +914,7 @@ fn read(path: &Path) -> Option<SessionInfo> {
     if seen.id.is_empty() {
         seen.id = path.file_stem()?.to_string_lossy().into_owned();
     }
+    seen.account = path.to_str().and_then(account_from_log);
     (seen.last > 0).then_some(seen)
 }
 
@@ -923,9 +954,14 @@ fn parse<'a>(lines: impl Iterator<Item = &'a str>) -> SessionInfo {
             }
             "assistant" => {
                 let message = &entry["message"];
-                if let Some(model) = message["model"].as_str() {
-                    // Every model id starts with the vendor's name; shown without it
-                    seen.model = Some(model.strip_prefix("claude-").unwrap_or(model).to_string());
+                // The model of the latest answer of the main thread: it follows a `/model` in the session.
+                // Not a helper's (it may run on a smaller model), not `<synthetic>` (an error said in its stead)
+                if let Some(model) = message["model"].as_str().filter(|m| !m.starts_with('<') && entry["isSidechain"] != true) {
+                    seen.model = Some(model_name(model));
+                    // What it read with this answer is the context; the window is not in the log (docs/ARBEITSMODI.md 8.2)
+                    if let Some(used) = input_tokens(&message["usage"]) {
+                        seen.context = Some(Context { used, window: None });
+                    }
                 }
                 for part in message["content"].as_array().into_iter().flatten() {
                     // The main thread's words only, not those of a helper it started
@@ -1229,6 +1265,24 @@ mod tests {
     }
 
     #[test]
+    fn model_as_people_say_it() {
+        assert_eq!(model_name("claude-opus-5-5"), "Opus 5.5");
+        assert_eq!(model_name("claude-haiku-4-5"), "Haiku 4.5");
+        assert_eq!(model_name("claude-3-5-sonnet-20241022"), "3-5-sonnet-20241022");
+        assert_eq!(model_name("claude-sonnet-4-5-20250929"), "Sonnet 4.5");
+        assert_eq!(model_name("opus"), "opus");
+    }
+
+    #[test]
+    fn model_follows_the_main_thread() {
+        let answer = |model: &str, side: bool| format!(r#"{{"type":"assistant","sessionId":"s1","isSidechain":{side},"message":{{"model":"{model}","content":[]}}}}"#);
+        let log = [answer("claude-opus-5-5", false), answer("claude-sonnet-5-5", false), answer("claude-haiku-5-5", true), answer("<synthetic>", false)];
+        let s = parse(log.iter().map(String::as_str));
+        // Switched with `/model`: the latest answer counts, not a helper's, not an error's
+        assert_eq!(s.model.as_deref(), Some("Sonnet 5.5"));
+    }
+
+    #[test]
     fn takes_title_model_prompt_and_writes() {
         let log = [
             r#"{"type":"user","sessionId":"s1","cwd":"/p","timestamp":"2026-11-13T10:00:00.000Z","message":{"role":"user","content":"Fix the limiter"}}"#,
@@ -1239,7 +1293,7 @@ mod tests {
         ];
         let s = parse(log.into_iter());
         assert_eq!(s.id, "s1");
-        assert_eq!((s.title.as_deref(), s.model.as_deref(), s.prompt.as_deref()), (Some("Rate limiter fix"), Some("opus-5-5"), Some("Fix the limiter")));
+        assert_eq!((s.title.as_deref(), s.model.as_deref(), s.prompt.as_deref()), (Some("Rate limiter fix"), Some("Opus 5.5"), Some("Fix the limiter")));
         assert_eq!(s.writes, vec![(PathBuf::from("/p/a.rs"), iso_ms("2026-11-13T10:00:05.000Z").unwrap())]);
         assert_eq!(s.last, iso_ms("2026-11-13T10:01:00.000Z").unwrap());
         assert_eq!(s.cwd.as_deref(), Some(Path::new("/p")));
@@ -1321,6 +1375,20 @@ mod tests {
         assert_eq!(Claude.translate(&notice).unwrap().task_ended.as_deref(), Some("bw7r"));
         let typed = json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "what is <task-id>?" });
         assert_eq!(Claude.translate(&typed).unwrap().task_ended, None);
+    }
+
+    #[test]
+    fn reads_how_full_the_context_is() {
+        // From the log: what the latest answer of the main thread read; the window is not there
+        let answer = |side: bool, read: u64| format!(r#"{{"type":"assistant","sessionId":"s1","isSidechain":{side},"message":{{"model":"claude-opus-5-5","usage":{{"input_tokens":2,"cache_creation_input_tokens":532,"cache_read_input_tokens":{read},"output_tokens":686}},"content":[]}}}}"#);
+        let log = [answer(false, 184139), answer(true, 9000)];
+        assert_eq!(parse(log.iter().map(String::as_str)).context, Some(Context { used: 184673, window: None }));
+        // From the status line: the window, too, and the same count (input only)
+        let raw = json!({ "session_id": "s1", "context_window": { "context_window_size": 200000, "used_percentage": 42, "current_usage": { "input_tokens": 10, "output_tokens": 500, "cache_creation_input_tokens": 90, "cache_read_input_tokens": 83900 } } });
+        assert_eq!(crate::harness::Allowance::context_from_status_line(&Claude, &raw), Some(("s1".to_string(), Context { used: 84000, window: Some(200000) })));
+        // Early in a session, and after `/compact`, it says nothing yet
+        let early = json!({ "session_id": "s1", "context_window": { "context_window_size": 200000, "current_usage": null } });
+        assert_eq!(crate::harness::Allowance::context_from_status_line(&Claude, &early), None);
     }
 
     #[test]

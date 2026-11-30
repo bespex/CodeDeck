@@ -301,7 +301,6 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
         toolShort={tool.shortName}
         projectPath={look?.path}
         projectTool={mine.harness.id}
-        projectAccount={mine.account?.dir}
         aimed={state.attachments.length > 0 && state.target === s.id}
         starting={pending.some((p) => p.id === s.id)}
         review={{ sessions: state.sessions, handovers: state.handovers, repos, harnesses: state.harnesses, usage: state.usage }}
@@ -498,7 +497,7 @@ function TidyEarlier({ sessions, onDone }: { sessions: Session[]; onDone: (said:
   );
 }
 
-function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, projectAccount, aimed, starting, review }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; projectAccount: string | undefined; aimed: boolean; starting: boolean; review?: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[] } }) {
+function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, aimed, starting, review }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; aimed: boolean; starting: boolean; review?: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[] } }) {
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const marks = useSessionMarks();
@@ -688,6 +687,9 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           {/* Sent to the background, the conversation goes on under another session: both say so */}
           {s.movedTo && <Related id={s.movedTo} words={t("Goes on in the background as")} />}
           {s.continues && <Related id={s.continues} words={t("Continues")} />}
+          {/* Who works there, on every card (U13.0): with several accounts and models at once one must not guess.
+              A line of its own: the foot has no room left in a narrow column (user, 2026-11-30) */}
+          {!(earlier && !open) && <Who session={s} toolShort={toolShort} />}
           {/* The way into it, always in sight; the rarer tools while the mouse is on it. One height with or
               without them, so nothing moves */}
           <span className="flex h-[22px] min-w-0 items-center gap-1.5 overflow-hidden text-[11px] text-slate-500">
@@ -704,7 +706,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               >
                 <Layers className="size-3 shrink-0" />
                 {/* Narrow column: the sign alone, so "Answer" is never cut off (its title says the rest) */}
-                <span className="hidden @[19rem]/card:inline">{t("in the background")}</span>
+                <span className="hidden @[20rem]/card:inline">{t("in the background")}</span>
               </span>
             )}
             {finished && (
@@ -716,8 +718,8 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 className="flex h-[20px] shrink-0 items-center gap-1 rounded px-1 text-slate-300 hover:bg-overlay-hover hover:text-slate-50"
               >
                 <GitCompareArrows className="size-3.5 shrink-0" />
-                {/* Narrow column: the icon alone (its title says the rest) */}
-                <span className="hidden @[17rem]/card:inline">{t("See the turn")}</span>
+                {/* Narrow column: the icon alone (its title says the rest); 20rem: beside "Review it" at 340 px (U13.0) */}
+                <span className="hidden @[20rem]/card:inline">{t("See the turn")}</span>
               </button>
             )}
             {/* A reviewer whose turn ended: its findings, and the way back with them */}
@@ -866,10 +868,9 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               a faint dotted line, quieter than the hairlines between the sessions */}
           <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 border-t border-dotted border-line/60 pt-1.5 text-[11px]">
             {/* What kind of session it is: rarely what one looks for, so here rather than on the card */}
-            {(s.model || byHand || s.place) && (
+            {(byHand || s.place) && (
               <Fact label={t("Kind")}>
                 <span className="inline-flex flex-wrap items-center gap-1.5 align-middle">
-                  {s.model && <span className="flex h-[18px] shrink-0 items-center rounded border border-line px-1 leading-none font-medium text-slate-200">{s.model}</span>}
                   {byHand && (
                     <span
                       title={`${t("by hand")} · ${toolName}: ${t("Started outside CodeDeck: it ends where it runs")}`}
@@ -889,7 +890,6 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               {time(s.last)}
               {s.step && ` · ${s.step}`}
             </Fact>
-            <AccountFact session={s} projectAccount={projectAccount} />
             {commands && (
               <Fact label={t("Started with")}>
                 <StartCommand commands={commands} />
@@ -967,19 +967,32 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The account a session runs in, by the name and colour set under Settings → Accounts (3.2). */
-function AccountFact({ session: s, projectAccount }: { session: Session; projectAccount: string | undefined }) {
+/**
+ * Who works in a session: its account (mark and name, as set under Settings → Coding agents) and the model of its
+ * latest answer, read from its log, so a `/model` in the session shows after its next answer. Without a known
+ * account the tool's name stands in.
+ */
+function Who({ session: s, toolShort }: { session: Session; toolShort: string }) {
   const accounts = useAccounts();
-  // The project's own account is no news: only a session running with another one says so
-  if (!s.account || s.account === projectAccount) return null;
-  const look = accountLook(accounts, s.account);
+  const look = s.account ? accountLook(accounts, s.account) : null;
+  if (!look && !s.model) return null;
+  const name = look?.name ?? toolShort;
   return (
-    <Fact label={t("Account")}>
-      <span title={s.account} className="inline-flex items-center gap-1 align-middle">
-        <AccountMark account={look} size={12} />
-        {look.name}
-      </span>
-    </Fact>
+    // Too narrow for both, the account's name gives way first: the mark still tells the account
+    <span title={[s.account ? `${name} (${s.account})` : name, s.model].filter(Boolean).join(" · ")} className="flex min-w-0 items-center gap-1 text-[11px] text-slate-400">
+      {look && (
+        <span className="flex shrink-0">
+          <AccountMark account={look} size={12} />
+        </span>
+      )}
+      <span className="min-w-0 shrink-[100] truncate">{name}</span>
+      {s.model && (
+        <>
+          <span className="shrink-0 text-slate-600">·</span>
+          <span className="min-w-0 truncate">{s.model}</span>
+        </>
+      )}
+    </span>
   );
 }
 

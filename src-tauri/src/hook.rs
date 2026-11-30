@@ -206,11 +206,17 @@ pub fn statusline(args: &[String]) -> i32 {
     let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1));
     let mut input = String::new();
     let _ = std::io::stdin().take(1024 * 1024).read_to_string(&mut input);
-    let usage = harness::by_id(after("--harness").map(String::as_str))
-        .zip(serde_json::from_str::<Value>(&input).ok())
-        .and_then(|(harness, raw)| harness.allowance()?.from_status_line(&raw));
+    let told = harness::by_id(after("--harness").map(String::as_str)).zip(serde_json::from_str::<Value>(&input).ok());
+    let allowance = told.as_ref().and_then(|(harness, raw)| Some((harness.allowance()?, raw)));
+    let usage = allowance.and_then(|(a, raw)| a.from_status_line(raw));
     if let Some(usage) = &usage {
         if let Ok(line) = serde_json::to_string(&crate::usage::Message { usage: usage.clone() }) {
+            broadcast(&line);
+        }
+    }
+    // How full the session's context is: only the status line knows the window's size (docs/ARBEITSMODI.md 8.2)
+    if let Some((session, context)) = allowance.and_then(|(a, raw)| a.context_from_status_line(raw)) {
+        if let Ok(line) = serde_json::to_string(&crate::usage::ContextMessage { session, context }) {
             broadcast(&line);
         }
     }

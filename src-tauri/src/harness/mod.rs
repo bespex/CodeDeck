@@ -227,6 +227,22 @@ pub trait Allowance: Send + Sync {
     fn with_event(&self, _event: &Event) -> Option<crate::usage::Usage> {
         None
     }
+    /// How full one session's context is, from the raw message its status line gets: the session's
+    /// id and its context; `None` when the message does not say (docs/ARBEITSMODI.md 8.2).
+    fn context_from_status_line(&self, _raw: &Value) -> Option<(String, Context)> {
+        None
+    }
+}
+
+/// How full a session's context is, as its tool last said (docs/ARBEITSMODI.md 4.2 and 8.2).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Context {
+    /// Tokens in the context with the latest answer
+    pub used: u64,
+    /// The size of its model's context window, where the tool says it; `None`: not known, and then
+    /// no share is shown (never a guessed one)
+    pub window: Option<u64>,
 }
 
 /// What a tool, or one of its sessions, lets CodeDeck do. The interface offers only what is here.
@@ -447,6 +463,10 @@ pub struct SessionInfo {
     pub title: Option<String>,
     /// As it is shown
     pub model: Option<String>,
+    /// The account whose folder holds the log: known for a session that never reported, too
+    pub account: Option<String>,
+    /// How full its context was with its latest answer
+    pub context: Option<Context>,
     pub prompt: Option<String>,
     /// Absolute paths the session wrote, with the time, oldest first
     pub writes: Vec<(PathBuf, u64)>,

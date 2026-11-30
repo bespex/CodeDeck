@@ -64,6 +64,9 @@ pub struct Handover {
     /// The session the result went on to
     #[serde(default)]
     pub returned_to: Option<String>,
+    /// The pair it belongs to (docs/ARBEITSMODI.md 4), if given within one
+    #[serde(default)]
+    pub pair: Option<String>,
     /// Unix milliseconds: when the stage last changed
     pub changed: u64,
 }
@@ -140,6 +143,7 @@ mod tests {
             result: None,
             stage,
             returned_to: None,
+            pair: None,
             changed: 1,
         }
     }

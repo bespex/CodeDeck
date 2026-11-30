@@ -265,6 +265,16 @@ Netz, Abbruch, Ende, Fortsetzen, nur lesend). Quellcode von Codex zum Nachlesen:
 | Vertrauen der Hooks | jeder Hook einmal bestätigen; Hash über Ereignis, Matcher und Befehl in `config.toml` (`[hooks.state."<datei>:<ereignis>:<i>:<j>"] trusted_hash`); Projekt-Hooks nur in vertrauten Ordnern. Die Prüfung in Codex zeigt nur Befehl und Datei, ein Feld für Herkunft oder Beschreibung gibt es nicht (nur `statusMessage` während des Laufs) | Hooks in `$CODEX_HOME/hooks.json` (für alle Projekte), Befehl stabil halten und selbsterklärend (`codedeck hook --harness codex`), `statusMessage` „CodeDeck“; nach „Verbinden“ den Nutzer einmal zu `/hooks` schicken und sagen, welche Hooks von CodeDeck sind |
 | Anweisungsdatei | `AGENTS.md` (auch `AGENTS.override.md`), `CLAUDE.md` nur über `project_doc_fallback_filenames` | `instruction_files` = `AGENTS.md`; gemeinsame Datei wie in 6.2 |
 
+### 8.2 Probe Kontextgröße (2026-11-30, Claude Code 2.1.332, Codex CLI 0.172.0)
+
+| | Claude Code | Codex CLI |
+|---|---|---|
+| Belegung | Protokoll: `usage` jeder Antwort des Hauptstrangs; gezählt wie Claude Code selbst nur die Eingabe (`input_tokens` + `cache_creation_input_tokens` + `cache_read_input_tokens`) | Protokoll: `event_msg` `token_count`, `info.last_token_usage.total_tokens` |
+| Fenstergröße | nicht im Protokoll (auch nicht mit dem Modell: `claude-opus-5-5` ohne Hinweis auf 1 M); nur die Statuszeile bekommt sie (`context_window.context_window_size`, dazu `current_usage` mit denselben Feldern, laut offizieller Doku `code.claude.com/docs/en/statusline`); `null` früh in der Sitzung und nach `/compact` | `info.model_context_window` im selben Eintrag (Probe: 258400) |
+| Folge | Belegung nach jeder Runde aus dem Protokoll, Fenster aus der Statuszeile, solange das Modell gleich bleibt; ohne verbundene Statuszeile ist das Fenster unbekannt: kein Balken, keine geschätzte Zahl (keine Tabelle je Modell: die Fenster der Modelle wechseln, eine falsche Zahl wäre schlimmer als keine) | Belegung und Fenster nach jeder Runde aus dem Protokoll, verlässlich |
+
+Umgesetzt in U13.1: `harness::Context { used, window }` in `SessionInfo` (wie das Modell, statt eines eigenen `Harness::context(log)`), `Allowance::context_from_status_line`, `Session.context`; die Statuszeile meldet den Kontext je Session über den Socket (`usage::ContextMessage`), die Fenster hören nur von Änderungen.
+
 ## 9. Vorgehen
 
 Stand 2026-11-29 (freigegeben):

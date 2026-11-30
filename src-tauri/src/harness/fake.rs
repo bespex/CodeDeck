@@ -103,6 +103,8 @@ impl Harness for Fake {
             last: 2,
             title: Some("Earlier work".to_string()),
             model: Some("fake-1".to_string()),
+            account: Some("/fake/account".to_string()),
+            context: Some(super::Context { used: 1200, window: None }),
             prompt: Some("Write notes".to_string()),
             writes: vec![(project.join("docs/notes.md"), 1)],
             report: None,

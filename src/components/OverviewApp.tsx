@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { AppWindow, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, Shapes, Eye, EyeOff, ListX, Loader, Check, Copy, Ellipsis, FolderPlus, FolderTree, GitBranch, Inbox, Monitor, Paperclip, Play, Plus, Power, RotateCcw, SquareTerminal, TriangleAlert } from "lucide-react";
+import { AppWindow, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, Shapes, Eye, EyeOff, ListX, Loader, Check, Copy, Ellipsis, FolderPlus, FolderTree, GitBranch, Inbox, Monitor, Paperclip, Play, Plus, Power, RotateCcw, SquareTerminal } from "lucide-react";
 import { openPanel, openSettings, openUrl, openWelcome, isTerminalDoor, forgetRecent, toggleOverview, onTodayStarted, sessionCommands, pendingSession, addProject, addProjectsIn, focusProject, onOverviewChanged, openSession, overviewState, pickFolder, quit, removeProject, reorderProjects, setProject, showProject, sortProjects, startSession, startToday, stopSession, toggleProjectWindow, type OverviewProject, type PlanLine, type ProjectSort, type Session } from "../backend";
 import { elsewhereOf, type Elsewhere, type SessionMark } from "../assistant";
 import { accountLook, useAccounts } from "../accounts";
@@ -258,7 +258,7 @@ function RowMenu({ project, onClose }: { project: OverviewProject; onClose: () =
       {project.listed && accounts.length > 0 && (
         <>
           {line}
-          <p className="px-2 pt-0.5 pb-1 text-[11px] text-slate-500">{t("AI configuration its AI sessions run with")}</p>
+          <p className="px-2 pt-0.5 pb-1 text-[11px] text-slate-500">{t("New AI sessions start with")}</p>
           {accounts.map((a) => (
             <button key={a.dir} type="button" title={a.dir} className={item} onClick={() => (onClose(), void setProject(project.path, "account", a.dir))}>
               <MenuIcon>
@@ -515,8 +515,6 @@ function ProjectRow({ project, name, drag, umbrella = false }: { project: Overvi
   const hidden = !!label && !project.visible;
   const [menu, setMenu] = useState(false);
   const closeMenu = useCallback(() => setMenu(false), []);
-  // A session that runs with another configuration than the project's
-  const wrongAccount = (s: Session) => !!project.account && !!s.account && s.account !== project.account;
   const pending = usePending(project.path, project.state?.sessions ?? [], 5000);
   // What is offered comes from the backend, as on the session card (`doors`, `actions`, docs/SITZUNGEN-PRUEFUNG.md K2)
   const hasTerminal = (s: Session) => s.doors.some(isTerminalDoor);
@@ -587,7 +585,7 @@ function ProjectRow({ project, name, drag, umbrella = false }: { project: Overvi
           </span>
         )}
         {project.account && (
-          <span title={`${t("AI configuration")}: ${look(project.account).name}`} className="flex shrink-0">
+          <span title={t("New AI sessions start with {account}", { account: look(project.account).name })} className="flex shrink-0">
             <AccountMark account={look(project.account)} size={16} />
           </span>
         )}
@@ -674,7 +672,8 @@ function ProjectRow({ project, name, drag, umbrella = false }: { project: Overvi
                 onDoubleClick={() => void go(s, "auto")}
                 onAuxClick={(e) => e.button === 1 && void go(s, "terminal")}
                 title={[
-                  s.model,
+                  // Who works there, as on its card (U13.0)
+                  [s.account && look(s.account).name, s.model].filter(Boolean).join(" · "),
                   !s.place?.launched && t("by hand"),
                   defaultDoor(s) && (hasTerminal(s) ? t("Double-click: go to it ({door}) · middle click: terminal", { door: defaultDoor(s) === "desktop" ? t("Desktop") : t("Terminal") }) : t("Double-click: open in the desktop app")),
                 ]
@@ -684,11 +683,6 @@ function ProjectRow({ project, name, drag, umbrella = false }: { project: Overvi
               >
                 <SessionBadge mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, all))} />
                 <span className="min-w-0 flex-1 truncate text-slate-200">{titleOf(s)}</span>
-                {wrongAccount(s) && (
-                  <span title={t("Runs with {account}; the project is set to {project}", { account: look(s.account!).name, project: look(project.account!).name })}>
-                    <TriangleAlert className="size-3.5 shrink-0 text-changed" />
-                  </span>
-                )}
                 <HoverTools show="group-hover/s:flex">
                   {/* Ways into it first, then what changes its process, apart */}
                   {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} hint={defaultDoor(s) === "desktop" ? t("Also: double-click the session") : undefined} onClick={() => void go(s, "desktop")} />}

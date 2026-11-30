@@ -6,7 +6,7 @@ import { GitInitButton, lacksGit } from "./GitInit";
 import { openSettings, type AssistantState, type GitRun, type ProjectInfo, type RepoStatus } from "../backend";
 import { useProjectAccount, useProjectLook, type ProjectAccount } from "../projectLook";
 import { UsageChip } from "./UsagePanel";
-import { AccountBlock, StartButtons } from "./HeaderBar";
+import { NewSession } from "./NewSession";
 import { plural, t } from "../i18n";
 
 interface GitProps {
@@ -137,9 +137,10 @@ export function GitStatusBar({ git, logOpen, onToggleLog, recent }: GitProps) {
 }
 
 /**
- * The line under the session column's header, as high as the bars under the other headers (h-9): the
- * project's AI account at the left (a click offers the others), at the right the button for a new
- * session and a small icon for the state of the usage, whose details open on a click (user, 2026-11-24).
+ * The line under the session column's header, as high as the bars under the other headers (h-9): at the
+ * left the start of a new session (`NewSession`: at once, or with account, first prompt and only reading),
+ * at the right a small icon for the state of the usage, whose details open on a click (user, 2026-11-24).
+ * Which account and model a session works with stands on its card (U13.0).
  */
 export function AssistantLine({ project, assistant }: { project: ProjectInfo | null; assistant: AssistantState }) {
   const look = useProjectLook(undefined);
@@ -147,10 +148,9 @@ export function AssistantLine({ project, assistant }: { project: ProjectInfo | n
   // `relative`: the account's menu and the note of the start button hang under this line
   return (
     <section aria-label={t("AI usage")} className="relative flex h-9 shrink-0 items-center gap-1 border-b border-line px-1.5 text-[12px] whitespace-nowrap text-slate-500">
-      <AccountBlock project={project} assistant={assistant} />
+      <NewSession project={project} assistant={assistant} />
       <NotConnected mine={mine} />
       <span className="flex-1" />
-      <StartButtons project={project} canStart={assistant.canStart} />
       <UsageChip assistant={assistant} account={mine.account?.dir} />
     </section>
   );

@@ -48,6 +48,13 @@ pub struct Message {
     pub usage: Usage,
 }
 
+/// A message on a window's socket: how full one session's context is, as its status line said.
+#[derive(Serialize, Deserialize)]
+pub struct ContextMessage {
+    pub session: String,
+    pub context: crate::harness::Context,
+}
+
 /// The figures of one account as they were last seen.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]

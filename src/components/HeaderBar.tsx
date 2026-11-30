@@ -1,11 +1,9 @@
 import { Tooltip, ToolTipBody } from "./Tooltip";
 import { lastSwitch } from "../projectMemory";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   BookOpen,
   Bug,
-  Check,
-  Plus,
   ChevronDown,
   Globe,
   Hand,
@@ -15,20 +13,18 @@ import {
   Menu,
   Settings,
   SlidersHorizontal,
-  Sparkles,
   Stethoscope,
   X,
 } from "lucide-react";
-import { appInfo, diagnostics, openSettings, openUrl, openWelcome, setProject, startSession, stopSession, type Account, type AssistantState, type ProjectInfo, closeWindow } from "../backend";
-import { useAccounts } from "../accounts";
+import { appInfo, diagnostics, openSettings, openUrl, openWelcome, type AssistantState, type ProjectInfo, closeWindow } from "../backend";
 import { useAttentionSettings } from "../attention";
 import { openDialog } from "../dialogs";
 import { lang, t } from "../i18n";
 import { AttentionChoice, isQuiet, QuietChoice } from "./AttentionChoice";
 import { HOME_URL, manualUrl, SOURCE_URL } from "./Dialogs";
 import { placeOf, usePopover } from "./ProjectHeader";
-import { useProjectAccount, useProjectLook } from "../projectLook";
-import { AccountMark, ProjectMark } from "./ProjectMark";
+import { useProjectLook } from "../projectLook";
+import { ProjectMark } from "./ProjectMark";
 import { useOverview } from "./OverviewApp";
 import { shortNameOf } from "../groups";
 
@@ -161,139 +157,6 @@ export function QuickSettings({ onColor = false }: { onColor?: boolean }) {
             />
           </div>
         </Panel>
-      )}
-    </div>
-  );
-}
-
-/**
- * Starts a session of this project, always at hand: ▶ takes up the latest conversation again in a
- * new tmux session (nothing starts while one runs there already), ＋ begins a new conversation.
- * Both start with the project's account and Remote Control, as in the overview.
- */
-export function StartButtons({ project, canStart }: { project: ProjectInfo | null; canStart: boolean }) {
-  const [note, setNote] = useState<string | null>(null);
-  useEffect(() => {
-    if (!note) return;
-    const timer = setTimeout(() => setNote(null), 5000);
-    return () => clearTimeout(timer);
-  }, [note]);
-  // Only new conversations start here; an ended one is continued on its own card, where it is clear which
-  const start = () =>
-    project &&
-    startSession(project.path, true)
-      .then((name) => setNote(name ? t("Started in tmux {name}", { name }) : t("A session runs there already")))
-      .catch((e) => setNote(String(e)));
-  // The backend knows: the project's tool starts sessions, and tmux is there (the bell says what lacks)
-  if (!canStart) return null;
-  return (
-    <>
-      <button type="button" disabled={!project} title={t("Start a new conversation")} aria-label={t("New session")} onClick={() => void start()} className={iconButton(false)}>
-        <Plus className="size-4" />
-      </button>
-      {note && <p className="selectable surface-overlay absolute top-full right-1.5 z-30 mt-1 max-w-[340px] rounded-md px-2.5 py-1.5 text-[12px] text-slate-200">{note}</p>}
-    </>
-  );
-}
-
-/**
- * The AI account of this project, large: its hexagon, its name, the tool below. A project runs with
- * one account; a click offers the others. Sessions still running with the old one go on until they
- * end (or are stopped here); new ones start with the new one. The model belongs to each session.
- */
-export function AccountBlock({ project, assistant }: { project: ProjectInfo | null; assistant: AssistantState }) {
-  const menu = usePopover<HTMLDivElement>();
-  const look = useProjectLook(project?.path);
-  const { account, harness } = useProjectAccount(assistant, look);
-  const accounts = useAccounts().filter((a) => a.kind !== "backup");
-  const [asking, setAsking] = useState<Account | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // Running with another account than the chosen one: what a switch would leave behind
-  const runningWith = (dir: string | undefined) =>
-    assistant.sessions.filter((s) => s.status !== "ended" && s.alive !== false && s.account && s.account !== dir);
-  const close = () => {
-    menu.setOpen(false);
-    setAsking(null);
-    setError(null);
-  };
-  const choose = async (next: Account, stop: boolean) => {
-    if (!look) return;
-    try {
-      if (stop) {
-        for (const s of runningWith(next.dir).filter((s) => s.actions.includes("stop"))) await stopSession(look.path, s.id, false);
-      }
-      await setProject(look.path, "account", next.dir);
-      close();
-    } catch (e) {
-      setError(String(e));
-    }
-  };
-  const pick = (next: Account) => (runningWith(next.dir).length ? setAsking(next) : void choose(next, false));
-  const tools = assistant.harnesses.filter((h) => accounts.some((a) => a.harness === h.id));
-  const left = asking ? runningWith(asking.dir) : [];
-  const stoppable = left.filter((s) => s.actions.includes("stop")).length;
-  return (
-    <div ref={menu.ref} className="min-w-0">
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
-        title={account ? `${account.name} · ${account.dir}` : t("No AI account known for this project yet")}
-        onClick={() => (menu.open ? close() : menu.setOpen(true))}
-        className={`flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] font-semibold text-slate-100 hover:bg-raised ${menu.open ? "bg-raised" : ""}`}
-      >
-        {account ? <AccountMark account={account} size={18} /> : <Sparkles className="size-4 shrink-0 text-slate-500" />}
-        <span className="min-w-0 truncate">{account?.name ?? harness.name}</span>
-        <ChevronDown className="size-3 shrink-0 text-slate-500" />
-      </button>
-      {menu.open && (
-        <div role="menu" className="surface-overlay absolute top-full left-1.5 z-30 mt-1 w-[300px] overflow-hidden rounded-lg p-1 text-[13px]">
-          {!asking ? (
-            <>
-              <p className="px-2 pt-1.5 pb-1 text-[11px] text-slate-500">{t("This project's sessions run with")}</p>
-              {tools.map((h) => (
-                <div key={h.id}>
-                  {tools.length > 1 && <Heading>{h.name}</Heading>}
-                  {accounts
-                    .filter((a) => a.harness === h.id)
-                    .map((a) => (
-                      <button key={a.dir} type="button" role="menuitem" title={a.dir} onClick={() => a.dir !== account?.dir && pick(a)} className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-slate-200 hover:bg-overlay-hover">
-                        <AccountMark account={a} size={18} />
-                        <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                        {a.dir === account?.dir && <Check className="size-3.5 text-slate-300" />}
-                      </button>
-                    ))}
-                </div>
-              ))}
-              <div className="mt-1 border-t border-overlay-line pt-1">
-                <Item icon={<Settings className="size-4" />} label={t("Set up accounts…")} onClick={() => (close(), void openSettings("tools"))} />
-              </div>
-            </>
-          ) : (
-            <div className="flex flex-col gap-2 p-2">
-              <p className="font-medium text-slate-100">{t("Use {account} for this project?", { account: asking.name })}</p>
-              <p className="text-[12px] text-slate-400">
-                {t(left.length === 1 ? "1 AI session still runs with another account. New sessions start with {account}." : "{n} AI sessions still run with another account. New sessions start with {account}.", { n: left.length, account: asking.name })}
-              </p>
-              <button type="button" onClick={() => void choose(asking, false)} className="rounded-md bg-brand-fill px-2.5 py-1 text-left text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover">
-                {t("Let them run until they end")}
-              </button>
-              <button
-                type="button"
-                disabled={!stoppable}
-                title={stoppable < left.length ? t("AI sessions CodeDeck did not start end where they run") : undefined}
-                onClick={() => void choose(asking, true)}
-                className="rounded-md border border-overlay-line px-2.5 py-1 text-left text-[12px] text-slate-200 hover:bg-overlay-hover disabled:opacity-40"
-              >
-                {stoppable < left.length ? t("Stop the {n} CodeDeck started now", { n: stoppable }) : t("Stop them now")}
-              </button>
-              <button type="button" onClick={() => setAsking(null)} className="self-start text-[12px] text-slate-400 hover:text-slate-200">
-                {t("Back")}
-              </button>
-              {error && <p className="selectable text-[12px] text-problem">{error}</p>}
-            </div>
-          )}
-        </div>
       )}
     </div>
   );

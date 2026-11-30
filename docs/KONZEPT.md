@@ -455,8 +455,9 @@ anbietet (Türen, Aktionen), entscheidet `doors::ways` aus Werkzeug, Rechner (`p
 
 **Konten.** Ein Konto ist bei Claude Code und Codex ein Konfigurationsordner (`connections`). Ein Werkzeug ohne Konten liefert
 keine; seine Sitzungen starten dann ohne Konto, mit der Standardkonfiguration des Werkzeugs. Gestartet wird mit dem
-Werkzeug des Projektkontos, sonst mit dem ersten installierten startfähigen (`projects::start_with`); danach richten sich
-auch Namen und Angebote im Fenster (`AssistantState.harness`).
+Werkzeug des zuletzt gewählten Kontos des Projekts, sonst mit dem ersten installierten startfähigen (`projects::start_with`);
+danach richten sich auch Namen und Angebote im Fenster (`AssistantState.harness`). Das Konto einer Session kommt aus ihrer
+Meldung, für eine nur aus dem Protokoll bekannte aus dem Ordner ihres Protokolls (`SessionInfo.account`).
 
 **Regeln.**
 
@@ -617,13 +618,19 @@ Ohne offenes Projektfenster zeigt CodeDeck nur die Liste, als Startseite am link
 Projekt öffnet von dort maximiert. Eine eigene Übersicht aller Projekte gibt es nicht mehr: Tray-Symbol und
 `Strg+Alt+L` holen das zuletzt benutzte Projektfenster nach vorn (oder weg, wenn es vorn ist). Der Trail gehört zu den
 Dateien und steht links neben ihnen; der Dateibaum ist anfangs zugeklappt. Unter der Kopfleiste der
-Sitzungsspalte steht in einer Zeile der Verbrauch der KI. Die Sitzungsspalte hat drei Bereiche:
+Sitzungsspalte steht in einer Zeile links *Neue Session*, rechts der Verbrauch der KI. Ein Klick startet sofort mit dem
+angezeigten Konto (dem zuletzt gewählten; ist es zu 90 % verbraucht, schlägt der Knopf ein anderes vor); ▾ öffnet das
+Startfeld mit Konto (Verbrauch, nicht verbunden, aufgebraucht bis …), erstem Prompt (vorbereitet oder frei) und
+„nur lesend“, wo das Werkzeug es kann. Das gewählte Konto merkt sich das Projekt. Ein Hauptkonto je Projekt gibt es nicht: Sessions
+verschiedener Konten laufen nebeneinander, jede Karte nennt ihr Konto und ihr Modell (U13.0). Die Sitzungsspalte hat drei Bereiche:
 
 - **Needs you:** alles, was auf dich wartet, mit der Handlung direkt daran. Farbig nur, wenn etwas
   wartet. Eine Sitzung steht dort, wenn sie etwas fragt oder ihre Runde beendet hat; eine beendete
   Runde lässt sich weglegen und verschwindet nach einer halben Stunde von selbst.
 - **Sessions:** je Sitzung zwei Zeilen: Titel mit Zustand, darunter das eine, was gerade zählt (beim
-  Arbeiten der aktuelle Schritt, beim Warten die Frage, danach das Ergebnis). Plan, Dateien, Kontext
+  Arbeiten der aktuelle Schritt, beim Warten die Frage, danach das Ergebnis); darunter eine leise Zeile mit
+  Konto und Modell („⬢ Work · Opus 5.5“). Das Modell ist das der letzten Antwort laut Protokoll; gewechselt wird
+  in der Session (`/model`), CodeDeck zeigt es nach der nächsten Antwort. Plan, Dateien, Kontext
   und Steuerung klappen auf. Beendete, nur aus dem Log bekannte und seit Stunden untätige Sitzungen
   liegen eingeklappt unter *Earlier*; *Remove from list* nimmt eine Sitzung heraus, bis sie sich
   wieder meldet. *Tidy up* in der Leiste *Earlier* tut das für alle, die nachweislich nicht mehr

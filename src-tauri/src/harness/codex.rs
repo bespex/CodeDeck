@@ -25,7 +25,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::common::{detail_of, iso_ms, shell_outputs};
-use super::{AccountKind, Attach, Capabilities, Connection, Event, EventKind, Harness, Launch, Launched, Place, SessionInfo, Tmux};
+use super::{AccountKind, Attach, Capabilities, Connection, Context, Event, EventKind, Harness, Launch, Launched, Place, SessionInfo, Tmux};
 use crate::usage::{Usage, Window};
 
 pub struct Codex;
@@ -721,6 +721,7 @@ fn read(path: &Path) -> Option<SessionInfo> {
     if seen.id.is_empty() {
         seen.id = id_of_log(path)?;
     }
+    seen.account = path.to_str().and_then(account_from_log);
     // The name Codex gave it, as its own lists show it; else its first prompt (set by `parse`)
     if let Some(name) = path.to_str().and_then(account_from_log).and_then(|account| thread_name(Path::new(&account), &seen.id)) {
         seen.title = Some(name);
@@ -834,6 +835,13 @@ fn parse<'a>(lines: impl Iterator<Item = &'a str>) -> SessionInfo {
                     seen.report = Some(text.chars().take(REPORT_MAX).collect());
                 }
             }
+            // How full the context is: what the latest request carried, and the model's window (docs/ARBEITSMODI.md 8.2)
+            ("event_msg", "token_count") => {
+                let info = &payload["info"];
+                if let Some(used) = info["last_token_usage"]["total_tokens"].as_u64() {
+                    seen.context = Some(Context { used, window: info["model_context_window"].as_u64().filter(|w| *w > 0) });
+                }
+            }
             _ => {}
         }
     }
@@ -930,6 +938,17 @@ mod tests {
         let usage = usage_from(&two, "/h/.codex".into()).unwrap();
         assert_eq!(usage.limits.iter().map(|w| (w.minutes, w.used)).collect::<Vec<_>>(), [(300, 40.0), (10080, 9.0)]);
         assert!(usage_from(&json!({ "primary": null }), "/h".into()).is_none());
+    }
+
+    #[test]
+    fn reads_how_full_the_context_is() {
+        // As Codex CLI 0.172 writes it (probe 2026-11-30): the latest request's use and the model's window
+        let lines = [
+            r#"{"timestamp":"2026-11-30T07:30:00.000Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{}}}"#,
+            r#"{"timestamp":"2026-11-30T07:31:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":229312},"last_token_usage":{"input_tokens":56549,"cached_input_tokens":54656,"output_tokens":772,"total_tokens":57321},"model_context_window":258400}}}"#,
+        ];
+        assert_eq!(parse(lines.into_iter()).context, Some(Context { used: 57321, window: Some(258400) }));
+        assert_eq!(parse(lines[..1].iter().copied()).context, None);
     }
 
     #[test]

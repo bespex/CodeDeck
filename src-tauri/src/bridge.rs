@@ -75,6 +75,9 @@ pub struct Session {
     renamed: bool,
     /// The model of its latest answer, from its log
     model: Option<String>,
+    /// How full its context is: from its log after a turn, from its status line while it works
+    /// (docs/ARBEITSMODI.md 4.2); `None`: not known
+    context: Option<harness::Context>,
     /// The role it was started in (`reviewer`), `None` for a session without one
     role: Option<String>,
     /// What it is waiting for
@@ -222,6 +225,8 @@ pub struct AssistantState {
     sessions: Vec<Session>,
     /// The project's handovers, oldest first (docs/ARBEITSMODI.md 3)
     handovers: Vec<crate::handovers::Handover>,
+    /// The project's session pairs, oldest first, closed ones too (docs/ARBEITSMODI.md 4)
+    pairs: Vec<crate::pairs::Pair>,
     /// Colour, short name and title of every session remembered for the project, also those no
     /// longer listed: their snapshots stay
     identities: Vec<IdentityInfo>,
@@ -289,6 +294,8 @@ struct Inner {
     roles: HashMap<String, Expected>,
     /// The project's handovers (docs/ARBEITSMODI.md 3), kept in CodeDeck's state folder
     handovers: Vec<crate::handovers::Handover>,
+    /// The project's session pairs (docs/ARBEITSMODI.md 4), kept there too
+    pairs: Vec<crate::pairs::Pair>,
     /// The tools' logs were read once: until then, what runs here is not known yet
     loaded: bool,
     sessions: HashMap<String, Session>,
@@ -499,6 +506,7 @@ impl Bridge {
             ruled: inner.ruled.clone(),
             found: inner.found.view(),
             handovers: inner.handovers.clone(),
+            pairs: inner.pairs.clone(),
         }
     }
 
@@ -676,6 +684,37 @@ impl Bridge {
         self.tell(app, ASSISTANT_CHANGED, self.state());
     }
 
+    /// A pair formed (docs/ARBEITSMODI.md 4); the windows hear of it. `Err` when one of its sessions
+    /// is in another pair already.
+    pub fn add_pair(&self, app: &AppHandle, pair: crate::pairs::Pair) -> Result<(), String> {
+        {
+            let mut inner = self.inner.locked();
+            let root = self.current.get().root.clone();
+            inner.use_project(&root);
+            if pair.members.iter().any(|m| crate::pairs::of(&inner.pairs, &m.id).is_some()) {
+                return Err("that session works in a pair already".into());
+            }
+            inner.pairs.push(pair);
+            crate::pairs::save(&root, &inner.pairs);
+        }
+        self.tell(app, ASSISTANT_CHANGED, self.state());
+        Ok(())
+    }
+
+    /// A pair changes by the user's hand: renamed, or dissolved.
+    pub fn change_pair(&self, app: &AppHandle, id: &str, change: impl FnOnce(&mut crate::pairs::Pair)) -> Result<(), String> {
+        {
+            let mut inner = self.inner.locked();
+            let root = self.current.get().root.clone();
+            inner.use_project(&root);
+            let pair = inner.pairs.iter_mut().find(|p| p.id == id).ok_or("that pair is not known (any more)")?;
+            change(pair);
+            crate::pairs::save(&root, &inner.pairs);
+        }
+        self.tell(app, ASSISTANT_CHANGED, self.state());
+        Ok(())
+    }
+
     /// The request file of a handover, project-relative.
     pub fn state_handover_file(&self, id: &str) -> Option<String> {
         self.inner.locked().handovers.iter().find(|h| h.id == id).map(|h| h.file.clone())
@@ -718,6 +757,10 @@ impl Bridge {
             let mut done = Tidied::default();
             for id in ids {
                 let verdict = inner.sessions.get(id).map(|s| {
+                    // A newer conversation in its process or pane (after `/clear`): what lives there is that one's
+                    if s.status == "ended" && inner.superseded(s) {
+                        return true;
+                    }
                     let alive = s.place.as_ref().and_then(crate::place::alive);
                     let pane = s.place.as_ref().and_then(|p| p.tmux.as_ref()).map(|t| panes.contains(&t.pane));
                     // Known from its log only: whether it runs was asked of its tool when the list was
@@ -869,6 +912,21 @@ impl Bridge {
         }
     }
 
+    /// How full one session's context is, as its status line said. The status line is redrawn often:
+    /// the windows hear only of a change.
+    pub fn take_context(&self, app: &AppHandle, session: &str, context: harness::Context) {
+        let changed = match self.inner.locked().sessions.get_mut(session) {
+            Some(s) if s.context != Some(context) => {
+                s.context = Some(context);
+                true
+            }
+            _ => false,
+        };
+        if changed {
+            self.tell(app, ASSISTANT_CHANGED, self.state());
+        }
+    }
+
     /// Takes in one event; the text to hand to the assistant, if any.
     pub fn handle(&self, app: &AppHandle, e: &Event) -> Option<String> {
         let harness = harness::by_id(Some(&e.harness))?;
@@ -993,11 +1051,25 @@ impl Inner {
         self.sessions.values().any(|s| (s.id == id || s.place.as_ref().and_then(|p| p.launched.as_deref()) == Some(id)) && s.last >= since)
     }
 
+    /// Another session reported later from the same process or the same tmux pane: a terminal that went
+    /// on with a new conversation (`/clear`, sent to the background). Its process and pane are that one's
+    /// now, so they say nothing about `s`.
+    fn superseded(&self, s: &Session) -> bool {
+        let Some(place) = s.place.as_ref() else { return false };
+        let process = place.pid.zip(place.since);
+        let pane = place.tmux.as_ref().map(|t| t.pane.as_str()).filter(|p| !p.is_empty());
+        self.sessions.values().filter(|o| o.id != s.id && o.last > s.last).any(|o| {
+            let Some(p) = o.place.as_ref() else { return false };
+            (process.is_some() && p.pid.zip(p.since) == process) || (pane.is_some() && p.tmux.as_ref().map(|t| t.pane.as_str()) == pane)
+        })
+    }
+
     /// Reads the identities kept for the project, unless they are the ones at hand.
     fn use_project(&mut self, root: &Path) {
         if self.project.as_deref() != Some(root) {
             self.identities = identity::load(root);
             self.handovers = crate::handovers::load(root, now_ms());
+            self.pairs = crate::pairs::load(root, now_ms());
             self.found = findings::load(root);
             self.project = Some(root.to_path_buf());
             let open = open_turns_file().map(|f| load_open(&f, root, now_ms())).unwrap_or_default();
@@ -1160,7 +1232,16 @@ impl Inner {
         if !session.renamed {
             session.title = session.log_title.clone();
         }
+        // The window stays known from the status line as long as the model is the same; the log has only the use
+        let window = session.context.and_then(|c| c.window).filter(|_| seen.model.is_none() || seen.model == session.model);
         session.model = seen.model.or(session.model.take());
+        if let Some(context) = seen.context {
+            session.context = Some(harness::Context { window: context.window.or(window), ..context });
+        }
+        // What the session reported counts; the log's folder tells it for one that never did (shown on its card)
+        if session.account.is_none() {
+            session.account = seen.account;
+        }
         // The hooks give the link only from the first prompt on; the log has it at once
         if let Some(remote) = seen.remote {
             let place = session.place.get_or_insert_with(Place::default);
@@ -1277,6 +1358,15 @@ impl Inner {
         if let Some(place) = &e.place {
             session.place = Some(moved_to(session.place.take(), place));
         }
+        // Started as a pair's member under the id CodeDeck gave it: from now on it is known by its own
+        if let Some(launched) = e.place.as_ref().and_then(|p| p.launched.as_deref()) {
+            if crate::pairs::adopt(&mut self.pairs, launched, &e.session) {
+                if let Some(root) = self.project.clone() {
+                    crate::pairs::save(&root, &self.pairs);
+                }
+            }
+        }
+        let session = self.sessions.get_mut(&e.session).expect("just looked up");
         // Started in a role: it takes it on when it first reports, under whatever id it chose
         if session.role.is_none() {
             let launched = e.place.as_ref().and_then(|p| p.launched.clone()).unwrap_or_else(|| e.session.clone());
@@ -1542,6 +1632,7 @@ fn new_session(id: &str, harness: &dyn Harness) -> Session {
         log_title: None,
         renamed: false,
         model: None,
+        context: None,
         role: None,
         message: None,
         step: None,
@@ -1831,6 +1922,70 @@ mod tests {
     }
 
     #[test]
+    fn a_pair_member_started_by_codedeck_is_found_under_its_own_id_and_after_continuing() {
+        use crate::pairs::{self, Member, Mode, Pair};
+        let root = Path::new("/p");
+        let mut inner = Inner::default();
+        let member = |id: &str, role: &str| Member { id: id.into(), role: Some(role.into()), since: 1 };
+        inner.pairs = vec![Pair::new("pair-1".into(), Mode::Review, vec![member("coder", "coder"), member("given-1", "reviewer")], None, 1).unwrap()];
+        let hear = |inner: &mut Inner, raw: &str, launched: &str, now: u64| {
+            let mut event = Fake.translate(&serde_json::from_str(raw).unwrap()).unwrap();
+            event.place = Some(Place { launched: Some(launched.into()), ..Default::default() });
+            inner.take_in(&event, &Fake, root, Vec::new, now);
+        };
+        // The tool chose an id of its own; CodeDeck's is only in the session's environment
+        hear(&mut inner, r#"{"who":"codex-9","did":"started","in":"/p"}"#, "given-1", 10);
+        assert_eq!(inner.pairs[0].members[1].id, "codex-9");
+        assert_eq!(pairs::of(&inner.pairs, "codex-9").map(|p| p.id.as_str()), Some("pair-1"));
+        // It ends, and is continued later: a continued session keeps its id, its pair is there
+        hear(&mut inner, r#"{"who":"codex-9","did":"left","in":"/p"}"#, "given-1", 20);
+        hear(&mut inner, r#"{"who":"codex-9","did":"started","in":"/p"}"#, "codex-9", 30);
+        assert_eq!(pairs::of(&inner.pairs, "codex-9").map(|p| p.members.len()), Some(2));
+        // The coder, reporting under the id it was started with, changes nothing
+        hear(&mut inner, r#"{"who":"coder","did":"asked","in":"/p","text":"Go"}"#, "coder", 40);
+        assert_eq!(inner.pairs[0].members.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["coder", "codex-9"]);
+    }
+
+    #[test]
+    fn the_context_window_from_the_status_line_stays_while_the_log_brings_the_use() {
+        let root = Path::new("/p");
+        let mut inner = Inner::default();
+        let event = Fake.translate(&serde_json::from_str(r#"{"who":"a1","did":"asked","in":"/p","text":"Go"}"#).unwrap()).unwrap();
+        inner.take_in(&event, &Fake, root, Vec::new, 10);
+        let info = |model: &str, used: u64| SessionInfo { id: "a1".into(), last: 20, model: Some(model.into()), context: Some(harness::Context { used, window: None }), ..Default::default() };
+        inner.apply("a1", info("m-1", 1000), &Fake, root);
+        assert_eq!(inner.sessions["a1"].context, Some(harness::Context { used: 1000, window: None }));
+        // The status line said the window
+        inner.sessions.get_mut("a1").unwrap().context = Some(harness::Context { used: 1500, window: Some(200_000) });
+        inner.apply("a1", info("m-1", 2000), &Fake, root);
+        assert_eq!(inner.sessions["a1"].context, Some(harness::Context { used: 2000, window: Some(200_000) }));
+        // Another model may have another window: not known until the status line says it again
+        inner.apply("a1", info("m-2", 2500), &Fake, root);
+        assert_eq!(inner.sessions["a1"].context, Some(harness::Context { used: 2500, window: None }));
+    }
+
+    #[test]
+    fn a_session_whose_terminal_went_on_with_a_new_conversation_is_superseded() {
+        let root = Path::new("/p");
+        let mut inner = Inner::default();
+        let hear = |inner: &mut Inner, raw: &str, place: Place, now: u64| {
+            let mut event = Fake.translate(&serde_json::from_str(raw).unwrap()).unwrap();
+            event.place = Some(place);
+            inner.take_in(&event, &Fake, root, Vec::new, now);
+        };
+        let here = Place { pid: Some(10), since: Some(1), tmux: Some(crate::harness::Tmux { pane: "%3".into(), session: None }), ..Default::default() };
+        hear(&mut inner, r#"{"who":"old","did":"asked","in":"/p","text":"Go"}"#, here.clone(), 10);
+        // Another conversation elsewhere says nothing about it
+        hear(&mut inner, r#"{"who":"other","did":"asked","in":"/p","text":"Go"}"#, Place { pid: Some(11), since: Some(1), ..Default::default() }, 15);
+        assert!(!inner.superseded(&inner.sessions["old"]));
+        // After `/clear` the same process (and pane) goes on with a new one: the old one ended there
+        hear(&mut inner, r#"{"who":"new","did":"asked","in":"/p","text":"Next"}"#, here, 20);
+        assert_eq!(inner.sessions["old"].status, "ended");
+        assert!(inner.superseded(&inner.sessions["old"]));
+        assert!(!inner.superseded(&inner.sessions["new"]));
+    }
+
+    #[test]
     fn a_session_keeps_the_folder_it_started_in() {
         let root = Path::new("/p");
         let mut inner = Inner::default();
@@ -1862,6 +2017,8 @@ mod tests {
         let old = &inner.sessions["old"];
         assert_eq!((old.harness, old.status, old.title.as_deref(), old.cwd.as_str()), ("fake", "idle", Some("Earlier work"), "docs"));
         assert_eq!(old.touched.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(), ["docs/notes.md"]);
+        // Its account from the folder its log is in, and its model: shown on its card under "Earlier"
+        assert_eq!((old.account.as_deref(), old.model.as_deref()), (Some("/fake/account"), Some("fake-1")));
         assert!(!old.capabilities.live_status && !old.capabilities.before_write && old.capabilities.past_sessions);
         assert_eq!(old.capabilities.attach, Way::None);
         assert!(!inner.heard);

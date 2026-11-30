@@ -5,7 +5,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { assistantState, harnessConnections, onAssistantChanged, onConnectionsChanged, type AssistantState, type Connection, type HarnessInfo } from "./backend";
 
-const EMPTY: AssistantState = { canStart: false, heard: false, usage: [], harnesses: [], harness: "", sessions: [], identities: [], attachments: [], preview: null, delivered: null, target: null, any: false, held: false, targetLost: null, ruled: null, found: { outside: [], pages: [] }, handovers: [] };
+const EMPTY: AssistantState = { canStart: false, heard: false, usage: [], harnesses: [], harness: "", sessions: [], identities: [], attachments: [], preview: null, delivered: null, target: null, any: false, held: false, targetLost: null, ruled: null, found: { outside: [], pages: [] }, handovers: [], pairs: [] };
 
 /** Stands in until the backend told which tools there are: no name, nothing on offer. */
 const UNKNOWN: HarnessInfo = {
@@ -122,7 +122,11 @@ export function elsewhereOf(root: string, cwd: string, projects: SubCandidate[])
   const listed = projects.filter((p) => p.listed && p.path !== root);
   const below = longest(listed.filter((p) => p.path.startsWith(`${root}/`) && holds(p)));
   if (below) return { name: below.name, color: below.color, where: "below" };
-  const above = longest(listed.filter((p) => root.startsWith(`${p.path}/`) && holds(p)));
+  // Above only when it runs outside `root`: a subfolder of this project (e.g. `src-tauri`) lies in the
+  // umbrella too, but it is this project's (practice test 2026-11-30: after a restart, when the folder came
+  // from the log's latest entry, a session in a subfolder said "runs in bespex (above)")
+  const inRoot = at === root || at.startsWith(`${root}/`);
+  const above = inRoot ? undefined : longest(listed.filter((p) => root.startsWith(`${p.path}/`) && holds(p)));
   return above ? { name: above.name, color: above.color, where: "above" } : null;
 }
 

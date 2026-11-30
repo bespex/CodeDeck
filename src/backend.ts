@@ -960,6 +960,8 @@ export interface Session {
   renamed: boolean;
   /** The model of its latest answer, as it is shown */
   model: string | null;
+  /** How full its context is: from its log after a turn, from its status line while it works; `null`: not known */
+  context: SessionContext | null;
   /** What it is waiting for */
   message: string | null;
   /** What it is doing or did last, e.g. `Write docs/api.md` */
@@ -1064,6 +1066,34 @@ export interface AssistantState {
   found: Found;
   /** The project's handovers, oldest first (docs/ARBEITSMODI.md 3) */
   handovers: Handover[];
+  /** The project's session pairs, oldest first, closed ones too (docs/ARBEITSMODI.md 4) */
+  pairs: Pair[];
+}
+
+/** How full a session's context is (docs/ARBEITSMODI.md 4.2). */
+export interface SessionContext {
+  /** Tokens in the context with the latest answer */
+  used: number;
+  /** Its model's context window, where the tool says it; `null`: not known, then no share is shown */
+  window: number | null;
+}
+
+/** How the two sessions of a pair work together. */
+export type PairMode = "review" | "planBuild" | "relay";
+
+/** Two sessions bound to one task (docs/ARBEITSMODI.md 4). Where it stands is worked out, not kept. */
+export interface Pair {
+  id: string;
+  mode: PairMode;
+  /** The session's id, or the id CodeDeck started it under until it reports; its role in the pair */
+  members: { id: string; role: string | null; since: number }[];
+  /** In a relay: the member at the wheel */
+  active: string | null;
+  /** The task, as the user named it */
+  name: string | null;
+  created: number;
+  /** When it was dissolved */
+  closed: number | null;
 }
 
 /** Where a handover stands: given to a new session, on the clipboard for a running one, taken on, answered, gone on, let go. */
@@ -1091,6 +1121,8 @@ export interface Handover {
   result: string | null;
   stage: HandoverStage;
   returnedTo: string | null;
+  /** The pair it belongs to, if given within one */
+  pair: string | null;
   changed: number;
 }
 
@@ -1191,6 +1223,7 @@ const mockAssistant: AssistantState = {
       id: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a",
       role: null,
       harness: "claude",
+      account: "/home/me/.claude",
       doors: [],
       actions: [],
       noDoor: null,
@@ -1205,7 +1238,8 @@ const mockAssistant: AssistantState = {
       prompt: "Held orders in the fixture should not count against the limit.",
       prompts: 2,
       title: "Per-client rate limit for orders",
-      model: "opus-5-5",
+      model: "Opus 5.5",
+      context: null,
       message: null,
       step: "Edit tests/rate_limit.rs",
       turnDone: null,
@@ -1231,6 +1265,7 @@ const mockAssistant: AssistantState = {
       id: "b07e11d4-6c3a-4f2e-8d90-1a2b3c4d5e6f",
       role: null,
       harness: "claude",
+      account: "/home/me/.claude-private",
       doors: [],
       actions: [],
       noDoor: null,
@@ -1245,7 +1280,8 @@ const mockAssistant: AssistantState = {
       prompt: "Document the limiter",
       prompts: 1,
       title: "Limiter documentation",
-      model: "sonnet-5-5",
+      model: "Sonnet 5.5",
+      context: null,
       message: "Claude needs your permission to use Bash",
       step: "Bash cargo test --all -- --nocapture",
       turnDone: null,
@@ -1262,6 +1298,7 @@ const mockAssistant: AssistantState = {
       id: "c41d7e02-5b9f-4a3c-8e21-9d0f1a2b3c4d",
       role: null,
       harness: "claude",
+      account: "/home/me/.claude",
       doors: [],
       actions: [],
       noDoor: null,
@@ -1277,7 +1314,8 @@ const mockAssistant: AssistantState = {
       prompt: "Tighten the config defaults",
       prompts: 3,
       title: "Config defaults",
-      model: "sonnet-5-5",
+      model: "Sonnet 5.5",
+      context: null,
       message: null,
       step: "Edit src/config.rs",
       turnDone: Date.now() - 6 * 60_000,
@@ -1293,6 +1331,7 @@ const mockAssistant: AssistantState = {
       id: "d92a0b13-7c4e-4d5f-9a6b-0e1f2a3b4c5d",
       role: null,
       harness: "claude",
+      account: "/home/me/.claude",
       doors: [],
       actions: [],
       noDoor: null,
@@ -1308,7 +1347,8 @@ const mockAssistant: AssistantState = {
       prompt: "Sketch the project layout",
       prompts: 0,
       title: "Initial project layout",
-      model: "opus-5-5",
+      model: "Opus 5.5",
+      context: null,
       message: null,
       step: null,
       turnDone: null,
@@ -1326,6 +1366,7 @@ const mockAssistant: AssistantState = {
       id: "e5b81c24-9d3a-4e7f-8c12-3a4b5c6d7e8f",
       role: null,
       harness: "claude",
+      account: "/home/me/.claude-private",
       doors: [],
       actions: [],
       noDoor: null,
@@ -1340,7 +1381,8 @@ const mockAssistant: AssistantState = {
       prompt: "Go on with the first endpoint",
       prompts: 1,
       title: "Initial project layout",
-      model: "opus-5-5",
+      model: "Opus 5.5",
+      context: null,
       message: "Shall I make a first commit, or do you want to try the app yourself first?",
       step: null,
       turnDone: Date.now() - 9 * 60_000,
@@ -1376,6 +1418,7 @@ const mockAssistant: AssistantState = {
             prompts: 1,
             title: "Config keys",
             model: null,
+            context: null,
             message: null,
             step: null,
             turnDone: null,
@@ -1408,6 +1451,7 @@ const mockAssistant: AssistantState = {
   targetLost: null,
   ruled: { session: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a", at: Date.now() - 20 * 60_000 },
   handovers: [],
+  pairs: [],
   found: {
     outside: [
       {
@@ -1447,7 +1491,7 @@ if (!live && (new URLSearchParams(location.search).has("review") || new URLSearc
   if (done && new URLSearchParams(location.search).has("handovers")) {
     const coder = mockAssistant.sessions[0];
     const now = Date.now();
-    const base = { role: "reviewer", result: null, returnedTo: null };
+    const base = { role: "reviewer", result: null, returnedTo: null, pair: null };
     mockAssistant.handovers = [
       { ...base, id: "2026-11-29-1810-rate-limit", at: now - 50 * 60_000, kind: "review", subject: coder.title ?? "Rate limit", purpose: "Mails schneller zuordnen", from: coder.id, to: done.id, file: ".scratch/handovers/2026-11-29-1810-rate-limit.md", stage: "answered", changed: now - 40 * 60_000 },
       { ...base, id: "2026-11-29-1700-docs", at: now - 3 * 3600_000, kind: "review", subject: "docs/", purpose: null, from: null, to: "gone", file: ".scratch/handovers/2026-11-29-1700-docs.md", result: ".scratch/handovers/2026-11-29-1700-docs-result.md", stage: "dropped", changed: now - 2 * 3600_000 },
@@ -1723,6 +1767,8 @@ export interface HandoverRequest {
   text: string;
   /** The file's name, without folder and `.md` */
   file: string;
+  /** The pair it is given within, if any (docs/ARBEITSMODI.md 4) */
+  pair?: string | null;
 }
 
 let mockHandovers = 0;
@@ -1732,7 +1778,7 @@ export function startHandover(project: string, account: string, request: Handove
   if (live) return invoke("start_handover", { project, account, request });
   mockHandovers += 1;
   const now = Date.now();
-  mockAssistant.handovers = [...mockAssistant.handovers, { id: request.file, at: now, kind: request.kind, role: request.role, subject: request.subject, purpose: request.purpose, from: request.from, to: `mock-taker-${mockHandovers}`, file: `.scratch/handovers/${request.file}.md`, result: null, stage: "given", returnedTo: null, changed: now }];
+  mockAssistant.handovers = [...mockAssistant.handovers, { id: request.file, at: now, kind: request.kind, role: request.role, subject: request.subject, purpose: request.purpose, from: request.from, to: `mock-taker-${mockHandovers}`, file: `.scratch/handovers/${request.file}.md`, result: null, stage: "given", returnedTo: null, pair: request.pair ?? null, changed: now }];
   mockChanged();
   return Promise.resolve(request.file);
 }
@@ -1742,7 +1788,7 @@ export function giveHandover(project: string, session: string, request: Handover
   const path = `.scratch/handovers/${request.file}.md`;
   if (live) return invoke("give_handover", { project, session, request });
   const now = Date.now();
-  mockAssistant.handovers = [...mockAssistant.handovers, { id: request.file, at: now, kind: request.kind, role: request.role, subject: request.subject, purpose: request.purpose, from: request.from, to: session, file: path, result: null, stage: "pasting", returnedTo: null, changed: now }];
+  mockAssistant.handovers = [...mockAssistant.handovers, { id: request.file, at: now, kind: request.kind, role: request.role, subject: request.subject, purpose: request.purpose, from: request.from, to: session, file: path, result: null, stage: "pasting", returnedTo: null, pair: request.pair ?? null, changed: now }];
   mockChanged();
   return Promise.resolve(request.prompt.replace("{file}", path));
 }
@@ -1760,6 +1806,34 @@ export function keepHandoverResult(project: string, id: string, text: string): P
   mockAssistant.handovers = mockAssistant.handovers.map((h) => (h.id === id ? { ...h, result: path } : h));
   mockChanged();
   return Promise.resolve(path);
+}
+
+/** Binds two sessions into a pair (docs/ARBEITSMODI.md 4); the pair's id. */
+export function pairAdd(project: string, mode: PairMode, members: { id: string; role: string | null }[], name: string | null = null): Promise<string> {
+  if (live) return invoke("pair_add", { project, mode, members, name });
+  if (members.length !== 2 || members[0].id === members[1].id) return Promise.reject("a pair is two different sessions");
+  if (members.some((m) => mockAssistant.pairs.some((p) => p.closed === null && p.members.some((x) => x.id === m.id)))) return Promise.reject("that session works in a pair already");
+  const now = Date.now();
+  const id = `pair-${now}`;
+  mockAssistant.pairs = [...mockAssistant.pairs, { id, mode, members: members.map((m) => ({ ...m, since: now })), active: null, name: name?.trim() || null, created: now, closed: null }];
+  mockChanged();
+  return Promise.resolve(id);
+}
+
+/** Dissolves a pair: its sessions go on as free ones. */
+export function pairClose(project: string, id: string): Promise<void> {
+  if (live) return invoke("pair_close", { project, id });
+  mockAssistant.pairs = mockAssistant.pairs.map((p) => (p.id === id ? { ...p, closed: p.closed ?? Date.now() } : p));
+  mockChanged();
+  return Promise.resolve();
+}
+
+/** Names a pair after its task; an empty name takes it back. */
+export function pairRename(project: string, id: string, name: string): Promise<void> {
+  if (live) return invoke("pair_rename", { project, id, name });
+  mockAssistant.pairs = mockAssistant.pairs.map((p) => (p.id === id ? { ...p, name: name.trim() || null } : p));
+  mockChanged();
+  return Promise.resolve();
 }
 
 /** A handover moves on by the user's hand: gone on to `to`, or let go. */
@@ -2586,8 +2660,9 @@ export function onAccountsChanged(callback: () => void): () => void {
 
 /** Starts a session in tmux: a new conversation (`fresh`), else the last one continues. The tmux
  *  session's name, or `null` when one runs there already. */
-export function startSession(project: string, fresh: boolean): Promise<string | null> {
-  if (live) return invoke("start_session", { project, fresh });
+/** Starts a session of a project in tmux; a new one (`fresh`) may get its first prompt and start only reading. */
+export function startSession(project: string, fresh: boolean, prompt?: string, readOnly?: boolean): Promise<string | null> {
+  if (live) return invoke("start_session", { project, fresh, prompt: prompt ?? null, readOnly: readOnly ?? null });
   return Promise.resolve(`codedeck-${project.split("/").pop()}`);
 }
 

@@ -137,6 +137,11 @@ fn serve(app: &AppHandle, mut stream: UnixStream) {
         bridges.iter().for_each(|b| b.take_usage(app, message.usage.clone()));
         return;
     }
+    // How full a session's context is, as its status line states
+    if let Ok(message) = serde_json::from_str::<crate::usage::ContextMessage>(&text) {
+        bridges.iter().for_each(|b| b.take_context(app, &message.session, message.context));
+        return;
+    }
     let Ok(event) = serde_json::from_str::<Event>(&text) else { return };
     // Every project at once: one taking a snapshot does not hold up the others
     let contexts: Vec<String> = std::thread::scope(|scope| {
