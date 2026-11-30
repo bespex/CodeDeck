@@ -627,7 +627,8 @@ Sitzungsspalte steht in einer Zeile der Verbrauch der KI. Die Sitzungsspalte hat
   und Steuerung klappen auf. Beendete, nur aus dem Log bekannte und seit Stunden untätige Sitzungen
   liegen eingeklappt unter *Earlier*; *Remove from list* nimmt eine Sitzung heraus, bis sie sich
   wieder meldet. *Tidy up* in der Leiste *Earlier* tut das für alle, die nachweislich nicht mehr
-  laufen (beendet oder Prozess weg) und keine tmux-Pane mehr haben; was läuft oder sich nicht
+  laufen (beendet, Prozess weg oder nur aus dem Log bekannt und vom Werkzeug nicht als laufend
+  genannt, dieselbe Einschätzung wie bei *Continue*) und keine tmux-Pane mehr haben; was läuft oder sich nicht
   feststellen lässt, bleibt. Gelöscht wird nichts.
 - **Next prompt:** die Kurzform des gleichnamigen Reiters, immer sichtbar: alle Anhänge, für wen, Empfangsbestätigung.
 

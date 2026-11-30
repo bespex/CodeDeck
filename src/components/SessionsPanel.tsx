@@ -276,6 +276,11 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
   const Fold = earlierOpen ? ChevronDown : ChevronRight;
   // What the last tidying did, for a few seconds under the bar
   const [tidied, setTidied] = useState<string | null>(null);
+  const tidiedLine = (
+    <p className="px-3 pb-1.5 text-[11px] text-slate-400" role="status">
+      {tidied}
+    </p>
+  );
   const pending = usePending(look?.path, state.sessions);
   const waiting = useWaiting(state);
   const waits = new Map(waiting.map((s) => [s.id, needsYou(s) ?? undefined]));
@@ -342,11 +347,13 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
                   </button>
                   <TidyEarlier sessions={earlier} onDone={setTidied} />
                 </div>
-                {tidied && <p className="px-3 pb-1.5 text-[11px] text-slate-400" role="status">{tidied}</p>}
+                {tidied && tidiedLine}
                 {/* The latest first: the one to continue is most often the one that ran last */}
                 {earlierOpen && <ul className="flex flex-col gap-1.5 px-2 pb-2">{[...earlier].sort((a, b) => b.last - a.last).map((s) => item(s, true))}</ul>}
               </>
             )}
+            {/* When tidying took everything off, the bar goes, the word stays */}
+            {tidied && earlier.length === 0 && tidiedLine}
           </div>
         ) : hooks.setups && !hooks.connected ? (
           <div className="px-3 text-[12px] text-slate-300">
@@ -746,7 +753,8 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                   <Tool icon={Check} label={t("Seen: put aside until its next turn")} onClick={() => putAside(s)} />
                 </>
               )}
-              <ToolGap />
+              {/* A gap only after something: alone, the menu needs no line before it */}
+              {(s.doors.includes("desktop") || terminalDoor || canRestart || canStop || wait === "done") && <ToolGap />}
               <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={(e) => openMenu(e)} />
             </HoverTools>
             {canResume ? (

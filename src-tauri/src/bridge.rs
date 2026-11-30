@@ -720,7 +720,10 @@ impl Bridge {
                 let verdict = inner.sessions.get(id).map(|s| {
                     let alive = s.place.as_ref().and_then(crate::place::alive);
                     let pane = s.place.as_ref().and_then(|p| p.tmux.as_ref()).map(|t| panes.contains(&t.pane));
-                    tidy_verdict(s.status, alive, pane)
+                    // Known from its log only: whether it runs was asked of its tool when the list was
+                    // loaded (`Launcher::running`); a tool without that cannot tell
+                    let looked = harness::by_id(Some(s.harness)).is_some_and(|h| h.launcher().is_some());
+                    tidy_verdict(s.status, alive, pane, !s.capabilities.live_status && looked)
                 });
                 match verdict {
                     Some(true) => {
@@ -1564,12 +1567,15 @@ pub struct Tidied {
     pub kept: Vec<String>,
 }
 
-/// Whether tidying up may take a session off the list: only when it is shown to be over (it ended,
-/// or its process is gone) and no tmux pane of it is left. `alive`: its process runs (`None`: not
-/// known); `pane`: its tmux pane is still there (`None`: it ran outside tmux, as far as is known).
-/// What cannot be told stays: a session known from its log only, or one without a process id.
-fn tidy_verdict(status: &str, alive: Option<bool>, pane: Option<bool>) -> bool {
-    let over = alive == Some(false) || (status == "ended" && alive != Some(true));
+/// Whether tidying up may take a session off the list: only when it is shown to be over and no tmux
+/// pane of it is left. Over: it ended, its process is gone, or it is known from its log only
+/// (`from_log`) and its tool, asked which sessions run, did not name it (it would have a place and
+/// run then); the same judgement that offers "Continue" (`doors::ways`). `alive`: its process runs
+/// (`None`: not known); `pane`: its tmux pane is still there (`None`: it ran outside tmux). What
+/// cannot be told stays: a reporting session without a process id, or a log-only one of a tool
+/// that cannot say what runs.
+fn tidy_verdict(status: &str, alive: Option<bool>, pane: Option<bool>, from_log: bool) -> bool {
+    let over = alive == Some(false) || ((status == "ended" || from_log) && alive != Some(true));
     over && pane != Some(true)
 }
 
@@ -2213,18 +2219,22 @@ mod tests {
     #[test]
     fn tidying_takes_off_only_what_is_shown_to_be_over() {
         // Over and outside tmux, or its pane gone
-        assert!(tidy_verdict("ended", None, None));
-        assert!(tidy_verdict("idle", Some(false), None));
-        assert!(tidy_verdict("ended", Some(false), Some(false)));
+        assert!(tidy_verdict("ended", None, None, false));
+        assert!(tidy_verdict("idle", Some(false), None, false));
+        assert!(tidy_verdict("ended", Some(false), Some(false), false));
+        // Known from its log only, and its tool did not name it among the running ones
+        assert!(tidy_verdict("idle", None, None, true));
         // Its tmux pane is still there: the user may go back to it
-        assert!(!tidy_verdict("ended", Some(false), Some(true)));
-        assert!(!tidy_verdict("ended", None, Some(true)));
+        assert!(!tidy_verdict("ended", Some(false), Some(true), false));
+        assert!(!tidy_verdict("ended", None, Some(true), false));
+        assert!(!tidy_verdict("idle", None, Some(true), true));
         // Its process runs
-        assert!(!tidy_verdict("idle", Some(true), None));
-        assert!(!tidy_verdict("ended", Some(true), None));
+        assert!(!tidy_verdict("idle", Some(true), None, false));
+        assert!(!tidy_verdict("ended", Some(true), None, false));
+        assert!(!tidy_verdict("idle", Some(true), None, true));
         // Not known whether it runs: it stays
-        assert!(!tidy_verdict("idle", None, None));
-        assert!(!tidy_verdict("waiting", None, Some(false)));
+        assert!(!tidy_verdict("idle", None, None, false));
+        assert!(!tidy_verdict("waiting", None, Some(false), false));
     }
 }
 
