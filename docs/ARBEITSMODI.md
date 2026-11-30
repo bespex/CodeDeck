@@ -207,9 +207,11 @@ Bewusst **kein** automatisches Übergeben außerhalb der Staffel: jede Prüfung,
   lesend starten: wählbar, mit Hinweis).
 - **Vorschlag für die zweite Rolle:** ein Konto eines anderen Werkzeugs, sonst ein anderes Konto desselben,
   sonst dasselbe Konto.
-- **Gemeinsame Projektanweisungen:** Liest das zweite Werkzeug eine andere Datei (Codex, opencode:
-  `AGENTS.md`) und fehlt sie, bietet der Dialog an, sie als kurzen Verweis auf `CLAUDE.md` anzulegen. Nur
-  mit Haken, die einzige Datei, die ein Modus anlegt.
+- **Gemeinsame Projektanweisungen** (Nutzer, 2026-11-30): eine Datei für alle Werkzeuge, `AGENTS.md`;
+  Codex und opencode lesen sie direkt, Claude über eine `CLAUDE.md`, die nur `@AGENTS.md` importiert (darunter
+  höchstens, was nur Claude betrifft; Weg aus der Dokumentation von Claude Code, kein Symlink). Hat ein Projekt
+  nur `CLAUDE.md` und kommt ein zweites Werkzeug dazu, bietet der Dialog diese Aufteilung an (umbenennen, Import
+  anlegen). Nur mit Haken, die einzigen Dateien, die ein Modus anfasst. So hält es auch CodeDeck selbst.
 
 ### 6.3 Kein Moduswechsel
 
@@ -261,7 +263,7 @@ Netz, Abbruch, Ende, Fortsetzen, nur lesend). Quellcode von Codex zum Nachlesen:
 | Verbrauch | `event_msg` `token_count`: `rate_limits.primary`/`secondary` mit `used_percent`, `window_minutes`, `resets_at`; dazu `plan_type`. Konto „go“: ein Fenster von 30 Tagen (43200 min), kein zweites; `/status` bestätigt es („Monthly limit … resets 29 Dec“) und nennt „Server: Local background server“ | Verbrauch aus dem Protokoll, beliebig viele Fenster mit eigener Länge |
 | Konten | alles unter `CODEX_HOME` (Vorgabe `~/.codex`): Anmeldung, Sitzungen, Daemon | Konto = ein `CODEX_HOME`-Verzeichnis, Start mit `CODEX_HOME=…` |
 | Vertrauen der Hooks | jeder Hook einmal bestätigen; Hash über Ereignis, Matcher und Befehl in `config.toml` (`[hooks.state."<datei>:<ereignis>:<i>:<j>"] trusted_hash`); Projekt-Hooks nur in vertrauten Ordnern. Die Prüfung in Codex zeigt nur Befehl und Datei, ein Feld für Herkunft oder Beschreibung gibt es nicht (nur `statusMessage` während des Laufs) | Hooks in `$CODEX_HOME/hooks.json` (für alle Projekte), Befehl stabil halten und selbsterklärend (`codedeck hook --harness codex`), `statusMessage` „CodeDeck“; nach „Verbinden“ den Nutzer einmal zu `/hooks` schicken und sagen, welche Hooks von CodeDeck sind |
-| Anweisungsdatei | `AGENTS.md` (auch `AGENTS.override.md`), `CLAUDE.md` nur über `project_doc_fallback_filenames` | `instruction_files` = `AGENTS.md`; Verweis auf `CLAUDE.md` wie in 6.2 |
+| Anweisungsdatei | `AGENTS.md` (auch `AGENTS.override.md`), `CLAUDE.md` nur über `project_doc_fallback_filenames` | `instruction_files` = `AGENTS.md`; gemeinsame Datei wie in 6.2 |
 
 ## 9. Vorgehen
 

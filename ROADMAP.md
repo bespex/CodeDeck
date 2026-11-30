@@ -5,7 +5,7 @@
 Ziel: Der Tag beginnt in CodeDeck (MVP 3), und andere können es ohne Vorwissen einrichten und nutzen (MVP 4); Maßstab sind die Grundsätze „Sehen“ und „Einfach bedienen“ aus `docs/KONZEPT.md`.
 Stand: 2026-11-30
 
-Einzelheiten je Schritt (Ziel, Dummy, Dateien, Abnahme) stehen in `docs/UMSETZUNG.md` unter derselben Nummer bzw. demselben Titel; Arbeitsweise in `CLAUDE.md`, Entscheidungen in `docs/ENTSCHEIDUNGEN.md`. „Praxistest offen“ heißt: gebaut, die Abnahme durch den Nutzer in der echten App steht aus.
+Einzelheiten je Schritt (Ziel, Dummy, Dateien, Abnahme) stehen in `docs/UMSETZUNG.md` unter derselben Nummer bzw. demselben Titel; Arbeitsweise in `AGENTS.md`, Entscheidungen in `docs/ENTSCHEIDUNGEN.md`. „Praxistest offen“ heißt: gebaut, die Abnahme durch den Nutzer in der echten App steht aus.
 
 ## MVP 1: Der Leitstand im Projekt
 Status: erledigt
@@ -163,7 +163,7 @@ Jeder Schritt endet mit `cargo test`, `tsc`, den Node-Tests, der Vorschau (auch 
 - [ ] U13.7 Codex in der Desktop-App und Remote-Sitzungen, nachrangig (Sonnet 5.5: Probe und Recherche). Erreicht die Codex-Desktop-App eine laufende CLI-Session über Remote Control (offener Test aus U12.2)? Runde über den Codex-Daemon ohne Terminal? Sessions, die nur remote laufen, als Partner?
   Prüfung: Übergabe an einen Codex-Partner öffnet ihn dort, wo er erreichbar ist, oder sagt klar, warum nicht.
 - [ ] U13.8 Umbau der Dateien, letzter Bauschritt (Opus 5.5: groß, ohne Verhaltensänderung, verlangt Überblick über viele Abhängigkeiten). `SessionsPanel.tsx` in Liste, Karte, Startkarte, Paar-Block; `bridge.rs` in Sitzungen, Anhänge, Snapshots, Übergaben; `review.ts` in Quellen, Vorlagen, Start; `ReviewOutcome.tsx` in Ergebnis-Dialog, Zeile, Stand.
-  Prüfung: alle Tests vorher und nachher gleich; Vorschau unverändert; Karte in `CLAUDE.md` nachgezogen.
+  Prüfung: alle Tests vorher und nachher gleich; Vorschau unverändert; Karte in `AGENTS.md` nachgezogen.
 
 Prüfung: Wer einen Modus zum ersten Mal wählt, liest seine Arbeitsweise und bestätigt sie. Ein Prüf-Paar und ein Planen-und-Umsetzen-Paar laufen über je drei Runden nur über den Knopf im Paar-Kopf, ohne Zielauswahl und ohne Suchen; jede Karte zeigt Konto und Modell; ein beendeter Partner wird als gebrochen gezeigt und mit einem Klick fortgesetzt; der Kontext beider Sessions ist sichtbar; eine Staffel übernimmt nach dem Rundenende bei 90 % ohne zweiten Schreiber; ohne Paar sieht CodeDeck aus wie heute.
 

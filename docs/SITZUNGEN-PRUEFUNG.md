@@ -221,7 +221,7 @@ dem einzigen, sonst mit der Rückfrage „Mit welchem Werkzeug?“. Werkzeuge oh
 
 ## Teil 5: Plan zur Überarbeitung
 
-Jeder Schritt einzeln, mit Praxistest, nach „So läuft jeder Schritt“ in `CLAUDE.md`.
+Jeder Schritt einzeln, mit Praxistest, nach „So läuft jeder Schritt“ in `AGENTS.md`.
 
 | Schritt | Inhalt | Dateien | Fertig, wenn |
 |---|---|---|---|

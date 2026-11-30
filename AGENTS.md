@@ -1,6 +1,6 @@
 # CodeDeck
 
-Tauri 2 (Rust, `src-tauri/`) + React/TS/Tailwind (`src/`). Läuft neben Claude Code als „stilles
+Tauri 2 (Rust, `src-tauri/`) + React/TS/Tailwind (`src/`). Läuft neben dem Coding-Agent (Claude Code, Codex) als „stilles
 Radar“, hat keinen eigenen Editor. Was ansteht, steht in `ROADMAP.md`: den nächsten offenen Schritt nehmen und nur die dort genannten
 Dateien lesen (Einzelheiten je Schritt in `docs/UMSETZUNG.md`, Entscheidungen in `docs/ENTSCHEIDUNGEN.md`,
 Erkenntnisse in `docs/NOTIZEN.md`).
@@ -89,10 +89,10 @@ Menschen, Teil 4 das Zielbild; nur die Abschnitte lesen, die ein Schritt braucht
 
 ## So läuft jeder Schritt
 
-1. **Lesen:** die genannten Dateien (Karte in `CLAUDE.md`) und die genannte Stelle im Dummy.
+1. **Lesen:** die genannten Dateien (Karte oben) und die genannte Stelle im Dummy.
 2. **Prüfen, bevor etwas gebaut wird**, in drei Richtungen:
-   - *Technik:* Liefern Hooks, Logs, Git oder tmux wirklich, was der Dummy zeigt? Unklares mit dem Agenten
-     `claude-code-guide` klären, nicht schätzen.
+   - *Technik:* Liefern Hooks, Logs, Git oder tmux wirklich, was der Dummy zeigt? Unklares in der Dokumentation
+     des Werkzeugs klären, nicht schätzen.
    - *Bestand:* Was kann die betroffene Ansicht heute, das der Dummy nicht zeigt? Nichts davon darf
      stillschweigend verschwinden. Bekannt sind: Kontextmenü und „Öffnen mit“ im Datei-Navigator, Ziehen
      in den Fokus, Git-Aktionen je Repo (`RepoActions`), Git-Protokoll, mehrere Repos im Projekt mit
@@ -108,7 +108,7 @@ Menschen, Teil 4 das Zielbild; nur die Abschnitte lesen, die ein Schritt braucht
 
 - Code-Kommentare auf Englisch, sie erklären das Warum. UI-Texte stehen englisch im Code und gehen durch `t()`
   / `<T>` / `plural()` aus `src/i18n.ts`; jede neue Zeichenkette bekommt ihre deutsche Übersetzung in
-  `src/i18n.de.ts` (Schlüssel = englischer Text). Nicht übersetzt wird, was Claude bekommt (Startregeln, Text der
+  `src/i18n.de.ts` (Schlüssel = englischer Text). Nicht übersetzt wird, was die KI bekommt (Startregeln, Text der
   Anhänge, Namen von Änderungen) und was in Git landet (Snapshot-Namen). Prüfen: Vorschau auf Deutsch, dann
   `window.missingTranslations()` in der Konsole (bzw. `eval:` in `tools/shot.mjs`).
 - Anklickbarer Text ohne eigenen Rahmen (Links, aufklappende Zahlen, Titel zum Öffnen) bekommt die Klasse `action-text` aus `src/index.css`: überall dieselbe Fläche beim Überfahren, sein Zeichen in der Akzentfarbe (Nutzer, 2026-11-27: was man anklicken kann, muss so aussehen). Nicht `hover:underline` oder nur eine Textfarbe.
