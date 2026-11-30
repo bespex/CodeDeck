@@ -15,7 +15,8 @@ export function SessionBadge({ mark, className = "", large = false, titled = tru
   return (
     <span
       title={titled ? title : undefined}
-      style={{ color: mark.color, background: `color-mix(in srgb, ${mark.color} 18%, transparent)`, borderColor: `color-mix(in srgb, ${mark.color} 45%, transparent)` }}
+      // `--badge`: its colour for a ring around it (`GoBadge`), so that the ring wears the session's colour
+      style={{ ["--badge" as string]: mark.color, color: mark.color, background: `color-mix(in srgb, ${mark.color} 18%, transparent)`, borderColor: `color-mix(in srgb, ${mark.color} 45%, transparent)` }}
       className={`relative inline-flex shrink-0 items-center justify-center border leading-none font-semibold ${large ? "h-8 min-w-8 rounded-md px-1.5 text-[14px]" : "h-4 min-w-4 rounded px-1 text-[10px]"} ${className}`}
     >
       {mark.short}
@@ -37,7 +38,7 @@ export function otherLine(where: "below" | "above", name: string): string {
 /**
  * A session's sign that goes to it (user, 2026-11-30): a click to where it is reached (desktop app, else
  * terminal), a middle click to its terminal. One place, one effect, so it shows that it can be clicked: a
- * fine ring and more light on hover.
+ * fine ring in its colour and more light on hover.
  */
 export function GoBadge({ mark, large = false, title, onGo, onTerminal }: { mark: SessionMark; large?: boolean; title: string; onGo: () => void; onTerminal?: () => void }) {
   return (
@@ -53,12 +54,12 @@ export function GoBadge({ mark, large = false, title, onGo, onTerminal }: { mark
       className={`group/go shrink-0 cursor-pointer outline-none ${large ? "rounded-md" : "rounded"}`}
     >
       {/* The sign itself answers, without a symbol beside it (user, 2026-11-30: the arrow was clumsy): a fine
-          ring in the accent colour and a little more light */}
+          ring in the session's own colour and a little more light */}
       <SessionBadge
         mark={mark}
         large={large}
         titled={false}
-        className="transition-[box-shadow,filter] duration-150 group-hover/go:ring-2 group-hover/go:ring-brand/60 group-hover/go:brightness-125 group-focus-visible/go:ring-2 group-focus-visible/go:ring-brand/60"
+        className="transition-[box-shadow,filter] duration-150 group-hover/go:shadow-[0_0_0_2px_var(--badge)] group-hover/go:brightness-125 group-focus-visible/go:shadow-[0_0_0_2px_var(--badge)]"
       />
     </button>
   );
