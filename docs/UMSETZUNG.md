@@ -370,6 +370,98 @@ Umzug der Website `bespex.github.io/codedeck/manual/de/`. Menüpunkt „Handbuch
   - *Dateien:* `src-tauri/src/usage.rs`, `src/usage.ts`, `src-tauri/src/harness/claude.rs`, `src-tauri/src/hook.rs`,
     `src/components/SessionsPanel.tsx`, `src/components/views/ChangesView.tsx` (Kurzbericht), `src/components/AttachmentList.tsx`.
 
+## U13 Sessionpaar
+
+Plan vom 2026-11-30 (Etappe U13 in `ROADMAP.md`, Konzept `docs/ARBEITSMODI.md` 4). Die Schritte stehen nur in der Roadmap; hier, was für alle Schritte gilt.
+
+### Beschreibung (was der Nutzer erlebt)
+
+- Jede Session startet neutral, wie heute. An ihrer Karte steht „Partner …“: Modus wählen (Prüfen, Planen und Umsetzen, Staffel), bei Planen und Umsetzen die Rolle der vorhandenen Session, Konto des Partners, oder eine laufende Session als Partner. Der Partner startet sofort; nur in der Staffel nach einer Regel.
+- Das Paar steht als ein Block in der Sessionspalte: oben ein Kopf mit Modus, Stand („geprüft · 1 muss“, „2 von 5 Kriterien offen“, „B am Zug“) und **einem** Knopf für den nächsten Schritt („Prüfen lassen“, „Zurückgeben“, „Abnehmen lassen“, „Ablösen“); darunter die Hauptkarte; der Partner als kompakte Zeile, die zur ganzen Karte wird, wenn er wartet, fertig oder gebrochen ist.
+- Übergaben im Paar gehen an den Partner: der Dialog fragt nicht „wer übernimmt“, nur noch Auftrag (mit `[…]`) und, wo nötig, Schwerpunkt. Ergebnis, Befunde und Anweisung laufen wie heute.
+- Was nicht stimmt, sagt der Kopf mit einem Reparaturvorschlag: Partner beendet („Fortsetzen“/„Erneuern“), Partner fehlt („Neu starten“), Auftrag nicht eingefügt („Kopieren“/„Verwerfen“), Konto nicht bereit („Verbinden“/„anderes Konto“).
+- An jeder Karte (nicht nur im Paar) ein kleiner Balken: wie voll der Kontext ist; ab etwa 70 % schlägt der Paar-Kopf „Erneuern“ vor (neue Session, gleiche Rolle, mit den Dateien des Paars).
+- An jeder Karte stehen Konto und Modell, immer sichtbar; das Modell wird beobachtet, nicht beim Start gewählt (gewechselt wird in der Session). Den einen Haupt-Agenten je Projekt gibt es nicht mehr.
+- Einen Moduswechsel gibt es nicht: ein anderer Modus ist ein neues Paar.
+- Freie Arbeit bleibt unverändert: einzelne Prüfungen aus Änderungen und Dateiliste, „Prüfen lassen“ an einer Karte ohne Paar.
+
+### Arbeitsweise je Modus: Best Practice, bewusst gewählt
+
+Ein Arbeitsmodus ist ein Angebot, gut mit KI zu arbeiten, und die Entscheidung des Nutzers (Nutzer, 2026-11-30). Wer
+ihn wählt, soll vorher in wenigen Sätzen lesen, wie man in ihm arbeitet und was er voraussetzt, und es bestätigen.
+CodeDeck hält sich daran und sagt, wenn etwas davon abweicht, sperrt aber nichts (Freiheit vor Ablauf).
+
+- **Für jedes Paar gilt:** Ein Paar ist eine Aufgabe. Jeder Wechsel zwischen den beiden läuft über den Knopf im
+  Paar-Kopf, nicht über Prompts von Hand. Für diese Aufgabe keine weiteren Sessions von Hand starten. Kleine Runden:
+  eine Sache je Auftrag.
+- **Prüfen** („Vier Augen“): Der Coder baut, der Prüfer liest nur. Jede Runde mit Änderungen geht zur Prüfung,
+  bevor du committest. Befunde gehen nur über das Paar zurück, ausgewählt und in deinen Worten. Committet wird,
+  wenn kein „muss“ offen ist. Dem Prüfer keine eigenen Aufgaben geben.
+- **Planen und Umsetzen** („erst das Was, dann das Wie“): Der Planer beschreibt die Funktion mit Abnahmekriterien,
+  der Umsetzer prüft den Plan, bevor gebaut wird. Gebaut wird erst nach deiner Freigabe. Ändert sich das Ziel,
+  ändert der Planer die Spezifikation, nicht der Umsetzer im Code. Abgenommen wird gegen die Kriterien, vor dem Commit.
+- **Staffel** („eine Hand am Steuer“): Immer genau eine Session ist am Zug, nur in ihr wird gearbeitet. Gewechselt
+  wird mit Übergabe, nie parallel. Die pausierte Session bekommt beim Zurückgeben, was inzwischen geschah.
+
+Was CodeDeck daraus macht: Der Partner-Dialog zeigt die Arbeitsweise des gewählten Modus und lässt sie beim ersten Paar dieses Modus bestätigen (je Rechner), danach steht sie dort zugeklappt;
+der Paar-Kopf hat sie hinter „?“; eine Abweichung (ein Prompt von Hand an den Prüfer, eine zweite Session in der
+Staffel, ein Commit mit offenem „muss“) steht als leiser Hinweis im Paar-Kopf.
+
+### Review
+
+**Umsetzbar? Ja**, mit zwei Vorbehalten.
+- Die Mechanik steht und ist im Praxistest erprobt: Übergaben mit Stufen aus den Hooks, Start in einer Rolle (nur lesend, Titel, erster Prompt als Text), Ergebnis mit Gewichten, Einfügen über die Zwischenablage mit Öffnen in der Desktop-App. Das Paar ist im Kern ein Datensatz, der Sessions und ihre Übergaben bündelt, und eine Ansicht darauf.
+- Vorbehalt 1, **Kontextgröße**: Codex schreibt sie ins Protokoll (`token_count`: `model_context_window`, `last_token_usage`), Claude nur den Verbrauch je Antwort (`input_tokens` + Cache), nicht die Fenstergröße; die hängt am Modell (200 k oder 1 M). Vor dem Bau prüfen, ob die Statuszeile von Claude sie liefert; sonst eine Tabelle je Modell im Adapter, mit „ca.“.
+- Vorbehalt 2, **Staffel-Regel**: Sie startet eine Session ohne Klick. Das braucht den Übergabetext im Backend (heute baut ihn das Frontend) und eine sichere Bedingung (Runde der Session am Zug beendet, Limit ab 90 %), sonst schreiben zwei Sessions zugleich.
+
+**Bessere Führung und Übersicht? Ja, deutlich, für wiederkehrende Zusammenarbeit.**
+- Heute stehen die Aktionen verstreut an verschiedenen Karten („Prüfen lassen“, „n Befunde“, „Spezifikation“, „Abnehmen lassen“, „Ablösen“), der Zusammenhang nur in einer Zeile je Karte und in der Werkbank; jede Übergabe fragt erneut nach dem Ziel. Im Praxistest führte das zu: Zielauswahl ohne Kennung, unklarer Prüfstand, zu volle Fußzeilen, zweimal „Maillet“ ohne Zuordnung.
+- Im Paar: ein Ort, eine Frage „was als Nächstes?“, ein Knopf; Zuordnung durch die Verbindung statt durch Titel; Stand und Kontext im Kopf.
+- Für einmalige Prüfungen bringt das Paar nichts; dort bleibt die freie Übergabe (kein Zwang).
+- Offen bleibt, was das Paar nicht lösen kann: das Einfügen in eine laufende Session (Zwischenablage, Desktop-App oder Terminal, Entscheidung 10.13). Das Paar macht es nur vorhersehbarer.
+
+**Erweiterbar und überschaubar? Ja, wenn das Paar eine dünne Schicht über den Übergaben bleibt.**
+- Gut: Modi werden Daten (Rollen, Vorlagen, nächste Schritte je Stufe) statt Knöpfe; ein Trio oder ein neuer Modus ist eine weitere Tabelle; ein drittes Werkzeug (opencode, später) braucht nur seinen Adapter.
+- Gefahr: `SessionsPanel.tsx` (1188 Zeilen) und `bridge.rs` (2251) wachsen weiter. Deshalb: Paar-Block in eigener Datei, die Berechnung des nächsten Schritts als reine Funktion ohne Abhängigkeiten (in Node getestet wie `reviewResult.ts`), Paare in eigenem Modul `pairs.rs` neben `handovers.rs`, nicht in `bridge.rs`.
+- Heute neun Dateien mit zusammen gut 2.100 Zeilen für Übergaben und Prüfen; das Paar ersetzt Teile davon (Einzelknöpfe an den Karten, Zielauswahl, Zustandszeilen) statt nur dazuzukommen.
+
+### Risiken und wie wir sie mindern
+
+| Risiko | was passieren kann | Lösung oder Minderung |
+|---|---|---|
+| Zwei Quellen der Wahrheit | Paar und Übergaben widersprechen sich, der Kopf zeigt einen falschen Stand | Das Paar speichert nur Mitglieder, Modus, Regel, wer am Zug ist; Stand und nächster Schritt werden immer aus Übergaben und Sessions abgeleitet (`pairState`, rein und getestet), nie gespeichert |
+| Eigene IDs von Codex | Ein Codex-Partner gehört nach dem ersten Melden nicht mehr zum Paar | Mitglied unter der Start-ID anlegen, beim ersten Melden umschreiben (wie `Expected` und `Handover.to`); Test mit einer Session, die unter eigener ID meldet |
+| Abweichen vom Modus | Prompts von Hand, eine dritte Session: der Stand stimmt nicht mehr | Arbeitsweise vorher zeigen und bestätigen lassen; Abweichungen erkennen (Prompt ohne Übergabe an ein Mitglied, Session im selben Ordner) und im Kopf nennen; „Nicht eingefügt“ mit „Verwerfen“ (gebaut) |
+| Kontextgröße bei Claude unbekannt | Balken zeigt Unsinn | Probe zuerst (Statuszeile); sonst Fenster je Modell im Adapter und „ca.“; ohne Angabe kein Balken, nie eine falsche Zahl |
+| Staffel startet ohne Klick | Zwei Sessions schreiben zugleich, oder eine Ablösung ohne Not | Nur im Modus Staffel, nur zugeschaltet, nur nach dem Rundenende der Session am Zug, nur ab 90 %; laufende Partner bekommen nur einen Vorschlag (Einfügen braucht den Nutzer); Ereignis im Journal |
+| Nur auf einem Rechner | Auf dem zweiten Rechner fehlen Paare und Übergaben | Bewusst so lassen und im Paar-Kopf sagen; die Dateien in `.scratch/handovers/` bleiben überall; später prüfen, den Paar-Datensatz ins Projekt (`.scratch/`) zu legen |
+| Desktop-App | Ein Codex-Partner ist nur im Terminal erreichbar, das bricht die Arbeit in der Desktop-App | Die Karte sagt, wo ein Partner erreichbar ist; U13.7 klärt Codex-Desktop-App und Remote-Sitzungen |
+| Platz in der Spalte | Zwei, drei Paare sprengen die Spalte | Kompakte Partnerzeile, Paare zuklappbar, Zustände oben, Fußzeile nur Aktionen; Vorschau mit 340 px Breite prüfen |
+| Kosten und Kontext | Ein Prüfer über 20 Runden wird teuer und betriebsblind | Kontext sichtbar, „Erneuern“ ab 70 % vorgeschlagen; kein automatisches Prüfen außerhalb der Staffel |
+| Fortsetzen | Ein fortgesetzter Partner findet sein Paar nicht | Paar je Session wie `Identity.role` gespeichert; Test „beenden, fortsetzen, Paar ist wieder da“ |
+| Wachsende Dateien | `SessionsPanel.tsx` (1188 Zeilen), `bridge.rs` (2251) werden unwartbar | Neues gleich in eigene Dateien; am Ende U13.8 Umbau der Dateien |
+| Unbemerkter Bruch alter Wege | Prüfen ohne Paar oder aus Änderungen/Dateiliste geht kaputt | Freie Übergaben bleiben eigener Weg mit eigenen Tests; Praxistest jedes Schritts auch ohne Paar |
+
+### Ergänzungen (übernommen 2026-11-30)
+
+- **Paar aus zwei laufenden Sessions verbinden** („mit … verbinden“), nicht nur einen Partner neu starten.
+- **Name des Paars** = die Aufgabe (aus dem ersten Auftrag, änderbar), statt der Titel der Sessions, die oft gleich heißen.
+- **Projektliste und „Wartet auf dich“**: ein Paar, dessen nächster Schritt bei dir liegt („Befunde da“), zählt wie eine fragende Session; die Desktop-Meldung nennt den Schritt.
+- **Chronik je Paar**: die Zone „Übergaben“ gruppiert nach Paar; Erledigtes klappt zu.
+- **Paar auflösen** mit Rückfrage, was offene Übergaben werden; nach Commit mit erledigtem Stand vorschlagen.
+- **Konto und Modell an jeder Karte** statt Modellwahl (Nutzer, 2026-11-30): Listen aus internen Caches sind wackelig, freie Eingabe ist unpraktisch; die Staffel geht deshalb nur zwischen Konten.
+
+### Technische Konzeption
+
+- **Backend `pairs.rs`** (neu, wie `handovers.rs`): `Pair { id, mode: Review|PlanBuild|Relay, members: [Member { id (Session- oder Start-ID), role, since }], active: Option<String> (Staffel), rule: Option<RelayRule>, name, created, closed }`, je Projekt im Zustandsordner, Teil von `AssistantState.pairs`. Befehle `pair_add` (Partner starten über `start_handover`-Weg oder laufende Session verbinden), `pair_close`, `pair_rename`, `pair_set_rule`. Start-ID → Session-ID beim ersten Melden in `Inner::take_in` (wie `Expected`).
+- **Übergaben**: `Handover.pair: Option<String>`; `give/start_handover` nehmen das Paar mit. Keine neue Mechanik.
+- **Abgeleiteter Stand** (Frontend, rein, ohne Imports, getestet): `pairState(pair, sessions, handovers) → { stage, next: { action, label } | null, broken: [...] }` aus einer Tabelle je Modus: welche Stufe der letzten Übergabe welchen nächsten Schritt ergibt (z. B. Prüfen: Runde des Coders fertig und keine offene Prüfung → „Prüfen lassen“; Prüfung „Ergebnis da“ → „Befunde ansehen“; zurückgegeben und Coder fertig → „Erneut prüfen lassen“).
+- **Ansicht**: `PairBlock.tsx` (Kopf, Hauptkarte, kompakte Partnerzeile) und `PartnerDialog.tsx`; `SessionsPanel` ordnet Sessions in Paare und freie. Vorhandene Dialoge (`ReviewDialog`, `ResultDialog`, `HandoverDialog`, `SpecDialog`) bekommen das Ziel fest vorgegeben statt es zu fragen.
+- **Kontextgröße**: `Harness::context(log) -> Option<(used, window)>`; Codex aus `token_count`, Claude aus `usage` der letzten Antwort und Fenster je Modell (Statuszeile prüfen). `Session.context`, Balken an der Karte.
+- **Modell an der Karte**: `Harness::model(log) -> Option<String>`, beobachtet aus der letzten Antwort im Protokoll (Feld je Adapter per Probe in U13.0), `Session.model`; kein `Harness::models`, keine Wahl beim Start.
+- **Staffel-Regel** im Backend: bei `TurnDone` oder neuer Nutzung prüfen (Paar Staffel, Session am Zug, Limit ab 90 %, Runde zu Ende); dann Übergabetext im Backend bauen (`prompts_of`, `full_report`, `git diff HEAD` je Repository) und den Partner wecken (laufend: nur Vorschlag, weil Einfügen den Nutzer braucht; beendet oder nicht gestartet: Start mit erstem Prompt). Meldung an das Fenster.
+- **Gebrochen**: aus `alive` (Prozess), Bekanntheit der Session, Stufe der Übergabe und Zeit, Verbindung des Kontos.
+
 ## U12.1 „Prüfen lassen“ ohne Modus
 
 Plan vom 2026-11-29 (Konzept `docs/ARBEITSMODI.md` 3, 4 und 7; Nutzer: „Plane die Umsetzung und beginne dann“).

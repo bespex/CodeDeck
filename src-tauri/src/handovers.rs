@@ -1,8 +1,8 @@
 //! Handovers (docs/ARBEITSMODI.md 3–5): work going with a request from one place to a session in a
 //! role, and its result coming back. One mechanism for reviewing, planning, building, accepting and
 //! relieving. Each handover is a file in the project (`.scratch/handovers/`, the user reads it there);
-//! what went to whom and where it stands is kept here, per project in CodeDeck's state folder, so that
-//! it survives a restart and shows on every computer the project's state folder is on.
+//! what went to whom and where it stands is kept here, per project in CodeDeck's state folder on this
+//! computer, so that it survives a restart (on another computer only the files are there).
 //!
 //! The state moves on by what the sessions report: a prompt that names the handover's file means its
 //! session took it on, the end of that session's turn means the result is there.

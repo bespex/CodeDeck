@@ -3,7 +3,7 @@
 <!-- Status: [ ] offen, [~] in Arbeit, [x] erledigt. Etappen in Reihenfolge der Umsetzung. -->
 
 Ziel: Der Tag beginnt in CodeDeck (MVP 3), und andere können es ohne Vorwissen einrichten und nutzen (MVP 4); Maßstab sind die Grundsätze „Sehen“ und „Einfach bedienen“ aus `docs/KONZEPT.md`.
-Stand: 2026-11-29
+Stand: 2026-11-30
 
 Einzelheiten je Schritt (Ziel, Dummy, Dateien, Abnahme) stehen in `docs/UMSETZUNG.md` unter derselben Nummer bzw. demselben Titel; Arbeitsweise in `CLAUDE.md`, Entscheidungen in `docs/ENTSCHEIDUNGEN.md`. „Praxistest offen“ heißt: gebaut, die Abnahme durch den Nutzer in der echten App steht aus.
 
@@ -59,7 +59,7 @@ Voraussetzung: U3, U4
 
 - [x] S1 bis S8 (Gruppen G1–G3) gebaut, Praxistest auf Mint bestanden (2026-11-29).
 - [ ] Praxistest Wayland (G3, S7) auf einem Wayland-Rechner, als eigener Testplan, zuletzt.
-- [ ] G4: Probe OpenCode (S9), geht in U12.5 auf.
+- [ ] G4: Probe OpenCode (S9), nach „Später“ (opencode-Adapter).
 
 Prüfung: Praxistests aller Gruppen bestanden.
 
@@ -136,19 +136,36 @@ Voraussetzung: Skizze abgenommen 2026-11-28 (Sicherheit nach Änderungen, Geschr
 Prüfung: Praxistest nach einem Tag mit mehreren Sessions: Die Anfragen stehen vollständig in Reihenfolge mit Bericht, die Wartezeit nennt den Befehl, ein Klick führt zur Runde; die Werkbank zeigt Neues bei seiner Runde.
 
 ## U12: Arbeitsmodi mit zwei KIs
-Status: in Arbeit
-Ziel: Zwei oder drei KIs arbeiten in einem Projekt in Rollen zusammen (Prüfen, Planen und Umsetzen, Staffel), alles über einen Mechanismus, die Übergabe (freigegeben 2026-11-29), je Rolle mit Konto und auf Wunsch Modell; CodeDeck startet in einer Rolle, gibt Arbeit mit einem Klick weiter und schlägt den nächsten Schritt vor, ohne etwas zu erzwingen (Nutzer, 2026-11-28; Konzept `docs/ARBEITSMODI.md`).
-Voraussetzung: Konzept freigegeben 2026-11-28; vorher der Praxistest der offenen Etappen. Vorrang (Nutzer, 2026-11-29): als Nächstes nach dem Praxistest, beginnend mit U12.2 (Codex), dann die Arbeitsmodi.
+Status: erledigt
+Ergebnis: Prüfen, Planen und Umsetzen und die Staffel laufen über einen Mechanismus, die Übergabe, mit Claude und Codex (Codex-Adapter, Übergaben in `.scratch/handovers/`, Zone „Übergaben“; Praxistests Prüfen und Planen → Umsetzen → Abnehmen bestanden 2026-11-30). Offene Tests („Plan prüfen lassen“, Staffel, Remote Control über den Codex-Daemon) gehen in U13.3, U13.5 und U13.7 auf (Nutzer, 2026-11-30).
 
-- [~] U12.1 „Prüfen lassen“ ohne Modus (Plan in `docs/UMSETZUNG.md` U12.1; Schritte 1–7 gebaut 2026-11-29, nach drei Praxistests umgebaut: Ergebnis ist ein bearbeitbarer Bericht, Anweisung an den Coder bearbeitbar; Dokumente und Ordner aus der Dateiliste prüfen 7a gebaut; in Arbeit: Praxistest, Abschluss 8), mit Claude allein: an der Karte einer fertigen Runde, Konto frei wählbar, nur lesend (Planmodus), Rollenauftrag über die Startregeln (`CODEDECK_ROLE`); Anhangsart „Bericht“; Befunde mit Datei und Zeile aus dem Bericht als Zeilenkommentare; „Befunde an …“ zurück.
-- [~] U12.2 Codex-Adapter: Probe erledigt (Tabelle in `docs/ARBEITSMODI.md` 8.1), Adapter `harness/codex.rs` gebaut und im Praxistest 2026-11-29 bestanden (in Arbeit: Praxistest Remote Control über den Codex-Daemon offen).
-- [~] U12.3 (gebaut 2026-11-29; in Arbeit: „Weitergeben …“ mit Pfeilmenü kommt mit den weiteren Arten in U12.6, Praxistest) Übergabe als ein Mechanismus (`docs/ARBEITSMODI.md` 3–5, freigegeben 2026-11-29): „Prüfen lassen“ und Prüfgespräch (gebaut 2026-11-29) umbauen zu „Weitergeben …“ mit Rolle, Ziel (neue oder laufende Session) und Vorlage; Ergebnis-Dialog für jede Antwort; Übergaben als Dateien in `.scratch/handovers/`, die Kette je Projekt im Backend statt im Browser-Speicher; Zone „Übergaben“ in der Werkbank; ein Knopf mit Vorschlag und eine Zeile Stand an der Karte; was eine Session tut, auch zu Beginn: Titel aus der Übergabe, Startkarte mit Rolle und Gegenstand, Zeile „Auftrag“ statt Prompt, Zustände gegeben → wartet auf Einfügen → arbeitet → Ergebnis da → übergeben/verworfen.
-- [~] U12.6 (gebaut 2026-11-29; in Arbeit: Praxistest; die Spezifikation ist das Ergebnis der Planer-Übergabe in `.scratch/handovers/…-result.md`, nicht `.scratch/specs/`) Planen und Umsetzen: Rollen Planer (auch Abnehmer) und Umsetzer; „Funktion planen lassen“ (Spezifikation mit Abnahmekriterien in `.scratch/specs/`, kein Wie), „Plan prüfen lassen“ durch den Umsetzer („setze noch nichts um“), Freigabe durch den Nutzer, „Umsetzen lassen“, „Abnehmen lassen“ gegen die Kriterien.
-- [~] U12.4 (gebaut 2026-11-29 ohne Modellwahl, die kommt mit U12.7; in Arbeit: Praxistest) Staffel: „Ablösen“ als Vorschlag ab 90 % oder beim Warten auf Reset (Prompts, Schlussworte, nicht Committetes, Plan gehen mit), „Zurückgeben“ nach dem Reset; auch innerhalb eines Kontos mit anderem Modell (Opus → Sonnet).
-- [ ] U12.7 Sessionpaar (`docs/ARBEITSMODI.md` 4, Entscheidung 10.12; ersetzt die Modi je Projekt): Paar im Backend und optisch verbunden, Modus am Paar, Partner an der Karte zuschalten (sofort; Staffel nach Regel, nur nach dem Rundenende); Übergaben im Paar ohne Zielauswahl, der eine nächste Schritt im Paar-Kopf; gebrochene Partner mit Reparatur; Kontextgröße an jeder Karte (vorher prüfen, mit U11.5) und „Erneuern“; Staffel als Paar mit „am Zug“; Modell beim Zuschalten (`Harness::models`); Partner als kompakte Zeile. Danach, nach Erfahrung: Trio.
-- [ ] U12.5 opencode-Adapter über ein Plugin (kostenlose Modelle über Zen zum Testen).
+## U13: Sessionpaar
+Status: offen (Review, Konzeption und Plan freigegeben 2026-11-30; Beginn auf Ansage des Nutzers)
+Ziel: Zwei Sessions, die an einer Aufgabe zusammenarbeiten, stehen als ein Paar in der Sessionspalte: fest verbunden, mit dem Modus am Paar und dem einen nächsten Schritt im Paar-Kopf; Übergaben im Paar brauchen keine Zielauswahl, und man sieht jederzeit, wer was tut, mit welchem Konto und Modell, wie voll ihr Kontext ist und was gebrochen ist.
+Voraussetzung: U12 erledigt. Beschreibung, Arbeitsweise je Modus, Review, Risiken und technische Konzeption in `docs/UMSETZUNG.md` unter „U13“; Konzept `docs/ARBEITSMODI.md` 4, Entscheidungen 10.12–10.17.
 
-Prüfung: Ein Prüfgespräch und ein Durchlauf Planen → Plan prüfen → Umsetzen → Abnehmen gehen über „Weitergeben …“; jeder Schritt ist als Datei und in der Zone „Übergaben“ nachzulesen; Ablösen klappt beim Kontingent; ohne Modus und ohne Übergabe sieht CodeDeck aus wie heute.
+Jeder Schritt endet mit `cargo test`, `tsc`, den Node-Tests, der Vorschau (auch bei 340 px Spaltenbreite), einem Praxistest in einem Testprojekt (freie Arbeit ohne Paar immer mit) und einem Commit (Nutzer, 2026-11-30). Hinter jedem Schritt das empfohlene Modell für die bauende Session; geprüft wird jeder Schritt über „Prüfen lassen“ mit Codex.
+
+- [ ] U13.0 Wer an jeder Karte (Sonnet 5.5: klar umrissen, Adapter und Karte). Konto und Modell an jeder Session-Karte, immer sichtbar („⬢ Work · Opus“); das Modell beobachtet aus dem Protokoll (Probe je Adapter, folgt einem Wechsel in der Session), keine Modellwahl beim Start; der Haupt-Agent je Projekt in der Kopfleiste (`AccountBlock`, Stopp-Rückfrage) entfällt, das Projekt merkt sich nur das zuletzt gewählte Konto als Vorbelegung für „Neue Session“.
+  Prüfung: Zwei Sessions mit verschiedenen Konten zeigen beide ihr Konto und Modell; `/model` in einer Session ändert die Anzeige nach der nächsten Antwort.
+- [ ] U13.1 Grundlagen (Opus 5.5: Umschreiben der IDs in `Inner::take_in`, Speichern, Proben mit Urteil). Probe Kontextgröße (Claude: Statuszeile, sonst Fenster je Modell mit „ca.“; Codex: `token_count`), Ergebnis in `docs/ARBEITSMODI.md` 8; `pairs.rs` mit `Pair`, `Member`, Befehlen `pair_add`, `pair_close`, `pair_rename`, Teil von `AssistantState.pairs`; Start-ID → Session-ID beim ersten Melden; `Handover.pair`; `Harness::context(log)` und `Session.context` (ohne Anzeige).
+  Prüfung: Rust-Tests für Speichern, Umschreiben einer Codex-ID und Wiederfinden nach Fortsetzen; Proben dokumentiert.
+- [ ] U13.2 Paar Prüfen (Opus 5.5: der Kern, an dem sich U13.3–U13.5 ausrichten). `PartnerDialog.tsx` (Modus, Arbeitsweise einmal je Modus bestätigen, Konto, neuer Prüfer oder laufende Session); `PairBlock.tsx` (Kopf mit Name, Modus, Stand, einem Knopf, „?“, Menü mit Auflösen; Hauptkarte; kompakte Partnerzeile); `src/pairState.ts` rein mit Tests `tools/pair-test.mjs`; `ReviewDialog` und `ResultDialog` mit festem Ziel im Paar.
+  Prüfung: ein Prüf-Paar über zwei Runden nur über den Knopf im Kopf; Auflösen; Prüfen ohne Paar unverändert.
+- [ ] U13.3 Planen und Umsetzen im Paar (Sonnet 5.5: Tabelle nach dem Muster aus U13.2). Rolle der vorhandenen Session im Dialog; nächste Schritte Planen → Freigeben oder Plan prüfen lassen → Einwände → Umsetzen → Abnehmen → Zurückgeben; Stand „n von m Kriterien offen“; `SpecDialog`, `HandoverDialog` mit festem Ziel.
+  Prüfung: ein Durchlauf mit „Plan prüfen lassen“ (aus U12.6 noch ungetestet) nur über den Knopf im Kopf.
+- [ ] U13.4 Sichtbarkeit (Sonnet 5.5: viele kleine Teile auf vorhandener Grundlage). Kontextbalken an jeder Karte (nur mit verlässlicher Zahl), „Erneuern“ ab 70 %; gebrochene Partner mit Reparatur (beendet, fehlt, nicht eingefügt, Konto nicht bereit); Name des Paars; Paare in „Wartet auf dich“, Projektliste und Desktop-Meldung; Zone „Übergaben“ je Paar; Hinweis bei Abweichung vom Modus.
+  Prüfung: Partner beenden → „Partner beendet · Fortsetzen“ → ein Klick; Kontext beider Sessions sichtbar.
+- [ ] U13.5 Staffel als Paar (Opus 5.5: Start ohne Klick, nie zwei Schreiber). „Am Zug“ und „pausiert“; Regel im Backend (Übergabetext aus `prompts_of`, `full_report`, `git diff HEAD` je Repository); Zurückgeben. Nur zwischen Konten, ein Modellwechsel geschieht in der Session.
+  Prüfung: mit `?relay` in der Vorschau und einem knappen Konto im Alltag (Praxistest aus U12.4): Übernahme erst nach dem Rundenende, nie zwei Schreiber; Zurückgeben mit dem, was inzwischen geschah.
+- [ ] U13.6 Aufräumen (Sonnet 5.5: Texte und Abgleich). Einzelknöpfe, die das Paar ersetzt, nur noch für freie Sessions; `KONZEPT.md`, `docs/ARBEITSMODI.md`, Hilfetexte; Hinweis „nur auf diesem Rechner“.
+  Prüfung: Durchgang durch alle Wege ohne Paar (Karte, Änderungen, Dateiliste) und mit Paar.
+- [ ] U13.7 Codex in der Desktop-App und Remote-Sitzungen, nachrangig (Sonnet 5.5: Probe und Recherche). Erreicht die Codex-Desktop-App eine laufende CLI-Session über Remote Control (offener Test aus U12.2)? Runde über den Codex-Daemon ohne Terminal? Sessions, die nur remote laufen, als Partner?
+  Prüfung: Übergabe an einen Codex-Partner öffnet ihn dort, wo er erreichbar ist, oder sagt klar, warum nicht.
+- [ ] U13.8 Umbau der Dateien, letzter Bauschritt (Opus 5.5: groß, ohne Verhaltensänderung, verlangt Überblick über viele Abhängigkeiten). `SessionsPanel.tsx` in Liste, Karte, Startkarte, Paar-Block; `bridge.rs` in Sitzungen, Anhänge, Snapshots, Übergaben; `review.ts` in Quellen, Vorlagen, Start; `ReviewOutcome.tsx` in Ergebnis-Dialog, Zeile, Stand.
+  Prüfung: alle Tests vorher und nachher gleich; Vorschau unverändert; Karte in `CLAUDE.md` nachgezogen.
+
+Prüfung: Wer einen Modus zum ersten Mal wählt, liest seine Arbeitsweise und bestätigt sie. Ein Prüf-Paar und ein Planen-und-Umsetzen-Paar laufen über je drei Runden nur über den Knopf im Paar-Kopf, ohne Zielauswahl und ohne Suchen; jede Karte zeigt Konto und Modell; ein beendeter Partner wird als gebrochen gezeigt und mit einem Klick fortgesetzt; der Kontext beider Sessions ist sichtbar; eine Staffel übernimmt nach dem Rundenende bei 90 % ohne zweiten Schreiber; ohne Paar sieht CodeDeck aus wie heute.
 
 ## MVP 4: Für andere benutzbar
 Status: in Arbeit
@@ -168,3 +185,4 @@ Prüfung: Auf einem frischen Benutzerkonto führt eine Seite bis zur ersten Sitz
 - 3.4 Tagesliste und Startseite (`docs/SITZUNGEN.md` A12, A13, B12) und 3.3b Neustart überstehen (B9, B10; Teil 3 von `docs/praxistest-3-vorarbeit.md`), zurückgestellt 2026-11-29.
 - U10: „Schau dir das an“ beim echten Programmieren auf Alltagstauglichkeit prüfen (Nutzer, 2026-11-29); eigene Prüfregeln (Muster und Grund in den Einstellungen); weitere Sprachen (Python, Go, Shell); die KI nennt im Schlussbericht, was sie gelöscht, abgeschaltet oder an Zahlen geändert hat (Startregel).
 - Karte / Blast Radius (P9), zurückgestellt.
+- Trio (Planer, Coder, Prüfer, `docs/ARBEITSMODI.md` 10.1) nach Erfahrung mit dem Paar; opencode-Adapter über ein Plugin (früher U12.5, mit G4), zurückgestellt 2026-11-30.

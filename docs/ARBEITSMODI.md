@@ -20,8 +20,8 @@ jederzeit anders arbeiten: jede KI mit jedem Konto starten, ohne Rolle, in belie
    auf einen Blick zu sehen, an zwei Stellen und mit je einem Wort (Abschnitt 5). Kein neuer Reiter, keine
    neue Spalte, keine neue Farbe.
 3. **„Allein“ ist der Standard und sieht aus wie heute.**
-4. **Rollen, nicht Werkzeuge.** Eine Rolle ist ein Konto, auf Wunsch mit Modell; das Werkzeug kommt mit dem
-   Konto. Opus und Sonnet im selben Claude-Konto sind genauso möglich wie Claude und Codex.
+4. **Rollen, nicht Werkzeuge.** Eine Rolle ist ein Konto; das Werkzeug kommt mit dem Konto. Das Modell wählt
+   man in der Session selbst, CodeDeck zeigt es an jeder Karte (Entscheidung 15).
 5. **Projektdateien fasst CodeDeck nur auf deinen ausdrücklichen Wunsch an.**
 6. **Jede Aktion nennt ihr Ziel.** Im Modus wählt man beim Weitergeben nie eine KI aus: „Umsetzen lassen“ geht
    an den Coder, „Prüfen lassen“ an den Prüfer. Deshalb trägt ein Modus bis zu drei Rollen, ohne die
@@ -34,7 +34,7 @@ CodeDeck steuert keine KI. Es kann nur beeinflussen, **was sie liest** und **wie
 
 | Hebel | Wirkung | Verlässlich | Nutzen im Modus |
 |---|---|---|---|
-| Startparameter (nur bei KI-Sessions, die CodeDeck startet): Konto, Modell, nur lesend, erster Prompt | erzwingt, als einziger Hebel | ja | Prüfer startet nur lesend; Planer mit Opus, Coder mit Sonnet |
+| Startparameter (nur bei KI-Sessions, die CodeDeck startet): Konto, nur lesend, erster Prompt | erzwingt, als einziger Hebel | ja | Prüfer startet nur lesend |
 | Startregeln über den Hook „Session beginnt“ (gibt es schon) | Rollenauftrag im Kontext | meist; eine Bitte, keine Garantie | „Du bist Prüfer, ändere nichts“ |
 | Anhänge zum nächsten Prompt (gibt es schon) | Inhalt der Übergabe, wörtlich sichtbar | ja | Diff, Bericht, Plan-Schritt, Befunde |
 | Projektanweisungen (`CLAUDE.md`, `AGENTS.md`) | dauerhaft, für alle KI-Sessions gleich | ja | nur gemeinsame Regeln, keine Rollen |
@@ -53,7 +53,7 @@ Auftrag von A nach B, das Ergebnis kommt zurück. Gebaut wird sie einmal, nicht 
 
 - **Von:** eine KI-Session (ihre letzte Runde, ihr Gespräch), die Änderungen eines Repositorys (nicht committet,
   nicht gepusht) oder Dateien und Ordner, wie sie sind (ein Konzept, eine Spezifikation).
-- **An:** eine Rolle und eine KI-Session: eine neue in einem Konto (und Modell) deiner Wahl, oder eine, die schon
+- **An:** eine Rolle und eine KI-Session: eine neue in einem Konto deiner Wahl, oder eine, die schon
   läuft (der Prüfer von gestern, der Planer der Funktion, der Coder, dessen Arbeit es war).
 - **Auftrag:** in deinen Worten, aus einer Vorlage der Rolle vorbelegt, mit einer Lücke `[…]` für das, was nur du
   weißt (wofür es da ist, worauf es diesmal ankommt). Vorher startet nichts.
@@ -97,7 +97,7 @@ ein Bugfix frei.
 Änderungen oder der Dateiliste) gehen weiterhin ohne Paar.
 
 **Ein Paar entsteht später**, an der Karte einer Session: „Partner …“ wählt den Modus, die Rolle der vorhandenen
-Session (bei Planen und Umsetzen: ist sie Planer oder Umsetzer?), Konto und Modell des Partners, oder eine
+Session (bei Planen und Umsetzen: ist sie Planer oder Umsetzer?), das Konto des Partners, oder eine
 vorhandene Session als Partner. Der Partner startet **sofort**; nur bei der Staffel startet er **nach einer
 Regel** (siehe unten).
 
@@ -189,8 +189,8 @@ Rollen bekommen **keine** Farbe (4.7: Indigo bleibt „die KI“, Orange „dein
 
 ### 6.1 Beim Zuschalten eines Partners
 
-Kein Einstellungsdialog je Projekt: Modus, Rolle, Konto und Modell des Partners wählt man an der Karte, wenn das
-Paar entsteht („Partner …“); Modell aus `Harness::models` oder „wie im Konto“. Der Dialog merkt sich je Projekt,
+Kein Einstellungsdialog je Projekt: Modus, Rolle und Konto des Partners wählt man an der Karte, wenn das
+Paar entsteht („Partner …“); ein Modell wählt man nicht (Entscheidung 15). Der Dialog merkt sich je Projekt,
 was zuletzt gewählt war. Bei der Staffel kommt die Regel „übernehmen ab 90 % nach dem Rundenende“ als Haken dazu.
 
 Bewusst **kein** automatisches Übergeben außerhalb der Staffel: jede Prüfung, jede Abnahme beginnt mit dir.
@@ -211,15 +211,11 @@ Bewusst **kein** automatisches Übergeben außerhalb der Staffel: jede Prüfung,
   `AGENTS.md`) und fehlt sie, bietet der Dialog an, sie als kurzen Verweis auf `CLAUDE.md` anzulegen. Nur
   mit Haken, die einzige Datei, die ein Modus anlegt.
 
-### 6.3 Modus wechseln
+### 6.3 Kein Moduswechsel
 
-Weil der Modus nichts erzwingt, ist ein Wechsel klein: neue Rollen und Konten wählen, fertig. Zu klären ist
-nur, was der alte Modus offen ließ; der Dialog fragt das, falls es etwas gibt (Standard: behalten):
-
-- **KI-Sessions mit einer Rolle** laufen weiter und behalten ihre Rolle bis zu ihrem Ende; ihre Startregeln
-  lassen sich nachträglich nicht ändern.
-- **Offene Übergaben** bleiben in der Zone „Übergaben“ und lassen sich weiterführen.
-- **Dateien** (Übergaben, Ergebnisse, Spezifikationen, ein angelegter Verweis) bleiben liegen.
+Einen Moduswechsel gibt es nicht (Entscheidung 16): Der Modus gehört zum Paar, ein anderer Modus ist ein neues
+Paar. Das alte Paar wird aufgelöst; seine Sessions laufen weiter und behalten ihre Rolle bis zu ihrem Ende,
+offene Übergaben bleiben in der Zone „Übergaben“, Dateien bleiben liegen.
 
 ## 7. Wie CodeDeck die Rolle einer KI-Session kennt
 
@@ -282,12 +278,12 @@ Stand 2026-11-29 (freigegeben):
    Spezifikation in `.scratch/specs/`, „Plan prüfen lassen“ durch den Umsetzer, Freigabe, „Umsetzen lassen“,
    „Abnehmen lassen“ gegen die Kriterien.
 5. **Staffel** (U12.4): „Ablösen“ ab 90 % oder beim Warten auf Reset, „Zurückgeben“ danach; auch innerhalb eines
-   Kontos mit anderem Modell.
+   Kontos mit anderem Modell (überholt: nur zwischen Konten, Entscheidung 15).
 6. **Sessionpaar** (U12.7, ersetzt die Modi je Projekt): Paar im Backend, optisch verbunden, Modus im Paar-Kopf,
    Partner von Hand zuschalten (sofort), Übergaben im Paar ohne Zielauswahl; der eine nächste Schritt im
    Paar-Kopf; gebrochene Partner mit Reparatur; Kontextgröße an jeder Karte und „Erneuern“; Staffel als Paar mit
-   „am Zug“ und der Regel zum Übernehmen; Modell beim Zuschalten. Danach, nach Erfahrung: das Trio.
-7. **opencode-Adapter** (U12.5).
+   „am Zug“ und der Regel zum Übernehmen; Konto und Modell an jeder Karte. Danach, nach Erfahrung: das Trio (später). Heute Etappe U13.
+7. **opencode-Adapter** (früher U12.5, zurückgestellt 2026-11-30).
 
 Prüfung: Ein Prüfgespräch und ein Durchlauf Planen → Plan prüfen → Umsetzen → Abnehmen gehen über „Weitergeben …“,
 jeder Schritt ist als Datei und in der Zone „Übergaben“ nachzulesen; ohne Modus und ohne Übergabe sieht CodeDeck aus
@@ -303,7 +299,7 @@ wie heute.
    das unzuverlässig ist.
 4. Vorgehen wie in Abschnitt 9; als zweite KI zuerst Codex, opencode danach zum kostenlosen Testen.
 5. Kein „automatisch prüfen“ im ersten Wurf.
-6. Je Rolle lässt sich neben dem Konto ein Modell wählen (Standard: wie im Konto).
+6. ~~Je Rolle lässt sich neben dem Konto ein Modell wählen (Standard: wie im Konto).~~ Ersetzt durch 15.
 7. Die Prüfung bestimmt der Nutzer (Praxistest 2026-11-29: ein Klick legte zu viel fest, der letzte Prompt allein
    ist oft nicht der Auftrag, die Ausgabe kam auf Englisch). „Prüfen lassen“ öffnet einen Dialog: Was (die Runde
    oder alles nicht Committete; im Kopf eines Repositorys: nicht committet oder nicht gepusht), Prompts (die der
@@ -348,3 +344,14 @@ wie heute.
     einem Gespräch). Später zu prüfen: eine Runde über den Codex-Daemon (`app-server`) starten, ohne Terminal. Die
     Anweisung kommt in die Zwischenablage, die Session öffnet sich in der Desktop-App, sonst im Terminal; Dialog und
     Karte sagen, wo einzufügen ist; erkannt wird das Einfügen am Prompt, auch aus der Desktop-App.
+14. **Ein Modus ist Best Practice, bewusst gewählt** (Nutzer, 2026-11-30: „In einem Arbeitsmodus zu arbeiten ist
+    die Entscheidung des Benutzers. Einschränkungen muss er kennen. Arbeitsmodi sollen Best-Practice-Arbeiten mit der
+    KI anbieten.“). Jeder Modus hat eine kurze Arbeitsweise (`docs/UMSETZUNG.md` U13), die der Nutzer beim ersten
+    Paar dieses Modus liest und bestätigt (einmal je Rechner, danach zugeklappt im Dialog und hinter „?“); CodeDeck hält sich daran, nennt Abweichungen im Paar-Kopf und sperrt nichts.
+15. **Kein Modell zur Wahl, aber immer sichtbar** (Nutzer, 2026-11-30): Beim Start und beim Zuschalten wählt man nur
+    das Konto; das Modell wechselt der Nutzer in der Session. Wichtiger ist die Anzeige: Konto und Modell stehen an
+    jeder Karte, das Modell beobachtet aus dem Protokoll. Den einen Haupt-Agenten je Projekt (Kopfleiste) gibt es
+    nicht mehr; das Projekt merkt sich nur das zuletzt gewählte Konto als Vorbelegung. Die Staffel geht deshalb nur
+    zwischen Konten.
+16. **Kein Moduswechsel** (Nutzer, 2026-11-30): ein anderer Modus ist ein neues Paar (6.3).
+17. **Später:** das Trio (Planer, Coder, Prüfer) und der opencode-Adapter (Nutzer, 2026-11-30).
