@@ -2,13 +2,14 @@
 
 ## Offene Punkte & Prüfungen
 <!-- Fragestellungen, offene Entscheidungen und notwendige Abklärungen -->
-- [ ] **„Fortsetzen“ fehlt?** (Praxistest 2026-11-29) Der Nutzer sieht den Knopf nicht mehr. Im Code gibt es ihn noch (`SessionsPanel.tsx`, nur bei `canResume`, sonst Grund wie „tmux nötig zum Fortsetzen“). Klären, an welcher Sitzung er erwartet wurde.
 - [ ] **D13: Erlaubnisfragen aus CodeDeck beantworten** („Allow once“)? Im Dummy gezeigt; berührt D5 (`docs/ENTSCHEIDUNGEN.md`).
 - [ ] **Umgang mit dem Git-Index** (Nutzer, 2026-11-19). Heute merkt CodeDeck nie selbst vor; liegt etwas im Index, committet ✓ Commit still nur das (`commitSteps` in `src/git.ts`), sonst vorher `git add -A`; das sagt nur der Tooltip, und das Label „im Index“ täuscht bei teilweise Vorgemerktem (`MM`). Zu klären, bevor gebaut wird:
   1. Ist gezieltes Vormerken ein echter Anwendungsfall, oder reicht „alles committen“ mit klarer Ansage?
   2. Wenn ja, wie flexibel: Klartext in der Commit-Zeile („Nur 2 von 7 im Index“ + „Alle 7 committen“), Auswahl je Datei, oder Vorgemerktes/Nicht vorgemerktes getrennt im Diff (Richtung Stage-Werkzeug, bisher ausdrücklich nicht gewollt)?
   3. Label je Datei: „im Index“ / „teilweise im Index“ mit Feld `unstaged` (Spalte Y) aus `git.rs`.
   4. Dateien, die eine Sitzung vorgemerkt hat: anzeigen, wer es war?
+
+- [ ] **Praxistest „Ort der Sitzung“** (aus MVP 3, 2026-11-30 hierher verschoben): tmux-Name und „von überall erreichbar“ an der Karte, Remote Control aus, Sitzung ohne tmux (`docs/praxistest-3-vorarbeit.md` Teil 1).
 
 ## Geplante Aufgaben & Anpassungen
 <!-- Konkrete Features, Refactorings und umsetzbare Arbeitspakete -->

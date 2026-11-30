@@ -370,7 +370,7 @@ Umzug der Website `bespex.github.io/codedeck/manual/de/`. Menüpunkt „Handbuch
   - *Dateien:* `src-tauri/src/usage.rs`, `src/usage.ts`, `src-tauri/src/harness/claude.rs`, `src-tauri/src/hook.rs`,
     `src/components/SessionsPanel.tsx`, `src/components/views/ChangesView.tsx` (Kurzbericht), `src/components/AttachmentList.tsx`.
 
-## U13 Sessionpaar
+## U13 Arbeitsmodi (Sessionpaar)
 
 Plan vom 2026-11-30 (Etappe U13 in `ROADMAP.md`, Konzept `docs/ARBEITSMODI.md` 4). Die Schritte stehen nur in der Roadmap; hier, was für alle Schritte gilt.
 

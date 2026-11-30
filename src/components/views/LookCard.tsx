@@ -350,9 +350,11 @@ function FlagRow({ row, tone, several, state, asking, onAsk }: { row: Row; tone:
               />
             </HoverTools>
           </div>
-          <div className="flex min-w-0 items-center gap-2 text-[12px] text-slate-500">
-            {flag.snippet && <code className={`max-w-[60%] shrink-0 truncate rounded bg-base px-1 font-mono text-[11px] ${flag.removed ? "text-problem/80 line-through decoration-problem/40" : "text-slate-300"}`}>{flag.snippet}</code>}
-            <span className="min-w-0 truncate">{words.why}</span>
+          {/* The line takes the width there is, the explanation stands at the right, with clear space between
+              (user, 2026-11-30: the line was cut early though the row had room) */}
+          <div className="flex min-w-0 items-center gap-6 text-[12px] text-slate-500">
+            {flag.snippet && <code className={`min-w-0 shrink truncate rounded bg-base px-1 font-mono text-[11px] ${flag.removed ? "text-problem/80 line-through decoration-problem/40" : "text-slate-300"}`}>{flag.snippet}</code>}
+            <span className={`min-w-0 shrink truncate ${flag.snippet ? "ml-auto text-right" : ""}`}>{words.why}</span>
           </div>
         </div>
       </div>
