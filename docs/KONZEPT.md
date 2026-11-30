@@ -618,7 +618,7 @@ Ohne offenes Projektfenster zeigt CodeDeck nur die Liste, als Startseite am link
 Projekt öffnet von dort maximiert. Eine eigene Übersicht aller Projekte gibt es nicht mehr: Tray-Symbol und
 `Strg+Alt+L` holen das zuletzt benutzte Projektfenster nach vorn (oder weg, wenn es vorn ist). Der Trail gehört zu den
 Dateien und steht links neben ihnen; der Dateibaum ist anfangs zugeklappt. Unter der Kopfleiste der
-Sitzungsspalte steht in einer Zeile links *Neue Session*, rechts der Verbrauch der KI. Ein Klick startet sofort mit dem
+Sitzungsspalte steht in einer Zeile links *Neue Session*, rechts der Verbrauch der KI (der Konten, mit denen hier Sessions laufen, und des Kontos für die nächste; ohne solche alle). Ein Klick startet sofort mit dem
 angezeigten Konto (dem zuletzt gewählten; ist es zu 90 % verbraucht, schlägt der Knopf ein anderes vor); ▾ öffnet das
 Startfeld mit Konto (Verbrauch, nicht verbunden, aufgebraucht bis …), erstem Prompt (vorbereitet oder frei) und
 „nur lesend“, wo das Werkzeug es kann. Das gewählte Konto merkt sich das Projekt. Ein Hauptkonto je Projekt gibt es nicht: Sessions
@@ -635,8 +635,27 @@ verschiedener Konten laufen nebeneinander, jede Karte nennt ihr Konto und ihr Mo
   liegen eingeklappt unter *Earlier*; *Remove from list* nimmt eine Sitzung heraus, bis sie sich
   wieder meldet. *Tidy up* in der Leiste *Earlier* tut das für alle, die nachweislich nicht mehr
   laufen (beendet, Prozess weg oder nur aus dem Log bekannt und vom Werkzeug nicht als laufend
-  genannt, dieselbe Einschätzung wie bei *Continue*) und keine tmux-Pane mehr haben; was läuft oder sich nicht
+  genannt, dieselbe Einschätzung wie bei *Continue*) und keine tmux-Pane mehr haben (oder deren Prozess und Pane
+  inzwischen einer neueren Unterhaltung gehören, nach `/clear`); was läuft oder sich nicht
   feststellen lässt, bleibt. Gelöscht wird nichts.
+- **Paare** (U13.2, `docs/ARBEITSMODI.md` 4): *Partner …* im Menü einer Karte macht aus ihr und einer zweiten
+  Session ein Paar (heute der Modus Prüfen; die Arbeitsweise des Modus liest und bestätigt man beim ersten Mal).
+  Der Partner ist ein neuer Prüfer in einem gewählten Konto, nach einer fertigen Runde gleich mit dem ersten
+  Prüfauftrag, oder eine laufende Session. Das Paar steht als ein gerahmter, in der KI-Farbe getönter Block in der
+  Liste. Oben der Kopf: Name (die Aufgabe, änderbar), der Modus in Worten („Vier Augen: einer baut, einer prüft“); die Schritte *Bauen › Prüfen › Befunde › Abarbeiten*
+  mit dem aktuellen hervorgehoben und der Runde (R1, R2 …); ein Satz, wer dran ist („Der Prüfer prüft“ leise,
+  „Du bist dran: Befunde ansehen und an den Coder geben“ orange) mit dem **einen** Knopf (*Prüfen lassen*, *Befunde ansehen*,
+  *Erneut prüfen lassen*). Darunter Coder und Prüfer, beide mit Rollenschild; aufgeklappt ist nur die Session,
+  die gerade arbeitet oder deren Ergebnis auf dich wartet, die andere ist dieselbe Karte zugeklappt (außer sie fragt etwas);
+  zwischen beiden, was zuletzt in welche Richtung ging („↓ Prüfauftrag an den Prüfer · angekommen“). Übergaben im
+  Paar fragen nicht nach dem Ziel. Was an eine laufende Session geht,
+  fügt man selbst ein: Dialog und Kopf sagen es jedes Mal, bis es geschehen ist. *Paar auflösen* im Menü des Kopfs;
+  ohne Paar bleibt alles wie zuvor.
+- **Bedienung einer Karte** (Nutzer, 2026-11-30, gilt auch für „Wartet auf dich“ und die Sessions der Startseite):
+  ein Ort, eine Wirkung. Das Zeichen der Session geht zu ihr (Desktop-App, sonst Terminal; Mittelklick: Terminal),
+  der Titel benennt sie direkt an Ort und Stelle um, der Pfeil klappt auf; sonst tut ein Klick nichts, Text lässt sich markieren. Alles
+  Anklickbare zeigt es beim Überfahren. Eine beendete Session setzt nur der Knopf *Fortsetzen* fort. Einen
+  Doppelklick gibt es nicht mehr. In der Projektliste zeigt das Projektzeichen bzw. die Zeile das Projekt.
 - **Next prompt:** die Kurzform des gleichnamigen Reiters, immer sichtbar: alle Anhänge, für wen, Empfangsbestätigung.
 
 Ein schwebendes Panel **Notices and tips** (Glocke in der Reiterleiste) sammelt, was sonst Fläche

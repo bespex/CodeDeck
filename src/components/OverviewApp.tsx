@@ -6,7 +6,7 @@ import { accountLook, useAccounts } from "../accounts";
 import { usePending } from "../pending";
 import { AccountMark, MarkPicker, ProjectMark as SharedMark } from "./ProjectMark";
 import { needsYou, useNow, waitsForYou } from "../attention";
-import { SessionBadge } from "./SessionBadge";
+import { GoBadge, SessionBadge } from "./SessionBadge";
 import { HoverTools, Tool, ToolGap } from "./RowTools";
 import { plural, t } from "../i18n";
 import { loadCollapsed, nameIn, saveCollapsed, sectionsOf, shortNameOf } from "../groups";
@@ -646,7 +646,6 @@ function ProjectRow({ project, name, drag, umbrella = false }: { project: Overvi
           {pending.map((p) => (
             <li
               key={p.name}
-              onDoubleClick={() => p.door && void pendingSession(project.path, p.name, false).catch((e) => tell(String(e)))}
               title={p.waits ? t("Nothing reported yet: it may ask a question, e.g. whether to trust the folder.") : t("In tmux {name}", { name: p.name })}
               className="group/s flex h-7 cursor-default items-center gap-2 pr-2 pl-9 text-[12px] hover-session"
             >
@@ -669,24 +668,31 @@ function ProjectRow({ project, name, drag, umbrella = false }: { project: Overvi
               <li
                 key={s.id}
                 onClick={front}
-                onDoubleClick={() => void go(s, "auto")}
-                onAuxClick={(e) => e.button === 1 && void go(s, "terminal")}
                 title={[
                   // Who works there, as on its card (U13.0)
                   [s.account && look(s.account).name, s.model].filter(Boolean).join(" · "),
                   !s.place?.launched && t("by hand"),
-                  defaultDoor(s) && (hasTerminal(s) ? t("Double-click: go to it ({door}) · middle click: terminal", { door: defaultDoor(s) === "desktop" ? t("Desktop") : t("Terminal") }) : t("Double-click: open in the desktop app")),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
                 className="group/s flex h-7 cursor-default items-center gap-2 pr-2 pl-9 text-[12px] hover-session"
               >
-                <SessionBadge mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, all))} />
+                {/* Its sign goes to it, as on its card in the session column; the row shows the project (user, 2026-11-30) */}
+                {defaultDoor(s) ? (
+                  <GoBadge
+                    mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, all))}
+                    title={hasTerminal(s) ? t("Go to it ({door}) · middle click: terminal", { door: defaultDoor(s) === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
+                    onGo={() => void go(s, "auto")}
+                    onTerminal={hasTerminal(s) ? () => void go(s, "terminal") : undefined}
+                  />
+                ) : (
+                  <SessionBadge mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, all))} />
+                )}
                 <span className="min-w-0 flex-1 truncate text-slate-200">{titleOf(s)}</span>
                 <HoverTools show="group-hover/s:flex">
                   {/* Ways into it first, then what changes its process, apart */}
-                  {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} hint={defaultDoor(s) === "desktop" ? t("Also: double-click the session") : undefined} onClick={() => void go(s, "desktop")} />}
-                  {hasTerminal(s) && <Tool icon={SquareTerminal} label={t("Open in a terminal")} hint={t("Also: middle-click the session")} onClick={() => void go(s, "terminal")} />}
+                  {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} hint={defaultDoor(s) === "desktop" ? t("Also: click its sign") : undefined} onClick={() => void go(s, "desktop")} />}
+                  {hasTerminal(s) && <Tool icon={SquareTerminal} label={t("Open in a terminal")} hint={t("Also: middle-click its sign")} onClick={() => void go(s, "terminal")} />}
                   {s.place?.tmux?.session && <Tool icon={Copy} label={t("Copy how it was started")} onClick={() => void copyStartOf(project.path, s.place!.tmux!.session!)} />}
                   {/* Sessions CodeDeck started in tmux can be stopped and restarted from here; not while they work */}
                   {s.actions.some((a) => a === "restart" || a === "stop") && (
@@ -821,12 +827,19 @@ function Waiting({ projects }: { projects: OverviewProject[] }) {
             <li
               key={s.id}
               data-event={asks ? "waiting" : "done"}
-              onClick={() => (inWindow ? inWindow.onOpen(project.path, false) : void (project.label ? focusProject(project.label) : showProject(project.path)))}
-              title={inWindow ? t("Click: show its project here") : t("Click: its project's window")}
-              className={`event-row wait-card flex cursor-pointer items-center gap-2 rounded-md bg-raised py-1.5 pr-2 pl-2 ${asks ? "wait-card-asks" : ""}`}
+              className={`event-row wait-card flex items-center gap-2 rounded-md bg-raised py-1.5 pr-2 pl-2 ${asks ? "wait-card-asks" : ""}`}
             >
-              <ProjectMark project={project} size={20} />
-              <span className="min-w-0 flex-1">
+              {/* One place, one effect (user, 2026-11-30): the project's sign shows the project, the session's
+                  goes to the session; the text is for reading and marking */}
+              <button
+                type="button"
+                onClick={() => (inWindow ? inWindow.onOpen(project.path, false) : void (project.label ? focusProject(project.label) : showProject(project.path)))}
+                title={inWindow ? t("Show its project here") : t("Its project's window")}
+                className="-m-0.5 shrink-0 rounded-md p-0.5 hover:bg-overlay-hover"
+              >
+                <ProjectMark project={project} size={20} />
+              </button>
+              <span className="selectable min-w-0 flex-1 cursor-text">
                 <span className="block truncate font-medium text-slate-100">{titleOf(s)}</span>
                 {/* As on the card in the session column: the question in plain text, the frame says it asks;
                     a finished turn in its word and time ("waits for your next prompt" means attachments elsewhere) */}
@@ -838,7 +851,16 @@ function Waiting({ projects }: { projects: OverviewProject[] }) {
                   </span>
                 )}
               </span>
-              <SessionBadge mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, projects))} />
+              {s.doors.length > 0 ? (
+                <GoBadge
+                  mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, projects))}
+                  title={s.doors.some((d) => d !== "desktop") ? t("Go to it ({door}) · middle click: terminal", { door: s.doors[0] === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
+                  onGo={() => void openSession(project.path, s.id, "auto").catch((e) => tell(String(e)))}
+                  onTerminal={s.doors.some((d) => d !== "desktop") ? () => void openSession(project.path, s.id, "terminal").catch((e) => tell(String(e))) : undefined}
+                />
+              ) : (
+                <SessionBadge mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, projects))} />
+              )}
             </li>
           );
         })}

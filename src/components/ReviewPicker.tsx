@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ScanSearch } from "lucide-react";
 import type { Account, Handover, HarnessInfo, RepoStatus, Session } from "../backend";
 import { useAccounts } from "../accounts";
-import { askedFor, dialogueOf, doneAsking, focusLabel, focusOf, focusStart, GAP, gather, keepPrefs, looksLikeDocuments, onReviewAsked, recheck, recheckTemplate, reviewAsked, reviewerOf, reviewPrefs, reviewTemplate, scopesOf, startReview, withFocus, type Focus, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource, type ReviewTask } from "../review";
+import { askedFor, dialogueOf, doneAsking, focusLabel, focusOf, focusStart, GAP, gather, keepPrefs, looksLikeDocuments, onReviewAsked, recheck, recheckTemplate, reviewAsked, reviewerOf, reviewPrefs, reviewTemplate, scopesOf, startPairReview, startReview, withFocus, type Focus, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource, type ReviewTask } from "../review";
 import { t } from "../i18n";
 import { AccountMark } from "./ProjectMark";
 
@@ -17,6 +17,16 @@ export function reviewChoices(accounts: Account[], harnesses: HarnessInfo[], of:
   const rank = (a: Account) => (of.harness && a.harness !== of.harness ? 0 : a.dir !== of.account ? 1 : 2) + (a.connected ? 0 : 10);
   return accounts.filter(startable).sort((a, b) => rank(a) - rank(b));
 }
+
+/**
+ * A review within a pair (docs/ARBEITSMODI.md 4): its reviewer is fixed, nobody is asked "who reviews".
+ * `start`: a new pair, its reviewer starts with this request; `partner`: the pair's running reviewer
+ * gets it pasted.
+ */
+export type Pairing = { kind: "start"; account: string } | { kind: "partner"; pair: string; partner: Session; reviewedBefore: boolean; lastResult: string | null; stale?: boolean };
+
+/** Where pasting happens for a session: its desktop app where it can be reached there, else its terminal. */
+export const pasteWhere = (s: Session) => (s.doors.includes("desktop") ? t("in its desktop app") : t("in its terminal"));
 
 export interface ReviewProps {
   source: ReviewSource;
@@ -93,7 +103,7 @@ export function ReviewHost(props: Omit<ReviewProps, "source" | "onError"> & { on
  * from these, with a gap `[…]` the user fills: what the work is for) and who reviews. Nothing starts
  * before "Review", and not while the gap is there.
  */
-export function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, onError, onClose }: ReviewProps & { onClose: () => void }) {
+export function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, onError, onClose, pairing }: ReviewProps & { onClose: () => void; pairing?: Pairing }) {
   const accounts = useAccounts();
   const session = source.kind === "session" ? source.session : null;
   const choices = useMemo(
@@ -111,6 +121,9 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
   const remembered = choices.find((a) => a.dir === prefs.account && a.connected)?.dir;
   const chosen = account ?? remembered ?? choices.find((a) => a.connected)?.dir ?? null;
   const same = chosen === SAME && !!prior;
+  const partner = pairing?.kind === "partner" ? pairing : null;
+  // Said "as before": the same reviewer looks again
+  const again = same || !!partner?.reviewedBefore;
   const scopes = scopesOf(source);
   const [scope, setScope] = useState<ReviewScope>(scopes[0]);
   const [task, setTask] = useState<ReviewTask>("all");
@@ -137,9 +150,11 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
   const offered =
-    same && session && prior
-      ? recheckTemplate(session, prior.handover.result ?? prior.handover.file, focus)
-      : reviewTemplate(scope, source, focus, askedFor(got?.asked ?? [], task));
+    partner?.reviewedBefore && session
+      ? recheckTemplate(session, partner.lastResult ?? "", focus, partner.stale)
+      : same && session && prior && !pairing
+        ? recheckTemplate(session, prior.handover.result ?? prior.handover.file, focus)
+        : reviewTemplate(scope, source, focus, askedFor(got?.asked ?? [], task));
   // Offered until the user writes in it; their words are never replaced
   const [prompt, setPrompt] = useState<string | null>(null);
   const text = prompt ?? offered;
@@ -153,10 +168,17 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
   const reviewer = choices.find((a) => a.dir === chosen);
   const tool = harnesses.find((h) => h.id === reviewer?.harness);
   const start = () => {
-    if (!chosen || !got) return;
+    if (!got || (!chosen && !pairing)) return;
     setBusy(true);
-    if (!same) keepPrefs(project, chosen, kind, focus);
-    const going = same && prior && session ? recheck(project, prior.session, session, text, got) : startReview(project, chosen, source, text, got, scope);
+    if (!same && !pairing && chosen) keepPrefs(project, chosen, kind, focus);
+    const going =
+      pairing?.kind === "start" && session
+        ? startPairReview(project, pairing.account, session, text, got, scope)
+        : partner && session
+          ? recheck(project, partner.partner, session, text, got, { pair: partner.pair, first: !partner.reviewedBefore })
+          : same && prior && session
+            ? recheck(project, prior.session, session, text, got)
+            : startReview(project, chosen!, source, text, got, scope);
     void going
       .then(onClose)
       .catch((e) => {
@@ -165,7 +187,7 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
       });
   };
   // The chips also change the user's own text: only its focus section (`withFocus`)
-  const heading = same ? t("As before, with regard to:") : t("Review with regard to:");
+  const heading = again ? t("As before, with regard to:") : t("Review with regard to:");
   const toggle = (f: Focus) => {
     const next = focus.includes(f) ? focus.filter((x) => x !== f) : [...focus, f];
     setFocus(next);
@@ -274,6 +296,28 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
             className="w-full resize-y rounded-md border border-overlay-line bg-base px-2 py-1.5 text-[13px] text-slate-100 outline-none focus:border-slate-500"
           />
         </label>
+        {pairing ? (
+          <div className={row}>
+            <span className={label}>{t("Reviewer")}</span>
+            <span className="flex flex-col gap-1">
+              {partner ? (
+                <span className="text-slate-200">{t("the partner “{who}”", { who: partner.partner.title ?? partner.partner.short })}</span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-slate-200">
+                  {(() => {
+                    const a = accounts.find((x) => x.dir === (pairing as { account: string }).account);
+                    return a ? (
+                      <>
+                        <AccountMark account={a} size={12} />
+                        {t("a new reviewer in “{account}”, as the partner of this session", { account: a.name })}
+                      </>
+                    ) : null;
+                  })()}
+                </span>
+              )}
+            </span>
+          </div>
+        ) : (
         <div className={row}>
           <span className={label}>{t("Reviewer")}</span>
           <span className="flex flex-col gap-1">
@@ -299,8 +343,17 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
             )}
           </span>
         </div>
+        )}
+        {/* The step one forgets (user, 2026-11-30): said plainly, every time */}
+        {partner && (
+          <p className="rounded-md border border-changed/50 bg-changed/10 px-2.5 py-1.5 text-[12px] text-changed">
+            {t("Then paste it yourself: the request goes to the clipboard and “{who}” opens {where}. Paste it there and send it; CodeDeck never types into a session.", { who: partner.partner.title ?? partner.partner.short, where: pasteWhere(partner.partner) })}
+          </p>
+        )}
         <p className="text-[11px] text-slate-500">
-          {source.kind === "files"
+          {partner
+            ? t("The request, the changes and the sessions' closing words go into a file in .scratch/handovers/; the text you paste names it.")
+            : source.kind === "files"
             ? t("The request and what to review go into a file in .scratch/handovers/ that its first prompt names; it reads the files as they are now.")
             : t("The request, the changes and the sessions' closing words go into a file in .scratch/handovers/ that its first prompt names; your attachments stay for the session they are meant for.")}
         </p>
@@ -311,11 +364,11 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
           </button>
           <button
             type="button"
-            disabled={busy || !chosen || !got || gap || !text.trim()}
+            disabled={busy || (!chosen && !pairing) || !got || gap || !text.trim()}
             onClick={start}
             className="rounded-md bg-brand-fill px-3 py-1 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover disabled:opacity-40"
           >
-            {t("Review")}
+            {partner ? t("Copy and open the partner") : pairing ? t("Start the reviewer") : t("Review")}
           </button>
         </div>
       </div>

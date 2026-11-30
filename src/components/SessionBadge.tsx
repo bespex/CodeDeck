@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import type { SessionMark } from "../assistant";
 import { t } from "../i18n";
 
@@ -32,4 +33,26 @@ export function SessionBadge({ mark, className = "", large = false }: { mark: Se
 /** Where a session of another project runs, in words: the tooltip and the line on the card. */
 export function otherLine(where: "below" | "above", name: string): string {
   return where === "below" ? t("Runs in {name}", { name }) : t("Runs in {name} (above)", { name });
+}
+
+/**
+ * A session's sign that goes to it (user, 2026-11-30): a click to where it is reached (desktop app, else
+ * terminal), a middle click to its terminal. One place, one effect, so it shows that it can be clicked: a
+ * surface and an arrow on hover.
+ */
+export function GoBadge({ mark, large = false, title, onGo, onTerminal }: { mark: SessionMark; large?: boolean; title: string; onGo: () => void; onTerminal?: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => (e.stopPropagation(), onGo())}
+      onAuxClick={(e) => e.button === 1 && onTerminal && (e.preventDefault(), e.stopPropagation(), onTerminal())}
+      onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+      title={title}
+      aria-label={title}
+      className={`group/go relative shrink-0 rounded-md hover:bg-overlay-hover focus-visible:bg-overlay-hover ${large ? "-m-1 p-1" : "-m-0.5 p-0.5"}`}
+    >
+      <SessionBadge mark={mark} large={large} />
+      <ArrowUpRight className={`absolute -top-0.5 -right-0.5 hidden rounded-sm bg-raised text-brand group-hover/go:block group-focus-visible/go:block ${large ? "size-3" : "size-2.5"}`} />
+    </button>
+  );
 }

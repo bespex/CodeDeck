@@ -18,6 +18,7 @@ import {
   Pencil,
   Play,
   Layers,
+  Link2,
   Eraser,
   Loader,
   Radio,
@@ -34,8 +35,11 @@ import { Tooltip, ToolTipBody } from "./Tooltip";
 import { changes } from "../changes";
 import { notes } from "../notes";
 import { markers } from "../markers";
-import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Entry, type Handover, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
+import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Entry, type Handover, type HarnessInfo, type Pair, type ProjectInfo, type RepoStatus, type Session } from "../backend";
 import { ReviewButton } from "./ReviewPicker";
+import { PairBlock } from "./PairBlock";
+import { RoleChip, roleWorking } from "./RoleChip";
+import { PartnerDialog } from "./PartnerDialog";
 import { DialogueBadge, HandoverLine, ReviewOutcome } from "./ReviewOutcome";
 import { AcceptButton, RelayButton, SpecButton } from "./PlanOutcome";
 import { handoversTo } from "../review";
@@ -45,7 +49,7 @@ import { StartCommand, useSessionCommands } from "./SessionCommands";
 import { HoverTools, Tool, ToolGap } from "./RowTools";
 import { useContextMenu } from "./ContextMenu";
 import { projectHarness, shortId, useConnections, useSessionMarks, type SessionMark } from "../assistant";
-import { SessionBadge, otherLine } from "./SessionBadge";
+import { GoBadge, SessionBadge, otherLine } from "./SessionBadge";
 import { HeaderBar } from "./HeaderBar";
 import { SidebarSummary } from "./SidebarSummary";
 import type { GitView } from "../git";
@@ -102,16 +106,6 @@ export function SessionsPanel(props: Props) {
 }
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
-/** What a session in a role does while it works: the state in its own words ("Reviewer" · "reviews"). */
-const roleWorking = (role: string) => ({ reviewer: t("reviews"), planner: t("plans"), builder: t("builds"), relief: t("working") })[role] ?? t("working");
-
-/** A session's role as a chip beside its state (docs/ARBEITSMODI.md 5): no colour of its own. */
-function RoleChip({ role, className = "" }: { role: string; className?: string }) {
-  return <span className={`shrink-0 rounded-full border border-line px-2 py-px text-[11px] font-medium text-slate-300 ${className}`}>{roleName(role)}</span>;
-}
-
-/** A role's name in the interface. */
-const roleName = (role: string) => ({ reviewer: t("Reviewer"), planner: t("Planner"), builder: t("Builder"), relief: t("Relief") })[role] ?? role;
 
 /**
  * What a session that answered a handover offers, by what it answered (docs/ARBEITSMODI.md 3): a
@@ -268,8 +262,11 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
   // One list in the order the sessions started: with one to three of them a card that changes its
   // place each time it asks or finishes costs more than it shows (user, 2026-11-20; replaces the
   // group "Needs you" of D27). What waits for you says so on its own card
-  const current = state.sessions.filter((s) => !isEarlier(s));
-  const earlier = state.sessions.filter(isEarlier);
+  // Open pairs stand as one block each (docs/ARBEITSMODI.md 4): their sessions leave the lists below
+  const pairs = state.pairs.filter((p) => p.closed === null);
+  const pairOf = (s: Session) => pairs.find((p) => p.members.some((m) => m.id === s.id || (!!s.place?.launched && m.id === s.place.launched)));
+  const current = state.sessions.filter((s) => !isEarlier(s) && !pairOf(s));
+  const earlier = state.sessions.filter((s) => isEarlier(s) && !pairOf(s));
   // Folded unless nothing runs: then continuing one of them is what one is here for
   const [showEarlier, setShowEarlier] = useState<boolean | null>(null);
   const earlierOpen = showEarlier ?? current.length === 0;
@@ -281,11 +278,13 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
       {tidied}
     </p>
   );
-  const pending = usePending(look?.path, state.sessions);
+  const allPending = usePending(look?.path, state.sessions);
+  // A partner that is starting shows in its pair
+  const pending = allPending.filter((p) => !pairs.some((pair) => pair.members.some((m) => m.id === p.id)));
   const waiting = useWaiting(state);
   const waits = new Map(waiting.map((s) => [s.id, needsYou(s) ?? undefined]));
   const asking = waiting.filter((s) => needsYou(s) === "asks").length;
-  const item = (s: Session, earlier = false) => {
+  const item = (s: Session, earlier = false, paired = false, pairRole: string | null = null, compact = false) => {
     const tool = state.harnesses.find((h) => h.id === s.harness) ?? harness;
     const wait = waits.get(s.id);
     return (
@@ -294,6 +293,9 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
         session={s}
         wait={wait}
         earlier={earlier}
+        paired={paired}
+        pairRole={pairRole}
+        compact={compact}
         now={now}
         blockedUntil={blockedUntil(state.usage, s.account, now)}
         onShowFile={onShowFile}
@@ -303,10 +305,36 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
         projectTool={mine.harness.id}
         aimed={state.attachments.length > 0 && state.target === s.id}
         starting={pending.some((p) => p.id === s.id)}
-        review={{ sessions: state.sessions, handovers: state.handovers, repos, harnesses: state.harnesses, usage: state.usage }}
+        review={{ sessions: state.sessions, handovers: state.handovers, repos, harnesses: state.harnesses, usage: state.usage, pairs: state.pairs }}
       />
     );
   };
+  // In the order the sessions started: a pair where its first session stands, pairs of sessions not listed (yet) at the end
+  const shownPairs = new Set<string>();
+  const block = (pair: Pair) => {
+    shownPairs.add(pair.id);
+    return (
+      <PairBlock
+        key={pair.id}
+        pair={pair}
+        sessions={state.sessions}
+        handovers={state.handovers}
+        repos={repos}
+        harnesses={state.harnesses}
+        project={look?.path ?? ""}
+        pending={allPending.map((p) => p.id)}
+        card={(s, role, compact) => item(s, false, true, role, compact)}
+        onError={(e) => window.alert(String(e))}
+      />
+    );
+  };
+  const listed: ReactNode[] = [];
+  for (const s of state.sessions) {
+    const pair = pairOf(s);
+    if (pair && !shownPairs.has(pair.id)) listed.push(block(pair));
+    else if (!pair && !isEarlier(s)) listed.push(item(s));
+  }
+  for (const pair of pairs) if (!shownPairs.has(pair.id)) listed.push(block(pair));
   return (
     // No tint of its own (user, 2026-11-17); a theme with zones colours the column
     <section className="flex min-h-0 flex-col border-b border-line">
@@ -317,12 +345,12 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
           asks={asking > 0}
           hint={plural(asking, "AI session asks you", "AI sessions ask you")}
         />
-        {state.sessions.length > 0 || pending.length > 0 ? (
+        {state.sessions.length > 0 || pending.length > 0 || pairs.length > 0 ? (
           // Left as a whole: between two sessions the highlight stays, so nothing flickers on the way
           <div onMouseLeave={() => marks.hover(null)}>
-            {current.length > 0 || pending.length > 0 ? (
+            {listed.length > 0 || pending.length > 0 ? (
               <ul className="flex flex-col gap-1.5 px-2 pb-2">
-                {current.map((s) => item(s))}
+                {listed}
                 {/* Started last, so at the end, where the session will stand once it reports */}
                 {pending.map((p) => (
                   <PendingItem key={p.name} pending={p} projectPath={look?.path} />
@@ -380,10 +408,17 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
   // Without a terminal program the tmux command in the tooltip is the way in
   const terminal = pending.door;
   return (
-    <li onDoubleClick={() => terminal && void act(false)} title={terminal ? t("Double-click: open it in a terminal") : undefined} className="group/pending flex items-center gap-2.5 rounded-md py-2 pr-2.5 pl-2.5 hover:bg-raised/40">
-      <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-dashed border-slate-500/60 text-slate-400">
+    <li className="group/pending flex items-center gap-2.5 rounded-md py-2 pr-2.5 pl-2.5 hover:bg-raised/40">
+      {/* Its sign opens its terminal, as a session's sign goes to it (user, 2026-11-30) */}
+      <button
+        type="button"
+        disabled={!terminal}
+        onClick={() => void act(false)}
+        title={terminal ? t("Open it in a terminal, answer, and leave with Ctrl+B, D") : undefined}
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-dashed border-slate-500/60 text-slate-400 enabled:hover:bg-overlay-hover enabled:hover:text-slate-100"
+      >
         <Loader className="size-4 animate-spin [animation-duration:2.5s]" />
-      </span>
+      </button>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-2">
           {/* Started for a handover: what for, from the first second (docs/ARBEITSMODI.md 5) */}
@@ -409,7 +444,7 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
           </span>
           <span className="flex-1" />
           <HoverTools show="group-hover/pending:flex">
-            {terminal && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} hint={t("Also: double-click")} onClick={() => void act(false)} />}
+            {terminal && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} hint={t("Also: click its sign")} onClick={() => void act(false)} />}
             {commands?.start && <Tool icon={Copy} label={t("Copy how it was started")} says={commands.tool ?? commands.start} onClick={() => void navigator.clipboard.writeText(commands.start!)} />}
             <ToolGap />
             <Tool icon={Power} danger label={t("End this AI session (nothing is lost; it never began)")} says={commands?.stop} onClick={() => void act(true)} />
@@ -497,8 +532,11 @@ function TidyEarlier({ sessions, onDone }: { sessions: Session[]; onDone: (said:
   );
 }
 
-function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, aimed, starting, review }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; aimed: boolean; starting: boolean; review?: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[] } }) {
+function SessionItem({ session: s, wait, earlier = false, paired = false, pairRole = null, compact = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, aimed, starting, review }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; paired?: boolean; pairRole?: string | null; compact?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; aimed: boolean; starting: boolean; review?: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[]; pairs: Pair[] } }) {
   const [open, setOpen] = useState(false);
+  const [partnering, setPartnering] = useState(false);
+  // Two lines until opened: under "Earlier", and the member of a pair that is not at it (the same card, folded)
+  const folded = (earlier || compact) && !open;
   const [renaming, setRenaming] = useState(false);
   const marks = useSessionMarks();
   const mark = markOf(s, marks.of(s.id));
@@ -542,23 +580,9 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
       .catch(fail)
       .finally(() => setTimeout(() => setResuming(false), 4000));
   };
-  // A click folds out, a double click goes to the session: the fold waits until a second click
-  // can no longer come, so a double click leaves the row as it was
-  const pending = useRef<number | null>(null);
-  const cancelFold = () => {
-    if (pending.current !== null) clearTimeout(pending.current);
-    pending.current = null;
-  };
-  const fold = (e: React.MouseEvent) => {
-    cancelFold();
-    // Keyboard (detail 0) and sessions a double click does not open fold at once
-    if (e.detail === 0 || canResume) return setOpen(!open);
-    if (e.detail > 1) return;
-    pending.current = window.setTimeout(() => {
-      pending.current = null;
-      setOpen((o) => !o);
-    }, 250);
-  };
+  // One place, one effect (user, 2026-11-30): its sign goes to it, its title renames it, the chevron folds it;
+  // elsewhere a click does nothing, so text can be marked and copied. No double click
+  const canGo = !!door && !canResume && s.status !== "ended";
   const head = headline(s);
   const about = askedAbout(s);
   // What it said at the end counts more than how many files it wrote; not while it works on the next
@@ -580,11 +604,12 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
       {
         icon: Pencil,
         label: t("Rename"),
-        run: () => {
-          setOpen(true);
-          setRenaming(true);
-        },
+        run: () => setRenaming(true),
       },
+      // A partner for a session at work (docs/ARBEITSMODI.md 4): not for one in a pair, nor for a reviewer or planner itself
+      ...(!paired && review && projectPath && s.status !== "ended" && s.capabilities.liveStatus && s.role !== "reviewer" && s.role !== "planner"
+        ? [{ icon: Link2, label: t("Partner …"), hint: t("work on as a pair"), run: () => setPartnering(true) }]
+        : []),
       ...(commands?.start ? [{ icon: Copy, label: t("Copy how it was started"), run: () => void navigator.clipboard.writeText(commands.start!) }] : []),
       {
         icon: X,
@@ -599,56 +624,66 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
       // On the list: what belongs to this session stands out on the trail and in the file list
       onMouseEnter={() => marks.hover(s.id)}
       onContextMenu={openMenu}
-      onDoubleClick={() => {
-        cancelFold();
-        if (canResume) resume();
-        else go("auto");
-      }}
-      onAuxClick={(e) => e.button === 1 && go("terminal")}
-      title={
-        canResume
-          ? t("Double-click: continue this conversation")
-          : door
-            ? terminalDoor
-              ? t("Double-click: go to it ({door}) · middle click: terminal", { door: door === "desktop" ? t("Desktop") : t("Terminal") })
-              : t("Double-click: open in the desktop app")
-            : undefined
-      }
       // `data-event`: a theme can make the reason stand out in its colour (docs/STYLING.md, `events`)
       data-event={wait === "asks" ? "waiting" : wait}
       className={`group/session @container/card rounded-md ${
         wait
           ? `event-row wait-card bg-raised ${wait === "asks" ? "wait-card-asks" : ""} ${waitsSince(s) > OPENED_AT ? "attention-new" : ""}`
-          : open
+          : open || paired
             ? "bg-raised/60"
             : "hover:bg-raised/40"
       }`}
     >
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={open}
-        onClick={fold}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), setOpen(!open))}
-        className="flex min-w-0 cursor-pointer items-start gap-2.5 py-2 pr-2.5 pl-2.5 text-left"
-      >
-        {/* The badge stands alone, large; what one reads is beside it */}
-        <span className={`mt-0.5 ${s.status === "ended" ? "opacity-60" : ""}`}>
-          <SessionBadge mark={mark} large />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex min-w-0 items-start gap-2.5 py-2 pr-2.5 pl-2.5 text-left">
+        {/* The badge stands alone, large; a click goes to the session (desktop app, else terminal), a middle
+            click to its terminal. An ended one is continued only by its button: a click must not start a process */}
+        {canGo ? (
+          <GoBadge
+            mark={mark}
+            large
+            title={terminalDoor ? t("Go to it ({door}) · middle click: terminal", { door: door === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
+            onGo={() => go("auto")}
+            onTerminal={terminalDoor ? () => go("terminal") : undefined}
+          />
+        ) : (
+          <span className={`mt-0.5 ${s.status === "ended" ? "opacity-60" : ""}`}>
+            <SessionBadge mark={mark} large />
+          </span>
+        )}
+        <span className="selectable flex min-w-0 flex-1 cursor-text flex-col gap-1">
           <span className="flex items-center gap-2">
-            <span className={`min-w-0 truncate font-medium ${s.status === "ended" ? "text-slate-300" : "text-slate-100"}`}>{titleOf(s)}</span>
+            {/* The title renames it, in place, without a pencil (user, 2026-11-30: calmer, and the chevron stays easy to hit) */}
+            {renaming ? (
+              <TitleField session={s} onDone={() => setRenaming(false)} />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setRenaming(true)}
+                title={t("Rename")}
+                className={`action-text min-w-0 truncate text-left font-medium ${s.status === "ended" ? "text-slate-300" : "text-slate-100"}`}
+              >
+                {titleOf(s)}
+              </button>
+            )}
             {/* Beside the title, where one looks: the card folds out (a line of its own cost a row per card) */}
-            <Chevron className="-ml-1 size-3.5 shrink-0 text-slate-500" />
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+              title={open ? t("Fold in") : t("Fold out: plan, files, context and controls")}
+              className="-ml-1.5 shrink-0 rounded p-0.5 text-slate-500 hover:bg-overlay-hover hover:text-slate-200"
+            >
+              <Chevron className="size-3.5" />
+            </button>
             {/* The role as a chip beside the state, where one looks for what it does (user, 2026-11-29:
                 beside the mark it was too present, as a quiet word too faint) */}
-            {s.role && <RoleChip role={s.role} className="ml-auto" />}
+            {/* In a pair both sides wear their role, the coder too (user, 2026-11-30) */}
+            {(s.role ?? pairRole) && <RoleChip role={(s.role ?? pairRole)!} className="ml-auto" />}
             <span
               title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
               // A finished turn you saw is no event any more: quiet, as the pill
               data-event={blocked ? "blocked" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
-              className={`event-chip ${s.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap ${PILL[status.tone]}`}
+              className={`event-chip ${s.role ?? pairRole ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap ${PILL[status.tone]}`}
             >
               <StatusDot status={s.status} />
               {s.status === "working" && s.role ? roleWorking(s.role) : status.words}
@@ -668,15 +703,15 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           {/* What counts now, in full width: the question and what it is about; the turn's last words; the step.
               Under "Earlier" a card is two lines until it is opened: ten old sessions must not fill the column */}
           {/* What it does for a handover, and where that stands (docs/ARBEITSMODI.md 5) */}
-          {review && !(earlier && !open) && <HandoverLine session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} />}
+          {review && !paired && !folded && <HandoverLine session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} />}
           {/* Where its review stands is a state, not an action: up here, not among the buttons below
               (user, 2026-11-30: the foot grew too wide) */}
-          {s.role !== "reviewer" && review && projectPath && !(earlier && !open) && (
+          {s.role !== "reviewer" && !paired && review && projectPath && !folded && (
             <span className="-ml-1 flex">
               <DialogueBadge session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} words />
             </span>
           )}
-          {earlier && !open ? null : s.status === "waiting" ? (
+          {folded ? null : s.status === "waiting" ? (
             <span className="flex flex-col gap-1 text-[12px]">
               {/* Not amber as well: frame, pill and "Answer" call already (four times amber per card was too loud) */}
               <span className="line-clamp-2 text-slate-200">{s.message ?? t("Waits for your answer")}</span>
@@ -695,7 +730,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           {/* Who works there, on every card (U13.0): with several accounts and models at once one must not guess.
               A line of its own: the foot has no room left in a narrow column (user, 2026-11-30) */}
           {/* The time with them, at the end of the line: the foot keeps its room for the buttons (user, 2026-11-30) */}
-          {!(earlier && !open) && (
+          {!folded && (
             <span className="flex min-w-0 items-center gap-2">
               <Who session={s} toolShort={toolShort} />
               <span className="flex-1" />
@@ -705,7 +740,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           {/* The way into it, always in sight; the rarer tools while the mouse is on it. One height with or
               without them, so nothing moves */}
           <span className="flex h-[22px] min-w-0 items-center gap-1.5 overflow-hidden text-[11px] text-slate-500">
-            {earlier && !open && when}
+            {folded && when}
             {background && (
               // Why there is no terminal to go back to: its tool keeps it, a terminal opens it there
               <span
@@ -720,7 +755,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
             {finished && (
               <button
                 type="button"
-                onClick={(e) => (e.stopPropagation(), cancelFold(), showTurnOf(s.id))}
+                onClick={(e) => (e.stopPropagation(), showTurnOf(s.id))}
                 onDoubleClick={(e) => e.stopPropagation()}
                 title={t("Show what this turn changed, under Changes")}
                 className="flex h-[20px] shrink-0 items-center gap-1 rounded px-1 text-slate-300 hover:bg-overlay-hover hover:text-slate-50"
@@ -739,14 +774,14 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
             {/* Where its review dialogue stands, if anyone reviewed its work */}
             {/* A reviewer's own turn is reviewed by nobody: its findings go back instead */}
             {/* At every finished turn, not only one CodeDeck saw files in: a turn may write with the shell alone */}
-            {s.status === "idle" && s.turnDone != null && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
+            {s.status === "idle" && s.turnDone != null && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && !paired && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
             <Receipt session={s} aimed={aimed} />
             <span className="flex-1" />
             <HoverTools show="group-hover/session:flex group-has-[:focus-visible]/session:flex" open={!!menu.element}>
               {s.doors.length > 0 && (
                 <>
-                  {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} hint={door === "desktop" ? t("Also: double-click the session") : undefined} onClick={() => go("desktop")} />}
-                  {terminalDoor && <Tool icon={SquareTerminal} label={t("Open in a terminal")} hint={t("Also: middle-click the session")} onClick={() => go("terminal")} />}
+                  {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} hint={door === "desktop" ? t("Also: click its sign") : undefined} onClick={() => go("desktop")} />}
+                  {terminalDoor && <Tool icon={SquareTerminal} label={t("Open in a terminal")} hint={t("Also: middle-click its sign")} onClick={() => go("terminal")} />}
                 </>
               )}
               {/* What changes its process, apart; only in tmux, and not while it works */}
@@ -771,7 +806,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               <button
                 type="button"
                 disabled={resuming}
-                onClick={(e) => (e.stopPropagation(), cancelFold(), resume())}
+                onClick={(e) => (e.stopPropagation(), resume())}
                 onDoubleClick={(e) => e.stopPropagation()}
                 // Once started, a click shows its terminal (the backend starts no second process): the
                 // tool may wait for an answer there before it reports
@@ -813,7 +848,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               s.status === "waiting" ? (
                 <button
                   type="button"
-                  onClick={(e) => (e.stopPropagation(), cancelFold(), go("auto"))}
+                  onClick={(e) => (e.stopPropagation(), go("auto"))}
                   onDoubleClick={(e) => e.stopPropagation()}
                   title={door === "desktop" ? t("Open in the desktop app") : background ? t("Open it in a terminal; it keeps running in the background") : t("Open in a terminal")}
                   className="flex h-[20px] shrink-0 items-center gap-0.5 rounded bg-changed px-1.5 leading-none font-medium text-[var(--sx-on-warn,var(--color-base))] group-hover/session:hidden group-has-[:focus-visible]/session:hidden hover:brightness-110"
@@ -822,22 +857,26 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                   <ArrowUpRight className="size-3 shrink-0" />
                 </button>
               ) : (
-                <span
-                  title={door === "desktop" ? t("Double-click opens it in the desktop app") : t("Double-click opens it in a terminal")}
-                  // A hint, not a button: no frame, so it does not look like something to click
-                  className="flex h-[18px] shrink-0 items-center gap-1 px-0.5 leading-none text-slate-500 group-hover/session:hidden group-has-[:focus-visible]/session:hidden"
+                <button
+                  type="button"
+                  onClick={() => go("auto")}
+                  title={door === "desktop" ? t("Open in the desktop app") : t("Open in a terminal")}
+                  // The labelled way beside the sign: something to click, so it looks like it on hover
+                  className="flex h-[18px] shrink-0 items-center gap-1 rounded px-0.5 leading-none text-slate-500 group-hover/session:hidden group-has-[:focus-visible]/session:hidden hover:bg-overlay-hover hover:text-slate-200"
                 >
                   {door === "desktop" ? <Monitor className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
                   <span className="hidden @[17rem]/card:inline">{door === "desktop" ? t("Desktop") : t("Terminal")}</span>
-                </span>
+                </button>
               )
             )}
           </span>
         </span>
       </div>
       {failed && <p className="selectable px-3 pb-1.5 pl-[54px] text-[11px] text-problem">{failed}</p>}
-      {open && renaming && <RenameForm session={s} onClose={() => setRenaming(false)} />}
       {menu.element}
+      {partnering && review && projectPath && (
+        <PartnerDialog session={s} sessions={review.sessions} pairs={review.pairs} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} onClose={() => setPartnering(false)} />
+      )}
       {open && (
         <div className="pr-3 pb-2 pl-[54px] text-[12px]">
           {/* Only what the card does not say already */}
@@ -1005,43 +1044,40 @@ function Who({ session: s, toolShort }: { session: Session; toolShort: string })
 }
 
 /** The user's title and short name for a session; they stay with it in this project. */
-function RenameForm({ session: s, onClose }: { session: Session; onClose: () => void }) {
+/**
+ * A session's title, edited where it stands: Enter or leaving the field keeps it, Escape leaves it as it
+ * was; emptied, the session goes back to the title its coding agent gave it.
+ */
+function TitleField({ session: s, onDone }: { session: Session; onDone: () => void }) {
   const [title, setTitle] = useState(s.title ?? "");
-  const [short, setShort] = useState(s.short);
-  const field = "min-w-0 rounded border border-line bg-base px-1.5 py-0.5 text-slate-100 outline-none focus:border-ai";
-  const button = "rounded px-2 py-0.5 text-[11px]";
+  const done = useRef(false);
+  const keep = () => {
+    if (done.current) return;
+    done.current = true;
+    const value = title.trim();
+    // Unchanged, or emptied while it has its own title anyway: nothing to do
+    const same = value === (s.title ?? "") || (!value && !s.renamed);
+    if (same) return onDone();
+    void renameSession(s.id, value || null, s.short).finally(onDone);
+  };
   return (
-    <form
-      className="mr-3 mb-2 ml-[38px] flex flex-col gap-1.5 text-[12px]"
-      onSubmit={(e) => {
-        e.preventDefault();
-        renameSession(s.id, title, short).then(onClose);
+    <input
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      aria-label={t("Title")}
+      placeholder={t("Empty: the coding agent's own title")}
+      value={title}
+      onChange={(e) => setTitle(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") keep();
+        if (e.key === "Escape") {
+          done.current = true;
+          onDone();
+        }
       }}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-    >
-      <div className="flex gap-1.5">
-        <input autoFocus aria-label={t("Title")} placeholder={t("Title")} value={title} onChange={(e) => setTitle(e.target.value)} className={`${field} flex-1`} />
-        <input aria-label={t("Short name")} placeholder="A" maxLength={4} value={short} onChange={(e) => setShort(e.target.value)} className={`${field} w-14 text-center`} />
-      </div>
-      <div className="flex items-center gap-1.5">
-        <button type="submit" className={`${button} bg-brand-fill text-on-accent hover:bg-brand-fill-hover`}>
-          {t("Save")}
-        </button>
-        <button type="button" onClick={onClose} className={`${button} text-slate-400 hover:bg-overlay-hover hover:text-slate-100`}>
-          {t("Cancel")}
-        </button>
-        {s.renamed && (
-          <button
-            type="button"
-            title={t("Back to the title the coding agent gave the AI session")}
-            onClick={() => renameSession(s.id, null, short).then(onClose)}
-            className={`${button} ml-auto text-slate-400 hover:bg-overlay-hover hover:text-slate-100`}
-          >
-            {t("Use its own title")}
-          </button>
-        )}
-      </div>
-    </form>
+      onBlur={keep}
+      className="min-w-0 flex-1 rounded border border-line bg-base px-1 py-px font-medium text-slate-100 outline-none focus:border-ai"
+    />
   );
 }
 

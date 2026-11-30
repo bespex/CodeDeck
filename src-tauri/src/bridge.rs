@@ -701,6 +701,18 @@ impl Bridge {
         Ok(())
     }
 
+    /// Forgets a pair that never came to be (its partner did not start).
+    pub fn drop_pair(&self, app: &AppHandle, id: &str) {
+        {
+            let mut inner = self.inner.locked();
+            let root = self.current.get().root.clone();
+            inner.use_project(&root);
+            inner.pairs.retain(|p| p.id != id);
+            crate::pairs::save(&root, &inner.pairs);
+        }
+        self.tell(app, ASSISTANT_CHANGED, self.state());
+    }
+
     /// A pair changes by the user's hand: renamed, or dissolved.
     pub fn change_pair(&self, app: &AppHandle, id: &str, change: impl FnOnce(&mut crate::pairs::Pair)) -> Result<(), String> {
         {

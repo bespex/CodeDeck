@@ -138,10 +138,11 @@ function Connect({ account, onDone }: { account: Connection; onDone: (c: Connect
  * that report, side by side when there is room; while there is none it falls back to the full list,
  * so that the first one can still be set up from there.
  */
-export function UsageCards({ assistant, onlySetUp = false, account }: { assistant: AssistantState; onlySetUp?: boolean; account?: string | null }) {
+export function UsageCards({ assistant, onlySetUp = false, accounts: used }: { assistant: AssistantState; onlySetUp?: boolean; accounts?: string[] }) {
   const every = useAccounts(assistant);
-  // `account`: the one account the caller is about (the pop-up of the project's account), once it is known
-  const accounts = account && every.some((c) => c.dir === account) ? every.filter((c) => c.dir === account) : every;
+  // `accounts`: the ones the caller is about (the pop-up: those at work in the project); none of them known: all
+  const mine = every.filter((c) => used?.includes(c.dir));
+  const accounts = mine.length ? mine : every;
   const named = useNamedAccounts();
   const hooks = useConnections();
   const now = useNow();
@@ -225,10 +226,12 @@ export function UsageCards({ assistant, onlySetUp = false, account }: { assistan
  * at the limit; grey while it is not set up or has no figures). A click opens the details of this
  * account only (user, 2026-11-24: the bars moved into the pop-up), the same as in Activity.
  */
-export function UsageChip({ assistant, account }: { assistant: AssistantState; account?: string | null }) {
+export function UsageChip({ assistant, accounts: used }: { assistant: AssistantState; accounts?: string[] }) {
   const all = useAccounts(assistant);
-  // The project's account only, once it is known: the figures of another account say nothing here
-  const accounts = account && all.some((c) => c.dir === account) ? all.filter((c) => c.dir === account) : all;
+  // The accounts at work here (user, 2026-11-30: one account alone said too little since sessions of several
+  // accounts run side by side); none of them known: all
+  const mine = all.filter((c) => used?.includes(c.dir));
+  const accounts = mine.length ? mine : all;
   const now = useNow();
   // Where the button is, while the details are open: they hang on the page itself, so they may reach
   // beyond the session column (over the deck) instead of being cut off at its edge
@@ -286,7 +289,7 @@ export function UsageChip({ assistant, account }: { assistant: AssistantState; a
             }}
             className="surface-overlay fixed z-40 flex w-[400px] max-w-[calc(100vw-1rem)] flex-col gap-2 overflow-y-auto rounded-lg p-3 text-[12px] whitespace-normal text-slate-300"
           >
-            <UsageCards assistant={assistant} account={account} />
+            <UsageCards assistant={assistant} accounts={used} />
             <span className="text-[11px] text-slate-500">{t("The same as under Activity. The white marker shows how much of the time is over: a bar beyond it means it is used faster than the time passes.")}</span>
           </div>,
           document.body,

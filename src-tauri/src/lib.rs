@@ -1326,6 +1326,79 @@ async fn pair_add(project: String, mode: pairs::Mode, members: Vec<PairMember>, 
     Ok(id)
 }
 
+/// How the partner of a new pair starts: in which account and role, only reading or not, and its title.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PartnerStart {
+    account: String,
+    role: String,
+    read_only: bool,
+    title: String,
+}
+
+/// Starts the partner of a new pair (docs/ARBEITSMODI.md 4) beside the running session `with`: in its
+/// account and role, at once with its first request where there is one (a handover, as
+/// [`start_handover`] gives it), else without a prompt, waiting. The pair is there before the session
+/// reports, under the id CodeDeck gave it, so that a tool choosing its own id is found (`pairs::adopt`).
+/// The pair's id.
+#[tauri::command]
+async fn pair_start(project: String, mode: pairs::Mode, with: PairMember, partner: PartnerStart, name: Option<String>, request: Option<HandoverRequest>, app: AppHandle) -> Result<String, String> {
+    let root = Project::open(Path::new(&project))?.root;
+    let tool = accounts::list().into_iter().find(|a| a.dir == partner.account).map(|a| a.harness).and_then(|h| harness::by_id(Some(h))).ok_or("that account is not known")?;
+    let capabilities = tool.capabilities();
+    if !capabilities.launch {
+        return Err(format!("CodeDeck cannot start sessions of {}", tool.name()));
+    }
+    if let Some(r) = &request {
+        if r.text.trim().is_empty() || !r.prompt.contains("{file}") {
+            return Err("say what is to be done".into());
+        }
+    }
+    let bridge = windows::bridge_for(&app, &root);
+    let id = tmux::new_id()?;
+    let now = bridge::now_ms();
+    let members = vec![pairs::Member { id: with.id, role: with.role, since: now }, pairs::Member { id: id.clone(), role: Some(partner.role.clone()), since: now }];
+    let pair = pairs::Pair::new(tmux::new_id()?, mode, members, name, now).ok_or("a pair is two different sessions")?;
+    let pid = pair.id.clone();
+    bridge.add_pair(&app, pair)?;
+    let started_with = (|| {
+        let first = match &request {
+            Some(r) => {
+                let relative = write_handover(&root, &r.file, &r.text)?;
+                Some((r.prompt.trim().replace("{file}", &relative), relative))
+            }
+            None => None,
+        };
+        bridge.expect_role(&id, &partner.role, Some(&partner.title));
+        let with = tmux::StartWith {
+            role: Some(&partner.role),
+            read_only: partner.read_only && capabilities.read_only,
+            prompt: first.as_ref().map(|(p, _)| p.as_str()),
+            id: Some(&id),
+            model: None,
+            subject: Some(&partner.title),
+        };
+        tmux::start(&root, tool, Some(&partner.account), None, &with)?;
+        Ok::<_, String>(first.map(|(_, relative)| relative))
+    })();
+    match started_with {
+        Ok(file) => {
+            if let (Some(r), Some(file)) = (request.as_ref(), file) {
+                let mut handover = handover_of(r, &file, &id, handovers::Stage::Given);
+                handover.pair = Some(pid.clone());
+                bridge.add_handover(&app, handover);
+            }
+            started(&app);
+            Ok(pid)
+        }
+        // Nothing started: no pair of one
+        Err(e) => {
+            bridge.drop_pair(&app, &pid);
+            Err(e)
+        }
+    }
+}
+
 /// Dissolves a pair: its sessions go on as free ones, its handovers stay as they are.
 #[tauri::command]
 async fn pair_close(project: String, id: String, app: AppHandle) -> Result<(), String> {
@@ -1921,6 +1994,7 @@ pub fn run() {
             keep_handover_result,
             handover_stage,
             pair_add,
+            pair_start,
             pair_close,
             pair_rename,
             handover_text,

@@ -151,9 +151,15 @@ export function AssistantLine({ project, assistant }: { project: ProjectInfo | n
       <NewSession project={project} assistant={assistant} />
       <NotConnected mine={mine} />
       <span className="flex-1" />
-      <UsageChip assistant={assistant} account={mine.account?.dir} />
+      <UsageChip assistant={assistant} accounts={accountsAtWork(assistant, mine.account?.dir)} />
     </section>
   );
+}
+
+/** The accounts of the project's sessions that have not ended, and the one a new session would start in. */
+function accountsAtWork(assistant: AssistantState, start: string | undefined): string[] {
+  const running = assistant.sessions.filter((s) => s.status !== "ended" && s.account).map((s) => s.account!);
+  return [...new Set([...running, ...(start ? [start] : [])])];
 }
 
 /** How everything clickable in the status bar looks, apart from its colour. */

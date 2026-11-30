@@ -1500,6 +1500,26 @@ if (!live && (new URLSearchParams(location.search).has("review") || new URLSearc
   }
 }
 
+// `?pair`: the first session and the finished one (as its reviewer) are a review pair, whose findings wait;
+// `?pair=ready`: the coder's turn is done instead, not reviewed
+if (!live && new URLSearchParams(location.search).has("pair")) {
+  const coder = mockAssistant.sessions[0];
+  const done = mockAssistant.sessions.find((s) => s.status === "idle" && s.turnDone != null);
+  if (done) {
+    done.role = "reviewer";
+    const now = Date.now();
+    mockAssistant.pairs = [{ id: "pair-mock", mode: "review", members: [{ id: coder.id, role: "coder", since: now - 3600_000 }, { id: done.id, role: "reviewer", since: now - 3600_000 }], active: null, name: null, created: now - 3600_000, closed: null }];
+    mockAssistant.handovers = [
+      { id: "2026-11-30-0910-rate-limit", at: now - 20 * 60_000, kind: "review", role: "reviewer", subject: coder.title ?? "Rate limit", purpose: "Mails schneller zuordnen", from: coder.id, to: done.id, file: ".scratch/handovers/2026-11-30-0910-rate-limit.md", result: null, stage: "answered", returnedTo: null, pair: "pair-mock", changed: now - 6 * 60_000 },
+    ];
+    // `?pair=ready`: the coder's turn is done and nobody reviewed it yet
+    if (new URLSearchParams(location.search).get("pair") === "ready") {
+      mockAssistant.handovers = [];
+      Object.assign(coder, { status: "idle", turnDone: now - 60_000, step: null, report: "Limits per client, with tests." });
+    }
+  }
+}
+
 // `?relay`: the working session's account has used up 95 % of its five hours
 if (!live && new URLSearchParams(location.search).has("relay")) {
   mockAssistant.sessions[0].account = "/home/me/.claude-private";
@@ -1818,6 +1838,37 @@ export function pairAdd(project: string, mode: PairMode, members: { id: string; 
   mockAssistant.pairs = [...mockAssistant.pairs, { id, mode, members: members.map((m) => ({ ...m, since: now })), active: null, name: name?.trim() || null, created: now, closed: null }];
   mockChanged();
   return Promise.resolve(id);
+}
+
+/** How the partner of a new pair starts. */
+export interface PartnerStart {
+  account: string;
+  role: string;
+  readOnly: boolean;
+  /** The title it gets, e.g. `Review: Rate limit` */
+  title: string;
+}
+
+let mockPartners = 0;
+
+/** Starts the partner of a new pair beside the running session `with`, at once with its first request if there is one. The pair's id. */
+export function pairStart(project: string, mode: PairMode, withMember: { id: string; role: string | null }, partner: PartnerStart, name: string | null, request: HandoverRequest | null): Promise<string> {
+  if (live) return invoke("pair_start", { project, mode, with: withMember, partner, name, request });
+  mockPartners += 1;
+  const now = Date.now();
+  const id = `mock-partner-${mockPartners}`;
+  const pair = `pair-${now}`;
+  const model = mockAssistant.sessions.find((s) => s.status !== "ended") ?? mockAssistant.sessions[0];
+  mockAssistant.sessions = [
+    ...mockAssistant.sessions,
+    { ...model, id, title: partner.title, role: partner.role, account: partner.account, status: request ? "working" : "idle", started: now, last: now, turnDone: null, report: null, prompt: null, message: null, step: null, touched: [], received: [], place: { pid: null, since: null, tmux: null, launched: id, remote: null, background: null } },
+  ];
+  mockAssistant.pairs = [...mockAssistant.pairs, { id: pair, mode, members: [{ ...withMember, since: now }, { id, role: partner.role, since: now }], active: null, name: name?.trim() || null, created: now, closed: null }];
+  if (request) {
+    mockAssistant.handovers = [...mockAssistant.handovers, { id: request.file, at: now, kind: request.kind, role: request.role, subject: request.subject, purpose: request.purpose, from: request.from, to: id, file: `.scratch/handovers/${request.file}.md`, result: null, stage: "working", returnedTo: null, pair, changed: now }];
+  }
+  mockChanged();
+  return Promise.resolve(pair);
 }
 
 /** Dissolves a pair: its sessions go on as free ones. */

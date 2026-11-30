@@ -28,7 +28,7 @@ Voraussetzung: MVP 2. Reihenfolge laut Nutzer (2026-11-17): 3.0, 3.0b, 3.1, 3.3,
 - [~] 3.5 Bei der Anmeldung: Start im Tray über XDG-Autostart (in Arbeit: Praxistest offen, `docs/praxistest-3-vorarbeit.md` Teil 6 ohne die Tagesliste).
 - [ ] Praxistest Ort der Sitzung: tmux-Name und „von überall erreichbar“ an der Karte, Remote Control aus, Sitzung ohne tmux (`docs/praxistest-3-vorarbeit.md` Teil 1).
 
-Prüfung: Die offenen Praxistests oben bestanden; eine wartende Sitzung ist mit Doppelklick erreichbar. Tagesliste und Neustart (Teil 3) zählen nicht mehr dazu, siehe „Später“.
+Prüfung: Die offenen Praxistests oben bestanden; eine wartende Sitzung ist mit einem Klick auf ihr Zeichen erreichbar. Tagesliste und Neustart (Teil 3) zählen nicht mehr dazu, siehe „Später“.
 
 ## U1: Linke Spalte zu- und aufklappen
 Status: erledigt
@@ -149,9 +149,10 @@ Jeder Schritt endet mit `cargo test`, `tsc`, den Node-Tests, der Vorschau (auch 
 - [x] U13.0 Wer an jeder Karte: Konto und Modell an jeder Session-Karte (Modell aus dem Protokoll), Startfeld „Neue Session“ mit Konto, erstem Prompt und „nur lesend“; Haupt-Agent der Kopfleiste entfällt. Praxistest bestanden 2026-11-30.
 - [~] U13.1 Grundlagen (Opus 5.5: Umschreiben der IDs in `Inner::take_in`, Speichern, Proben mit Urteil). Probe Kontextgröße (Claude: Statuszeile, sonst Fenster je Modell mit „ca.“; Codex: `token_count`), Ergebnis in `docs/ARBEITSMODI.md` 8; `pairs.rs` mit `Pair`, `Member`, Befehlen `pair_add`, `pair_close`, `pair_rename`, Teil von `AssistantState.pairs`; Start-ID → Session-ID beim ersten Melden; `Handover.pair`; `Harness::context(log)` und `Session.context` (ohne Anzeige).
   Prüfung: Rust-Tests für Speichern, Umschreiben einer Codex-ID und Wiederfinden nach Fortsetzen; Proben dokumentiert.
-  (in Arbeit: gebaut 2026-11-30, Rust-Tests grün, Probe in `docs/ARBEITSMODI.md` 8.2; Praxistest „freie Arbeit unverändert“ offen)
-- [ ] U13.2 Paar Prüfen (Opus 5.5: der Kern, an dem sich U13.3–U13.5 ausrichten). `PartnerDialog.tsx` (Modus, Arbeitsweise einmal je Modus bestätigen, Konto, neuer Prüfer oder laufende Session); `PairBlock.tsx` (Kopf mit Name, Modus, Stand, einem Knopf, „?“, Menü mit Auflösen; Hauptkarte; kompakte Partnerzeile); `src/pairState.ts` rein mit Tests `tools/pair-test.mjs`; `ReviewDialog` und `ResultDialog` mit festem Ziel im Paar.
+  (in Arbeit: gebaut und committet 2026-11-30, Probe in `docs/ARBEITSMODI.md` 8.2; Praxistest „freie Arbeit unverändert“ offen, geht im Praxistest von U13.2 auf)
+- [~] U13.2 Paar Prüfen (Opus 5.5: der Kern, an dem sich U13.3–U13.5 ausrichten). `PartnerDialog.tsx` (Modus, Arbeitsweise einmal je Modus bestätigen, Konto, neuer Prüfer oder laufende Session); `PairBlock.tsx` (Kopf mit Name, Modus, Stand, einem Knopf, „?“, Menü mit Auflösen; Hauptkarte; kompakte Partnerzeile); `src/pairState.ts` rein mit Tests `tools/pair-test.mjs`; `ReviewDialog` und `ResultDialog` mit festem Ziel im Paar.
   Prüfung: ein Prüf-Paar über zwei Runden nur über den Knopf im Kopf; Auflösen; Prüfen ohne Paar unverändert.
+  (in Arbeit: gebaut 2026-11-30, „Partner …“ im Menü der Karte; Prüfer startet nach fertiger Runde gleich mit dem ersten Auftrag (Nutzer), jedes Einfügen wird in Dialog und Paar-Kopf angesagt; nach erstem Praxistest überarbeitet (wer dran ist, Schritte, Rollenschilder, erneut prüfen nach Weiterarbeit) und committet 2026-11-30; Praxistest über zwei Runden und Auflösen offen)
 - [ ] U13.3 Planen und Umsetzen im Paar (Sonnet 5.5: Tabelle nach dem Muster aus U13.2). Rolle der vorhandenen Session im Dialog; nächste Schritte Planen → Freigeben oder Plan prüfen lassen → Einwände → Umsetzen → Abnehmen → Zurückgeben; Stand „n von m Kriterien offen“; `SpecDialog`, `HandoverDialog` mit festem Ziel.
   Prüfung: ein Durchlauf mit „Plan prüfen lassen“ (aus U12.6 noch ungetestet) nur über den Knopf im Kopf.
 - [ ] U13.4 Sichtbarkeit (Sonnet 5.5: viele kleine Teile auf vorhandener Grundlage). Kontextbalken an jeder Karte (nur mit verlässlicher Zahl), „Erneuern“ ab 70 %; gebrochene Partner mit Reparatur (beendet, fehlt, nicht eingefügt, Konto nicht bereit); Name des Paars; Paare in „Wartet auf dich“, Projektliste und Desktop-Meldung; Zone „Übergaben“ je Paar; Hinweis bei Abweichung vom Modus.
