@@ -83,6 +83,14 @@ impl Harness for Codex {
     fn short_name(&self) -> &'static str {
         "Codex"
     }
+    fn icons(&self) -> &'static [&'static str] {
+        &[
+            // A prompt in a cloud, as the tool shows itself; the prompt large enough for a small mark
+            r#"<path d="M7 19A5 5 0 0 1 5.73 9.16A6.8 6.8 0 0 1 19.22 9.52A5 5 0 0 1 17 19Z"/><path d="m8 10.5 3 3-3 3"/><path d="M13 16.5h3.5"/>"#,
+            // A knot of three loops: a nod to its maker's knot, but a Celtic one, not that logo
+            r#"<path d="M12 3A8 8 0 0 1 12 16A8 8 0 0 1 12 3M20.66 18A8 8 0 0 1 9.4 11.5A8 8 0 0 1 20.66 18M3.34 18A8 8 0 0 1 14.6 11.5A8 8 0 0 1 3.34 18"/>"#,
+        ]
+    }
 
     fn homepage(&self) -> Option<&'static str> {
         Some("https://developers.openai.com/codex/cli")

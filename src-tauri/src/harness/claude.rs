@@ -59,6 +59,10 @@ impl Harness for Claude {
     fn short_name(&self) -> &'static str {
         "Claude"
     }
+    fn icons(&self) -> &'static [&'static str] {
+        // A burst of rays around an open middle: long ones straight, short ones aslant
+        &[r#"<path d="M12 2v6.5"/><path d="M12 15.5V22"/><path d="M2 12h6.5"/><path d="M15.5 12H22"/><path d="m6.7 6.7 2.6 2.6"/><path d="m14.7 14.7 2.6 2.6"/><path d="m17.3 6.7-2.6 2.6"/><path d="m9.3 14.7-2.6 2.6"/>"#]
+    }
 
     fn homepage(&self) -> Option<&'static str> {
         Some("https://claude.com/product/claude-code")

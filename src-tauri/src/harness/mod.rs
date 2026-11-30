@@ -22,6 +22,12 @@ pub trait Harness: Send + Sync {
     fn name(&self) -> &'static str;
     /// Its name where space is short: buttons, the status bar.
     fn short_name(&self) -> &'static str;
+    /// Its signs among the icons for project and account marks, the first the main one: each the
+    /// inside of a 24×24 SVG drawn with round strokes of width 2, like a Lucide icon. CodeDeck's own
+    /// drawing in the spirit of the tool, never the vendor's logo (user, 2026-11-30).
+    fn icons(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// The tool's web page, linked from its name in the welcome.
     fn homepage(&self) -> Option<&'static str> {
         None
@@ -509,11 +515,13 @@ pub struct HarnessInfo {
     pub hook_review: Option<&'static str>,
     /// See [`Harness::connect_also`]
     pub connect_also: Option<&'static str>,
+    /// See [`Harness::icons`]
+    pub icons: &'static [&'static str],
 }
 
 impl HarnessInfo {
     pub fn of(harness: &dyn Harness) -> Self {
-        Self { id: harness.id(), name: harness.name(), short_name: harness.short_name(), capabilities: harness.capabilities(), hook_review: harness.hook_review(), connect_also: harness.connect_also() }
+        Self { id: harness.id(), name: harness.name(), short_name: harness.short_name(), capabilities: harness.capabilities(), hook_review: harness.hook_review(), connect_also: harness.connect_also(), icons: harness.icons() }
     }
 }
 
@@ -581,6 +589,19 @@ mod tests {
             }
             // Something it does not use is no event, not an error
             assert!(h.translate(&serde_json::json!({ "nothing": true })).is_none(), "{}: unknown message", h.id());
+        }
+    }
+
+    /// A sign goes into an `<svg>` the interface makes: only its inside, drawn, no colours of its own.
+    #[test]
+    fn a_sign_is_only_the_inside_of_an_svg() {
+        for h in adapters() {
+            for icon in h.icons() {
+                assert!(icon.starts_with('<') && icon.ends_with("/>"), "{}: sign", h.id());
+                for no in ["<svg", "fill=", "stroke=", "<script", "style="] {
+                    assert!(!icon.contains(no), "{}: sign has {no}", h.id());
+                }
+            }
         }
     }
 

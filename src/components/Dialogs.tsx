@@ -829,7 +829,8 @@ function AccountCard({ account, profiles, connection, harness }: { account: Acco
           onDone={(mark) => {
             // The colour is the account's own, the mark keeps only its sign
             if (mark?.color && mark.color !== account.color) void setAccount(account.dir, "color", mark.color);
-            void setAccount(account.dir, "mark", mark && mark.kind !== "letter" ? { kind: mark.kind, value: mark.value } : null);
+            // The letter is kept as a choice: without one the account wears its tool's sign
+            void setAccount(account.dir, "mark", mark ? (mark.kind === "letter" ? { kind: "letter" } : { kind: mark.kind, value: mark.value }) : null);
             setPicking(false);
           }}
         />

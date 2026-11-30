@@ -3,22 +3,37 @@
 // and the window's icon in the taskbar, with a dot for what waits.
 
 import { useEffect, useState } from "react";
-import type { ProjectMarkSpec } from "./backend";
+import { harnessList, type ProjectMarkSpec } from "./backend";
 
 /** Outlines and keywords of every Lucide icon, loaded once when a mark needs them. */
 export interface Lucide {
   icons: Record<string, string>;
   tags: Record<string, string>;
+  /** Names to show for icons that are not Lucide's: the coding agents' signs */
+  names?: Record<string, string>;
 }
+
+/** Where the coding agents' signs sit among the icons: `agent-<tool id>` */
+const AGENT = "agent-";
 
 let lucide: Lucide | null = null;
 let loading: Promise<Lucide> | null = null;
 
 export function loadLucide(): Promise<Lucide> {
   // A file of its own (public/lucide.json, tools/lucide-for-app.mjs): fetched once, not in the app's code
-  loading ??= fetch("/lucide.json")
-    .then((r) => r.json() as Promise<Lucide>)
-    .then((data) => (lucide = data));
+  // With the signs the adapters bring (`Harness::icon`): an account may wear its tool's sign
+  loading ??= Promise.all([fetch("/lucide.json").then((r) => r.json() as Promise<Lucide>), harnessList().catch(() => [])]).then(([data, tools]) => {
+    data.names = {};
+    for (const h of tools) {
+      (h.icons ?? []).forEach((icon, i) => {
+        const key = AGENT + h.id + (i ? `-${i + 1}` : "");
+        data.icons[key] = icon;
+        data.tags[key] = `${h.name} ${h.shortName} coding agent ai assistant`;
+        data.names![key] = h.name;
+      });
+    }
+    return (lucide = data);
+  });
   return loading;
 }
 
@@ -70,7 +85,8 @@ const DE: Record<string, string> = {
 /** Icons for a search: whole words and word starts in names and keywords, names first, shorter names first. */
 export function searchIcons(data: Lucide, text: string): string[] {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean).map((w) => DE[w] ?? w);
-  if (!words.length) return SUGGESTED.filter((n) => data.icons[n]);
+  // The coding agents first: what an account most likely wears
+  if (!words.length) return [...Object.keys(data.names ?? {}), ...SUGGESTED].filter((n) => data.icons[n]);
   const scored: [number, string][] = [];
   for (const name of Object.keys(data.icons)) {
     const own = name.split("-");

@@ -153,7 +153,7 @@ export function MarkPicker(props: {
             <div className="grid max-h-56 grid-cols-[repeat(auto-fill,minmax(36px,1fr))] gap-1 overflow-y-auto">
               {lucide &&
                 found.slice(0, 300).map((n) => (
-                  <button key={n} type="button" title={n} onClick={() => setMark({ kind: "icon", value: n, color: mark.color })} className={cell(mark.kind === "icon" && mark.value === n)}>
+                  <button key={n} type="button" title={lucide.names?.[n] ?? n} onClick={() => setMark({ kind: "icon", value: n, color: mark.color })} className={cell(mark.kind === "icon" && mark.value === n)}>
                     <svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: lucide.icons[n] }} />
                   </button>
                 ))}

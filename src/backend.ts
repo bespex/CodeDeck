@@ -921,6 +921,8 @@ export interface HarnessInfo {
   hookReview?: string | null;
   /** What connecting changes besides the hooks, a sentence in English (the key of its translation) */
   connectAlso?: string | null;
+  /** Its signs for project and account marks, the main one first: each the inside of a 24×24 SVG of round strokes */
+  icons?: string[];
 }
 
 /** A coding assistant session working in the project, as it reported or as its log tells. */
@@ -1161,6 +1163,12 @@ function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | 
   return { doors, actions, noDoor };
 }
 
+// The signs the two adapters bring (`Harness::icon`), as they send them
+const MOCK_SIGNS = [
+  ['<path d="M12 2v6.5"/><path d="M12 15.5V22"/><path d="M2 12h6.5"/><path d="M15.5 12H22"/><path d="m6.7 6.7 2.6 2.6"/><path d="m14.7 14.7 2.6 2.6"/><path d="m17.3 6.7-2.6 2.6"/><path d="m9.3 14.7-2.6 2.6"/>'],
+  ['<path d="M7 19A5 5 0 0 1 5.73 9.16A6.8 6.8 0 0 1 19.22 9.52A5 5 0 0 1 17 19Z"/><path d="m8 10.5 3 3-3 3"/><path d="M13 16.5h3.5"/>', '<path d="M12 3A8 8 0 0 1 12 16A8 8 0 0 1 12 3M20.66 18A8 8 0 0 1 9.4 11.5A8 8 0 0 1 20.66 18M3.34 18A8 8 0 0 1 14.6 11.5A8 8 0 0 1 3.34 18"/>'],
+];
+
 const mockAssistant: AssistantState = {
   canStart: true,
   heard: true,
@@ -1172,8 +1180,8 @@ const mockAssistant: AssistantState = {
     { account: "/home/me/.codex", limits: [{ minutes: 43200, used: 12, resetsAt: Math.floor(Date.now() / 1000) + 20 * 86400 }], seen: Date.now() - 60_000 },
   ],
   harnesses: [
-    { id: "claude", name: "Claude Code", shortName: "Claude", capabilities: MOCK_CAPABILITIES },
-    { id: "codex", name: "Codex CLI", shortName: "Codex", capabilities: CODEX, hookReview: "/hooks", connectAlso: "It also adds the session's id to the terminal's title in config.toml (tui.terminal_title, kept as it was otherwise), by which CodeDeck finds the terminal a session runs in." },
+    { id: "claude", name: "Claude Code", shortName: "Claude", capabilities: MOCK_CAPABILITIES, icons: MOCK_SIGNS[0] },
+    { id: "codex", name: "Codex CLI", shortName: "Codex", capabilities: CODEX, icons: MOCK_SIGNS[1], hookReview: "/hooks", connectAlso: "It also adds the session's id to the terminal's title in config.toml (tui.terminal_title, kept as it was otherwise), by which CodeDeck finds the terminal a session runs in." },
     ...(withMinimal ? [{ id: "minimal", name: "Minimal Tool", shortName: "Minimal", capabilities: MINIMAL }] : []),
   ],
   // `?tool=codex`: the project runs with Codex
@@ -1593,8 +1601,8 @@ export type Tidied = { removed: string[]; kept: string[] };
  * what runs, or cannot be told, stays. Like `forgetSession`, one comes back when it reports again. */
 export function tidySessions(ids: string[]): Promise<Tidied> {
   if (live) return invoke("tidy_sessions", { ids });
-  // The preview has no tmux: over is what ended or whose process is known to be gone
-  const over = (s: Session) => s.alive === false || (s.status === "ended" && s.alive !== true);
+  // The preview has no tmux: over is what ended, whose process is gone, or what is known from its log only
+  const over = (s: Session) => s.alive === false || ((s.status === "ended" || !s.capabilities.liveStatus) && s.alive !== true);
   const asked = mockAssistant.sessions.filter((s) => ids.includes(s.id));
   const removed = asked.filter(over).map((s) => s.id);
   const kept = ids.filter((id) => !removed.includes(id));
@@ -2511,7 +2519,7 @@ export interface Account {
   name: string;
   /** `#rrggbb` */
   color: string;
-  /** Its mark, on a hexagon; `null`: its first letter */
+  /** Its mark, on a hexagon: as chosen, else its tool's main sign (`agent-<tool id>`); `null`: its first letter */
   mark: ProjectMarkSpec | null;
   /** The desktop app's data folder for it; `null`: the app's default */
   desktopProfile: string | null;
@@ -2523,8 +2531,8 @@ export interface Account {
 const mockAccounts: Account[] = [
   { harness: "claude", dir: "/home/me/.claude", name: "Work", color: "#7f95ff", mark: { kind: "icon", value: "briefcase" }, desktopProfile: "/home/me/.config/claude-desktop-work", kind: "used", connected: true },
   { harness: "claude", dir: "/home/me/.claude-private", name: "Private", color: "#4fc9bd", mark: { kind: "icon", value: "house" }, desktopProfile: null, kind: "used", connected: false },
-  { harness: "codex", dir: "/home/me/.codex", name: "codex", color: "#e8a33d", mark: null, desktopProfile: null, kind: "used", connected: true },
-  { harness: "claude", dir: "/home/me/.claude-cleanup-2026", name: "claude-cleanup-2026", color: "#e391d0", mark: null, desktopProfile: null, kind: "backup", connected: false },
+  { harness: "codex", dir: "/home/me/.codex", name: "codex", color: "#e8a33d", mark: { kind: "icon", value: "agent-codex" }, desktopProfile: null, kind: "used", connected: true },
+  { harness: "claude", dir: "/home/me/.claude-cleanup-2026", name: "claude-cleanup-2026", color: "#e391d0", mark: { kind: "icon", value: "agent-claude" }, desktopProfile: null, kind: "backup", connected: false },
 ];
 const mockAccountListeners = new Set<() => void>();
 
