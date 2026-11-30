@@ -53,7 +53,7 @@ function useNow(): number {
 }
 
 const RANGE_KEY = "codedeck.activityRange";
-const RANGE_LABEL: Record<Range, () => string> = { "24h": () => t("24 h"), "48h": () => t("48 h"), "7d": () => t("7 days") };
+const RANGE_LABEL: Record<Range, () => string> = { "2h": () => t("2 h"), "6h": () => t("6 h"), "24h": () => t("24 h"), "48h": () => t("48 h"), "3d": () => t("3 days"), "7d": () => t("7 days") };
 
 /** The stretch looked back on, kept per machine: the journal keeps a week, so a week at most. */
 function useRange(): [Range, (r: Range) => void] {
@@ -227,8 +227,9 @@ function HowYouWorked({ asks, from, now }: { asks: Ask[]; from: number; now: num
     ],
     [Hourglass, lengthOf(s.waited), s.waitedForPermission ? t("sessions waited for you, {time} of it for permissions", { time: lengthOf(s.waitedForPermission) }) : t("sessions waited for you")],
   ];
-  // On full hours: "03:01" under a bar reads like an event, not like a scale
-  const ticks = [0, 0.25, 0.5, 0.75].map((f) => Math.round((from + f * (now - from)) / 3_600_000) * 3_600_000);
+  // On full hours: "03:01" under a bar reads like an event, not like a scale; a few hours back on quarter hours
+  const unit = now - from <= 6 * 3_600_000 ? 900_000 : 3_600_000;
+  const ticks = [0, 0.25, 0.5, 0.75].map((f) => Math.round((from + f * (now - from)) / unit) * unit);
   return (
     <Zone section="quiet">
       <ZoneHead icon={Sparkles} title={t("How you worked with the AI")} says={t("When, how much, and where work waited for you.")} />

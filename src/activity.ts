@@ -5,10 +5,10 @@
 
 import type { JournalLine } from "./backend";
 
-export type Range = "24h" | "48h" | "7d";
-export const RANGES: Range[] = ["24h", "48h", "7d"];
+export type Range = "2h" | "6h" | "24h" | "48h" | "3d" | "7d";
+export const RANGES: Range[] = ["2h", "6h", "24h", "48h", "3d", "7d"];
 const HOUR = 3600_000;
-export const RANGE_MS: Record<Range, number> = { "24h": 24 * HOUR, "48h": 48 * HOUR, "7d": 7 * 24 * HOUR };
+export const RANGE_MS: Record<Range, number> = { "2h": 2 * HOUR, "6h": 6 * HOUR, "24h": 24 * HOUR, "48h": 48 * HOUR, "3d": 3 * 24 * HOUR, "7d": 7 * 24 * HOUR };
 
 /** One request: a prompt of yours and what came of it. */
 export interface Ask {

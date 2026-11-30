@@ -1936,4 +1936,7 @@ export const de: Record<string, string> = {
   "Also: middle-click its sign": "Auch: Mittelklick auf ihr Zeichen",
   "Fold in": "Zuklappen",
   "Empty: the coding agent's own title": "Leer: der Titel des Coding-Agents",
+  "2 h": "2 Std",
+  "6 h": "6 Std",
+  "3 days": "3 Tage",
 };
