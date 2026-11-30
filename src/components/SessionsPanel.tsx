@@ -506,6 +506,11 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
   // Its account's limit is used up: it cannot go on before the reset, whatever else it says
   const blocked = reset !== null && s.status !== "ended";
   const status = blocked ? { words: t("waits for reset"), when: resetAt(reset, Date.now(), LOCALE), at: null, tone: "problem" as Tone } : statusWords(s, now);
+  const when = status.when ? (
+    <span title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined} className="shrink-0 text-[11px] tabular-nums text-slate-500">
+      {status.when}
+    </span>
+  ) : null;
   // Not started by CodeDeck: it cannot be stopped or restarted from here, so it says where it comes from
   const byHand = s.status !== "ended" && !s.place?.launched;
   // Sent to the background, it goes on there: continuing it here would split it a second time
@@ -689,15 +694,18 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           {s.continues && <Related id={s.continues} words={t("Continues")} />}
           {/* Who works there, on every card (U13.0): with several accounts and models at once one must not guess.
               A line of its own: the foot has no room left in a narrow column (user, 2026-11-30) */}
-          {!(earlier && !open) && <Who session={s} toolShort={toolShort} />}
+          {/* The time with them, at the end of the line: the foot keeps its room for the buttons (user, 2026-11-30) */}
+          {!(earlier && !open) && (
+            <span className="flex min-w-0 items-center gap-2">
+              <Who session={s} toolShort={toolShort} />
+              <span className="flex-1" />
+              {when}
+            </span>
+          )}
           {/* The way into it, always in sight; the rarer tools while the mouse is on it. One height with or
               without them, so nothing moves */}
           <span className="flex h-[22px] min-w-0 items-center gap-1.5 overflow-hidden text-[11px] text-slate-500">
-            {status.when && (
-              <span title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined} className="shrink-0 tabular-nums">
-                {status.when}
-              </span>
-            )}
+            {earlier && !open && when}
             {background && (
               // Why there is no terminal to go back to: its tool keeps it, a terminal opens it there
               <span
@@ -718,8 +726,8 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 className="flex h-[20px] shrink-0 items-center gap-1 rounded px-1 text-slate-300 hover:bg-overlay-hover hover:text-slate-50"
               >
                 <GitCompareArrows className="size-3.5 shrink-0" />
-                {/* Narrow column: the icon alone (its title says the rest); 20rem: beside "Review it" at 340 px (U13.0) */}
-                <span className="hidden @[20rem]/card:inline">{t("See the turn")}</span>
+                {/* One short word, so it fits beside "Review it" in a narrow column (user, 2026-11-30) */}
+                <span>{t("Turn")}</span>
               </button>
             )}
             {/* A reviewer whose turn ended: its findings, and the way back with them */}

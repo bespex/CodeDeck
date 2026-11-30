@@ -77,7 +77,7 @@ const STEPS: Step[] = [
     points: () => [
       [icon(Plus), t("starts an AI session with a new conversation")],
       [icon(ChevronDown), t("Beside the account's name you choose the account the AI sessions run with.")],
-      [icon(Reply), t("When an AI session asks, “Answer” takes you to where it runs, the terminal or the desktop app. When a turn is done, “See the turn” shows what it changed. “Continue” takes up an ended conversation again.")],
+      [icon(Reply), t("When an AI session asks, “Answer” takes you to where it runs, the terminal or the desktop app. When a turn is done, “Turn” shows what it changed. “Continue” takes up an ended conversation again.")],
     ],
     extra: (assistant) => (assistant.sessions.length === 0 ? <SampleSession /> : null),
   },
