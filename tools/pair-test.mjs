@@ -97,3 +97,8 @@ test("the coder went on although findings were there: review again, the findings
   s = pairState(pair, [session("coder", "idle", 30), rev], [answered]);
   assert.deepEqual([s.stage, s.next, s.also, s.turn, s.focus, s.reviewedBefore], ["stale", "recheck", "result", "you", "coder", true]);
 });
+
+test("a reviewer started with its first request is starting until it reports", () => {
+  const s = pairState(pair, [session("coder", "idle", 10)], [handover("r1", "review", "given", 11, 11, "launch-7")], ["launch-7"]);
+  assert.deepEqual([s.stage, s.turn, s.broken], ["starting", null, []]);
+});

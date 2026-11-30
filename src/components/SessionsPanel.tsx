@@ -324,6 +324,10 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
         project={look?.path ?? ""}
         pending={allPending.map((p) => p.id)}
         card={(s, role, compact) => item(s, false, true, role, compact)}
+        startingRow={(id) => {
+          const p = allPending.find((x) => x.id === id);
+          return p ? <PendingItem key={p.name} pending={p} projectPath={look?.path} /> : null;
+        }}
         onError={(e) => window.alert(String(e))}
       />
     );

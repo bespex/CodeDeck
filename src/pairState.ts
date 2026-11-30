@@ -163,7 +163,8 @@ export function pairState<S extends PairSession, H extends PairHandover>(pair: P
   let also: PairNext | null = null;
   let paste: { handover: H; to: "coder" | "partner" } | null = null;
   let handover: H | null = review;
-  if (starting && !review) {
+  // Not reported yet, also when it started with its first request: it may ask first (trust the folder?)
+  if (starting && (!review || review.stage === "given")) {
     stage = "starting";
   } else if (!review) {
     stage = coderDone ? "ready" : "coderWorking";

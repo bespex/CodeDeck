@@ -50,6 +50,8 @@ export interface PairBlockProps {
   pending: string[];
   /** A session's card, as the column shows it, wearing its role in the pair; `compact`: folded to two lines */
   card: (s: Session, role: string, compact: boolean) => ReactNode;
+  /** The "Starting…" row of a session CodeDeck started that has not reported yet, with the way into its terminal */
+  startingRow: (id: string) => ReactNode;
   onError: (e: unknown) => void;
 }
 
@@ -58,7 +60,7 @@ export interface PairBlockProps {
  * where it stands and the one next step; below it the coder's card, and the partner as a short line
  * that becomes its whole card when it waits for you, is done or broken.
  */
-export function PairBlock({ pair, sessions, handovers, repos, harnesses, project, pending, card, onError }: PairBlockProps) {
+export function PairBlock({ pair, sessions, handovers, repos, harnesses, project, pending, card, startingRow, onError }: PairBlockProps) {
   const state = pairState(pair, sessions, handovers, pending);
   const { coder, partner } = state;
   const [dialog, setDialog] = useState<"review" | "result" | "help" | null>(null);
@@ -214,7 +216,8 @@ export function PairBlock({ pair, sessions, handovers, repos, harnesses, project
         {member(coder, "coder")}
         {flow}
         {member(partner, "partner")}
-        {!partner && state.stage === "starting" && <li className="px-2 py-1 text-[11px] text-slate-500">{t("The reviewer is starting…")}</li>}
+        {/* Not reported yet: maybe it asks first (whether to trust the folder), so its terminal must be in reach */}
+        {!partner && pending.includes(rolesOf(pair).partner ?? "") && (startingRow(rolesOf(pair).partner ?? "") ?? <li className="px-2 py-1 text-[11px] text-slate-500">{t("The reviewer is starting…")}</li>)}
       </ul>
       {dialog === "review" && coder && partner && (
         <ReviewDialog

@@ -675,3 +675,5 @@ löschen, denn dort liegen auch die Sockets echter Fenster des Nutzers.
 - Umbenennen direkt im Titel (Nutzer, 2026-11-30): ohne Stift, Enter oder Verlassen speichert, Escape verwirft, leer heißt der Titel des Coding-Agents; der Kurzname ist nicht mehr hier wählbar (`TitleField` statt `RenameForm`).
 - „Schau dir das an“ (Nutzer, 2026-11-30): die geänderte Zeile nutzt die Breite, die Erklärung steht rechtsbündig mit deutlichem Abstand; abgekürzt wird erst, wenn beide nicht passen, und dann beide anteilig.
 - Aktivität (Nutzer, 2026-11-30): Rückblick auch auf 2 Std, 6 Std und 3 Tage; die Zeitachse rundet bis 6 Std auf Viertelstunden.
+- Leitdateien (Praxistest im Projekt heimnetz, 2026-11-30): Einträge mit einer fetten Priorität vorn (`- [ ] **A** Text`) zeigten nur „A“; eine fette Marke bis drei Zeichen gilt jetzt als Priorität, der Titel wird „A · Text“ (`guides::title_of`).
+- Paar: ein Partner, der sich noch nicht gemeldet hat (Codex fragt in einem neuen Ordner nach dem Vertrauen), steht im Paar als volle „Starting…“-Zeile mit Terminal, auch wenn er gleich mit dem ersten Auftrag startete (Praxistest 2026-11-30: vorher nur ein Text, kein Weg ins Terminal).

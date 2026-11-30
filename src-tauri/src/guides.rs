@@ -195,11 +195,18 @@ pub struct Plan {
 }
 
 /// `**Name** more` → `Name`; otherwise the line without Markdown's emphasis and code marks, shortened.
+/// A bold mark of at most three characters in front (a priority such as `**A**` or `**P1**`) is no name:
+/// `**A** Do it` → `A · Do it` (practice test 2026-11-30: a list showed only "A" and "B").
 fn title_of(text: &str) -> String {
     let t = text.trim();
     if let Some(rest) = t.strip_prefix("**") {
         if let Some(end) = rest.find("**") {
-            return rest[..end].trim().trim_end_matches(':').to_string();
+            let bold = rest[..end].trim();
+            let after = rest[end + 2..].trim();
+            if bold.chars().count() <= 3 && !after.is_empty() {
+                return format!("{bold} · {}", title_of(after));
+            }
+            return bold.trim_end_matches(':').to_string();
         }
     }
     let plain = t.replace("**", "").replace('`', "");
@@ -383,6 +390,14 @@ pub fn line_at(root: &std::path::Path) -> Option<PlanLine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_bold_mark_in_front_is_a_priority_not_a_name() {
+        assert_eq!(title_of("**A** GS: When does it switch on again? See `gs/gameserver.md`."), "A · GS: When does it switch on again? See gs/gameserver.md.");
+        assert_eq!(title_of("**P1** **Backup:** encrypt it"), "P1 · Backup");
+        assert_eq!(title_of("**D13: Ask?** Long text"), "D13: Ask?");
+        assert_eq!(title_of("**A**"), "A");
+    }
     use serde_json::json;
 
     fn files(list: &[&str]) -> Vec<String> {
