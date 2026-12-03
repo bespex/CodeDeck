@@ -554,12 +554,6 @@ async fn guide_plan(window: WebviewWindow) -> Result<guides::Plan, String> {
     .map_err(|e| e.to_string())
 }
 
-/// Makes a file the project's guide file of a role, or with `role` null takes that choice back (U8.2).
-#[tauri::command]
-fn set_guide_role(path: String, role: Option<String>, window: WebviewWindow) -> Result<filemarks::FileMarks, String> {
-    filemarks::set_guide(&project_of(&window)?.root, role.as_deref(), &path)
-}
-
 /// Renames a file or folder of the project in place; its new path.
 #[tauri::command]
 fn path_rename(path: String, name: String, window: WebviewWindow) -> Result<String, String> {
@@ -1979,7 +1973,6 @@ pub fn run() {
             open_terminal_in,
             project_files,
             guide_files,
-            set_guide_role,
             guide_plan,
             scratch_thumbnail,
             file_image,

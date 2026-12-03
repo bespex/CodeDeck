@@ -361,8 +361,6 @@ export interface FileMarks {
   pinned: string[];
   /** Scratch files and folders kept from expiry (U8.5) */
   kept?: string[];
-  /** The project's own names of guide files per role, replacing the machine's */
-  guides?: Partial<Record<GuideRole, string[]>>;
 }
 
 let mockMarks: FileMarks = { hidden: [], shown: [], pinned: ["docs", "src/middleware/rate_limit.rs"] };
@@ -447,9 +445,7 @@ export function guideFiles(): Promise<Guide[]> {
     ["roadmap", ["ROADMAP.md"]],
   ];
   const files = mockTree.flatMap((n) => leaves(n)).map((f) => f.path);
-  const own = mockMarks.guides ?? {};
-  const named = roles.map(([role, names]): [GuideRole, string[]] => [role, role === "instructions" ? [...names, ...(own[role] ?? [])] : (own[role] ?? names)]);
-  const found = named.flatMap(([role, names]) => files.filter((f) => names.includes(f)).map((path) => ({ path, role })));
+  const found = roles.flatMap(([role, names]) => files.filter((f) => names.includes(f)).map((path) => ({ path, role })));
   return Promise.resolve(found.filter((g, i) => found.findIndex((o) => o.path === g.path) === i));
 }
 
@@ -495,19 +491,6 @@ export function guidePlan(): Promise<Plan> {
   if (which === "ideas") return Promise.resolve({ roadmap: null, tasks: { ...mockPlan.tasks!, questions: [], tasks: [] } });
   if (which === "none") return Promise.resolve({ roadmap: null, tasks: null });
   return Promise.resolve(mockPlan);
-}
-
-/** Makes a file the project's guide file of `role`, or with `null` takes that choice back; the marks afterwards. */
-export function setGuideRole(path: string, role: GuideRole | null): Promise<FileMarks> {
-  if (live) return invoke("set_guide_role", { path, role });
-  const guides: Partial<Record<GuideRole, string[]>> = {};
-  for (const [r, names] of Object.entries(mockMarks.guides ?? {}) as [GuideRole, string[]][]) {
-    const kept = names.filter((n) => n !== path);
-    if (kept.length) guides[r] = kept;
-  }
-  if (role) guides[role] = role === "instructions" ? [...(guides[role] ?? []), path] : [path];
-  mockMarks = { ...mockMarks, guides };
-  return Promise.resolve(mockMarks);
 }
 
 /** Opens a terminal in a folder of the project (for a file: its folder). */

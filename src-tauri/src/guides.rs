@@ -1,9 +1,7 @@
 //! Guide files (roadmap U8, docs/UMSETZUNG.md "U8 und U9"): the files that steer the work with the
 //! AI and have a role of their own: standing instructions for the tool, the README, and the planning
-//! files TODO and ROADMAP. Which names count is a machine setting (`guides` in settings.json,
-//! one list of names per role), a project can name its own (`guides` in files.json, e.g. a roadmap
-//! under another name), and the names of the instruction files come from the adapters, so no tool's
-//! name is written here.
+//! files TODO and ROADMAP. The names are fixed; those of the instruction files also come from the
+//! adapters, so no tool's name is written here.
 //!
 //! A name without `/` counts in the project's top folder; for instructions in every folder, since
 //! tools read those where they work. A name with `/` is a path from the top folder.
@@ -24,16 +22,7 @@ pub enum Role {
 impl Role {
     pub const ALL: [Role; 4] = [Role::Instructions, Role::Readme, Role::Tasks, Role::Roadmap];
 
-    fn key(self) -> &'static str {
-        match self {
-            Role::Instructions => "instructions",
-            Role::Readme => "readme",
-            Role::Tasks => "tasks",
-            Role::Roadmap => "roadmap",
-        }
-    }
-
-    /// The names that count when nobody chose others.
+    /// The names that count.
     fn defaults(self) -> Vec<String> {
         let names: &[&str] = match self {
             // Tool-neutral; the adapters add their own
@@ -55,21 +44,13 @@ pub struct Guide {
     pub role: Role,
 }
 
-/// The names per role: the defaults, replaced per role by the machine setting and then by the
-/// project's own choice. The instruction files the adapters name always count: a setting can add
-/// names to them, not take the tool's own away.
-pub fn names(machine: &serde_json::Value, project: &BTreeMap<String, Vec<String>>, tools: &[&str]) -> BTreeMap<Role, Vec<String>> {
-    let list = |v: &serde_json::Value| -> Option<Vec<String>> {
-        v.as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect())
-    };
+/// The names per role: the standard ones (user, 2026-12-03: not for the user to choose), and for
+/// instructions also the files the adapters name.
+pub fn names(tools: &[&str]) -> BTreeMap<Role, Vec<String>> {
     Role::ALL
         .into_iter()
         .map(|role| {
-            let mut names = project
-                .get(role.key())
-                .cloned()
-                .or_else(|| machine.get(role.key()).and_then(list))
-                .unwrap_or_else(|| role.defaults());
+            let mut names = role.defaults();
             if role == Role::Instructions {
                 names.extend(tools.iter().map(|t| t.to_string()));
             }
@@ -111,10 +92,8 @@ pub fn find(files: &[String], names: &BTreeMap<Role, Vec<String>>) -> Vec<Guide>
 
 /// The guide files of the project at `project`.
 pub fn of(project: &crate::project::Project) -> Vec<Guide> {
-    let machine = crate::config::machine_settings().get("guides").cloned().unwrap_or_default();
-    let own = crate::filemarks::of(&project.root).guides;
     let tools: Vec<&str> = crate::harness::all().iter().flat_map(|h| h.instruction_files().iter().copied()).collect();
-    find(&crate::fileops::all_files(project), &names(&machine, &own, &tools))
+    find(&crate::fileops::all_files(project), &names(&tools))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -434,24 +413,18 @@ pub struct PlanLine {
 /// The text of the guide files in the top folder of `root` (no walk through the tree): to see whether
 /// one of them names a scratch file, which then does not expire (U8.5).
 pub fn top_texts(root: &std::path::Path) -> Vec<String> {
-    let machine = crate::config::machine_settings().get("guides").cloned().unwrap_or_default();
-    let own = crate::filemarks::of(root).guides;
     let tools: Vec<&str> = crate::harness::all().iter().flat_map(|h| h.instruction_files().iter().copied()).collect();
     let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
-    let mut files: Vec<String> = entries.flatten().filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    files.extend(own.values().flatten().filter(|p| p.contains('/') && root.join(p).is_file()).cloned());
-    find(&files, &names(&machine, &own, &tools)).iter().filter_map(|g| std::fs::read_to_string(root.join(&g.path)).ok()).collect()
+    let files: Vec<String> = entries.flatten().filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    find(&files, &names(&tools)).iter().filter_map(|g| std::fs::read_to_string(root.join(&g.path)).ok()).collect()
 }
 
 /// The plan line of the project at `root`, cheap enough for every refresh of the list: only the
-/// top folder is looked at (the project's own paths too), never the whole tree. `None` without any
+/// top folder is looked at , never the whole tree. `None` without any
 /// planning file.
 pub fn line_at(root: &std::path::Path) -> Option<PlanLine> {
-    let machine = crate::config::machine_settings().get("guides").cloned().unwrap_or_default();
-    let own = crate::filemarks::of(root).guides;
-    let mut files: Vec<String> = std::fs::read_dir(root).ok()?.flatten().filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    files.extend(own.values().flatten().filter(|p| p.contains('/') && root.join(p).is_file()).cloned());
-    let names = names(&machine, &own, &[]);
+    let files: Vec<String> = std::fs::read_dir(root).ok()?.flatten().filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let names = names(&[]);
     let found = find(&files, &names);
     let plan = plan_of(&crate::project::Project { root: root.to_path_buf() }, &found);
     if plan.roadmap.is_none() && plan.tasks.is_none() {
@@ -477,7 +450,6 @@ mod tests {
         assert_eq!(title_of("**D13: Ask?** Long text"), "D13: Ask?");
         assert_eq!(title_of("**A**"), "A");
     }
-    use serde_json::json;
 
     fn files(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
@@ -485,7 +457,7 @@ mod tests {
 
     #[test]
     fn finds_guides_by_role_on_top_and_instructions_anywhere() {
-        let names = names(&json!(null), &BTreeMap::new(), &["TOOL.md", ".tool/TOOL.md"]);
+        let names = names(&["TOOL.md", ".tool/TOOL.md"]);
         let found = find(
             &files(&["Readme.md", "TODO.md", "docs/TODO.md", "src/TOOL.md", "TOOL.md", ".tool/TOOL.md", ".scratch/TOOL.md", "ROADMAP.md", "IDEAS.md", "main.rs"]),
             &names,
@@ -502,20 +474,6 @@ mod tests {
                 ("src/TOOL.md", Role::Instructions),
             ]
         );
-    }
-
-    #[test]
-    fn the_machine_and_the_project_choose_names_but_not_the_tools() {
-        let machine = json!({ "roadmap": ["PLAN.md"], "instructions": ["RULES.md"] });
-        let mut own = BTreeMap::new();
-        own.insert("tasks".to_string(), vec!["docs/tasks.md".to_string()]);
-        let names = names(&machine, &own, &["TOOL.md"]);
-        assert_eq!(names[&Role::Roadmap], vec!["PLAN.md"]);
-        assert_eq!(names[&Role::Instructions], vec!["RULES.md", "TOOL.md"]);
-        assert_eq!(names[&Role::Tasks], vec!["docs/tasks.md"]);
-        let found = find(&files(&["PLAN.md", "ROADMAP.md", "TODO.md", "docs/tasks.md", "TOOL.md"]), &names);
-        let got: Vec<&str> = found.iter().map(|g| g.path.as_str()).collect();
-        assert_eq!(got, vec!["TOOL.md", "PLAN.md", "docs/tasks.md"]);
     }
 
     #[test]

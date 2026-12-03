@@ -24,9 +24,6 @@ pub struct FileMarks {
     /// Scratch files and folders kept from expiry (U8.5)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<String>,
-    /// The project's own names of guide files, per role (`guides.rs`): replace the machine's
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub guides: BTreeMap<String, Vec<String>>,
 }
 
 type All = BTreeMap<String, FileMarks>;
@@ -82,45 +79,6 @@ fn set_in(file: &Path, root: &Path, kind: &str, path: &str, on: bool) -> Result<
     Ok(result)
 }
 
-/// Makes `path` the project's guide file of `role` (`guides.rs`), or with `None` takes it out of the
-/// project's own names again. A project has one file per role, so a new one replaces the old; only
-/// instructions add up, since a tool may read several. The marks afterwards.
-pub fn set_guide(root: &Path, role: Option<&str>, path: &str) -> Result<FileMarks, String> {
-    set_guide_in(&crate::config::file("files.json").ok_or("no config directory")?, root, role, path)
-}
-
-fn set_guide_in(file: &Path, root: &Path, role: Option<&str>, path: &str) -> Result<FileMarks, String> {
-    if path.is_empty() || path.starts_with('/') || path.split('/').any(|p| p == "..") {
-        return Err(format!("{path}: not a path in the project"));
-    }
-    if let Some(role) = role {
-        if !["instructions", "readme", "tasks", "roadmap"].contains(&role) {
-            return Err(format!("{role}: no such role"));
-        }
-    }
-    let mut all = load_from(file);
-    let key = root.display().to_string();
-    let marks = all.entry(key.clone()).or_default();
-    for names in marks.guides.values_mut() {
-        names.retain(|n| n != path);
-    }
-    if let Some(role) = role {
-        let names = marks.guides.entry(role.to_string()).or_default();
-        if role != "instructions" {
-            names.clear();
-        }
-        names.push(path.to_string());
-    }
-    marks.guides.retain(|_, names| !names.is_empty());
-    let result = marks.clone();
-    if result == FileMarks::default() {
-        all.remove(&key);
-    }
-    let bytes = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
-    crate::config::write(file, &bytes)?;
-    Ok(result)
-}
-
 /// Files and folders moved or renamed in the project (`from` → `to`, project-relative): their marks,
 /// and those of everything inside a folder, go along. Nothing to write when none is marked.
 pub fn moved(root: &Path, moves: &[(String, String)]) -> Result<(), String> {
@@ -143,14 +101,6 @@ fn moved_in(file: &Path, root: &Path, moves: &[(String, String)]) -> Result<(), 
         if next != *list {
             *list = next;
             list.sort();
-            changed = true;
-        }
-    }
-    // A guide file named by its path goes along too
-    for names in marks.guides.values_mut() {
-        let next: Vec<String> = names.iter().map(|n| if n.contains('/') { relocate(n) } else { n.clone() }).collect();
-        if next != *names {
-            *names = next;
             changed = true;
         }
     }
@@ -193,26 +143,6 @@ mod tests {
         set_in(&file, a, "pinned", "README.md", true).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains("\"pinned\"") && !text.contains("important"), "{text}");
-        let _ = std::fs::remove_file(&file);
-    }
-
-    #[test]
-    fn a_project_chooses_one_guide_file_per_role() {
-        let file = std::env::temp_dir().join(format!("codedeck-files-guides-{}.json", std::process::id()));
-        let a = Path::new("/p/a");
-        set_guide_in(&file, a, Some("roadmap"), "docs/PLAN.md").unwrap();
-        let marks = set_guide_in(&file, a, Some("roadmap"), "docs/STAGES.md").unwrap();
-        assert_eq!(marks.guides["roadmap"], vec!["docs/STAGES.md"]);
-        set_guide_in(&file, a, Some("instructions"), "RULES.md").unwrap();
-        let marks = set_guide_in(&file, a, Some("instructions"), "docs/RULES.md").unwrap();
-        assert_eq!(marks.guides["instructions"], vec!["RULES.md", "docs/RULES.md"]);
-        assert!(set_guide_in(&file, a, Some("diary"), "x.md").is_err());
-        moved_in(&file, a, &[("docs".into(), "notes".into())]).unwrap();
-        assert_eq!(of_in(&file, a).guides["roadmap"], vec!["notes/STAGES.md"]);
-        set_guide_in(&file, a, None, "notes/STAGES.md").unwrap();
-        set_guide_in(&file, a, None, "RULES.md").unwrap();
-        set_guide_in(&file, a, None, "notes/RULES.md").unwrap();
-        assert!(!std::fs::read_to_string(&file).unwrap().contains("/p/a"));
         let _ = std::fs::remove_file(&file);
     }
 

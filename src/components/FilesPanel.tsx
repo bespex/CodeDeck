@@ -8,8 +8,6 @@ import {
   CodeXml,
   File,
   FileText,
-  Check,
-  Undo2,
   Folder,
   FolderGit2,
   FolderInput,
@@ -43,9 +41,9 @@ import {
 } from "lucide-react";
 import { onFsChanged, openPath, openSettings, openTerminalIn, pathCreate, pathMove, pathRename, pathStats, pathTrash, projectFiles, readDir, showInFileManager, tokensFor, type Entry, type ProjectInfo, type RepoStatus } from "../backend";
 import { hiddenBy, isPinned, onReveal, onScratchKind, PINNED_SHOWN, standsOut, under, useFileMarks, useFileSettings, type FileSettings } from "../fileView";
-import { GUIDE_ROLES, rereadGuides, useGuides } from "../guides";
+import { GUIDE_ROLES, useGuides } from "../guides";
 import { askReview } from "../review";
-import { setGuideRole, type GuideRole } from "../backend";
+import type { GuideRole } from "../backend";
 import type { FileMarkKind, FileMarks } from "../backend";
 import { useHintFiles } from "../markers";
 import { CHIP_GROUPS, groupOf, search, type Chip, type ChipGroup } from "../fileFind";
@@ -389,13 +387,6 @@ export function FilesPanel(props: Props) {
     flash,
     fail: setProblem,
     reload: (dir: string) => void load(dir),
-    setGuide: (path, role) =>
-      void setGuideRole(path, role)
-        .then(() => {
-          rereadMarks();
-          rereadGuides();
-        })
-        .catch((e) => setProblem(String(e))),
     // Attached files and line comments follow here; the marks were moved by the backend
     followMoves: (moves) => {
       if (moves.length === 0) return;
@@ -612,6 +603,8 @@ export function FilesPanel(props: Props) {
         )}
       </div>
 
+      {!listMode && !error && <PinnedGroup tree={tree} load={load} loaded={loaded.current} />}
+
       <div
         className={`min-h-0 flex-1 overflow-y-auto px-1 py-2 outline-none ${rootDrop ? "ring-1 ring-ai ring-inset" : ""}`}
         role="tree"
@@ -661,7 +654,6 @@ export function FilesPanel(props: Props) {
           </>
         ) : (
           <>
-            <PinnedGroup tree={tree} load={load} loaded={loaded.current} />
             <Rows dir="" depth={0} tree={tree} />
           </>
         )}
@@ -709,8 +701,6 @@ interface TreeState extends Props {
   hints: Map<string, number>;
   /** Guide files (instructions, README, TODO, ROADMAP) and their role */
   guides: Map<string, GuideRole>;
-  /** Makes a file this project's guide file of a role; `null` takes the project's choice back */
-  setGuide: (path: string, role: GuideRole | null) => void;
   ignored: string[];
   deleted: string[];
   editing: Editing | null;
@@ -867,7 +857,9 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
           // In the pinned group: the entry is chosen in the tree, folders open on the way
           if (pin) {
             tree.leaveList();
-            if (!entry.isDir) tree.onSelect(entry.path);
+            // A folder shows what it holds
+            if (entry.isDir) tree.openDir(entry.path);
+            else tree.onSelect(entry.path);
             return void setTimeout(() => revealInTree(entry.path), 50);
           }
           if (e.ctrlKey || e.metaKey) return tree.choose(entry.path, "toggle");
@@ -910,7 +902,8 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
               : t("Double-click: view · middle click: edit · right click: more")
         }
       >
-        {entry.isDir ? (
+        {/* Pinned folders do not open here, so no chevron: a click goes to the folder in the tree */}
+        {entry.isDir && !pin ? (
           <Chevron className="size-3.5 shrink-0 text-slate-500" />
         ) : (
           <span className="w-3.5 shrink-0" />
@@ -1075,7 +1068,6 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
     },
     { icon: ScanSearch, label: t("Review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
     { icon: pinned ? PinOff : Pin, label: pinned ? t("Unpin") : t("Pin"), hint: t("Space"), run: () => tree.setMark("pinned", path, !pinned) },
-    ...(entry.isDir ? [] : [guideItem(path, tree)]),
     why
       ? { icon: Eye, label: t("Show again"), hint: hiddenWhy(why), run: () => (why === "mark" ? tree.setMark("hidden", path, false) : tree.setMark("shown", path, true)) }
       : { icon: EyeOff, label: t("Hide"), run: () => tree.setMark("hidden", path, true) },
@@ -1106,33 +1098,6 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
     );
   }
   return items;
-}
-
-/**
- * "Guide file": which role a file has for the work with the AI, and a way to give it one in this
- * project (U8.2), e.g. a roadmap under another name. Chosen here, the choice can be taken back.
- */
-function guideItem(path: string, tree: TreeState): MenuItem {
-  const role = tree.guides.get(path);
-  const own = Object.values(tree.marks.guides ?? {}).some((names) => names?.includes(path));
-  return {
-    icon: role ? GUIDE_ROLES[role].icon : FileText,
-    label: t("Guide file"),
-    hint: role ? GUIDE_ROLES[role].label() : undefined,
-    run: () => {},
-    more: async () => ({
-      title: t("What is {file} for the work with the AI?", { file: path.slice(path.lastIndexOf("/") + 1) }),
-      items: [
-        ...(Object.keys(GUIDE_ROLES) as GuideRole[]).map((r) => ({
-          icon: r === role ? Check : GUIDE_ROLES[r].icon,
-          label: GUIDE_ROLES[r].label(),
-          disabled: r === role,
-          run: () => tree.setGuide(path, r),
-        })),
-        ...(own ? [{ icon: Undo2, label: t("Back to the usual names"), hint: t("this project"), divider: true, run: () => tree.setGuide(path, null) }] : []),
-      ],
-    }),
-  };
 }
 
 /** For several chosen entries at once: attach, mark, hide, copy their paths, trash (asked first). */
@@ -1180,7 +1145,7 @@ function PinnedGroup({ tree, load, loaded }: { tree: TreeState; load: (dir: stri
   if (entries.length === 0) return null;
   const shown = all ? entries : entries.slice(0, PINNED_SHOWN);
   return (
-    <div className="mb-1.5">
+    <div className="mt-1.5 max-h-[35%] shrink-0 overflow-y-auto border-b border-line px-1 pb-1.5">
       <div className="flex h-6 items-center gap-1.5 px-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
         <Pin className="size-3" />
         {t("Pinned")}

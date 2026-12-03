@@ -1,12 +1,10 @@
 import { StartRules } from "./StartRules";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Copy, X } from "lucide-react";
-import { openWelcome, closeWindow, panelView, harnessList, onSettingsSection, type HarnessInfo, appInfo, autostartState, setAutostart, type AutostartState, machineSettings, setMachineSetting, onSettingsChanged, createDesktopProfile, desktopProfiles, setHarnessConnection, harnessConnections, reviewHooks, live, type Connection, globalShortcuts, onShortcutsChanged, openUrl, setAccount, trashAccount, type Account, type AppInfo, type AssistantState, type GlobalShortcut } from "../backend";
+import { openWelcome, closeWindow, panelView, harnessList, onSettingsSection, type HarnessInfo, appInfo, autostartState, setAutostart, type AutostartState, machineSettings, setMachineSetting, createDesktopProfile, desktopProfiles, setHarnessConnection, harnessConnections, reviewHooks, live, type Connection, globalShortcuts, onShortcutsChanged, openUrl, setAccount, trashAccount, type Account, type AppInfo, type AssistantState, type GlobalShortcut } from "../backend";
 import { useAccounts } from "../accounts";
 import { useFileSettings } from "../fileView";
-import { GUIDE_DEFAULTS, GUIDE_ROLES } from "../guides";
 import { useExpiry, type ScratchKind } from "../scratch";
-import type { GuideRole } from "../backend";
 import { usePlatform } from "../platform";
 import { PlatformFacts, platformFacts } from "./PlatformFacts";
 import { AccountMark, MarkPicker } from "./ProjectMark";
@@ -559,7 +557,6 @@ function FilesAndFolders() {
         {check(settings.hints, () => change({ hints: !settings.hints }))}
       </Setting>
       <ScratchExpiry />
-      <GuideNames />
     </>
   );
 }
@@ -606,60 +603,6 @@ function ScratchExpiry() {
           </span>
         </Setting>
       )}
-    </>
-  );
-}
-
-/**
- * Which names make a guide file (U8.2): per role, separated by commas; empty means the usual names.
- * The AI tool's own instruction files always count. A project chooses its own from the file list.
- */
-function GuideNames() {
-  const [names, setNames] = useState<Partial<Record<GuideRole, string[]>>>({});
-  useEffect(() => {
-    const read = () => void machineSettings().then((m) => setNames((m.guides as Partial<Record<GuideRole, string[]>> | undefined) ?? {})).catch(() => {});
-    read();
-    return onSettingsChanged(read);
-  }, []);
-  const save = (role: GuideRole, text: string) => {
-    const list = [...new Set(text.split(",").map((n) => n.trim()).filter(Boolean))];
-    const next = { ...names };
-    if (list.length) next[role] = list;
-    else delete next[role];
-    setNames(next);
-    void setMachineSetting("guides", Object.keys(next).length ? next : null);
-  };
-  return (
-    <>
-      <h4 className="mt-5 mb-0.5 font-semibold text-slate-100">{t("Guide files")}</h4>
-      <p className="mb-1 text-[12px] text-slate-500">
-        {t("Files that steer the work with the AI. They stand at the top of the file list with their own symbol. Names separated by commas; a name counts in the top folder, a path with a slash only there. A project chooses its own from the menu of a file.")}
-      </p>
-      {(Object.keys(GUIDE_ROLES) as GuideRole[]).map((role) => {
-        const Icon = GUIDE_ROLES[role].icon;
-        return (
-          <Setting
-            key={role}
-            label={GUIDE_ROLES[role].label()}
-            note={role === "instructions" ? `${GUIDE_ROLES[role].says()}. ${t("The files your AI tool reads always count; names here count in every folder.")}` : GUIDE_ROLES[role].says()}
-            scope="machine"
-          >
-            <label className="flex items-center gap-1.5">
-              <Icon className="size-4 text-ai" />
-              <input
-                key={(names[role] ?? []).join(",")}
-                defaultValue={(names[role] ?? []).join(", ")}
-                placeholder={GUIDE_DEFAULTS[role].join(", ")}
-                onBlur={(e) => e.target.value !== (names[role] ?? []).join(", ") && save(role, e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                spellCheck={false}
-                aria-label={GUIDE_ROLES[role].label()}
-                className="w-48 rounded border border-overlay-line bg-base px-1.5 py-0.5 font-mono text-[12px] placeholder:text-slate-600"
-              />
-            </label>
-          </Setting>
-        );
-      })}
     </>
   );
 }

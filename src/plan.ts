@@ -5,7 +5,6 @@
 import { useEffect, useState } from "react";
 import { guidePlan, onFsChanged, onSettingsChanged, type Plan, type PlanEntry, type PlanStage } from "./backend";
 import { createPart } from "./attachments";
-import { onGuidesReread } from "./guides";
 import { plural, t } from "./i18n";
 
 /** The part of the attachments that entries of the plan make. */
@@ -89,10 +88,8 @@ export function usePlan(project: string | undefined): Plan | null {
     // Markdown only: another planning file may have come, or the known ones were edited
     const stopFs = onFsChanged((change) => change.paths.some((p) => p.toLowerCase().endsWith(".md")) && later());
     const stopSettings = onSettingsChanged(later);
-    const stopGuides = onGuidesReread(read);
     return () => {
       alive = false;
-      stopGuides();
       clearTimeout(timer);
       stopFs();
       stopSettings();

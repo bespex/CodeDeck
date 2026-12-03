@@ -1,10 +1,10 @@
 // Guide files (roadmap U8.2, `guides.rs`): the files that steer the work with the AI. Instructions for
-// the tool, the README, and the planning files TODO and ROADMAP. Which names count is a machine
-// setting (`guides`), a project can name its own; the backend decides, this file only follows it.
+// the tool, the README, and the planning files TODO and ROADMAP. The names are fixed
+// (user, 2026-12-03); the backend finds them, this file only follows it.
 
 import { useEffect, useState } from "react";
 import { BookOpen, Bot, ListChecks, Map as MapIcon, type LucideIcon } from "lucide-react";
-import { guideFiles, onFsChanged, onSettingsChanged, type Guide, type GuideRole } from "./backend";
+import { guideFiles, onFsChanged, type Guide, type GuideRole } from "./backend";
 import { t } from "./i18n";
 
 /** Symbol and name of each role, the same everywhere a guide file shows. */
@@ -15,27 +15,7 @@ export const GUIDE_ROLES: Record<GuideRole, { icon: LucideIcon; label: () => str
   roadmap: { icon: MapIcon, label: () => t("Roadmap"), says: () => t("Planned stages towards a goal") },
 };
 
-/** The names the backend looks for unless told otherwise; shown in the settings as the default. */
-export const GUIDE_DEFAULTS: Record<GuideRole, string[]> = {
-  instructions: ["AGENTS.md"],
-  readme: ["README.md", "README"],
-  tasks: ["TODO.md"],
-  roadmap: ["ROADMAP.md"],
-};
-
 const NONE: Guide[] = [];
-
-/** Told when something here changed the project's guide files, so every list reads them again. */
-const rereaders = new Set<() => void>();
-export function rereadGuides() {
-  rereaders.forEach((r) => r());
-}
-
-/** Called when `rereadGuides` is: e.g. the plan, which follows the guide files. */
-export function onGuidesReread(callback: () => void): () => void {
-  rereaders.add(callback);
-  return () => void rereaders.delete(callback);
-}
 
 const mayBeGuide = (path: string) => {
   const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
@@ -43,8 +23,7 @@ const mayBeGuide = (path: string) => {
 };
 
 /**
- * The guide files of the project in this window, read again when files come or go in a folder or a
- * setting changes. `project` is its path: another project, another list.
+ * The guide files of the project in this window, read again when files come or go in a folder. `project` is its path: another project, another list.
  */
 export function useGuides(project: string | undefined): Guide[] {
   const [guides, setGuides] = useState<Guide[]>(NONE);
@@ -65,14 +44,10 @@ export function useGuides(project: string | undefined): Guide[] {
     // Guide files are Markdown or a README; any other change cannot add or take away one, and finding
     // them walks the whole project
     const stopFs = onFsChanged((change) => change.paths.some(mayBeGuide) && later());
-    const stopSettings = onSettingsChanged(later);
-    rereaders.add(read);
     return () => {
-      rereaders.delete(read);
       alive = false;
       clearTimeout(timer);
       stopFs();
-      stopSettings();
     };
   }, [project]);
   return guides;

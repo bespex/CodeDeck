@@ -1591,12 +1591,6 @@ export const de: Record<string, string> = {
   "Open questions, planned tasks and ideas": "Offene Punkte, geplante Aufgaben und Ideen",
   "Drafts; nothing here is built without your approval": "Entwürfe; nichts davon wird ohne deine Freigabe gebaut",
   "Planned stages towards a goal": "Geplante Etappen auf ein Ziel hin",
-  "Guide file": "Leitdatei",
-  "Guide files": "Leitdateien",
-  "What is {file} for the work with the AI?": "Was ist {file} für die Arbeit mit der KI?",
-  "Back to the usual names": "Zurück zu den üblichen Namen",
-  "Files that steer the work with the AI. They stand at the top of the file list with their own symbol. Names separated by commas; a name counts in the top folder, a path with a slash only there. A project chooses its own from the menu of a file.": "Dateien, die die Arbeit mit der KI lenken. Sie stehen oben in der Dateiliste, mit eigenem Zeichen. Namen durch Kommas getrennt; ein Name gilt im Hauptordner, ein Pfad mit Schrägstrich nur dort. Ein Projekt wählt eigene über das Menü einer Datei.",
-  "The files your AI tool reads always count; names here count in every folder.": "Die Dateien, die dein KI-Werkzeug liest, zählen immer; Namen hier gelten in jedem Ordner.",
   // Plan in the Workbench (U8.3)
   Plan: "Plan",
   "from {file}": "aus {file}",
