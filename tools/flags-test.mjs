@@ -135,12 +135,6 @@ test("TODO file: a new idea is flagged, a moved one and a task are not", () => {
   assert.deepEqual(kinds(check([part("TODO.md", ["+- [ ] T5 Build it", "-- I4 Limits per team", " ## Ideen", "+- I4 Limits per team, reworded"])], { guides })), []);
 });
 
-test("Roadmap: a new tick on the order line is a step marked as done; reordering is not", () => {
-  const guides = [{ path: "ROADMAP.md", role: "roadmap" }];
-  assert.deepEqual(kinds(check([part("ROADMAP.md", ["-Reihenfolge: T1 → T2", "+Reihenfolge: T1 ✓ → T2"])], { guides })), ["plan-done:ROADMAP.md"]);
-  assert.deepEqual(kinds(check([part("ROADMAP.md", ["-Reihenfolge: T1 ✓ → T2 → T3", "+Reihenfolge: T1 ✓ → T3 → T2"])], { guides })), []);
-});
-
 test("A release raising only the version is not a build change; prose mentioning TODO.md is no to-do", () => {
   const r = check([
     part("package.json", ['-  "version": "0.4.17",', '+  "version": "0.4.18",']),

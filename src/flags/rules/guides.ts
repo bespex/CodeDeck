@@ -17,12 +17,7 @@ export const guides: Rule = {
       const first = adds.find((l) => idea(l.text) && !gone.has(idea(l.text)));
       if (first) emit("ideas", path, { at: first, snippet: first.text });
     }
-    if (f.role === "roadmap" || f.role === "tasks") {
+    if (f.role === "roadmap" || f.role === "tasks")
       for (const l of adds) if (/^\s*[-*]\s+\[x\]\s+\S/i.test(l.text) || /^\s*Status:\s*(erledigt|done)\b/i.test(l.text)) emit("plan-done", path, { at: l, snippet: l.text });
-      // More ticks on a stage's order line than before: a task marked as done there
-      const ticks = (lines: typeof adds) => lines.filter((l) => /^(Reihenfolge|Order):/.test(l.text)).reduce((n, l) => n + (l.text.match(/[✓✔]/g)?.length ?? 0), 0);
-      const line = adds.find((l) => /^(Reihenfolge|Order):.*[✓✔]/.test(l.text));
-      if (line && ticks(adds) > ticks(dels)) emit("plan-done", path, { at: line, snippet: line.text });
-    }
   },
 };

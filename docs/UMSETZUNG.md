@@ -7,6 +7,8 @@
 
 ## E: CodeDeck entschlacken (ab 2026-12-03)
 
+**Arbeitsweise und Testläufe.** Jede Etappe endet mit `cargo test`, `tsc`, den Node-Tests, einem Screenshot der Vorschau und einem Commit. Der Nutzer arbeitet erst nach E8 wieder mit CodeDeck; Lücken zwischen den Etappen (z. B. Zeilenkommentare zwischen E1 und E6) sind in Kauf genommen (Nutzer, 2026-12-03). Getestet wird in vier Testläufen des Nutzers in der echten App, je mit kurzem Testplan in `docs/praxistest-entschlacken-<n>.md`; der Praxistest im Alltag gehört zu E9. Testlauf 1 nach E1–E3 (E1 und E2 bergen wenig Risiko, E3 ist der Baustein, auf dem E4–E6 aufbauen, und soll vorher stimmen). Testlauf 2 nach E4 (Commit, Push und Zurücksetzen berühren Git; Fehler dort sollen nicht unter weiteren Umbauten liegen). Testlauf 3 nach E5 und E6 (Ablauf der Entwürfe und Kommentare schreiben in Dateien; die alten Marken „Behalten“ und „Wichtig“ müssen übernommen sein). Testlauf 4 nach E7 und E8. Was Daten verändert (Git, Dateien, Papierkorb, globale Regel), sichern zusätzlich automatische Tests in einem Temp-Repository. Reihenfolge: zuerst Einfaches und Wirksames, dann die großen Umbauten, zuletzt die Feinjustierung.
+
 Konzept `docs/ENTSCHLACKEN.md`, Entscheidungen D29–D35, Etappen in `ROADMAP.md`. Je Etappe: was sich ändert, welche
 Dateien, worauf zu achten ist. Was hier „Bestand“ heißt, darf nicht stillschweigend verschwinden (`AGENTS.md`, Schritt 2).
 
@@ -37,16 +39,10 @@ Dateien, worauf zu achten ist. Was hier „Bestand“ heißt, darf nicht stillsc
 - **Früher** in `SessionsPanel.tsx`: eine Zeile „Früher (n)“, zugeklappt, je Rechner gemerkt.
 - Dazu passend aus `TODO.md`: Prüfskript „jeder `invoke` hat einen Befehl“, weil hier Befehle wegfallen.
 
-### E2 Leitdateien
+### E2 Leitdateien (gebaut 2026-12-03)
 
-- Format: `docs/ENTSCHLACKEN.md` 8. Globale Regel `~/.codex/AGENTS.md` (Abschnitt „Aufgaben, Ideen, Roadmap“) erst mit
-  dem Nutzer entwerfen.
-- `guides.rs`: `read_tasks` liest Kennung, Titel, eingerückten Block, Abschnitt (Offene Punkte, Aufgaben, Ideen);
-  `read_roadmap` liest `Reihenfolge:` und löst Kennungen auf; ohne `Reihenfolge:` wie heute die Schritte der Etappe
-  (alte Roadmaps anderer Projekte). `read_ideas` und die Rolle „Ideen“ entfallen (`GUIDE_ROLES`, Einstellungen).
-- `plan.ts`, `PlanTile.tsx`, Zeile in der Projektliste (`line_at`): „Etappe (n/m) › Aufgabe“.
-- Umstellen von CodeDecks Dateien: IDEAS-Einträge als `I…` unter `## Ideen` in TODO; Roadmap-Schritte werden Aufgaben
-  mit Kennung, die Etappe nennt sie in `Reihenfolge:`. Danach `AGENTS.md` (Abschnitt „Aufgaben, Ideen, Roadmap“) anpassen.
+Format in `docs/ENTSCHLACKEN.md` 8 und in der globalen Regel. Gelesen in `guides.rs` (`read_tasks`, `read_roadmap`,
+`resolve`), gezeigt in `PlanTile.tsx` und `NextLine.tsx`.
 
 ### E3 Aufbau und Dateibrowser
 

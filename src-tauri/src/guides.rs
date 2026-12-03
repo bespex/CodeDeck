@@ -119,12 +119,12 @@ pub fn of(project: &crate::project::Project) -> Vec<Guide> {
 
 // ---------------------------------------------------------------------------------------------
 // Reading the planning files (U8.3, format D31). TODO is the pool: "open points", "tasks" and
-// "ideas", each entry with an id (`T13`, ideas `I4`) and its details indented below. ROADMAP has
-// stages `## M1: …` with `Status:` and a line `Reihenfolge: T12 ✓ → T13 → T14` that names the tasks
-// of the stage in order; done tasks leave TODO and keep a tick there. Stages with checkbox steps of
-// their own are still read. Read leniently: what does not fit is left out, nothing fails.
+// "ideas", each entry with an id (`T13`, ideas `I4`) and its details indented below. ROADMAP is the
+// overview: stages `## E2: …` with `Status:` and their tasks in order as `- [ ] T13 Title`; the
+// details stay in TODO, whose title counts. A done task leaves TODO and stays ticked in the roadmap.
+// Stages with steps of their own (no ids) are read as well. Read leniently: what does not fit is
+// left out, nothing fails.
 
-/// Where an entry stands: open, being worked on, done.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum State {
@@ -160,11 +160,8 @@ pub struct Stage {
     pub goal: Option<String>,
     pub line: usize,
     pub steps: Vec<Entry>,
-    /// The steps come from a `Reihenfolge:` line: the next one is the first not done
+    /// The steps name tasks by id: their order is the order of work, the next one the first not done
     pub ordered: bool,
-    /// What that line names, with its line: id and whether ticked; resolved against TODO
-    #[serde(skip)]
-    pub order: Vec<(String, bool, usize)>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
@@ -267,15 +264,6 @@ fn entry(rest: &str, line: usize, state: State) -> Entry {
     Entry { text: title_of(rest), line, state, id, detail: None, path: None }
 }
 
-/// The names of a `Reihenfolge:` line: `T12 ✓ → T13 -> T14`.
-fn order_of(value: &str, line: usize) -> Vec<(String, bool, usize)> {
-    value
-        .replace("->", "→")
-        .split(['→', ','])
-        .filter_map(|part| split_id(part).0.map(|id| (id, part.contains(['✓', '✔']), line)))
-        .collect()
-}
-
 fn stage_state(word: &str) -> Option<State> {
     let w = word.trim().to_lowercase();
     if w.starts_with("erledigt") || w.starts_with("done") {
@@ -310,7 +298,7 @@ pub fn read_roadmap(path: &str, text: &str) -> Roadmap {
                 continue;
             }
             let (id, title) = h.split_once(':').map(|(a, b)| (a.trim(), b.trim())).unwrap_or(("", h));
-            map.stages.push(Stage { id: id.to_string(), title: title_of(title), state: State::Open, goal: None, line: i + 1, steps: Vec::new(), ordered: false, order: Vec::new() });
+            map.stages.push(Stage { id: id.to_string(), title: title_of(title), state: State::Open, goal: None, line: i + 1, steps: Vec::new(), ordered: false });
         } else if in_later {
             if line.starts_with("- ") {
                 map.later += 1;
@@ -322,8 +310,6 @@ pub fn read_roadmap(path: &str, text: &str) -> Roadmap {
                 }
             } else if let Some(v) = line.strip_prefix("Ziel:").or_else(|| line.strip_prefix("Goal:")) {
                 stage.goal = Some(v.trim().to_string());
-            } else if let Some(v) = line.strip_prefix("Reihenfolge:").or_else(|| line.strip_prefix("Order:")) {
-                stage.order = order_of(v, i + 1);
             } else if let Some((state, rest)) = checkbox(line) {
                 stage.steps.push(entry(rest, i + 1, state));
             }
@@ -408,31 +394,17 @@ pub fn read_tasks(path: &str, text: &str) -> Tasks {
     tasks
 }
 
-/// Fills the steps of stages with a `Reihenfolge:` line from the TODO file. A ticked id is done
-/// (its entry has left TODO); one that is nowhere shows as itself.
+/// Joins the tasks a stage names with the TODO file: title, details and place come from there, the
+/// state from the roadmap. A task that has left TODO stays as the roadmap says it.
 fn resolve(roadmap: &mut Roadmap, tasks: Option<&Tasks>) {
-    for stage in roadmap.stages.iter_mut().filter(|s| !s.order.is_empty()) {
-        stage.ordered = true;
-        stage.steps = stage
-            .order
-            .iter()
-            .map(|(id, ticked, line)| {
-                let found = tasks.and_then(|t| {
-                    t.tasks.iter().chain(&t.questions).find(|e| e.id.as_ref() == Some(id)).map(|e| Entry { path: Some(t.path.clone()), ..e.clone() })
-                });
-                match found {
-                    Some(e) if !ticked => e,
-                    found => Entry {
-                        text: found.map_or_else(|| id.clone(), |e| e.text),
-                        line: *line,
-                        state: if *ticked { State::Done } else { State::Open },
-                        id: Some(id.clone()),
-                        detail: None,
-                        path: None,
-                    },
-                }
-            })
-            .collect();
+    for stage in roadmap.stages.iter_mut() {
+        stage.ordered = stage.steps.iter().any(|s| s.id.is_some());
+        let Some(tasks) = tasks else { continue };
+        for step in stage.steps.iter_mut().filter(|s| s.id.is_some()) {
+            if let Some(e) = tasks.tasks.iter().chain(&tasks.questions).find(|e| e.id == step.id) {
+                *step = Entry { state: step.state, path: Some(tasks.path.clone()), ..e.clone() };
+            }
+        }
     }
 }
 
@@ -577,23 +549,28 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_takes_its_steps_from_the_order_line() {
-        let tasks = read_tasks("TODO.md", "## Aufgaben\n- [ ] T13 Second\n- [ ] T14 Third\n");
-        let mut map = read_roadmap("ROADMAP.md", "## M2: Limits\nStatus: in Arbeit\nReihenfolge: T12 ✓ → T13 -> T14, T99\n");
+    fn a_stage_names_its_tasks_and_todo_has_their_details() {
+        let tasks = read_tasks("TODO.md", "## Aufgaben\n- [ ] T13 Second, as TODO says\n  - Warum: so\n- [ ] T14 Third\n");
+        let mut map = read_roadmap("ROADMAP.md", "## E2: Limits\n\nStatus: in Arbeit\n\n- [x] T12 First\n- [~] T13 Second\n- [ ] T14 Third\n");
         resolve(&mut map, Some(&tasks));
         let stage = &map.stages[0];
         assert!(stage.ordered);
+        assert_eq!(stage.state, State::Active);
         let steps: Vec<(&str, &str, State, Option<&str>, usize)> =
             stage.steps.iter().map(|s| (s.id.as_deref().unwrap(), s.text.as_str(), s.state, s.path.as_deref(), s.line)).collect();
         assert_eq!(
             steps,
             vec![
-                ("T12", "T12", State::Done, None, 3),
-                ("T13", "Second", State::Open, Some("TODO.md"), 2),
-                ("T14", "Third", State::Open, Some("TODO.md"), 3),
-                ("T99", "T99", State::Open, None, 3),
+                ("T12", "First", State::Done, None, 5),
+                ("T13", "Second, as TODO says", State::Active, Some("TODO.md"), 2),
+                ("T14", "Third", State::Open, Some("TODO.md"), 4),
             ]
         );
+        assert_eq!(stage.steps[1].detail.as_deref(), Some("- Warum: so"));
+        // Steps of their own, as older roadmaps have them
+        let mut old = read_roadmap("ROADMAP.md", "## M1: Old\n- [ ] U9.1 Chips\n");
+        resolve(&mut old, Some(&tasks));
+        assert!(!old.stages[0].ordered);
     }
 
     #[test]

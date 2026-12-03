@@ -131,8 +131,8 @@ Verlauf        14:52  L „Per-client limits …“  +58 −10     ← Überfahr
 ## 5. Werkbank: Plan und Entwürfe
 
 - **Plan** oben: laufende Etappe mit Fortschritt, je Aufgabe eine Zeile mit Zustand als Chip (erledigt, als Nächstes,
-  offen), Aktionen beim Überfahren (als Nächstes, Referenz, in Marq öffnen), Ziehen zum Sortieren schreibt die Zeile
-  `Reihenfolge:` der Roadmap. Höchstens etwa 40 % der Höhe, sonst aufklappen; weitere Etappen, Aufgaben ohne Etappe
+  offen), Aktionen beim Überfahren (als Nächstes, Referenz, in Marq öffnen), Ziehen zum Sortieren ordnet die
+  Aufgabenliste der Etappe in der Roadmap um. Höchstens etwa 40 % der Höhe, sonst aufklappen; weitere Etappen, Aufgaben ohne Etappe
   und Ideen zugeklappt.
 - **Entwürfe** darunter, als Einheiten: Ein Ordner in `.scratch/` ist ein Entwurf. Die Dateien oben im Ordner sind
   seine **Einstiege** (`index.*` zuerst, Varianten, Komponenten), Zubehör liegt in Unterordnern. Jeder Einstieg mit
@@ -189,28 +189,30 @@ Lauf**; CodeDeck tippt nie in eine Session.
 
 ## 8. Leitdateien: TODO und ROADMAP
 
-Zwei Dateien; `IDEAS.md` entfällt in allen Projekten (CodeDeck zuerst, die anderen danach).
+Zwei Dateien; `IDEAS.md` entfällt in allen Projekten (CodeDeck zuerst, die anderen danach). `TODO.md` ist der Vorrat
+mit allen Details, `ROADMAP.md` die lesbare Übersicht.
 
 ```
 # TODO                                          # ROADMAP: <Vorhaben>
-## Offene Punkte                                Ziel: …
-- [ ] T7 Git-Index: reicht „alles committen“?   Stand: JJJJ-MM-TT
-## Aufgaben                                     ## M2: Per-client limits
-- [ ] T13 Konfiguration dokumentieren           Status: in Arbeit
-  - Warum: …                                    Ziel: …
-  - Fertig, wenn: …                             Reihenfolge: T12 ✓ → T13 → T14
-  - [ ] Teilaufgabe                             Prüfung: …
-  - Siehe: docs/KONZEPT.md#limits
+## Offene Punkte                                ## E2: Limits je Client
+- [ ] T7 Reicht „alles committen“?              Status: in Arbeit
+## Aufgaben                                     Ziel: …
+- [ ] T13 Konfiguration dokumentieren           - [x] T12 Limits aus der Config lesen
+  - Warum: …                                    - [~] T13 Konfiguration dokumentieren
+  - Fertig, wenn: …                             - [ ] T14 Fehlermeldung mit Reset-Zeit
+  - Siehe: docs/KONZEPT.md#limits               Prüfung: …
 ## Ideen
 - I4 Limits je Team
-  - Erst sinnvoll, wenn …
 ```
 
-- Jede Aufgabe steht einmal, mit Kennung (T, Ideen I; nie wiederverwendet, die nächste ist die höchste plus eins).
-- Detail eingerückt unter der Aufgabe (wandert als Block mit), feste Wörter freiwillig: `Warum:`, `Fertig, wenn:`,
-  Teilaufgaben, `Siehe:`. Mehr als etwa acht Zeilen ist ein Konzept und gehört in eine eigene Datei.
-- Ideen freigeben: mit neuer T-Kennung nach „Aufgaben“. Erledigt: Aufgabe löschen, Roadmap markiert den Verweis mit ✓.
-- Die globale Regel (`~/.codex/AGENTS.md`) wird in E2 umgeschrieben.
+Der genaue Wortlaut steht in der globalen Regel (`~/.codex/AGENTS.md`, „Aufgaben, Ideen, Roadmap“). Entschieden dabei
+(Nutzer, 2026-12-03):
+
+- Die Roadmap nennt die Aufgaben mit Titel statt nur mit Kennung; erledigte bleiben so lesbar. Der Titel steht damit
+  zweimal, es gilt der aus `TODO.md`.
+- Kennungen haben höchstens drei Ziffern (nach 999 wieder ab 1); die nächsten freien stehen im Kopf der `TODO.md`,
+  weil erledigte Aufgaben gelöscht werden.
+- Leerzeilen zwischen den Feldern einer Etappe, sonst laufen sie in der Markdown-Ansicht zusammen.
 - Tasqlet bleibt die private Liste des Nutzers; die KI erreicht es über dessen MCP-Server. In CodeDeck nichts Eigenes,
   höchstens später „Nach Tasqlet“ im Menü eines Kommentars.
 

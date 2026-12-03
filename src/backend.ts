@@ -459,7 +459,7 @@ export interface PlanStage {
   goal: string | null;
   line: number;
   steps: PlanEntry[];
-  /** The steps come from a `Reihenfolge:` line: the next one is the first not done */
+  /** The steps name tasks by id: their order is the order of work, the next one the first not done */
   ordered?: boolean;
 }
 

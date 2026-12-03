@@ -673,9 +673,9 @@ kleine Zeichen vor dem Titel, die einzige farbige Fläche ist „Weiter“ im Pl
 
 - **Plan** oben über die ganze Breite: was die Planungsdateien des Projekts sagen (laufende Etappe der
   `ROADMAP.md` mit ihren Aufgaben, nächste Aufgabe mit „Referenz kopieren“, offene Punkte, Aufgaben und Ideen der
-  `TODO.md`). Die Aufgaben stehen einmal in `TODO.md`, mit Kennung (`T13`) und eingerücktem Detail; die Zeile
-  `Reihenfolge:` einer Etappe nennt sie in der Folge ihrer Umsetzung, ✓ heißt erledigt. Roadmaps mit eigenen
-  Checkboxen liest CodeDeck weiterhin. Unter den Reitern des Decks steht in jeder Ansicht **Als Nächstes**:
+  `TODO.md`). Die Details der Aufgaben stehen in `TODO.md` (Kennung `T13`, eingerückt darunter); jede Etappe der
+  Roadmap listet ihre Aufgaben mit Kennung und Titel in der Folge der Umsetzung, `[x]` heißt erledigt. Roadmaps
+  ohne Kennungen liest CodeDeck weiterhin. Unter den Reitern des Decks steht in jeder Ansicht **Als Nächstes**:
   Etappe (n/m) › Aufgabe; Kennungen zeigen nur der Tooltip und die kopierte Referenz. Ohne Roadmap zeigt der Plan
   die nächsten drei Einträge der TODO-Datei (Aufgaben vor offenen Punkten) als kleine Karten, ohne diese die ersten
   Ideen. Welche Dateien das sind, sagen die Leitdateien (Einstellungen → Dateien und Verzeichnisse).

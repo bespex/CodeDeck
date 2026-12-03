@@ -53,8 +53,9 @@ export const stepItem = (path: string, stage: PlanStage, step: PlanEntry): PlanI
 });
 
 /**
- * The stage to show: the first being worked on, else the first open one. Its next step: with an
- * order line the first not done; otherwise the first open one, else the first being worked on.
+ * The stage to show: the first being worked on, else the first open one. Its next step: where the
+ * steps are tasks by id the first not done; otherwise the first open one, else the first being
+ * worked on.
  */
 export function currentStage(plan: Plan): { stage: PlanStage; next: PlanEntry | null } | null {
   const stages = plan.roadmap?.stages ?? [];

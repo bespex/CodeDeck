@@ -110,7 +110,7 @@ export const plan: import("./backend").Plan = {
         goal: "Each client gets its own limit from the config.",
         line: 13,
         steps: [
-          { id: "T9", text: "T9", line: 16, state: "done" },
+          { id: "T9", text: "Read limits from the config", line: 18, state: "done" },
           { id: "T11", text: "Tests for the limiter", line: 6, state: "active", path: "TODO.md" },
           { id: "T12", text: "Per-client limits in the order routes", line: 7, state: "open", path: "TODO.md", detail: "- Warum: one client must not use up the limit of all\n- Fertig, wenn: every order route counts per client" },
           { id: "T13", text: "Error message with the reset time", line: 10, state: "open", path: "TODO.md" },
