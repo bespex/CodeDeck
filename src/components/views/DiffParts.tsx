@@ -1,13 +1,11 @@
 // Pieces of showing a change: the commands an action runs, Dirq, a file's diff with line comments.
 
-import { createContext, Fragment, useContext, useEffect, useState } from "react";
+import { createContext, Fragment, useEffect, useState } from "react";
 import { MessageSquarePlus, X } from "lucide-react";
-import { hasDiffViewer, type FileStatus, type RepoStatus } from "../../backend";
+import { hasDiffViewer, writeAiComment, type FileStatus, type RepoStatus } from "../../backend";
 import { commandLine, type Steps } from "../../git";
 import type { FileDiff } from "../../diff";
-import { addNote, NoteSessionContext, notes as noteList, removeNote, type Note } from "../../notes";
-import { useAttachEnabled } from "../../attachments";
-import { useSessionMarks } from "../../assistant";
+import { notes as noteList, removeNote, type Note } from "../../notes";
 import { t } from "../../i18n";
 
 export function Commands({ steps }: { steps: Steps }) {
@@ -50,11 +48,10 @@ export const DirqContext = createContext<DirqTarget | null>(null);
 
 /**
  * @param missing what to say when the patch has nothing for this file (it was cut off)
- * @param notePath the file's project-relative path: with it, lines can be commented for the next prompt
+ * @param notePath the file's project-relative path: with it, lines take an `@ai` comment written into the file
  */
 export function DiffBody({ file, missing, notePath }: { file: FileDiff | undefined; missing?: string; notePath?: string }) {
   const notes = noteList.use();
-  const offered = useAttachEnabled();
   if (!file) {
     return (
       <p className="border-t border-line px-3 py-2 text-[12px] text-slate-500">
@@ -75,7 +72,7 @@ export function DiffBody({ file, missing, notePath }: { file: FileDiff | undefin
       <table className="w-full border-collapse">
         <tbody>
           {file.hunks.map((hunk, h) => (
-            <HunkRows key={h} hunk={hunk} notePath={offered ? notePath : undefined} notes={notePath ? notes.filter((n) => n.path === notePath) : []} />
+            <HunkRows key={h} hunk={hunk} notePath={notePath} notes={notePath ? notes.filter((n) => n.path === notePath) : []} />
           ))}
         </tbody>
       </table>
@@ -86,9 +83,6 @@ export function DiffBody({ file, missing, notePath }: { file: FileDiff | undefin
 function HunkRows({ hunk, notePath, notes }: { hunk: FileDiff["hunks"][number]; notePath?: string; notes: Note[] }) {
   /** The line (new side) a comment is being written for */
   const [draft, setDraft] = useState<number | null>(null);
-  // Who the comment is preferably for: the session of the turn shown, else the one that wrote the file last
-  const turnSession = useContext(NoteSessionContext);
-  const { writer } = useSessionMarks();
   return (
     <>
       <tr className="bg-panel/60 text-slate-500">
@@ -119,8 +113,8 @@ function HunkRows({ hunk, notePath, notes }: { hunk: FileDiff["hunks"][number]; 
                 {canNote && (
                   <button
                     type="button"
-                    aria-label={t("Comment line {n} for the next prompt", { n: at })}
-                    title={t("Comment this line for the next prompt")}
+                    aria-label={t("Comment line {n} for the AI", { n: at })}
+                    title={t("Write an @ai comment over this line, into the file")}
                     onClick={() => setDraft(at!)}
                     className="absolute inset-y-0 right-0 hidden w-7 items-center justify-center rounded-sm bg-brand-fill text-on-accent group-hover/line:flex hover:bg-brand-fill-hover focus-visible:flex"
                   >
@@ -161,10 +155,8 @@ function HunkRows({ hunk, notePath, notes }: { hunk: FileDiff["hunks"][number]; 
                 <td colSpan={3} className="area-you px-3 py-2 font-sans text-[12px]">
                   <NoteForm
                     onCancel={() => setDraft(null)}
-                    onAdd={(text) => {
-                      addNote(notePath, at, line.text, text, turnSession ?? writer(notePath));
-                      setDraft(null);
-                    }}
+                    // Into the file as `@ai` (E6): the diff shows it as a new line once the file changed
+                    onAdd={(text) => writeAiComment(notePath, at, line.text, text).then(() => setDraft(null))}
                   />
                 </td>
               </tr>
@@ -176,10 +168,12 @@ function HunkRows({ hunk, notePath, notes }: { hunk: FileDiff["hunks"][number]; 
   );
 }
 
-/** Writing a comment on one line; it goes out with the next prompt. */
-function NoteForm({ onAdd, onCancel }: { onAdd: (text: string) => void; onCancel: () => void }) {
+/** Writing a comment on one line; it goes into the file as `@ai` (E6). */
+function NoteForm({ onAdd, onCancel }: { onAdd: (text: string) => Promise<unknown>; onCancel: () => void }) {
   const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const ready = text.trim().length > 0;
+  const add = () => void onAdd(text).catch((e) => setError(String(e)));
   return (
     <div className="flex max-w-3xl flex-col gap-1.5">
       <textarea
@@ -192,13 +186,13 @@ function NoteForm({ onAdd, onCancel }: { onAdd: (text: string) => void; onCancel
           if (e.key === "Escape") onCancel();
           if (e.key === "Enter" && e.ctrlKey && ready) {
             e.preventDefault();
-            onAdd(text);
+            add();
           }
         }}
         className="selectable block w-full resize-y rounded-md border border-line bg-base px-2 py-1 leading-[18px] text-slate-100 outline-none placeholder:text-slate-600 focus:border-brand"
       />
       <div className="flex items-center gap-2">
-        <span className="text-[11px] text-slate-500">{t("Attached to your next prompt, with the file, the line and its text.")}</span>
+        {error ? <span className="selectable min-w-0 text-[11px] text-problem">{error}</span> : <span className="text-[11px] text-slate-500">{t("Goes into the file as an @ai comment over this line; name the file in the chat.")}</span>}
         <button type="button" onClick={onCancel} className="ml-auto rounded-md border border-line px-2 py-0.5 text-slate-300 hover:bg-raised">
           {t("Cancel")}
         </button>
@@ -206,10 +200,10 @@ function NoteForm({ onAdd, onCancel }: { onAdd: (text: string) => void; onCancel
           type="button"
           aria-disabled={!ready}
           title={t("Ctrl+Enter")}
-          onClick={() => ready && onAdd(text)}
+          onClick={() => ready && add()}
           className="rounded-md bg-brand-fill px-2.5 py-0.5 font-medium text-on-accent not-aria-disabled:hover:bg-brand-fill-hover aria-disabled:cursor-default aria-disabled:opacity-40"
         >
-          {t("Attach to next prompt")}
+          {t("Write into the file")}
         </button>
       </div>
     </div>

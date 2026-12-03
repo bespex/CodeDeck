@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { Circle, CircleCheck, Ellipsis, Eye, Flag as FlagIcon, FolderSearch, Globe, Pin, SquarePen, SquareTerminal } from "lucide-react";
 import { openInBrowser, openPath, openTerminalIn, showInFileManager } from "../backend";
 import { openAs, AppName } from "../apps";
-import { useHintFiles } from "../markers";
+import { hintCountOf, useHintTally, type HintCount } from "../markers";
 import { useSessionMarks } from "../assistant";
 import { sessionsInside, useUncommitted, type FileWork } from "../uncommitted";
 import { changedSinceViewed, toggleReviewed, useReviewed } from "../reviewed";
@@ -31,18 +31,22 @@ export interface FileFacts {
   flags: Flag[];
   /** Open @ai comments in it */
   hints: number;
+  /** Its @ai comments since the commit, open and done (a folder: everything inside) */
+  hintCount: HintCount;
 }
 
 export function useFileFacts(path: string, isDir: boolean): FileFacts {
   const work = useUncommitted();
-  const hints = useHintFiles();
+  const tally = useHintTally();
   const open = useFlagOpen();
   const file = isDir ? undefined : work.files.get(path);
+  const hintCount = hintCountOf(tally.files, path, isDir);
   return {
     work: file,
     sessions: isDir ? sessionsInside(work, path) : (file?.sessions ?? []),
     flags: file ? file.flags.filter((f) => open(file.repo.path, f)) : [],
-    hints: isDir ? 0 : (hints.get(path) ?? 0),
+    hints: hintCount.open,
+    hintCount,
   };
 }
 
@@ -58,11 +62,15 @@ export function FlagMark({ flags }: { flags: Flag[] }) {
 }
 
 /** `@ai n`: open comments for the AI in the file. */
-export function HintMark({ count }: { count: number }) {
-  if (count === 0) return null;
+export function HintMark({ count }: { count: HintCount }) {
+  const { open, total } = count;
+  if (total === 0) return null;
+  const done = total - open;
+  // `@ai 2/3` once some are done, `@ai 3` while none is; all done quietly
+  const said = [open > 0 && plural(open, "open @ai comment"), done > 0 && t("{n} done since the commit", { n: done })].filter(Boolean).join(" · ");
   return (
-    <span className="shrink-0 font-mono text-[11px] text-ai" title={plural(count, "open @ai comment")}>
-      @ai {count}
+    <span className={`shrink-0 font-mono text-[11px] ${open > 0 ? "text-ai" : "text-slate-500"}`} title={said}>
+      @ai {done > 0 ? `${open}/${total}` : open}
     </span>
   );
 }
@@ -134,7 +142,7 @@ export function FileSigns({ facts }: { facts: FileFacts }) {
   return (
     <>
       <FlagMark flags={facts.flags} />
-      <HintMark count={facts.hints} />
+      <HintMark count={facts.hintCount} />
       <SessionSigns sessions={facts.sessions} />
     </>
   );

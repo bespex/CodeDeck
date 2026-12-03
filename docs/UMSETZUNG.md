@@ -95,7 +95,7 @@ Plan war:
 - Verschieben: Fenster mit Verzeichnisbaum (aus dem Baum der Dateiliste), `moveIntoProject`, `SCRATCH_DRAG`.
 - Ziehen im Plan ordnet die Aufgabenzeilen der Etappe in der Roadmap um, sonst nichts (`guides::reorder_stage`; im Format D31 ist die Liste die Reihenfolge, eine Zeile `Reihenfolge:` entfällt).
 
-### E6 Kommentare
+### E6 Kommentare (gebaut 2026-12-03)
 
 - `markers.rs` (Kommentarform je Sprache, auch `/* */` für JSON), `markers.ts` (gesehen und verschwunden = erledigt,
   seit dem Commit statt seit dem Anhängen), neuer Befehl „Kommentar an Zeile schreiben“ (`fileops.rs`), Aufrufer:

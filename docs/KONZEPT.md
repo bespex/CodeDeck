@@ -342,7 +342,14 @@ For my next request, focus on these parts of the project; read them as far as yo
   Leerraum, ein Doppelpunkt oder nichts (`@ai.tool` ist kein Hinweis). Steht davor
   anderer Text, ist es kein Hinweis; so werden Texte *über* die Schreibweise (Code, Doku) nicht
   mitgezählt, und Beispiele in Markdown-Codeblöcken auch nicht.
-- „Erledigt“ erkennt CodeDeck daran, dass ein übergebener Kommentar aus der Datei verschwunden ist.
+- „Erledigt“ ist ein Kommentar, den CodeDeck seit dem letzten Commit offen gesehen hat und der dann aus der Datei
+  verschwunden ist (die KI löscht ihn, Startregel) oder abgehakt wurde (`@ai#erledigt`, Marq und Hyqe). Gezählt wird
+  `@ai offen/alle` an Datei, Ordner und Steckbrief, „@ai 3 erledigt“ an der Sitzung, die ihn gelöscht hat; der
+  nächste Commit lässt die erledigten gehen (E6).
+- Seit E6 schreibt CodeDeck Kommentare selbst als `@ai` in die Datei, in der Kommentarform der Sprache über die
+  Zeile (JSON als `/* @ai: … */`; in Markdown an der Stelle, die das Rendering nicht ändert, wie Marq): am Diff, aus
+  Dirq und mit „Nachfragen“ bei „Schau dir das an“. „Referenz mit Kommentaren“ (Datei, Ordner) nennt die offenen
+  Kommentare mit ihren Zeilen und was damit zu tun ist.
 
 ## 2.5 Snapshots: sichern, ohne Git durcheinanderzubringen
 
@@ -667,35 +674,32 @@ was jedes KI-Werkzeug mit CodeDeck kann.
 Sitzungen legen Entwürfe, Mock-ups, Hilfsscripts und Messdaten gern außerhalb des Projekts ab: in
 temporären Ordnern oder als Seite auf claude.ai. Das blieb bisher unbemerkt.
 
-Der Reiter **Werkbank** sammelt das (D23), seit U8.4 in Abschnitten nach dem, was sie von dir wollen. Jeder Abschnitt ist
-eine ruhige Karte mit feiner Linie; ihr Kopf nennt Titel, Zahl und in einem Satz, was darin steht; Farbe trägt nur das
-kleine Zeichen vor dem Titel, die einzige farbige Fläche ist „Weiter“ im Plan:
+Der Reiter **Werkbank** sammelt das (D23). Seit E5 hat er zwei Karten: Was ist geplant, was wurde entworfen?
 
-- **Plan** oben über die ganze Breite: was die Planungsdateien des Projekts sagen (laufende Etappe der
-  `ROADMAP.md` mit ihren Aufgaben, nächste Aufgabe mit „Referenz kopieren“, offene Punkte, Aufgaben und Ideen der
-  `TODO.md`). Die Details der Aufgaben stehen in `TODO.md` (Kennung `T13`, eingerückt darunter); jede Etappe der
-  Roadmap listet ihre Aufgaben mit Kennung und Titel in der Folge der Umsetzung, `[x]` heißt erledigt. Roadmaps
-  ohne Kennungen liest CodeDeck weiterhin. Unter den Reitern des Decks steht in jeder Ansicht **Als Nächstes**:
-  Etappe (n/m) › Aufgabe; Kennungen zeigen nur der Tooltip und die kopierte Referenz. Ohne Roadmap zeigt der Plan
-  die nächsten drei Einträge der TODO-Datei (Aufgaben vor offenen Punkten) als kleine Karten, ohne diese die ersten
-  Ideen. Welche Dateien das sind, sagen die Leitdateien (Einstellungen → Dateien und Verzeichnisse).
-- **Zu tun** und **Neu** darunter als zwei Karten nebeneinander (schmal untereinander). *Zu tun* ist alles, was du der
-  KI aufgetragen hast und noch nicht erledigt ist: die `@ai`-Kommentare in deinen Dateien (sie verschwinden, wenn
-  Claude erledigt hat, worum sie bitten), deine Zeilenkommentare und die offenen Punkte der TODO-Datei; jeder
-  Eintrag sagt, ob er offen, angehängt oder übergeben ist. *Neu* ist, was seit deinem letzten Blick entstanden ist,
-  nach der Sitzung, die es gemacht hat: Dateien im Scratch-Ordner (Bilder als Vorschaubilder), Dateien außerhalb
-  des Projekts, veröffentlichte Seiten.
-- **Ablagen** unten, zugeklappt: *Außerhalb des Projekts* (solange es etwas gibt) mit den Gruppen **Online**
-  (claude.ai, Gists, Pastes: Seiten bleiben, wo sie sind; CodeDeck merkt sich Titel, Link und Sitzung, so wie die
-  Sitzung den Link am Ende ihrer Runde nennt) und **Woanders abgelegt** (Holen in den Scratch-Ordner als Kopie, das
-  Original bleibt), und der **Scratch-Ordner** `.scratch/`, zugeklappt eine Zeile mit den Arten (Entwürfe, Bilder,
-  Skripte, Daten, Sicherungen). Git ignoriert ihn lokal: CodeDeck trägt ihn beim Öffnen eines Projekts in
-  `.git/info/exclude` ein (nie in `.gitignore`), sichtbar im Git-Protokoll. Ins Projekt übernimmt man eine Datei,
-  indem man sie auf einen Ordner im Dateibaum zieht (auch aus *Neu*); aufgeräumt wird mit „Aufräumen…“ in den
-  Papierkorb, und seit U8.5 von selbst: Alte Dateien laufen nach Tagen je Art ab (einstellbar, abschaltbar) und kommen
-  in den Papierkorb, die Glocke meldet es. Es bleibt, was du *behältst* (Lesezeichen an Datei oder Ordner), anhängst,
-  noch nicht gesehen hast, was eine laufende Sitzung schrieb und was eine Leitdatei nennt. Ein Klick auf eine Art in
-  der Scratch-Zeile zeigt diese Dateien in der Dateiliste. Im Dateibaum steht der Ordner gedimmt. Snapshots enthalten ihn nicht, „Go back“ lässt ihn stehen.
+- **Plan** oben über die ganze Breite: die laufende Etappe der `ROADMAP.md` mit ihren Aufgaben als Zeilen
+  (Kennung, Titel; „als Nächstes“ als einziger Chip, „in Arbeit“ und „erledigt“ als Wort), höchstens 40 % der
+  Höhe. Ziehen und „Als Nächstes“ ordnen die Aufgabenzeilen der Etappe in der Roadmap um, sonst ändert CodeDeck
+  nichts daran. Darunter aufklappbar die offenen Punkte, Aufgaben und Ideen der `TODO.md`. Die Details der Aufgaben
+  stehen in `TODO.md` (Kennung `T13`, eingerückt darunter); Roadmaps ohne Kennungen liest CodeDeck weiterhin. Unter
+  den Reitern des Decks steht in jeder Ansicht **Als Nächstes**: Etappe (n/m) › Aufgabe; Kennungen zeigen nur der
+  Tooltip und die kopierte Referenz.
+- **Entwürfe** darunter: Ein Ordner direkt unter `.scratch/` mit etwas zum Ansehen oben ist ein Entwurf, ein Eintrag
+  mit Vorschau, Titel aus dem Inhalt, der Sitzung und der Anfrage, aus der er kam, und seinen Einstiegen mit dem
+  Betrachter, in dem jeder aufgeht (ein Klick auf die Vorschau öffnet den ersten). Angeheftete Entwürfe stehen oben
+  und laufen nie ab; „Ins Projekt verschieben …“ übernimmt einen Entwurf als Ordner (Vorschlag `docs/` oder
+  `design/`), Ziehen auf einen Ordner im Dateibaum ebenso. Eine veröffentlichte Seite steht bei ihrem Entwurf
+  derselben Sitzung, sonst als „nur veröffentlicht“. Unten leise, zugeklappt: Übergaben und Prüfungen, **lose
+  Dateien** (Skripte, Daten, Ausgaben) mit „Aufräumen…“ in den Papierkorb, und Dateien **außerhalb des Projekts**
+  (Holen in den Scratch-Ordner als Kopie, das Original bleibt).
+
+Git ignoriert den Scratch-Ordner lokal: CodeDeck trägt ihn beim Öffnen eines Projekts in `.git/info/exclude` ein (nie
+in `.gitignore`), sichtbar im Git-Protokoll. Seit U8.5 laufen alte Dateien nach Tagen je Art ab (einstellbar,
+abschaltbar; ein Entwurf als Ganzes) und kommen in den Papierkorb, die Glocke meldet es. Es bleibt, was du anheftest,
+noch nicht gesehen hast, was eine laufende Sitzung schrieb und was eine Leitdatei nennt. Im Dateibaum steht der Ordner
+gedimmt. Snapshots enthalten ihn nicht, „Go back“ lässt ihn stehen.
+
+Was die Werkbank früher zeigte, steht seit E5 am Ort: `@ai`-Kommentare an den Dateien (`@ai 1/3`: offen und alle seit
+dem Commit), Übergaben an der Sitzungskarte, neue Dateien mit „neu“ am Entwurf.
 
 ## 4.5 Regeln, die jede Sitzung beim Start bekommt
 

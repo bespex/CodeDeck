@@ -1,4 +1,5 @@
 import { AccountMark } from "./ProjectMark";
+import { HintsDone } from "./views/Way";
 import { accountLook, useAccounts } from "../accounts";
 import { useRef, useState, type ReactNode } from "react";
 import {
@@ -685,6 +686,7 @@ function SessionItem({ session: s, wait, earlier = false, paired = false, pairRo
             <span className="flex min-w-0 items-center gap-2">
               <Who session={s} toolShort={toolShort} />
               <span className="flex-1" />
+              <HintsDone session={s.id} />
               {when}
             </span>
           )}

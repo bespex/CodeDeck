@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { dirqCommentError, onDirqCommentError } from "../../dirqComments";
 import { ArrowRight, Anchor, X } from "lucide-react";
 import { gitCompare, sessionSeen, type AssistantState, type RepoStatus, type Snapshot } from "../../backend";
 import { projectHarness } from "../../assistant";
@@ -73,6 +74,7 @@ export function ChangesView(props: Props) {
 
   return (
       <div className="flex flex-col gap-4 px-4 pt-3 pb-10">
+        <DirqFailed />
         {point.kind === "compare" && compareRepo && (
           <Compare key={`${point.from}:${point.to}`} repo={compareRepo} point={point} commits={props.commits} snapshots={snapshots} several={several} selected={props.selected} onClose={props.onShowNow} />
         )}
@@ -159,5 +161,20 @@ function Compare(props: { repo: RepoStatus; point: { from: string; to: string };
         </div>
       </section>
     </ScopeProvider>
+  );
+}
+
+/** A comment from Dirq that could not go into its file (the line is gone, a kind without comments). */
+function DirqFailed() {
+  const [error, setError] = useState(dirqCommentError);
+  useEffect(() => onDirqCommentError(() => setError(dirqCommentError())), []);
+  if (!error) return null;
+  return (
+    <p className="selectable flex items-start gap-2 rounded-md border border-problem/40 px-3 py-1.5 text-[12px] text-problem">
+      <span className="min-w-0 flex-1">{t("A comment from Dirq could not go into its file: {error}", { error })}</span>
+      <button type="button" aria-label={t("Close")} onClick={() => setError(null)} className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-raised hover:text-slate-100">
+        <X className="size-3.5" />
+      </button>
+    </p>
   );
 }

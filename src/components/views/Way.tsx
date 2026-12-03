@@ -26,7 +26,7 @@ import { commandLine, commitSteps, fetchSteps, plural, pullSteps, pushSteps, rem
 import { parsePatch, type FileDiff } from "../../diff";
 import { useGitRun, type Done, type Point, type TrailCommit } from "../../history";
 import { useUncommitted, type FileWork } from "../../uncommitted";
-import { useHintFiles } from "../../markers";
+import { hintCountOf, useHintTally } from "../../markers";
 import type { Flag as FlagT } from "../../flags";
 import { askReview } from "../../review";
 import { sessionReference } from "../../reference";
@@ -429,6 +429,7 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
         <>
           {failed && <span className="max-w-48 truncate text-[11px] text-problem" title={failed}>{failed}</span>}
           {live && props.project && <DialogueBadge session={live} sessions={assistant.sessions} handovers={assistant.handovers} project={props.project} words />}
+          <HintsDone session={session} />
         </>
       }
       count={files.length}
@@ -459,10 +460,21 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
   );
 }
 
+/** `@ai 3 done`: comments this session deleted since the commit, as it was asked to (E6). */
+export function HintsDone({ session }: { session: string }) {
+  const n = useHintTally().bySession.get(session) ?? 0;
+  if (n === 0) return null;
+  return (
+    <span className="shrink-0 font-mono text-[11px] text-slate-400" title={t("{n} @ai comments it deleted since the commit: done as asked", { n })}>
+      {t("@ai {n} done", { n })}
+    </span>
+  );
+}
+
 /** An uncommitted file's row. */
 function WorkRow(props: WayProps & { file: FileWork }) {
   const { file } = props;
-  const hints = useHintFiles();
+  const tally = useHintTally();
   const open = useFlagOpen();
   if (!file.change) return null;
   return (
@@ -472,7 +484,7 @@ function WorkRow(props: WayProps & { file: FileWork }) {
       diff={file.diff}
       worktree
       flags={file.flags.filter((f) => open(file.repo.path, f))}
-      hints={hints.get(file.path) ?? 0}
+      hints={hintCountOf(tally.files, file.path, false)}
       selected={props.selected === file.path}
       onDone={props.git.refresh}
     />

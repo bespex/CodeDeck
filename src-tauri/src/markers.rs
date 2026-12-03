@@ -18,7 +18,7 @@
 
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::git::{Git, Report};
 use crate::project::Project;
@@ -32,7 +32,7 @@ const HTML_PATTERN: &str = r"<!--[[:space:]]*@[aA][iI]";
 /// More than this is a sign of something else than notes for the assistant.
 const LIMIT: usize = 500;
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Marker {
     /// Project-relative
@@ -40,35 +40,155 @@ pub struct Marker {
     line: u32,
     /// What it says, without the marker syntax
     text: String,
+    /// Done since the last commit: ticked (`@ai#erledigt`, Marq and Hyqe) or gone from the file
+    /// after it was seen open (the AI deletes what it did). Its line is where it was last seen
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    done: bool,
+    /// Done by deleting it, in a turn of this session (it wrote the file after the comment was last
+    /// seen open); `None` for one ticked, or deleted by someone else
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    by: Option<String>,
 }
 
 impl Git {
-    /// Every marker in the project's repositories, tracked and untracked files alike.
-    pub fn markers(&self, report: Report, project: &Project) -> Vec<Marker> {
-        let mut all = Vec::new();
+    /// Every marker in the project's repositories, tracked and untracked files alike, open ones and
+    /// those done since the commit (see [`Tally`]). `wrote(path, since)`: the session that wrote the
+    /// file at or after `since` (Unix ms), if any.
+    pub fn markers(&self, report: Report, project: &Project, wrote: impl Fn(&str, u64) -> Option<String>) -> Vec<Marker> {
+        let mut heads = Vec::new();
+        let mut found = Vec::new();
         for repo in self.repos(project) {
-            let mut args = vec!["grep", "-n", "-I", "--untracked", "--null", "--no-color", "-E", "-e", PATTERN, "-e", HTML_PATTERN];
-            if !repo.prefix.is_empty() {
-                args.extend(["--", repo.prefix.as_str()]);
+            heads.push((repo.path.clone(), self.verify(report, &repo, "HEAD").unwrap_or_default()));
+            for m in self.markers_in(report, &repo) {
+                found.push((repo.path.clone(), m));
             }
-            // Finding nothing is exit code 1: an answer, no failure in the log
-            let Some(out) = self.ask(report, &repo, &args) else { continue };
-            let mut found = parse(&String::from_utf8_lossy(&out));
-            in_documents(&mut found, &repo.top);
-            for m in found {
-                let path = if repo.prefix.is_empty() {
-                    if repo.path.is_empty() { m.path } else { format!("{}/{}", repo.path, m.path) }
-                } else {
-                    m.path.strip_prefix(&format!("{}/", repo.prefix)).unwrap_or(&m.path).to_string()
-                };
-                all.push(Marker { path, ..m });
-            }
-            if all.len() >= LIMIT {
-                all.truncate(LIMIT);
+            if found.len() >= LIMIT {
+                found.truncate(LIMIT);
                 break;
             }
         }
+        let file = tally_file(&project.root);
+        let mut tally: Tally = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let shown = tally.step(&heads, found, crate::bridge::now_ms(), wrote);
+        if let Some(file) = file {
+            if let Some(dir) = file.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if let Ok(text) = serde_json::to_string(&tally) {
+                let _ = std::fs::write(file, text);
+            }
+        }
+        shown
+    }
+
+    /// The markers of one repository as they stand in its files, ticked ones marked done.
+    fn markers_in(&self, report: Report, repo: &crate::git::Repo) -> Vec<Marker> {
+        let mut all = Vec::new();
+        let mut args = vec!["grep", "-n", "-I", "--untracked", "--null", "--no-color", "-E", "-e", PATTERN, "-e", HTML_PATTERN];
+        if !repo.prefix.is_empty() {
+            args.extend(["--", repo.prefix.as_str()]);
+        }
+        // Finding nothing is exit code 1: an answer, no failure in the log
+        let Some(out) = self.ask(report, repo, &args) else { return all };
+        let mut found = parse(&String::from_utf8_lossy(&out));
+        in_documents(&mut found, &repo.top);
+        for m in found {
+            let path = if repo.prefix.is_empty() {
+                if repo.path.is_empty() { m.path } else { format!("{}/{}", repo.path, m.path) }
+            } else {
+                m.path.strip_prefix(&format!("{}/", repo.prefix)).unwrap_or(&m.path).to_string()
+            };
+            all.push(Marker { path, ..m });
+        }
         all
+    }
+}
+
+/// Where the markers seen in the project at `root` are remembered (state, not settings).
+fn tally_file(root: &Path) -> Option<std::path::PathBuf> {
+    let name: String = root.to_string_lossy().chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '_' { c } else { '-' }).collect();
+    Some(crate::journal::state_dir()?.join("markers").join(format!("{name}.json")))
+}
+
+/// How long a deleted comment waits for the session that deleted it to be heard of: the file
+/// watcher may be quicker than the tool's message about the write.
+const BY_WAIT_MS: u64 = 5 * 60_000;
+
+/// The markers seen since the last commit of their repository (E6, docs/ENTSCHLACKEN.md 6): a
+/// comment seen open and then gone, or ticked, is done; a commit lets the done ones go. A comment
+/// is known by its file and text, as lines move when text is edited.
+#[derive(Serialize, Deserialize, Default, Debug)]
+pub struct Tally {
+    /// Repository (project-relative) → its HEAD when last looked; `""` without commits
+    heads: std::collections::HashMap<String, String>,
+    seen: Vec<Seen>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+struct Seen {
+    repo: String,
+    marker: Marker,
+    /// When it was last seen open (Unix ms)
+    open_at: u64,
+    /// When it went from the file, `0` while there
+    gone_at: u64,
+}
+
+impl Tally {
+    /// Takes in what the files say now; what to show: open markers, then the done ones.
+    fn step(&mut self, heads: &[(String, String)], found: Vec<(String, Marker)>, now: u64, wrote: impl Fn(&str, u64) -> Option<String>) -> Vec<Marker> {
+        // A commit (or another HEAD) in a repository: what was done there is in it, only the open stay
+        for (repo, head) in heads {
+            if self.heads.get(repo).is_some_and(|h| h != head) {
+                self.seen.retain(|s| &s.repo != repo || !s.marker.done);
+            }
+            self.heads.insert(repo.clone(), head.clone());
+        }
+        let key = |m: &Marker| (m.path.clone(), m.text.clone());
+        let mut matched = vec![false; self.seen.len()];
+        let mut fresh = Vec::new();
+        for (repo, m) in found {
+            let k = key(&m);
+            match self.seen.iter().enumerate().position(|(i, s)| !matched[i] && key(&s.marker) == k) {
+                Some(i) => {
+                    matched[i] = true;
+                    let s = &mut self.seen[i];
+                    s.marker.line = m.line;
+                    s.gone_at = 0;
+                    if m.done {
+                        // Ticked: by whoever ticked it, not a session's deletion
+                        s.marker.done = true;
+                        s.marker.by = None;
+                    } else {
+                        s.marker.done = false;
+                        s.marker.by = None;
+                        s.open_at = now;
+                    }
+                }
+                // A ticked comment never seen open was done before: it does not count
+                None if m.done => {}
+                None => fresh.push(Seen { repo, marker: m, open_at: now, gone_at: 0 }),
+            }
+        }
+        for (i, s) in self.seen.iter_mut().enumerate() {
+            if matched[i] {
+                continue;
+            }
+            if !s.marker.done {
+                s.marker.done = true;
+                s.gone_at = now;
+            }
+            // Gone: by the session that wrote the file since it was last seen open, once that is heard of
+            if s.gone_at > 0 && s.marker.by.is_none() && now.saturating_sub(s.gone_at) < BY_WAIT_MS {
+                s.marker.by = wrote(&s.marker.path, s.open_at);
+            }
+        }
+        self.seen.extend(fresh);
+        // A repository that is gone from the project takes its markers along
+        self.seen.retain(|s| heads.iter().any(|(r, _)| r == &s.repo));
+        let mut shown: Vec<Marker> = self.seen.iter().map(|s| s.marker.clone()).collect();
+        shown.sort_by(|a, b| a.done.cmp(&b.done).then_with(|| a.path.cmp(&b.path)).then(a.line.cmp(&b.line)));
+        shown
     }
 }
 
@@ -78,16 +198,22 @@ fn parse(out: &str) -> Vec<Marker> {
         .filter_map(|l| {
             let mut f = l.splitn(3, '\0');
             let (path, line, content) = (f.next()?, f.next()?, f.next()?);
-            let text = if markdown(path) {
-                markdown_marker_text(content)
-            } else if html(path) {
-                html_marker_text(content)
-            } else {
-                marker_text(content)
+            let read = |l: &str| if markdown(path) { markdown_marker_text(l) } else if html(path) { html_marker_text(l) } else { marker_text(l) };
+            let (text, done) = match read(content) {
+                Some(text) => (text, false),
+                None => (read(&untick(content)?)?, true),
             };
-            Some(Marker { path: path.to_string(), line: line.parse().ok()?, text: text? })
+            Some(Marker { path: path.to_string(), line: line.parse().ok()?, text, done, by: None })
         })
         .collect()
+}
+
+/// The line of a ticked marker (`@ai#erledigt`, as Marq and Hyqe write it) as if it were open;
+/// `None` if it has none. Another word after `#` is no state: such a comment counts as open.
+fn untick(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    let i = lower.find("@ai#erledigt")?;
+    Some(format!("{}{}", &line[..i + 3], &line[i + "@ai#erledigt".len()..]))
 }
 
 /// Comment openers a marker may follow, with what closes such a comment on the same line.
@@ -117,7 +243,14 @@ fn marker_text(line: &str) -> Option<String> {
     if !rest.get(..3).is_some_and(|m| m.eq_ignore_ascii_case("@ai")) {
         return None;
     }
-    let rest = &rest[3..];
+    let mut rest = &rest[3..];
+    // `@ai#word`: a state Marq does not know (`#erledigt` is read by `untick`); counts as open
+    if let Some(after) = rest.strip_prefix('#') {
+        let word = after.len() - after.trim_start_matches(|c: char| c.is_alphanumeric()).len();
+        if word > 0 && !after[..word].eq_ignore_ascii_case("erledigt") {
+            rest = &after[word..];
+        }
+    }
     // Only blanks, a colon or nothing may follow: `@aim`, `@ai_x` are other words, and `@ai.tool`,
     // `@ai(…)` decorators of a module called `ai`
     if rest.chars().next().is_some_and(|c| !c.is_whitespace() && c != ':') {
@@ -204,6 +337,9 @@ fn in_documents(found: &mut Vec<Marker>, top: &Path) {
 /// comment may follow a tag on its first line.
 fn comment_text(lines: &[&str], line: usize, html: bool) -> Option<String> {
     let first = lines.get(line.checked_sub(1)?)?;
+    // A ticked comment is read like an open one: its text must be the same to be recognised
+    let unticked = untick(first);
+    let first = unticked.as_deref().unwrap_or(first);
     let first = if html { html_comment_start(first)? } else { strip_containers(first) };
     if !first.starts_with("<!--") || first.contains("-->") {
         return None;
@@ -254,6 +390,188 @@ fn fenced_lines(text: &str) -> Vec<u32> {
         }
     }
     lines
+}
+
+/// How a file of this kind takes a comment: its opener and closer; `None` for a kind CodeDeck does
+/// not know, where it writes nothing rather than break the file.
+fn comment_form(path: &str) -> Option<(&'static str, &'static str)> {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    if ["dockerfile", "makefile", "gnumakefile", "justfile", "cmakelists.txt", ".gitignore", ".env"].contains(&name.as_str()) {
+        return Some(("#", ""));
+    }
+    let ext = name.rsplit_once('.').map(|(_, e)| e)?;
+    Some(match ext {
+        "md" | "markdown" | "mdx" | "html" | "htm" | "xhtml" | "xml" | "svg" => ("<!--", "-->"),
+        // JSON has no comments: written as in JSONC, the file is no valid JSON until it is done (user, ENTSCHLACKEN 6)
+        "css" | "json" | "json5" | "jsonc" | "jsonh" => ("/*", "*/"),
+        "rs" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts" | "c" | "h" | "cc" | "cpp" | "hpp" | "cxx" | "java" | "kt" | "kts" | "go" | "swift" | "scala" | "dart" | "cs" | "php" | "groovy" | "gradle" | "zig" | "proto" | "scss" | "less" | "qml" | "fs" => ("//", ""),
+        "py" | "sh" | "bash" | "zsh" | "fish" | "rb" | "pl" | "pm" | "toml" | "yaml" | "yml" | "r" | "conf" | "cfg" | "ini" | "nix" | "ps1" | "tf" | "cmake" | "mk" | "env" | "properties" | "jl" | "ex" | "exs" | "nim" | "cr" => ("#", ""),
+        "sql" | "lua" | "hs" | "elm" | "ada" => ("--", ""),
+        "lisp" | "clj" | "cljs" | "el" | "scm" | "asm" | "s" => (";", ""),
+        "tex" | "sty" | "erl" | "hrl" => ("%", ""),
+        _ => return None,
+    })
+}
+
+/// The comment line for `text`: one line (the readers take one), its closer made harmless inside.
+fn comment_line(open: &str, close: &str, text: &str) -> String {
+    let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !close.is_empty() {
+        // `-->` or `*/` in the text would end the comment early (Marq writes `-- >` too)
+        let (head, tail) = close.split_at(close.len() - 1);
+        text = text.replace(close, &format!("{head} {tail}"));
+    }
+    if close.is_empty() { format!("{open} @ai: {text}") } else { format!("{open} @ai: {text} {close}") }
+}
+
+/// Writes `text` as an `@ai` comment over line `line` (from 1) of a file, in the comment form of its
+/// kind (E6, docs/ENTSCHLACKEN.md 6); `code` is that line's text as it was seen, so a line that moved
+/// is found again (the nearest one with that text). Returns the new text and the comment's line.
+/// Line endings, a missing last one and a BOM stay as they were.
+pub fn write_comment(path: &str, file: &str, line: u32, code: &str, text: &str) -> Result<(String, u32), String> {
+    let (open, close) = comment_form(path).ok_or_else(|| format!("{path}: CodeDeck does not know how comments are written in this kind of file"))?;
+    if text.trim().is_empty() {
+        return Err("the comment is empty".into());
+    }
+    let (bom, body) = file.strip_prefix('\u{feff}').map_or(("", file), |b| ("\u{feff}", b));
+    let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = body.split_inclusive('\n').map(|l| l.trim_end_matches(['\r', '\n']).to_string()).collect();
+    let ends = body.ends_with('\n') || body.is_empty();
+    let want = code.trim_end_matches(['\r', '\n']);
+    let at = line.max(1) as usize - 1;
+    let at = if lines.get(at).is_some_and(|l| l == want) || want.trim().is_empty() && at <= lines.len() {
+        at
+    } else {
+        (0..lines.len()).filter(|&i| lines[i] == want).min_by_key(|&i| i.abs_diff(at)).ok_or_else(|| format!("{path}: the line is no longer there ({})", want.trim()))?
+    };
+    let comment = comment_line(open, close, text);
+    let indent = |l: &str| l[..l.len() - l.trim_start().len()].to_string();
+    let (insert_at, replaced, new) = if markdown(path) {
+        markdown_insert(&lines, at, &comment)
+    } else {
+        let target = lines.get(at).map(String::as_str).unwrap_or("");
+        (at, 0, vec![format!("{}{comment}", indent(target))])
+    };
+    lines.splice(insert_at..insert_at + replaced, new);
+    // The comment is always the first line written
+    let comment_line_no = insert_at + 1;
+    let mut out = String::from(bom);
+    out.push_str(&lines.join(eol));
+    if ends {
+        out.push_str(eol);
+    }
+    Ok((out, comment_line_no as u32))
+}
+
+/// Where a comment goes in Markdown so the rendering stays as it was (Marq's rules, Qiew
+/// apps/marq/KOMMENTARE.md "Wohin genau?"): never in a paragraph or between list items, but before
+/// the block's first line, with a blank line after it; in a list item as its first line, at the
+/// height of its text; in a quote with the quote's prefix; never in front matter or a fence.
+/// Returns where the new lines go, how many lines there they replace (a list item's first line), and
+/// the lines, the comment first.
+fn markdown_insert(lines: &[String], at: usize, comment: &str) -> (usize, usize, Vec<String>) {
+    let text: String = lines.join("\n");
+    let fenced = fenced_lines(&text);
+    let front = front_matter_end(lines);
+    let is_item = |l: &str| list_marker(l.trim_start_matches(|c: char| c == '>' || c == ' ' || c == '\t')).is_some();
+    let blank = |l: &str| l.trim_start_matches(['>', ' ', '\t']).is_empty();
+    let mut start = at.min(lines.len().saturating_sub(1)).max(front);
+    // A fence: before its opening line
+    // (line numbers from 1: the line at index `start` is number `start + 1`, the one above `start`)
+    while start > front && fenced.contains(&(start as u32 + 1)) && fenced.contains(&(start as u32)) {
+        start -= 1;
+    }
+    // The block's first line: up while the line above is text of the same block
+    if !fenced.contains(&(start as u32 + 1)) {
+        while start > front && !blank(&lines[start - 1]) && !is_item(&lines[start]) && !heading(&lines[start]) && !heading(&lines[start - 1]) && !fenced.contains(&(start as u32)) {
+            start -= 1;
+        }
+    }
+    let first = lines.get(start).map(String::as_str).unwrap_or("");
+    // The quote prefix the block stands in (`> > `), kept on every line written
+    let quote: String = {
+        let rest = first.trim_start_matches(|c: char| c == '>' || c == ' ');
+        first[..first.len() - rest.len()].to_string()
+    };
+    let inner = &first[quote.len()..];
+    if let Some(width) = list_marker(inner.trim_start()) {
+        // `- Text` → `- <!-- @ai -->` ↵ `  Text`
+        let lead = inner.len() - inner.trim_start().len();
+        let marker = &inner.trim_start()[..width];
+        let rest = inner.trim_start()[width..].to_string();
+        let pad = " ".repeat(lead + width);
+        let mut new = vec![format!("{quote}{}{marker}{comment}", " ".repeat(lead))];
+        if !rest.trim().is_empty() {
+            new.push(format!("{quote}{pad}{}", rest.trim_start()));
+        }
+        return (start, 1, new);
+    }
+    let indent = &inner[..inner.len() - inner.trim_start().len()];
+    let gap = quote.trim_end().to_string();
+    (start, 0, vec![format!("{quote}{indent}{comment}"), gap])
+}
+
+/// A list item's marker with the blank after it (`- `, `12. `): its width; `None` for other lines.
+fn list_marker(line: &str) -> Option<usize> {
+    if let Some(r) = line.strip_prefix(['-', '*', '+']) {
+        return r.starts_with([' ', '\t']).then_some(2);
+    }
+    let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let r = line[digits..].strip_prefix(['.', ')'])?;
+    ((1..=9).contains(&digits) && r.starts_with([' ', '\t'])).then_some(digits + 2)
+}
+
+fn heading(line: &str) -> bool {
+    let l = line.trim_start_matches(|c: char| c == '>' || c == ' ');
+    l.starts_with('#') && l.trim_start_matches('#').starts_with([' ', '\t']) || !l.is_empty() && (l.chars().all(|c| c == '=') || l.len() > 2 && l.chars().all(|c| c == '-'))
+}
+
+/// The first line after front matter (`---` … `---` at the top), `0` without.
+fn front_matter_end(lines: &[String]) -> usize {
+    if lines.first().is_some_and(|l| l == "---") {
+        if let Some(i) = lines.iter().skip(1).position(|l| l == "---" || l == "...") {
+            return i + 2;
+        }
+    }
+    0
+}
+
+
+/// Takes an open `@ai` comment with this text out of a file again (a comment withdrawn or changed in
+/// Dirq), undoing what [`write_comment`] did: the blank line after it in Markdown, the split list item.
+pub fn remove_comment(path: &str, file: &str, text: &str) -> Result<String, String> {
+    let want = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (bom, body) = file.strip_prefix('\u{feff}').map_or(("", file), |b| ("\u{feff}", b));
+    let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
+    let ends = body.ends_with('\n');
+    let mut lines: Vec<String> = body.split_inclusive('\n').map(|l| l.trim_end_matches(['\r', '\n']).to_string()).collect();
+    let read = |l: &str| if markdown(path) { markdown_marker_text(l) } else if html(path) { html_marker_text(l) } else { marker_text(l) };
+    let i = lines.iter().position(|l| read(l).is_some_and(|t| t == want)).ok_or_else(|| format!("{path}: the comment is no longer there"))?;
+    let line = lines[i].clone();
+    let rest = strip_containers(&line);
+    let quote_and_marker = &line[..line.len() - rest.len()];
+    if markdown(path) && list_marker(quote_and_marker.trim_start_matches(|c: char| c == '>' || c == ' ')).is_some() {
+        // `- <!-- @ai -->` ↵ `  Text` → `- Text`
+        match lines.get(i + 1).cloned() {
+            Some(next) if !next.trim().is_empty() && next.starts_with(&" ".repeat(quote_and_marker.len().min(next.len() - next.trim_start().len()))) => {
+                lines[i] = format!("{quote_and_marker}{}", next.trim_start());
+                lines.remove(i + 1);
+            }
+            _ => lines[i] = quote_and_marker.trim_end().to_string(),
+        }
+    } else {
+        lines.remove(i);
+        let gap = |l: &str| l.trim_start_matches(['>', ' ', '\t']).is_empty();
+        if markdown(path) && lines.get(i).is_some_and(|l| gap(l)) && (i == 0 || lines.get(i - 1).is_some_and(|l| gap(l))) {
+            lines.remove(i);
+        }
+    }
+    let mut out = String::from(bom);
+    out.push_str(&lines.join(eol));
+    if ends {
+        out.push_str(eol);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -413,7 +731,7 @@ mod tests {
                    notes.txt\x001\x00@ai: open end\n";
         let m = parse(out);
         assert_eq!(m.len(), 2);
-        assert_eq!(m[0], Marker { path: "docs/plan.md".into(), line: 12, text: "shorten this".into() });
+        assert_eq!(m[0], Marker { path: "docs/plan.md".into(), line: 12, text: "shorten this".into(), done: false, by: None });
         assert_eq!((m[1].path.as_str(), m[1].text.as_str()), ("notes.txt", "open end"));
     }
 
@@ -428,5 +746,90 @@ mod tests {
         in_documents(&mut found, &dir);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(found.iter().map(|m| (m.path.as_str(), m.line)).collect::<Vec<_>>(), [("a.md", 1), ("a.md", 9), ("b.txt", 4)]);
+    }
+
+    #[test]
+    fn a_ticked_comment_is_found_as_done_and_an_unknown_state_is_open() {
+        let m = parse("a.md\x001\x00<!-- @ai#erledigt: tighter -->\npage.html\x002\x00<li><!-- @AI#Erledigt: bold --><p>\nb.rs\x003\x00// @ai#foo: still open\n");
+        let got: Vec<_> = m.iter().map(|m| (m.path.as_str(), m.text.as_str(), m.done)).collect();
+        assert_eq!(got, [("a.md", "tighter", true), ("page.html", "bold", true), ("b.rs", "still open", false)]);
+        let lines = ["<!-- @ai#erledigt: über", "zwei Zeilen -->"];
+        assert_eq!(comment_text(&lines, 1, false).as_deref(), Some("über zwei Zeilen"));
+    }
+
+    #[test]
+    fn done_is_seen_open_then_gone_or_ticked_until_the_next_commit() {
+        let m = |path: &str, line: u32, text: &str, done: bool| ("".to_string(), Marker { path: path.into(), line, text: text.into(), done, by: None });
+        let head = |h: &str| vec![("".to_string(), h.to_string())];
+        let tally = |shown: &[Marker]| shown.iter().map(|m| format!("{}:{}{}{}", m.path, m.text, if m.done { " done" } else { "" }, m.by.as_deref().map(|b| format!(" by {b}")).unwrap_or_default())).collect::<Vec<_>>();
+        let nobody = |_: &str, _: u64| None;
+        let mut t = Tally::default();
+        // Three comments; one ticked that was never seen open does not count
+        let shown = t.step(&head("c1"), vec![m("a.rs", 3, "one", false), m("a.rs", 9, "two", false), m("b.md", 1, "three", false), m("b.md", 5, "old", true)], 10, nobody);
+        assert_eq!(tally(&shown), ["a.rs:one", "a.rs:two", "b.md:three"]);
+        // A session deletes one and the line of the other moves; the user ticks the third
+        let by_a1 = |path: &str, since: u64| (path == "a.rs" && since <= 20).then(|| "a1".to_string());
+        let shown = t.step(&head("c1"), vec![m("a.rs", 5, "two", false), m("b.md", 1, "three", true)], 20, by_a1);
+        assert_eq!(tally(&shown), ["a.rs:two", "a.rs:one done by a1", "b.md:three done"]);
+        assert_eq!(shown[0].line, 5);
+        // The writer heard of only later still counts
+        let mut late = Tally::default();
+        late.step(&head("c1"), vec![m("x.rs", 1, "x", false)], 10, nobody);
+        late.step(&head("c1"), vec![], 20, nobody);
+        let shown = late.step(&head("c1"), vec![], 30, |_: &str, since: u64| (since == 10).then(|| "a2".to_string()));
+        assert_eq!(tally(&shown), ["x.rs:x done by a2"]);
+        // The commit takes the done ones along; the open one stays
+        let shown = t.step(&head("c2"), vec![m("a.rs", 5, "two", false)], 30, nobody);
+        assert_eq!(tally(&shown), ["a.rs:two"]);
+        // Opened again before the commit: open, no longer done
+        let mut again = Tally::default();
+        again.step(&head("c1"), vec![m("a.rs", 1, "x", false)], 10, nobody);
+        again.step(&head("c1"), vec![m("a.rs", 1, "x", true)], 20, nobody);
+        let shown = again.step(&head("c1"), vec![m("a.rs", 1, "x", false)], 30, nobody);
+        assert_eq!(tally(&shown), ["a.rs:x"]);
+    }
+
+    #[test]
+    fn a_comment_is_written_over_its_line_in_the_form_of_the_language() {
+        let w = |path: &str, file: &str, line: u32, code: &str| write_comment(path, file, line, code, "name it --> better */ now").map(|(t, n)| (t, n));
+        assert_eq!(w("a.rs", "fn a() {\n    let x = 1;\n}\n", 2, "    let x = 1;").unwrap(), ("fn a() {\n    // @ai: name it --> better */ now\n    let x = 1;\n}\n".into(), 2));
+        assert_eq!(w("b.py", "x = 1\r\ny = 2", 2, "y = 2").unwrap().0, "x = 1\r\n# @ai: name it --> better */ now\r\ny = 2");
+        assert_eq!(w("c.json", "{\n  \"a\": 1\n}\n", 2, "  \"a\": 1").unwrap().0, "{\n  /* @ai: name it --> better * / now */\n  \"a\": 1\n}\n");
+        assert_eq!(w("d.html", "<ul>\n  <li>x</li>\n</ul>\n", 2, "  <li>x</li>").unwrap().0, "<ul>\n  <!-- @ai: name it -- > better */ now -->\n  <li>x</li>\n</ul>\n");
+        // The line moved: found by its text; gone: refused, as is a kind without known comments
+        assert_eq!(w("a.rs", "// new\nfn a() {}\nlet x = 1;\n", 2, "let x = 1;").unwrap().1, 3);
+        assert!(w("a.rs", "fn a() {}\n", 1, "fn b() {}").is_err());
+        assert!(w("photo.bin", "x\n", 1, "x").is_err());
+        // What was written is read as a marker again
+        let (text, n) = w("a.rs", "fn a() {}\n", 1, "fn a() {}").unwrap();
+        assert_eq!(marker_text(text.lines().nth(n as usize - 1).unwrap()).as_deref(), Some("name it --> better */ now"));
+    }
+
+    #[test]
+    fn in_markdown_a_comment_goes_where_the_rendering_stays_the_same() {
+        let w = |file: &str, line: u32| {
+            let code = file.lines().nth(line as usize - 1).unwrap().to_string();
+            write_comment("doc.md", file, line, &code, "x").unwrap()
+        };
+        // In the middle of a paragraph: before its first line, a blank line after
+        assert_eq!(w("# Title\n\nOne\ntwo\nthree\n", 4), ("# Title\n\n<!-- @ai: x -->\n\nOne\ntwo\nthree\n".into(), 3));
+        // A heading
+        assert_eq!(w("Intro\n\n## Part\n", 3).0, "Intro\n\n<!-- @ai: x -->\n\n## Part\n");
+        // A list item: its first line, at the height of its text
+        assert_eq!(w("- one\n- two\n  more\n", 3).0, "- one\n- <!-- @ai: x -->\n  two\n  more\n");
+        assert_eq!(w("1. one\n2. two\n", 2).0, "1. one\n2. <!-- @ai: x -->\n   two\n");
+        // A quote keeps its prefix
+        assert_eq!(w("> a\n> b\n", 2).0, "> <!-- @ai: x -->\n>\n> a\n> b\n");
+        // In a fence: before the fence
+        assert_eq!(w("Text\n\n```rust\nlet a = 1;\n```\n", 4).0, "Text\n\n<!-- @ai: x -->\n\n```rust\nlet a = 1;\n```\n");
+        // Never in front matter
+        assert_eq!(w("---\ntitle: a\n---\nText\n", 2).0, "---\ntitle: a\n---\n<!-- @ai: x -->\n\nText\n");
+        // And taken out again as it was
+        for (file, line) in [("# Title\n\nOne\ntwo\n", 4), ("- one\n- two\n  more\n", 3), ("> a\n> b\n", 2), ("1. one\n2. two\n", 2)] {
+            let (written, _) = w(file, line);
+            assert_eq!(remove_comment("doc.md", &written, "x").unwrap(), file, "{written}");
+        }
+        let (written, _) = write_comment("a.rs", "fn a() {}\n", 1, "fn a() {}", "y").unwrap();
+        assert_eq!(remove_comment("a.rs", &written, "y").unwrap(), "fn a() {}\n");
     }
 }

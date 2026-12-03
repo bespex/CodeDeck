@@ -45,7 +45,7 @@ import { GUIDE_ROLES, useGuides } from "../guides";
 import { askReview } from "../review";
 import type { GuideRole } from "../backend";
 import type { FileMarkKind, FileMarks } from "../backend";
-import { useHintFiles } from "../markers";
+import { openHintsOf, useHintFiles } from "../markers";
 import { CHIP_GROUPS, groupOf, search, type Chip, type ChipGroup } from "../fileFind";
 import { revealInTree } from "../fileView";
 import { openView } from "../view";
@@ -73,7 +73,7 @@ import { movePins } from "../files";
 import { inScratch, moveIntoProject, scratchKind, SCRATCH_DRAG, type ScratchKind } from "../scratch";
 import { moveNotes } from "../notes";
 import { plural, t } from "../i18n";
-import { fileReference, filesReference } from "../reference";
+import { commentsReference, fileReference, filesReference } from "../reference";
 
 /** Entries of the tree being dragged to another folder of it: their paths, as JSON. */
 const TREE_DRAG = "application/x-codedeck-paths";
@@ -813,7 +813,7 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
   const pinned = isPinned(entry.path, tree.marks);
   const flashing = !pin && tree.flash === entry.path;
   const renaming = !pin && tree.editing?.kind === "rename" && tree.editing.path === entry.path;
-  const shownFacts = tree.fileSettings.hints ? facts : { ...facts, hints: 0 };
+  const shownFacts = tree.fileSettings.hints ? facts : { ...facts, hints: 0, hintCount: { open: 0, total: 0 } };
 
   return (
     <>
@@ -1067,7 +1067,11 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
   // Where it lies, then what goes to an AI (user, 2026-12-03), then renaming and the trash
   const at = place.findIndex((item) => item.label === t("Rename…"));
   const forAI: MenuItem[] = [
-    { icon: Quote, label: t("Copy reference for the AI"), divider: true, run: () => void navigator.clipboard.writeText(fileReference(path, entry.isDir, tree.hints.get(path) ?? 0)) },
+    { icon: Quote, label: t("Copy reference for the AI"), divider: true, run: () => void navigator.clipboard.writeText(fileReference(path, entry.isDir)) },
+    // With the open @ai comments in it, for a folder those of everything inside (T28)
+    ...(openHintsOf(path, entry.isDir).length > 0
+      ? [{ icon: Quote, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, entry.isDir).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, entry.isDir, openHintsOf(path, entry.isDir))) }]
+      : []),
     { icon: ScanSearch, label: t("Have an AI review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
   ];
   items.push(

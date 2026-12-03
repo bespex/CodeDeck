@@ -12,13 +12,13 @@ import { useUncommitted, worktreeScope, type FileWork } from "../uncommitted";
 import { useFileFacts, FileTools, FlagMark, SessionSigns, ViewedCircle } from "./FileLine";
 import { useSessionMarks } from "../assistant";
 import { SessionBadge } from "./SessionBadge";
-import { useHintFiles } from "../markers";
+import { openHintsOf, useHintFiles, useHintTally } from "../markers";
 import { useFlagOpen } from "./views/LookCard";
 import { textOf } from "../flags";
 import { LineCounts, useDirq } from "./views/DiffParts";
 import { openInDirq, worktreeMeta } from "../dirq";
 import { toggleReviewed, useReviewed } from "../reviewed";
-import { fileReference } from "../reference";
+import { commentsReference } from "../reference";
 import { showTurn, turnChanges, type Turn } from "../turns";
 import { openView } from "../view";
 import { LOCALE } from "../i18n";
@@ -171,7 +171,7 @@ function Card({ path, git, pinned, onPin, onMore }: Props & { path: string }) {
               {dirq ? t("Diff in Dirq") : t("Show the change")}
             </CardButton>
           )}
-          <CardButton icon={copied ? Check : Quote} onClick={() => copy(fileReference(path, false, facts.hints))}>
+          <CardButton icon={copied ? Check : Quote} onClick={() => copy(commentsReference(path, false, openHintsOf(path, false)))}>
             {copied ? t("Copied") : facts.hints > 0 ? t("Reference with comments") : t("Reference")}
           </CardButton>
         </span>
@@ -208,7 +208,11 @@ function Card({ path, git, pinned, onPin, onMore }: Props & { path: string }) {
             </span>
           </Fact>
         )}
-        {facts.hints > 0 && <Fact label="@ai">{plural(facts.hints, "open @ai comment")}</Fact>}
+        {facts.hintCount.total > 0 && (
+          <Fact label="@ai">
+            {[facts.hints > 0 && plural(facts.hints, "open @ai comment"), facts.hintCount.total > facts.hints && t("{n} done since the commit", { n: facts.hintCount.total - facts.hints })].filter(Boolean).join(" · ")}
+          </Fact>
+        )}
         {where && <History path={path} work={work} repo={where.repo} inRepo={where.inRepo} onRestored={git.refresh} />}
       </dl>
     </div>
@@ -383,6 +387,7 @@ function Preview({ path }: { path: string }) {
 function Overview({ git, name, pinned }: { git: GitView; name: string; pinned: number }) {
   const work = useUncommitted();
   const hints = useHintFiles();
+  const tally = useHintTally();
   const reviewed = useReviewed();
   const open = useFlagOpen();
   const files = [...work.files.values()];
@@ -391,6 +396,7 @@ function Overview({ git, name, pinned }: { git: GitView; name: string; pinned: n
   const viewed = files.filter((f) => reviewed(f.key)).length;
   const flagged = files.filter((f) => f.flags.some((x) => open(f.repo.path, x)));
   const hinted = [...hints.values()].reduce((n, c) => n + c, 0);
+  const done = [...tally.files.values()].reduce((n, c) => n + c.total - c.open, 0);
   const without = files.filter((f) => f.sessions.length === 0).length;
   const branch = git.rootRepo?.branch;
   return (
@@ -424,6 +430,7 @@ function Overview({ git, name, pinned }: { git: GitView; name: string; pinned: n
         )}
         {files.length > 0 && <Fact label={t("Viewed")}>{t("{n} of {m}", { n: viewed, m: files.length })}</Fact>}
         {hinted > 0 && <Fact label={t("@ai open")}>{t("{comments} in {files}", { comments: hinted, files: plural(hints.size, "file") })}</Fact>}
+        {done > 0 && <Fact label={t("@ai done")}>{t("{n} since the commit", { n: done })}</Fact>}
         {flagged.length > 0 && <Fact label={t("Look at this")}>{plural(flagged.length, "file")}</Fact>}
         {pinned > 0 && <Fact label={t("Pinned")}>{pinned}</Fact>}
       </dl>

@@ -918,6 +918,22 @@ export interface Marker {
   line: number;
   /** What it says, without the marker syntax */
   text: string;
+  /** Done since the last commit: ticked (`@ai#erledigt`) or gone after it was seen open; its line is where it was */
+  done?: boolean;
+  /** Deleted in a turn of this session */
+  by?: string;
+}
+
+/** Writes `text` as an `@ai` comment over a line, in the comment form of the file's language (E6); the comment's line. */
+export function writeAiComment(path: string, line: number, code: string, text: string): Promise<number> {
+  if (live) return invoke("write_ai_comment", { path, line, code, text });
+  return /\.(png|bin|lock)$/.test(path) ? Promise.reject(`${path}: CodeDeck does not know how comments are written in this kind of file`) : Promise.resolve(line);
+}
+
+/** Takes an open `@ai` comment with this text out of the file again (withdrawn or changed in Dirq). */
+export function removeAiComment(path: string, text: string): Promise<void> {
+  if (live) return invoke("remove_ai_comment", { path, text });
+  return Promise.resolve();
 }
 
 export function findMarkers(): Promise<Marker[]> {
@@ -926,6 +942,11 @@ export function findMarkers(): Promise<Marker[]> {
     { path: "docs/api.md", line: 4, text: "Name the header that says when to retry" },
     { path: "docs/api.md", line: 19, text: "Example for a held order" },
     { path: "docs/limits.md", line: 2, text: "Shorter; one table instead of the list" },
+    { path: "src/middleware/rate_limit.rs", line: 12, text: "Explain the burst" },
+    { path: "docs/api.md", line: 11, text: "Say what 429 means", done: true, by: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a" },
+    { path: "src/middleware/rate_limit.rs", line: 40, text: "Name the bucket after the client", done: true, by: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a" },
+    { path: "src/middleware/rate_limit.rs", line: 72, text: "Window as a constant", done: true, by: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a" },
+    { path: "docs/limits.md", line: 8, text: "Link the config page", done: true },
   ]);
 }
 

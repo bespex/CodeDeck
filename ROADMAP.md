@@ -38,17 +38,23 @@ Ergebnis: Die Werkbank zeigt nur noch den Plan (Aufgaben der Etappe als Zeilen, 
 
 ## E6: Kommentare als der eine Weg zur KI
 
+Status: erledigt
+
+Ergebnis: Kommentare aus Diff, Dirq und „Nachfragen“ landen als `@ai` in der Kommentarform der Sprache in der Datei; CodeDeck zählt `@ai offen/alle` seit dem Commit an Datei, Ordner und Steckbrief und „@ai n erledigt“ an der Sitzung; „Referenz mit Kommentaren“ für Datei und Ordner (Prüfung im Testlauf 3).
+
+## E8: Projektleiste und Startseite
+
 Status: offen
 
-Ziel: Jede Anweisung an einer Stelle ist ein `@ai`-Kommentar in der Datei; CodeDeck zählt offen und erledigt.
+Ziel: Links stehen die angehefteten Projekte mit Namen, alle anderen im Dropdown; ein Projekt, das sich meldet, erscheint vorübergehend; ohne Projekt zeigt das Fenster eine schlanke Startseite.
 
 Voraussetzung: E3
 
-- [ ] T26 `@ai`-Zählung seit dem Commit
-- [ ] T27 Kommentare als `@ai` in die Datei schreiben
-- [ ] T28 „Referenz mit Kommentaren“ für Datei und Ordner
+- [ ] T35 Leiste mit Zeichen und kurzem Namen
+- [ ] T36 Vorübergehende Zeichen in der Leiste
+- [ ] T37 Startseite ohne Projekt
 
-Prüfung (Testlauf 3): Ein Kommentar aus Dirq landet in der Datei; nach der Runde steht „@ai 0/3“ an der Datei und „3 erledigt“ an der Session.
+Prüfung (Testlauf 4): Eine Session in einem nicht angehefteten Projekt wird fertig, sein Zeichen erscheint und verschwindet nach dem Ansehen; ohne Projekt beginnt der Tag auf der Startseite.
 
 ## E7: Zweite Meinung als Werkzeug
 
@@ -66,20 +72,6 @@ Voraussetzung: E4
 - [ ] T34 Backend aufräumen: `pairs.rs`, Rollen Planer/Umsetzer, Ergebnis-Dialog
 
 Prüfung: Eine Zweite Meinung von Codex als Bericht zu einer Claude-Session, Befunde an den Dateien, zwei davon per Referenz an Claude; dieselbe Prüfung als Gespräch.
-
-## E8: Projektleiste und Startseite
-
-Status: offen
-
-Ziel: Links stehen die angehefteten Projekte mit Namen, alle anderen im Dropdown; ein Projekt, das sich meldet, erscheint vorübergehend; ohne Projekt zeigt das Fenster eine schlanke Startseite.
-
-Voraussetzung: E3
-
-- [ ] T35 Leiste mit Zeichen und kurzem Namen
-- [ ] T36 Vorübergehende Zeichen in der Leiste
-- [ ] T37 Startseite ohne Projekt
-
-Prüfung (Testlauf 4): Eine Session in einem nicht angehefteten Projekt wird fertig, sein Zeichen erscheint und verschwindet nach dem Ansehen; ohne Projekt beginnt der Tag auf der Startseite.
 
 ## E9: Feinjustierung
 

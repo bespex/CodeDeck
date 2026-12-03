@@ -18,7 +18,7 @@ fn name_ok(name: &str) -> Result<(), String> {
 }
 
 /// A path of the project to change: inside it, not the project itself, not in `.git`.
-fn changeable(project: &Project, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn changeable(project: &Project, path: &str) -> Result<PathBuf, String> {
     let full = project.resolve(path)?;
     if full == project.root {
         return Err("that is the project itself".into());

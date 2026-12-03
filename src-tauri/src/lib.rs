@@ -590,6 +590,28 @@ fn path_trash(paths: Vec<String>, window: WebviewWindow) -> Result<(), String> {
     fileops::trash(&*project_of(&window)?, &paths)
 }
 
+/// Writes a comment as `@ai` over a line of a file (E6: from the diff, Dirq and "Ask about it"), in the
+/// comment form of its language; `code` is the line's text as seen, to find it if it moved. Returns
+/// the comment's line.
+#[tauri::command]
+fn write_ai_comment(path: String, line: u32, code: String, text: String, window: WebviewWindow) -> Result<u32, String> {
+    let project = project_of(&window)?;
+    let full = fileops::changeable(&project, &path)?;
+    let file = std::fs::read_to_string(&full).map_err(|e| format!("{path}: {e}"))?;
+    let (written, at) = markers::write_comment(&path, &file, line, &code, &text)?;
+    std::fs::write(&full, written).map_err(|e| format!("{path}: {e}"))?;
+    Ok(at)
+}
+
+/// Takes an open `@ai` comment with this text out of a file again (withdrawn or changed in Dirq).
+#[tauri::command]
+fn remove_ai_comment(path: String, text: String, window: WebviewWindow) -> Result<(), String> {
+    let project = project_of(&window)?;
+    let full = fileops::changeable(&project, &path)?;
+    let file = std::fs::read_to_string(&full).map_err(|e| format!("{path}: {e}"))?;
+    std::fs::write(&full, markers::remove_comment(&path, &file, &text)?).map_err(|e| format!("{path}: {e}"))
+}
+
 /// Every file of the project, for the search over the whole project.
 #[tauri::command]
 async fn project_files(window: WebviewWindow) -> Result<Vec<String>, String> {
@@ -909,7 +931,11 @@ async fn git_file_log(repo: String, path: String, app: AppHandle, window: Webvie
 /// The `@ai` markers in the project's documents.
 #[tauri::command]
 async fn find_markers(app: AppHandle, window: WebviewWindow) -> Result<Vec<Marker>, String> {
-    blocking(app, windows::of(&window)?, move |win, project, report| win.git().markers(report, &project)).await
+    blocking(app, windows::of(&window)?, move |win, project, report| {
+        let bridge = win.bridge();
+        win.git().markers(report, &project, |path, since| bridge.wrote(path, since))
+    })
+    .await
 }
 
 /// The assistant sessions in this project, as far as their hooks told.
@@ -2039,6 +2065,8 @@ pub fn run() {
             git_restore_file,
             git_file_log,
             find_markers,
+            write_ai_comment,
+            remove_ai_comment,
             assistant_state,
             attach,
             attach_for,

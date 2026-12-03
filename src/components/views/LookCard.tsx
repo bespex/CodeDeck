@@ -27,9 +27,8 @@ import {
   Trash2,
   Workflow,
 } from "lucide-react";
-import type { RepoStatus } from "../../backend";
+import { removeAiComment, writeAiComment, type RepoStatus } from "../../backend";
 import { flagKey, LANGUAGES, RULES, textOf, type Flag, type FlagKind, type FlagResult, type FlagWeight } from "../../flags";
-import { addNote, notes, removeNote } from "../../notes";
 import { useSessionMarks } from "../../assistant";
 import { toProject } from "../../history";
 import { SessionBadge } from "../SessionBadge";
@@ -89,16 +88,19 @@ const WEIGHTS: { id: FlagWeight; title: () => string; tone: string; dot: string 
   { id: "tidy", title: () => t("Tidy up before the commit"), tone: "text-brand-soft", dot: "bg-brand-soft" },
 ];
 
-// Looked at or fine as it is, per flag (`flagKey`), on this machine; the oldest go first
+// Looked at, fine as it is or asked about, per flag (`flagKey`), on this machine; the oldest go first.
+// Asked about: the question went into the file as an `@ai` comment (E6), kept here to take it back
 const STORE = "codedeck.flags";
 const KEPT = 600;
-type Mark = "seen" | "ok";
+type Asked = { asked: { path: string; text: string } };
+type Mark = "seen" | "ok" | Asked;
+const isAsked = (m: Mark | null | undefined): m is Asked => typeof m === "object" && m !== null && "asked" in m;
 let marks = new Map<string, Mark>(load());
 const listeners = new Set<() => void>();
 function load(): [string, Mark][] {
   try {
     const v = JSON.parse(localStorage.getItem(STORE) ?? "[]");
-    return Array.isArray(v) ? v.filter((e) => Array.isArray(e) && typeof e[0] === "string" && (e[1] === "seen" || e[1] === "ok")) : [];
+    return Array.isArray(v) ? v.filter((e) => Array.isArray(e) && typeof e[0] === "string" && (e[1] === "seen" || e[1] === "ok" || typeof e[1]?.asked?.path === "string")) : [];
   } catch {
     return [];
   }
@@ -114,6 +116,14 @@ function mark(key: string, m: Mark | null) {
   }
   listeners.forEach((l) => l());
 }
+/** Takes a question asked about a flag back: its `@ai` comment out of the file, the flag open again. */
+function takeBack(key: string) {
+  const m = marks.get(key);
+  if (!isAsked(m)) return;
+  // Gone already (the AI did it, or it was edited): the flag opens again all the same
+  void removeAiComment(m.asked.path, m.asked.text).catch(() => {}).finally(() => mark(key, null));
+}
+
 function useMarks() {
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -124,22 +134,10 @@ function useMarks() {
   return marks;
 }
 
-/** A short fingerprint, for the id of the line comment a question becomes. */
-function hash(text: string): string {
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(36);
-}
-const noteId = (key: string) => `flag:${hash(key)}`;
-
 /** Whether a flag is still open (not looked at, asked about or marked fine), for rows outside the card. */
 export function useFlagOpen(): (repo: string, flag: Flag) => boolean {
   const store = useMarks();
-  const comments = notes.use();
-  return (repo, flag) => {
-    const key = flagKey(repo, flag);
-    return !store.get(key) && !comments.some((n) => String(n.id) === noteId(key));
-  };
+  return (repo, flag) => !store.get(flagKey(repo, flag));
 }
 
 /** The detail of a flag in words: a heading, "14 → 30", how much was in a deleted folder. */
@@ -185,9 +183,8 @@ export const weightDot = (w: FlagWeight) => WEIGHTS.find((x) => x.id === w)?.dot
  */
 export function useOpenFlags(found: Found[]): { open: number; weightOf: (path: string) => FlagWeight | null } {
   const store = useMarks();
-  const comments = notes.use();
   const rows = found.flatMap((f) => f.result.flags.map((flag) => ({ key: flagKey(f.repo.path, flag), flag })));
-  const open = rows.filter((r) => !store.get(r.key) && !comments.some((n) => String(n.id) === noteId(r.key)));
+  const open = rows.filter((r) => !store.get(r.key));
   const order = WEIGHTS.map((w) => w.id);
   const by = new Map<string, FlagWeight>();
   for (const r of open) {
@@ -200,7 +197,6 @@ export function useOpenFlags(found: Found[]): { open: number; weightOf: (path: s
 /** The list under a session's chip: by weight, then what was checked and what was not. */
 export function LookList({ found, several }: { found: Found[]; several: boolean }) {
   const store = useMarks();
-  const comments = notes.use();
   const [showOk, setShowOk] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -209,8 +205,10 @@ export function LookList({ found, several }: { found: Found[]; several: boolean 
   if (found.length === 0 || changed === 0) return null;
 
   const rows: Row[] = found.flatMap((f) => f.result.flags.map((flag) => ({ key: flagKey(f.repo.path, flag), flag, found: f })));
-  const asked = (r: Row) => comments.some((n) => String(n.id) === noteId(r.key));
-  const state = (r: Row): "asked" | Mark | null => (asked(r) ? "asked" : (store.get(r.key) ?? null));
+  const state = (r: Row): "asked" | "seen" | "ok" | null => {
+    const m = store.get(r.key);
+    return isAsked(m) ? "asked" : (m ?? null);
+  };
   const hidden = rows.filter((r) => state(r) === "ok");
   const open = rows.filter((r) => !state(r)).length;
   const clean = found.reduce((n, f) => n + f.result.clean, 0);
@@ -326,9 +324,9 @@ function FlagRow({ row, tone, several, state, asking, onAsk }: { row: Row; tone:
               <Tool
                 icon={MessageSquarePlus}
                 label={state === "asked" ? t("Take the question back") : t("Ask the AI about it")}
-                says={state === "asked" ? t("Removes the question from To do in the Workbench") : t("Notes a question about this place under To do in the Workbench")}
+                says={state === "asked" ? t("Takes the @ai comment out of the file again") : t("Writes your question as an @ai comment over this place, into the file")}
                 active={state === "asked" || asking}
-                onClick={() => (state === "asked" ? removeNote(noteId(row.key)) : onAsk(!asking))}
+                onClick={() => (state === "asked" ? takeBack(row.key) : onAsk(!asking))}
               />
               <Tool
                 icon={EyeOff}
@@ -347,22 +345,27 @@ function FlagRow({ row, tone, several, state, asking, onAsk }: { row: Row; tone:
           </div>
         </div>
       </div>
-      {asking && <Ask row={row} session={session} onDone={() => onAsk(false)} />}
+      {asking && <Ask row={row} onDone={() => onAsk(false)} />}
     </li>
   );
 }
 
 /** The question, editable before it goes; in English, as everything the AI gets. */
-function Ask({ row, session, onDone }: { row: Row; session: string | null; onDone: () => void }) {
+function Ask({ row, onDone }: { row: Row; onDone: () => void }) {
   const { flag, found } = row;
   const [text, setText] = useState(wordsOf(flag).ask);
+  const [error, setError] = useState<string | null>(null);
   const send = () => {
     if (!text.trim()) return;
-    addNote(toProject(found.repo, flag.path.replace(/\/$/, "")), flag.line ?? 1, flag.snippet ?? "", text, session, noteId(row.key));
-    onDone();
+    const path = toProject(found.repo, flag.path.replace(/\/$/, ""));
+    // Into the file as `@ai` (E6); a removed line or a deleted file has no place to take it
+    writeAiComment(path, flag.line ?? 1, flag.removed ? "" : (flag.snippet ?? ""), text).then(
+      () => (mark(row.key, { asked: { path, text } }), onDone()),
+      (e: unknown) => setError(String(e)),
+    );
   };
   return (
-    <div className="mt-1.5 ml-6.5 flex gap-2">
+    <div className="mt-1.5 ml-6.5 flex flex-wrap gap-2">
       <input
         autoFocus
         value={text}
@@ -375,8 +378,9 @@ function Ask({ row, session, onDone }: { row: Row; session: string | null; onDon
       />
       <button type="button" onClick={send} className="flex items-center gap-1 rounded-md bg-brand px-2.5 text-[12px] font-medium text-white hover:bg-brand-soft">
         <MessageSquarePlus className="size-3.5" />
-        {t("Add comment")}
+        {t("Write into the file")}
       </button>
+      {error && <p className="selectable basis-full text-[11px] text-problem">{error}</p>}
     </div>
   );
 }

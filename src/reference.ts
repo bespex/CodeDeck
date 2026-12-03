@@ -4,11 +4,30 @@
 
 import type { Session } from "./backend";
 
-/** A file or folder by its path in the project; with open @ai comments it asks to work through them. */
-export function fileReference(path: string, isDir = false, openComments = 0): string {
-  const shown = isDir && !path.endsWith("/") ? `${path}/` : path;
-  if (openComments <= 0) return shown;
-  return `${shown} (work through the open @ai comments in it)`;
+/** A file or folder by its path in the project. */
+export function fileReference(path: string, isDir = false): string {
+  return isDir && !path.endsWith("/") ? `${path}/` : path;
+}
+
+/** At most this many comments are named one by one; the AI finds the rest in the files. */
+const NAMED = 30;
+
+/**
+ * "Reference with comments" (E6, T28): a file or folder with the open `@ai` comments in it, each by
+ * its line, and what to do with them; the comments themselves are the instructions. In English, as
+ * everything the AI gets. Without open comments, the plain reference.
+ */
+export function commentsReference(path: string, isDir: boolean, open: { path: string; line: number; text: string }[]): string {
+  const shown = fileReference(path, isDir);
+  if (open.length === 0) return shown;
+  const where = (m: { path: string; line: number }) => (isDir ? `${m.path}:${m.line}` : `line ${m.line}`);
+  const lines = open.slice(0, NAMED).map((m) => `- ${where(m)}: ${m.text}`);
+  if (open.length > NAMED) lines.push(`- and ${open.length - NAMED} more`);
+  const count = open.length === 1 ? "the open @ai comment" : `the ${open.length} open @ai comments`;
+  return [
+    `${shown}: work through ${count} in it. A comment that begins with \`@ai\` is an instruction at its place; in Markdown and HTML it is about the block or element that follows it. Do what it asks, then delete the comment; leave one in place if you are unsure, and say why.`,
+    ...lines,
+  ].join("\n");
 }
 
 /** Several entries, one per line. */

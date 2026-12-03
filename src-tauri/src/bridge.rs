@@ -874,6 +874,13 @@ impl Bridge {
         }
     }
 
+    /// The session that wrote `path` (project-relative) at or after `since` (Unix ms), the latest
+    /// if several did: who deleted an `@ai` comment (markers.rs).
+    pub fn wrote(&self, path: &str, since: u64) -> Option<String> {
+        let inner = self.inner.locked();
+        inner.sessions.values().filter_map(|s| s.touched.iter().find(|t| t.path == path && t.at >= since).map(|t| (t.at, s.id.clone()))).max().map(|(_, id)| id)
+    }
+
     pub fn knows(&self, id: &str) -> bool {
         self.inner.locked().heard_of(id, 0)
     }

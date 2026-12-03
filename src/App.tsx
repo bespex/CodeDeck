@@ -48,8 +48,8 @@ export default function App() {
   const uncommitted = useUncommittedReader(project?.path, git.repos, snapshots, assistant.sessions);
   // Attachments follow what the backend says (receipts, whether the tool takes them)
   useAttachments();
-  // Comments written in Dirq become line comments of the next prompt, like those written here
-  useDirqComments(marks.writer);
+  // Comments written in Dirq go into the files as `@ai`, like those written at a diff here (E6)
+  useDirqComments();
   // Git actions of one repository, hanging at the element that opened them
   const [actions, setActions] = useState<{ repo: string; anchor: Anchor } | null>(null);
   const [logOpen, setLogOpen] = useState(false);

@@ -13,14 +13,15 @@ import { fileActions, toProject, useGitRun } from "../../history";
 import { reviewKey, reviewSlot, toggleReviewed, useReviewed, changedSinceViewed } from "../../reviewed";
 import { useChangeScope } from "../../changes";
 import { revealInTree } from "../../fileView";
-import { fileReference } from "../../reference";
+import { commentsReference, fileReference } from "../../reference";
 import type { FileDiff } from "../../diff";
 import type { Flag } from "../../flags";
 import { FileTools, FlagMark, HintMark } from "../FileLine";
+import { openHintsOf, type HintCount } from "../../markers";
 import { Tool, ToolGap } from "../RowTools";
 import { pathItems, useContextMenu, type MenuItem } from "../ContextMenu";
 import { DiffBody, DirqContext, LineCounts, inUntrackedDir } from "./DiffParts";
-import { t } from "../../i18n";
+import { plural, t } from "../../i18n";
 import { Circle, CircleCheck } from "lucide-react";
 
 const KIND_COLOR: Record<Change["status"], string> = {
@@ -58,7 +59,7 @@ export function ChangeRow(props: {
   /** What "Look at this" found and nobody answered yet */
   flags?: Flag[];
   /** Open @ai comments */
-  hints?: number;
+  hints?: HintCount;
   /** Selected in the file list: comes into view */
   selected?: boolean;
   onDone?: () => void;
@@ -119,6 +120,7 @@ export function ChangeRow(props: {
     ...(dirq ? [{ icon: Columns2, label: t("Its diff in Dirq"), hint: t("double click"), divider: true, run: inDirq }] : []),
     { icon: LocateFixed, label: t("Show in tree"), disabled: gone, run: () => revealInTree(path) },
     { icon: Copy, label: t("Copy reference"), run: () => void navigator.clipboard.writeText(fileReference(path)) },
+    ...(!gone && openHintsOf(path, false).length > 0 ? [{ icon: Copy, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, false).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, false, openHintsOf(path, false))) }] : []),
     ...(actions?.discard
       ? [{ icon: c.status === "A" && !c.from ? Trash2 : Undo2, label: t("Discard changes to {path}", { path: c.path }), hint: t("asks first"), divider: true, disabled: running, run: () => setConfirm(true) }]
       : []),
@@ -177,7 +179,7 @@ export function ChangeRow(props: {
               )}
               {/* Only sometimes there: left of the counts, so the right edge stays calm */}
               <FlagMark flags={props.flags ?? []} />
-              <HintMark count={props.hints ?? 0} />
+              <HintMark count={props.hints ?? { open: 0, total: 0 }} />
               <span className="min-w-[64px] text-right">
                 {binary ? (
                   <span className="rounded border border-line px-1 text-[10.5px] text-slate-500">{t("binary")}</span>
