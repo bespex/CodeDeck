@@ -2,6 +2,11 @@
 // `git format-patch` mail (subject, author, date, message, trailers), so a turn, a snapshot or the
 // uncommitted state arrive with what they are, not as a bare diff.
 
+import { showPatch, type Patch, type RepoStatus } from "./backend";
+import type { ChangeScope } from "./changes";
+import type { FileDiff } from "./diff";
+import { t } from "./i18n";
+
 export interface DirqMeta {
   subject: string;
   /** Who made it: a session, the author of a commit */
@@ -54,3 +59,25 @@ function headerOf(meta: DirqMeta): string {
   ];
   return lines.join("\n");
 }
+
+/**
+ * Shows the whole patch in Dirq; with `path` (repository-relative) that one file alone, as a double
+ * click on a file means (Dirq steps to the others and shows all on request).
+ * `--line` goes along for an older Dirq that does not know `--file`. Dirq may read the repository for more lines around a change; only a patch of the working
+ * tree may be commented (Qiew docs/ANNOTATE.md, 4): its line numbers are those of the files on
+ * disk, so a comment from Dirq points at the right line.
+ */
+export function openInDirq(patch: Patch, files: FileDiff[], meta: DirqMeta, scope: ChangeScope, path?: string) {
+  const annotate = scope.worktree;
+  const shown = annotate ? meta : { ...meta, session: undefined };
+  const start = path === undefined ? undefined : files.find((f) => f.path === path)?.start;
+  return showPatch(withHeader(patch.text, shown), dirqId(shown), {
+    line: start === undefined ? undefined : lineBehindHeader(shown, start),
+    file: path,
+    annotate,
+    repo: scope.repo.path,
+  });
+}
+
+/** What Dirq is told of a repository's uncommitted changes: the same in Changes and the file card, so it is one document. */
+export const worktreeMeta = (repo: RepoStatus): DirqMeta => ({ subject: `${t("Uncommitted changes")} · ${repo.name}${repo.branch ? ` · ${repo.branch}` : ""}` });

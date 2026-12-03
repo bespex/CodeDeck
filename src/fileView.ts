@@ -1,12 +1,12 @@
 // How the file list shows the project (docs/DATEISPALTE.md): what is hidden ("Ausblenden", shown
 // faded or not at all; nothing to do with git's ignore, though what git ignores can be hidden too),
-// what is marked important, whether the dots of the sessions stay, whether @ai hints show. The
+// what is pinned, what stands out by rule, whether the dots of the sessions stay, whether @ai hints show. The
 // switches are machine settings (`files` in settings.json, the file list's quick settings and the
 // settings window); the marks belong to a project (`filemarks.rs`). And "Show in tree": any part of
 // the window asks the file list to bring a file into sight.
 
 import { useEffect, useState } from "react";
-import { fileMarks, machineSettings, onSettingsChanged, setFileMark, setMachineSetting, type FileMarks } from "./backend";
+import { fileMarks, machineSettings, onSettingsChanged, setFileMark, setMachineSetting, type FileMarkKind, type FileMarks } from "./backend";
 import type { ScratchKind } from "./scratch";
 
 export interface FileSettings {
@@ -54,12 +54,12 @@ export function useFileSettings(): [FileSettings, (change: Partial<FileSettings>
   return [settings, change];
 }
 
-const NO_MARKS: FileMarks = { hidden: [], shown: [], important: [] };
+const NO_MARKS: FileMarks = { hidden: [], shown: [], pinned: [] };
 
 /** The project's marks, and a way to set one; read again when the project changes. */
 export function useFileMarks(
   project: string | undefined,
-): [FileMarks, (kind: "hidden" | "shown" | "important" | "kept", path: string, on: boolean) => void, () => void] {
+): [FileMarks, (kind: FileMarkKind, path: string, on: boolean) => void, () => void] {
   const [marks, setMarks] = useState<FileMarks>(NO_MARKS);
   // Read again when the backend changed them itself (marks follow a moved or renamed file)
   const [round, reread] = useState(0);
@@ -74,7 +74,7 @@ export function useFileMarks(
     };
   }, [project, round]);
   useEffect(() => setMarks(NO_MARKS), [project]);
-  const set = (kind: "hidden" | "shown" | "important" | "kept", path: string, on: boolean) =>
+  const set = (kind: FileMarkKind, path: string, on: boolean) =>
     void setFileMark(kind, path, on)
       .then(setMarks)
       .catch((e) => console.error(e));
@@ -94,8 +94,33 @@ export function hiddenBy(path: string, settings: FileSettings, marks: FileMarks,
   return null;
 }
 
-/** Marked important: the path itself (not what lies below a marked folder). */
-export const isImportant = (path: string, marks: FileMarks) => marks.important.includes(path);
+/** Pinned: the path itself (not what lies below a pinned folder). */
+export const isPinned = (path: string, marks: FileMarks) => marks.pinned.includes(path);
+
+/** Pinned entries shown in the group on top before "+ n more" (user, 2026-12-03: the tree keeps its room). */
+export const PINNED_SHOWN = 5;
+
+/** What a project's build starts from: stands out by rule in the top folder of every repository. */
+const BUILD_FILES = new Set([
+  "package.json", "Cargo.toml", "pyproject.toml", "go.mod", "Makefile", "justfile", "CMakeLists.txt",
+  "pom.xml", "build.gradle", "build.gradle.kts", "Dockerfile",
+]);
+/** The usual main folders of a project: stand out by rule in the top folder of every repository. */
+const MAIN_DIRS = new Set(["src", "docs", "tests", "lib", "app"]);
+
+/**
+ * Stands out by rule (user, 2026-12-03): build entry points and the usual main folders, in the top
+ * folder of the project or of a repository in it. Guide files have their own sign instead.
+ *
+ * @param repoRoots project-relative paths of the repositories (`""` for the project's own)
+ */
+export function standsOut(path: string, isDir: boolean, repoRoots: string[]): boolean {
+  const slash = path.lastIndexOf("/");
+  const parent = slash < 0 ? "" : path.slice(0, slash);
+  if (parent !== "" && !repoRoots.includes(parent)) return false;
+  const name = path.slice(slash + 1);
+  return isDir ? MAIN_DIRS.has(name) : BUILD_FILES.has(name) || name.endsWith(".sln");
+}
 
 const revealers = new Set<(path: string) => void>();
 

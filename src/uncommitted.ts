@@ -1,0 +1,182 @@
+// What is uncommitted, read once for the whole window: the working diff of every repository with
+// changes, and per file what the file list, its card (Steckbrief) and Changes show of it: the diff,
+// the key "viewed" hangs on (reviewed.ts), what "Look at this" found (flags/), and the sessions that
+// changed it since the commit (not the turn: docs/ENTSCHLACKEN.md 3). One reader, so git is asked
+// once per change and every view says the same.
+
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { gitWorkingDiff, onFsChanged, type Change, type Patch, type RepoStatus, type Session, type Snapshot } from "./backend";
+import { parsePatch, type FileDiff } from "./diff";
+import { reviewKey, reviewSlot } from "./reviewed";
+import { flagsOf, type Flag } from "./flags";
+import { toProject } from "./history";
+import { turnPaths, turnsOf, type Turn } from "./turns";
+import { useGuides } from "./guides";
+import { EMPTY_TREE, type ChangeScope } from "./changes";
+
+/** The working diff of one repository. */
+export interface RepoWork {
+  patch: Patch | null;
+  error: string | null;
+  files: FileDiff[];
+}
+
+/** One uncommitted file. */
+export interface FileWork {
+  /** Project-relative */
+  path: string;
+  repo: RepoStatus;
+  /** Repository-relative, as in the patch */
+  inRepo: string;
+  change: Change | null;
+  diff: FileDiff | undefined;
+  /** What "viewed" hangs on, and where (`reviewed.ts`) */
+  key: string;
+  slot: string;
+  /** What "Look at this" found in it */
+  flags: Flag[];
+  /** The sessions that changed it since the commit, the first one first */
+  sessions: string[];
+}
+
+export interface Uncommitted {
+  /** By project-relative path of the repository */
+  repos: Map<string, RepoWork>;
+  /** By project-relative path */
+  files: Map<string, FileWork>;
+  /** The turns since the commit (`turns.ts`) */
+  turns: Turn[];
+  /** Sessions that changed something since the commit, in the order they first did */
+  sessions: string[];
+}
+
+const NOTHING: Uncommitted = { repos: new Map(), files: new Map(), turns: [], sessions: [] };
+export const UncommittedContext = createContext<Uncommitted>(NOTHING);
+export const useUncommitted = () => useContext(UncommittedContext);
+
+/** The scope of a repository's uncommitted changes, as Changes names it. */
+export function worktreeScope(repo: RepoStatus, label = "", shown = ""): ChangeScope {
+  return { repo, range: ["diff", repo.head ? "HEAD" : EMPTY_TREE], label, shown, worktree: true };
+}
+
+/** Folders: the sessions that changed something inside, the first one first. */
+export function sessionsInside(work: Uncommitted, dir: string): string[] {
+  const out: string[] = [];
+  for (const [path, file] of work.files) {
+    if (!path.startsWith(`${dir}/`)) continue;
+    for (const s of file.sessions) if (!out.includes(s)) out.push(s);
+  }
+  return out;
+}
+
+/**
+ * Reads what is uncommitted, again when the status, the commit or a file on disk changes (edits to
+ * a file already modified change the disk only). Called once, in the project window.
+ */
+export function useUncommittedReader(project: string | undefined, repos: RepoStatus[], snapshots: Snapshot[], sessions: Session[]): Uncommitted {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const stop = onFsChanged(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setTick((t) => t + 1), 400);
+    });
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, []);
+
+  // The diffs, each read again only when its own key changed
+  const [diffs, setDiffs] = useState<Map<string, RepoWork>>(new Map());
+  const asked = useRef(new Map<string, string>());
+  const dirty = repos.filter((r) => r.files.length > 0);
+  const keys = dirty.map((r) => [r.path, `${JSON.stringify(r.files)}:${r.head}:${tick}`] as const);
+  const keyText = keys.map(([p, k]) => `${p}\u0000${k}`).join("\u0001");
+  useEffect(() => {
+    const wanted = new Map(keys);
+    // Clean again: forget it
+    setDiffs((old) => (([...old.keys()].some((p) => !wanted.has(p)) ? new Map([...old].filter(([p]) => wanted.has(p))) : old)));
+    for (const p of [...asked.current.keys()]) if (!wanted.has(p)) asked.current.delete(p);
+    for (const [path, key] of wanted) {
+      if (asked.current.get(path) === key) continue;
+      asked.current.set(path, key);
+      gitWorkingDiff(path)
+        .then((patch) => ({ patch, error: null, files: parsePatch(patch.text) }))
+        .catch((e) => ({ patch: null, error: String(e), files: [] as FileDiff[] }))
+        .then((work) => {
+          if (asked.current.get(path) !== key) return; // an older answer
+          setDiffs((old) => new Map(old).set(path, work));
+        });
+    }
+    // `keyText` stands for `keys`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyText]);
+
+  // Who changed what since the commit: the ended turns (asked of git once each) and the running ones
+  const turns = useMemo(() => turnsOf(repos, snapshots, sessions), [repos, snapshots, sessions]);
+  const [ended, setEnded] = useState<{ repo: string; session: string; paths: string[] }[]>([]);
+  const endedKey = turns.filter((t) => t.to && t.session).map((t) => `${t.repo}:${t.to}`).join();
+  useEffect(() => {
+    let alive = true;
+    const list = turns.filter((t) => t.to && t.session);
+    void Promise.all(list.map((t) => turnPaths(t.repo, t.from, t.to!).then((paths) => ({ repo: t.repo, session: t.session!, paths })))).then(
+      (all) => alive && setEnded(all),
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [endedKey]);
+
+  const guides = useGuides(project);
+  return useMemo(() => {
+    const byRepo = new Map(repos.map((r) => [r.path, r]));
+    // Project-relative path → sessions, oldest first
+    const writers = new Map<string, string[]>();
+    const add = (path: string, session: string) => {
+      const list = writers.get(path) ?? [];
+      if (!list.includes(session)) writers.set(path, [...list, session]);
+    };
+    for (const e of ended) {
+      const repo = byRepo.get(e.repo);
+      if (repo) for (const p of e.paths) add(toProject(repo, p), e.session);
+    }
+    for (const s of sessions) if (s.turn.length) for (const t of s.touched) add(t.path, s.id);
+
+    const files = new Map<string, FileWork>();
+    const order: string[] = [];
+    for (const [path, work] of diffs) {
+      const repo = byRepo.get(path);
+      if (!repo || !work.patch) continue;
+      const prefix = repo.path ? `${repo.path}/` : "";
+      const result = flagsOf({
+        changes: work.patch.changes,
+        files: work.files,
+        goneDirs: work.patch.goneDirs,
+        guides: guides.filter((g) => g.path.startsWith(prefix)).map((g) => ({ ...g, path: g.path.slice(prefix.length) })),
+      });
+      const scope = worktreeScope(repo);
+      const diffOf = new Map(work.files.map((f) => [f.path, f]));
+      for (const change of work.patch.changes) {
+        const diff = diffOf.get(change.path);
+        const key = reviewKey(repo.path, change.path, diff, `${change.status}:${change.added}:${change.removed}`);
+        const at = toProject(repo, change.path);
+        const sessionsHere = writers.get(at) ?? [];
+        for (const s of sessionsHere) if (!order.includes(s)) order.push(s);
+        files.set(at, {
+          path: at,
+          repo,
+          inRepo: change.path,
+          change,
+          diff,
+          key,
+          slot: reviewSlot(scope, key),
+          flags: result.flags.filter((f) => f.path === change.path),
+          sessions: sessionsHere,
+        });
+      }
+    }
+    return { repos: diffs, files, turns, sessions: order };
+  }, [diffs, repos, ended, sessions, turns, guides]);
+}

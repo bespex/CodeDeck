@@ -1,0 +1,170 @@
+// The file row as one building block (docs/ENTSCHLACKEN.md 3, "Dateizeile"): what a file is at rest,
+// right of its name (⚑ from "Look at this", open @ai comments, the sessions that changed it since the
+// commit, the circle for viewed) and its tools while the mouse is on it, left of all that. Rows of the
+// file tree and of the pinned group use it now; Changes and the Workbench take it over when they are
+// rebuilt (E4, E5).
+
+import type { ReactNode } from "react";
+import { Circle, CircleCheck, Ellipsis, Eye, Flag as FlagIcon, FolderSearch, Globe, Pin, SquarePen, SquareTerminal } from "lucide-react";
+import { openInBrowser, openPath, openTerminalIn, showInFileManager } from "../backend";
+import { openAs, AppName } from "../apps";
+import { useHintFiles } from "../markers";
+import { useSessionMarks } from "../assistant";
+import { sessionsInside, useUncommitted, type FileWork } from "../uncommitted";
+import { changedSinceViewed, toggleReviewed, useReviewed } from "../reviewed";
+import { textOf, type Flag } from "../flags";
+import { useFlagOpen } from "./views/LookCard";
+import { SessionBadge } from "./SessionBadge";
+import { HoverTools, Tool, ToolGap } from "./RowTools";
+import { plural, T, t } from "../i18n";
+
+/** Pages a browser shows: they get the tool "Browser". */
+export const forBrowser = (path: string) => /\.(html?|svg)$/i.test(path);
+
+/** What CodeDeck knows of a file or folder beyond git's letter, for its row and its card. */
+export interface FileFacts {
+  /** Uncommitted: its diff, viewed, flags, sessions */
+  work: FileWork | undefined;
+  /** The sessions that changed it (a folder: something inside) since the commit */
+  sessions: string[];
+  /** What "Look at this" found and nobody answered yet */
+  flags: Flag[];
+  /** Open @ai comments in it */
+  hints: number;
+}
+
+export function useFileFacts(path: string, isDir: boolean): FileFacts {
+  const work = useUncommitted();
+  const hints = useHintFiles();
+  const open = useFlagOpen();
+  const file = isDir ? undefined : work.files.get(path);
+  return {
+    work: file,
+    sessions: isDir ? sessionsInside(work, path) : (file?.sessions ?? []),
+    flags: file ? file.flags.filter((f) => open(file.repo.path, f)) : [],
+    hints: isDir ? 0 : (hints.get(path) ?? 0),
+  };
+}
+
+/** ⚑ for what "Look at this" found, with the reasons in its tooltip. */
+export function FlagMark({ flags }: { flags: Flag[] }) {
+  if (flags.length === 0) return null;
+  const said = flags.map((f) => `${t(textOf(f).reason)}${f.line ? `, ${t("line {n}", { n: f.line })}` : ""}`).join("\n");
+  return (
+    <span className="flex shrink-0 items-center text-changed" title={`${t("Look at this")}:\n${said}`}>
+      <FlagIcon className="size-3" />
+    </span>
+  );
+}
+
+/** `@ai n`: open comments for the AI in the file. */
+export function HintMark({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span className="shrink-0 font-mono text-[11px] text-ai" title={plural(count, "open @ai comment")}>
+      @ai {count}
+    </span>
+  );
+}
+
+/** The sessions that changed it since the commit; more than two as one sign and a number. */
+export function SessionSigns({ sessions }: { sessions: string[] }) {
+  const marks = useSessionMarks();
+  const known = sessions.map((id) => marks.of(id)).filter((m) => m !== null);
+  if (known.length === 0) return null;
+  const shown = known.length > 2 ? known.slice(-1) : known;
+  return (
+    <span className="flex shrink-0 items-center gap-0.5" title={`${t("Changed since the commit by")} ${known.map((m) => m.title ?? m.short).join(", ")}`}>
+      {shown.map((m, i) => (
+        <SessionBadge key={i} mark={m} titled={false} />
+      ))}
+      {known.length > 2 && <span className="text-[10px] text-slate-500">+{known.length - 1}</span>}
+    </span>
+  );
+}
+
+/**
+ * Viewed: the circle is the button and stays where it is when the tools come (user, 2026-12-03). It
+ * belongs to the change as it was viewed: when the file changes again, the circle is empty again.
+ */
+export function ViewedCircle({ work }: { work: FileWork }) {
+  const reviewed = useReviewed();
+  const on = reviewed(work.key);
+  const since = !on && changedSinceViewed(work.key, work.slot);
+  const Icon = on ? CircleCheck : Circle;
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={on ? t("Viewed") : t("Mark as viewed")}
+      title={on ? t("Viewed · click: not viewed") : since ? t("Changed since you viewed it · click: viewed") : t("Not viewed yet · click: viewed")}
+      onClick={(e) => {
+        e.stopPropagation();
+        toggleReviewed(work.key, work.slot);
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      className={`grid size-4 shrink-0 place-items-center rounded-full hover:text-slate-100 ${on ? "text-added" : since ? "text-changed" : "text-slate-500"}`}
+    >
+      <Icon className="size-3.5" />
+    </button>
+  );
+}
+
+/** The pin of a pinned row: always there, a click takes it off. */
+export function PinMark({ onUnpin }: { onUnpin: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={t("Unpin")}
+      title={t("Pinned · click: unpin")}
+      onClick={(e) => {
+        e.stopPropagation();
+        onUnpin();
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      className="grid size-4 shrink-0 place-items-center rounded text-brand-soft hover:text-slate-100"
+    >
+      <Pin className="size-3" />
+    </button>
+  );
+}
+
+/** Everything a row shows at rest, in its fixed order. */
+export function FileSigns({ facts }: { facts: FileFacts }) {
+  return (
+    <>
+      <FlagMark flags={facts.flags} />
+      <HintMark count={facts.hints} />
+      <SessionSigns sessions={facts.sessions} />
+    </>
+  );
+}
+
+/**
+ * The tools of a file or folder while the mouse is on its row, the same wherever it shows: view (also
+ * the double click), edit (also the middle click), the browser for a page, file manager, terminal, ⋯
+ * (the menu of the right mouse button). `first` goes in front, e.g. "Diff" in Changes.
+ */
+export function FileTools({ path, isDir, onMore, first, show, open }: { path: string; isDir: boolean; onMore: (e: React.MouseEvent) => void; first?: ReactNode; show?: string; open?: boolean }) {
+  const report = (e: unknown) => console.error(e);
+  return (
+    <HoverTools show={show} open={open}>
+      {first}
+      {!isDir && (
+        <>
+          <Tool icon={Eye} label={t("View")} says={<T text="Opens it in {app}" app={<AppName path={path} role="view" />} />} hint={t("Also: double-click the file")} onClick={() => openAs(path, "view")} />
+          <Tool icon={SquarePen} label={t("Edit")} says={<T text="Opens it in {app}" app={<AppName path={path} role="edit" />} />} hint={t("Also: middle-click the file")} onClick={() => openAs(path, "edit")} />
+          {forBrowser(path) && <Tool icon={Globe} label={t("Show in the browser")} onClick={() => void openInBrowser(path).catch(report)} />}
+          <ToolGap />
+        </>
+      )}
+      <Tool
+        icon={FolderSearch}
+        label={isDir ? t("Open in file manager") : t("Show in file manager")}
+        onClick={() => void (isDir ? openPath(path) : showInFileManager(path)).catch(report)}
+      />
+      <Tool icon={SquareTerminal} label={t("Open in terminal")} says={isDir ? undefined : t("its folder")} onClick={() => void openTerminalIn(path).catch(report)} />
+      <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={onMore} />
+    </HoverTools>
+  );
+}

@@ -20,19 +20,9 @@ Ergebnis: Neues Format in der globalen Regel und in CodeDecks Dateien; der Plan 
 
 ## E3: Aufbau und Dateibrowser
 
-Status: offen
+Status: erledigt
 
-Ziel: Dateien stehen neben den Sessions, jede Datei hat überall dieselbe Zeile, und der Steckbrief sagt, was mit der gewählten Datei ist.
-
-Voraussetzung: E1
-
-- [ ] T12 Neue Spaltenfolge
-- [ ] T13 Baustein Dateizeile
-- [ ] T14 Filter hinter dem Trichter
-- [ ] T15 Anheften für Dateien und Ordner statt „Wichtig“
-- [ ] T16 Steckbrief
-
-Prüfung (Testlauf 1): Dateien stehen direkt neben den Sessions; eine geänderte Datei sagt im Steckbrief, wer sie wann geändert hat, und lässt sich dort auf den Stand vor einer Runde setzen.
+Ergebnis: Dateien stehen neben den Sessions; jede Datei im Baum hat dieselbe Zeile (Sessions seit dem Commit, Kreis für angesehen, `@ai n`, ⚑, Werkzeuge beim Überfahren); Filter hinter dem Trichter; Anheften statt „Wichtig“; Steckbrief mit Verlauf und „Stand davor“ (Prüfung im Testlauf 1, `docs/praxistest-entschlacken-1.md`).
 
 ## E4: Änderungen als Weg
 

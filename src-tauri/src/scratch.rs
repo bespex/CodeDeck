@@ -284,6 +284,12 @@ pub fn thumbnail(project: &Project, path: &str) -> Result<Option<String>, String
     if !path.starts_with(&format!("{DIR}/")) {
         return Err(format!("{path}: not in the scratch folder"));
     }
+    image(project, path)
+}
+
+/// A picture anywhere in the project as a `data:` address, for the preview of the file card; `None`
+/// for other files and for pictures too big to send this way.
+pub fn image(project: &Project, path: &str) -> Result<Option<String>, String> {
     let full = project.resolve(path)?;
     let ext = full.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let mime = match ext.as_str() {

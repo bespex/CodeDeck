@@ -76,8 +76,10 @@ Auch       ☐ von Git ignoriert   ☐ ausgeblendet
 
 **Anheften** (Dateien und Ordner) ersetzt „Wichtig“: Gruppe „Angeheftet“ oben, höchstens fünf, darunter „+ n weitere“.
 Ein Klick wählt den Eintrag im Baum (Ordner öffnen, hinscrollen). Angeheftete Zeilen tragen im Baum ein kleines 📌,
-ein Klick darauf löst sie. Besondere Dateien und Ordner hebt CodeDeck nach **Regeln** hervor, wie heute „Wichtig“
-(welche, wird in E3 festgelegt; Leitdateien haben schon ihr Zeichen).
+ein Klick darauf löst sie. Besondere Dateien und Ordner hebt CodeDeck nach **Regeln** hervor, wie früher „Wichtig“:
+Build-Einstiege (`package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`, `Makefile`, …) und die üblichen Hauptordner
+(`src`, `docs`, `tests`, `lib`, `app`) im Hauptordner jedes Repositorys (Nutzer, 2026-12-03); Leitdateien haben ihr
+Zeichen.
 
 **Steckbrief** unter dem Baum, immer sichtbar; ohne Auswahl (oder nach Esc) ein Überblick über den Baum:
 

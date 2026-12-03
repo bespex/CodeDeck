@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import {
   Braces,
   ChevronDown,
@@ -20,10 +20,9 @@ import {
   FolderSearch,
   Quote,
   Search,
-  SquarePen,
   Settings2,
   FolderTree,
-  PanelRightClose,
+  PanelLeftClose,
   AppWindow,
   Copy,
   Ellipsis,
@@ -31,24 +30,25 @@ import {
   FileDiff,
   FilePlus,
   FolderPlus,
-  Highlighter,
+  Pin,
+  PinOff,
   Pencil,
   Settings,
   SlidersHorizontal,
   SquareTerminal,
   Trash2,
   LocateFixed,
-  FilterX,
+  Filter,
   ScanSearch,
 } from "lucide-react";
 import { onFsChanged, openPath, openSettings, openTerminalIn, pathCreate, pathMove, pathRename, pathStats, pathTrash, projectFiles, readDir, showInFileManager, tokensFor, type Entry, type ProjectInfo, type RepoStatus } from "../backend";
-import { hiddenBy, isImportant, onReveal, onScratchKind, under, useFileMarks, useFileSettings, type FileSettings } from "../fileView";
+import { hiddenBy, isPinned, onReveal, onScratchKind, PINNED_SHOWN, standsOut, under, useFileMarks, useFileSettings, type FileSettings } from "../fileView";
 import { GUIDE_ROLES, rereadGuides, useGuides } from "../guides";
 import { askReview } from "../review";
 import { setGuideRole, type GuideRole } from "../backend";
-import type { FileMarks } from "../backend";
+import type { FileMarkKind, FileMarks } from "../backend";
 import { useHintFiles } from "../markers";
-import { search, type Chip } from "../fileFind";
+import { CHIP_GROUPS, groupOf, search, type Chip, type ChipGroup } from "../fileFind";
 import { revealInTree } from "../fileView";
 import { openView } from "../view";
 import { usePopover } from "./ProjectHeader";
@@ -57,21 +57,25 @@ import { size } from "./views/units";
 import type { AssistantState, GitState } from "../backend";
 import { aheadBehind, stateMeaning, stateSymbol, type GitView } from "../git";
 import { Tooltip } from "./Tooltip";
-import { HoverTools, Tool } from "./RowTools";
+import { FileSigns, FileTools, PinMark, useFileFacts, ViewedCircle } from "./FileLine";
+import { FileCard } from "./FileCard";
+import { useUncommitted } from "../uncommitted";
+import { useReviewed } from "../reviewed";
+import { useFlagOpen } from "./views/LookCard";
+import { SessionBadge } from "./SessionBadge";
 import { pathItems, useContextMenu, type MenuItem } from "./ContextMenu";
-import { AppName, openAs } from "../apps";
+import { openAs } from "../apps";
 import { useSessionMarks } from "../assistant";
 import { RepoTooltip } from "./RepoTooltip";
 import { type OpenProject } from "./ProjectHeader";
 import { BranchButton, GitStatusBar } from "./StatusBar";
 import { FilesRail } from "./FilesRail";
 import { usePerProject } from "../projectMemory";
-import { inScratch, moveIntoProject, scratchKind, SCRATCH_DRAG, type ScratchKind } from "../scratch";
 import { movePins } from "../files";
+import { inScratch, moveIntoProject, scratchKind, SCRATCH_DRAG, type ScratchKind } from "../scratch";
 import { moveNotes } from "../notes";
-import { plural, T, t } from "../i18n";
+import { plural, t } from "../i18n";
 import { fileReference, filesReference } from "../reference";
-import { useCopy } from "./GitLog";
 
 /** Entries of the tree being dragged to another folder of it: their paths, as JSON. */
 const TREE_DRAG = "application/x-codedeck-paths";
@@ -124,11 +128,9 @@ interface Props {
   project: ProjectInfo | null;
   git: GitView;
   selected: string | null;
-  pinned: Set<string>;
   onSelect: (path: string) => void;
-  onPin: (entry: Entry) => void;
-  /** Takes a file or folder out of the assistant's context again */
-  onUnpin: (path: string) => void;
+  /** No file chosen any more: the card shows the overview */
+  onClearSelection: () => void;
   onOpenProject: OpenProject;
   onToggleLog: () => void;
   logOpen: boolean;
@@ -278,8 +280,15 @@ export function FilesPanel(props: Props) {
   );
 
   const needle = query.trim().toLowerCase();
-  // A search or a chip: a flat list of what is found in the whole project instead of the tree
-  const listMode = needle !== "" || chips.some((c) => CHIP_KINDS.flat().includes(c)) || kindFilter !== null;
+  const uncommitted = useUncommitted();
+  const reviewed = useReviewed();
+  const flagOpen = useFlagOpen();
+  // Filters from before (important, attached) are dropped
+  const filters = chips.filter((c) => groupOf(c) !== null);
+  const also = { hidden: filters.includes("hidden"), ignored: filters.includes("ignored") };
+  // A search or a filter: a flat list of what is found in the whole project instead of the tree.
+  // "Also" alone keeps the tree and lets hidden things in
+  const listMode = needle !== "" || filters.some((c) => groupOf(c) !== "also") || kindFilter !== null;
   useEffect(() => {
     if (!listMode) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -308,25 +317,46 @@ export function FilesPanel(props: Props) {
         .sort()
         .map((path): Entry => ({ name: path.slice(path.lastIndexOf("/") + 1), path, isDir: false, size: 0 }));
     }
-    const universe = new Set<string>([...files, ...gitFiles.filter((f) => f.state === "D").map((f) => f.path), ...props.pinned, ...marks.important]);
-    const test: Record<string, (path: string) => boolean> = {
-      changed: (path) => state.has(path) || untrackedDirs.some((d) => under(path, d)),
-      new: (path) => {
-        const f = state.get(path);
-        return f ? f.state === "?" || f.state === "A" : untrackedDirs.some((d) => under(path, d));
-      },
-      attached: (path) => props.pinned.has(path),
-      hints: (path) => hints.has(path),
-      important: (path) => marks.important.includes(path),
+    const universe = new Set<string>([...files, ...gitFiles.filter((f) => f.state === "D").map((f) => f.path), ...marks.pinned]);
+    const changed = (path: string) => state.has(path) || untrackedDirs.some((d) => under(path, d));
+    const test = (chip: Chip, path: string): boolean => {
+      const work = uncommitted.files.get(path);
+      if (chip.startsWith("session:")) return !!work?.sessions.includes(chip.slice(8));
+      switch (chip) {
+        case "changed":
+          return changed(path);
+        case "new": {
+          const f = state.get(path);
+          return f ? f.state === "?" || f.state === "A" : untrackedDirs.some((d) => under(path, d));
+        }
+        case "deleted":
+          return state.get(path)?.state === "D";
+        case "unviewed":
+          return !!work && work.change?.status !== "D" && !reviewed(work.key);
+        case "nosession":
+          return changed(path) && !work?.sessions.length;
+        case "hints":
+          return hints.has(path);
+        case "flags":
+          return !!work?.flags.some((f) => flagOpen(work.repo.path, f));
+        case "pinned":
+          return marks.pinned.includes(path);
+        case "guides":
+          return guides.has(path);
+        default:
+          return true;
+      }
     };
-    // Or within a kind (new or changed; attached, hints or important), and between the kinds
-    // (changed and important): what one usually means (user, 2026-11-21)
-    const kinds = CHIP_KINDS.map((kind) => chips.filter((c) => kind.includes(c))).filter((on) => on.length > 0);
-    const passes = (path: string) => kinds.every((on) => on.some((chip) => test[chip]?.(path)));
-    const kept = [...universe].filter(passes).filter((path) => !(fileSettings.look === "hide" && hiddenBy(path, fileSettings, marks, ignored)));
+    // Or within a group (new or changed), and between the groups (changed and by Limiter): what one
+    // usually means (user, 2026-11-21). "Also" is no narrowing
+    const groups = CHIP_GROUPS.filter((g) => g !== "also")
+      .map((g) => filters.filter((c) => groupOf(c) === g))
+      .filter((on) => on.length > 0);
+    const passes = (path: string) => groups.every((on) => on.some((chip) => test(chip, path)));
+    const kept = [...universe].filter(passes).filter((path) => !(fileSettings.look === "hide" && hiddenWith(path, fileSettings, marks, ignored, also)));
     const found = needle ? search(kept, needle) : kept.sort().slice(0, 300);
     return found.map((path): Entry => ({ name: path.slice(path.lastIndexOf("/") + 1), path, isDir: !files.has(path) && !state.has(path) ? true : !!state.get(path)?.dir, size: 0 }));
-  }, [listMode, needle, chips, kindFilter, allFiles, props.git.repos, props.pinned, marks, hints, fileSettings, ignored]);
+  }, [listMode, needle, chips, kindFilter, allFiles, props.git.repos, marks, hints, fileSettings, ignored, uncommitted, reviewed, flagOpen, guides]);
   // Changed on disk recently, or written by an assistant recently; with "keep the dots" every file
   // a session wrote that is still uncommitted
   const since = Date.now() - RECENT_MS;
@@ -348,6 +378,8 @@ export function FilesPanel(props: Props) {
     fileSettings,
     marks,
     setMark,
+    also,
+    togglePin: (path: string) => setMark("pinned", path, !isPinned(path, marks)),
     hints,
     guides,
     ignored,
@@ -381,7 +413,7 @@ export function FilesPanel(props: Props) {
     choose: (path: string, how: "single" | "toggle" | "range") => choose(path, how),
     leaveList: () => {
       setQuery("");
-      setChips([]);
+      setChips(chips.filter((c) => groupOf(c) === "also"));
       setKindFilter(null);
     },
   };
@@ -469,11 +501,15 @@ export function FilesPanel(props: Props) {
       if (here.isDir) (listMode ? revealFromList(here.path) : toggle(here.path));
       else openAs(here.path, e.ctrlKey || e.metaKey ? "edit" : "view");
     } else if (e.key === " ") {
+      // Pins or unpins (docs/ENTSCHLACKEN.md 3); several chosen all go the way of the first
       handled();
       const targets = chosen.size ? list.filter((x) => chosen.has(x.path)) : [here];
-      targets.forEach((x) => (props.pinned.has(x.path) ? props.onUnpin(x.path) : props.onPin(x)));
+      const on = !isPinned(targets[0].path, marks);
+      targets.forEach((x) => setMark("pinned", x.path, on));
     } else if (e.key === "Escape") {
-      setChosen(new Set());
+      // First the several chosen, then the choice: the card shows the overview
+      if (chosen.size) setChosen(new Set());
+      else props.onClearSelection();
     } else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
       handled();
       const row = document.querySelector(`[data-tree-path="${CSS.escape(here.path)}"]`)?.getBoundingClientRect();
@@ -517,7 +553,7 @@ export function FilesPanel(props: Props) {
           onClick={() => props.onFold(true)}
           className="rounded-md p-1.5 text-slate-400 hover:bg-raised hover:text-slate-100"
         >
-          <PanelRightClose className="size-4" />
+          <PanelLeftClose className="size-4" />
         </button>
       </header>
 
@@ -544,6 +580,7 @@ export function FilesPanel(props: Props) {
               ×
             </button>
           )}
+          <FilterButton chips={filters} onChange={setChips} />
         </label>
           <button
             type="button"
@@ -560,7 +597,7 @@ export function FilesPanel(props: Props) {
             <Ellipsis className="size-4" />
           </button>
         </div>
-        <Chips chips={chips} onChange={setChips} />
+        <ActiveFilters chips={filters} onChange={setChips} />
         {kindFilter && (
           <div className="mt-1.5 flex">
             <button
@@ -623,10 +660,26 @@ export function FilesPanel(props: Props) {
             {results.length >= 300 && <p className="px-2 pt-1 text-[11px] text-slate-500">{t("The first 300; type more to narrow it down.")}</p>}
           </>
         ) : (
-          <Rows dir="" depth={0} tree={tree} />
+          <>
+            <PinnedGroup tree={tree} load={load} loaded={loaded.current} />
+            <Rows dir="" depth={0} tree={tree} />
+          </>
         )}
         {contextMenu.element}
       </div>
+
+      <FileCard
+        path={props.selected}
+        git={props.git}
+        projectName={topTitle}
+        pinned={marks.pinned}
+        onPin={(path, on) => setMark("pinned", path, on)}
+        onMore={(e, path) => {
+          const entry: Entry = { path, name: path.slice(path.lastIndexOf("/") + 1), isDir: false, size: 0 };
+          contextMenu.open(e, path, entryMenu(entry, tree));
+        }}
+        onClear={props.onClearSelection}
+      />
 
       <GitStatusBar recent={recentPaths.length} git={props.git} logOpen={props.logOpen} onToggleLog={props.onToggleLog} />
     </aside>
@@ -648,7 +701,10 @@ interface TreeState extends Props {
   menu: ReturnType<typeof useContextMenu>["open"];
   fileSettings: FileSettings;
   marks: FileMarks;
-  setMark: (kind: "hidden" | "shown" | "important", path: string, on: boolean) => void;
+  setMark: (kind: FileMarkKind, path: string, on: boolean) => void;
+  /** "Also" in the filters: hidden things shown as any other */
+  also: { hidden: boolean; ignored: boolean };
+  togglePin: (path: string) => void;
   /** Path → number of @ai hints */
   hints: Map<string, number>;
   /** Guide files (instructions, README, TODO, ROADMAP) and their role */
@@ -717,17 +773,29 @@ function Rows({ dir, depth, tree }: { dir: string; depth: number; tree: TreeStat
   );
 }
 
-const hiddenOf = (path: string, tree: TreeState) => hiddenBy(path, tree.fileSettings, tree.marks, tree.ignored);
+/** Hidden, unless "Also" in the filters lets it in. */
+function hiddenWith(path: string, settings: FileSettings, marks: FileMarks, ignored: string[], also: { hidden: boolean; ignored: boolean }) {
+  const why = hiddenBy(path, settings, marks, ignored);
+  if (why === "git" && also.ignored) return null;
+  if ((why === "mark" || why === "default") && also.hidden) return null;
+  return why;
+}
+const hiddenOf = (path: string, tree: TreeState) => hiddenWith(path, tree.fileSettings, tree.marks, tree.ignored, tree.also);
 
-function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number; tree: TreeState; flat?: boolean }) {
+/**
+ * One entry of the tree, of the found list (`flat`) or of the pinned group (`pin`: a click shows it in
+ * the tree instead of opening it here). The file row of docs/ENTSCHLACKEN.md 3 (`FileLine.tsx`).
+ */
+function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; depth: number; tree: TreeState; flat?: boolean; pin?: boolean }) {
   const marks = useSessionMarks();
+  const facts = useFileFacts(entry.path, entry.isDir);
   // The session that wrote here: its colour on the dot; hovered in the list, its files stand out
   const writer = marks.writer(entry.path, entry.isDir);
   const dot = marks.of(writer)?.color;
   const faded = marks.hovered !== null && writer !== marks.hovered;
-  const isOpen = !flat && entry.isDir && tree.open.has(entry.path);
-  const isSelected = tree.chosen.size > 0 ? tree.chosen.has(entry.path) : tree.selected === entry.path;
-  const isCursor = tree.cursor === entry.path;
+  const isOpen = !flat && !pin && entry.isDir && tree.open.has(entry.path);
+  const isSelected = !pin && (tree.chosen.size > 0 ? tree.chosen.has(entry.path) : tree.selected === entry.path);
+  const isCursor = !pin && tree.cursor === entry.path;
   const changed = entry.isDir
     ? !isOpen && tree.recentPaths.some((path) => path.startsWith(`${entry.path}/`))
     : tree.recentPaths.includes(entry.path);
@@ -749,11 +817,13 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
     clearTimeout(opening.current);
     setDropping(false);
   };
-  const hidden = tree.kindFilter && flat ? null : hiddenOf(entry.path, tree);
-  const important = isImportant(entry.path, tree.marks);
-  const flashing = tree.flash === entry.path;
-  const renaming = tree.editing?.kind === "rename" && tree.editing.path === entry.path;
-  const hintCount = tree.fileSettings.hints && !entry.isDir ? (tree.hints.get(entry.path) ?? 0) : 0;
+  const hidden = (tree.kindFilter && flat) || pin ? null : hiddenOf(entry.path, tree);
+  // Build entry points and main folders stand out by rule (user, 2026-12-03); guide files have their sign
+  const bright = !guide && standsOut(entry.path, entry.isDir, tree.git.repos.map((r) => r.path));
+  const pinned = isPinned(entry.path, tree.marks);
+  const flashing = !pin && tree.flash === entry.path;
+  const renaming = !pin && tree.editing?.kind === "rename" && tree.editing.path === entry.path;
+  const shownFacts = tree.fileSettings.hints ? facts : { ...facts, hints: 0 };
 
   return (
     <>
@@ -761,7 +831,7 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
         role="treeitem"
         aria-selected={isSelected}
         aria-expanded={entry.isDir ? isOpen : undefined}
-        draggable
+        draggable={!pin}
         onDragStart={(e) => {
           // Onto the next prompt it is attached (copy), onto a folder of the tree it moves there; a
           // row of several chosen takes them all along
@@ -794,6 +864,12 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
           else if (dropDir !== null) moveInTree(JSON.parse(e.dataTransfer.getData(TREE_DRAG)) as string[], dropDir, tree);
         }}
         onClick={(e) => {
+          // In the pinned group: the entry is chosen in the tree, folders open on the way
+          if (pin) {
+            tree.leaveList();
+            if (!entry.isDir) tree.onSelect(entry.path);
+            return void setTimeout(() => revealInTree(entry.path), 50);
+          }
           if (e.ctrlKey || e.metaKey) return tree.choose(entry.path, "toggle");
           if (e.shiftKey) return tree.choose(entry.path, "range");
           tree.choose(entry.path, "single");
@@ -809,11 +885,11 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
         onMouseDown={(e) => e.button === 1 && !entry.isDir && e.preventDefault()}
         onAuxClick={(e) => e.button === 1 && !entry.isDir && openAs(entry.path, "edit")}
         onContextMenu={(e) =>
-          tree.chosen.size > 1 && tree.chosen.has(entry.path)
+          !pin && tree.chosen.size > 1 && tree.chosen.has(entry.path)
             ? tree.menu(e, plural(tree.chosen.size, "entry"), manyMenu([...tree.chosen], tree))
             : tree.menu(e, entry.path || entry.name, entryMenu(entry, tree))
         }
-        data-tree-path={entry.path}
+        data-tree-path={pin ? undefined : entry.path}
         style={{ paddingLeft: 6 + depth * 14 }}
         className={`group relative flex h-[26px] cursor-default items-center gap-1.5 rounded-md pr-1.5 transition-opacity ${
           dropping
@@ -825,7 +901,9 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
                 : "hover:bg-raised"
         } ${faded || hidden ? "opacity-45" : ""} ${isCursor ? "[[data-file-rows]:focus-visible_&]:ring-1 [[data-file-rows]:focus-visible_&]:ring-slate-400" : ""}`}
         title={
-          entry.path === ".scratch"
+          pin
+            ? `${entry.path} · ${t("Click: show it in the tree")}`
+            : entry.path === ".scratch"
             ? t("Drafts and scratch files of AI sessions; Git ignores it. See the Workbench view.")
             : entry.isDir
               ? undefined
@@ -837,11 +915,7 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
         ) : (
           <span className="w-3.5 shrink-0" />
         )}
-        {/* Important: the name bright and bold; a folder's symbol filled, the same shape (user, 2026-11-21) */}
-        <Icon
-          className={`size-4 shrink-0 ${entry.isDir ? (important ? "text-slate-100" : "text-slate-300") : guide ? "text-ai" : important ? "text-slate-300" : "text-slate-500"}`}
-          fill={important && entry.isDir && !repo ? "currentColor" : "none"}
-        />
+        <Icon className={`size-4 shrink-0 ${entry.isDir ? (bright ? "text-slate-100" : "text-slate-300") : guide ? "text-ai" : bright ? "text-slate-300" : "text-slate-500"}`} />
         {renaming ? (
           <NameInput
             initial={entry.name}
@@ -859,13 +933,13 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
             }}
           />
         ) : entry.isDir ? (
-          <Tooltip content={<FolderCard entry={entry} tree={tree} inside={tree.git.changesIn(entry.path)} hidden={hidden} important={important} />} className="min-w-0">
-            <span className={`block truncate ${inside ? "text-changed" : ""} ${important ? "font-semibold text-slate-50" : ""}`}>{entry.name}</span>
+          <Tooltip content={<FolderCard entry={entry} tree={tree} inside={tree.git.changesIn(entry.path)} hidden={hidden} pinned={pinned} />} className="min-w-0">
+            <span className={`block truncate ${inside ? "text-changed" : ""} ${bright ? "font-semibold text-slate-50" : ""}`}>{entry.name}</span>
           </Tooltip>
         ) : (
           <span
-            className={`truncate ${important ? "font-semibold text-slate-50" : ""}`}
-            title={guide ? `${GUIDE_ROLES[guide].label()}: ${GUIDE_ROLES[guide].says()}` : important ? t("Marked as important") : hidden ? hiddenWhy(hidden) : undefined}
+            className={`truncate ${bright ? "font-semibold text-slate-50" : ""}`}
+            title={guide ? `${GUIDE_ROLES[guide].label()}: ${GUIDE_ROLES[guide].says()}` : hidden ? hiddenWhy(hidden) : undefined}
           >
             {entry.name}
           </span>
@@ -877,7 +951,7 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          <RowTools entry={entry} tree={tree} />
+          {!renaming && <FileTools path={entry.path} isDir={entry.isDir} onMore={(e) => tree.menu(e, entry.path || entry.name, entryMenu(entry, tree))} />}
           {repo && <RepoBadge repo={repo} tree={tree} />}
           {changed && (
             <span
@@ -888,11 +962,8 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
               }`}
             />
           )}
-          {hintCount > 0 && (
-            <span className="font-mono text-[11px] text-ai" title={plural(hintCount, "@ai hint")}>
-              @
-            </span>
-          )}
+          {/* Closed folders tell who changed something inside; open ones leave it to their files */}
+          <FileSigns facts={entry.isDir && isOpen ? { ...shownFacts, sessions: [] } : shownFacts} />
           {state && (
             <span
               className={`w-3 text-center font-mono text-[11px] ${stateColor[state]}`}
@@ -901,40 +972,12 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
               {stateSymbol(state)}
             </span>
           )}
+          {facts.work && facts.work.change?.status !== "D" && <ViewedCircle work={facts.work} />}
+          {pinned && (pin || !flat) && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
         </span>
       </div>
       {isOpen && <Rows dir={entry.path} depth={depth + 1} tree={tree} />}
     </>
-  );
-}
-
-/**
- * The tools of a row, shown while the mouse is on it: only what is done often (user, 2026-11-21).
- * Edit (files; also middle click), copy a reference for the chat (D29), and ⋯ with everything else,
- * the same menu as the right mouse button. Viewing is the double click.
- */
-function RowTools({ entry, tree }: { entry: Entry; tree: TreeState }) {
-  const [copied, copy] = useCopy();
-  return (
-    <HoverTools>
-      {!entry.isDir && (
-        <Tool
-          icon={SquarePen}
-          label={t("Edit")}
-          says={<T text="Opens it in {app}" app={<AppName path={entry.path} role="edit" />} />}
-          hint={t("Also: middle-click the file")}
-          onClick={() => openAs(entry.path, "edit")}
-        />
-      )}
-      <Tool
-        icon={copied ? Check : Quote}
-        label={copied ? t("Copied") : t("Copy reference")}
-        says={t("Copies its path to paste into the chat of an AI session; with open @ai comments it asks to work through them")}
-        active={copied}
-        onClick={() => copy(fileReference(entry.path, entry.isDir, tree.hints.get(entry.path) ?? 0))}
-      />
-      <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={(e) => tree.menu(e, entry.path || entry.name, entryMenu(entry, tree))} />
-    </HoverTools>
   );
 }
 
@@ -943,15 +986,15 @@ const hiddenWhy = (why: ReturnType<typeof hiddenBy>) =>
 
 /**
  * Everything one can do with a file or folder, in groups: where it lies (path, name, trash), opening
- * a file, what it is to CodeDeck (attached, important, hidden), for a folder something new in it and
+ * a file, what it is to CodeDeck (pinned, guide file, hidden), for a folder something new in it and
  * opening it as a project. The right mouse button and ⋯.
  */
 function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
   const path = entry.path;
   const report = (e: unknown) => tree.fail(String(e));
   const absolute = tree.project ? (path ? `${tree.project.path}/${path}` : tree.project.path) : path;
-  const why = hiddenOf(path, tree);
-  const important = isImportant(path, tree.marks);
+  const why = hiddenBy(path, tree.fileSettings, tree.marks, tree.ignored);
+  const pinned = isPinned(path, tree.marks);
   const state = tree.git.stateOf(path);
   // Where it lies: path, name, trash; first for a folder, after opening for a file (user, 2026-11-21)
   const place: MenuItem[] = [
@@ -1031,7 +1074,7 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
       run: () => void navigator.clipboard.writeText(fileReference(path, entry.isDir, tree.hints.get(path) ?? 0)),
     },
     { icon: ScanSearch, label: t("Review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
-    { icon: Highlighter, label: important ? t("Remove the important mark") : t("Mark as important"), run: () => tree.setMark("important", path, !important) },
+    { icon: pinned ? PinOff : Pin, label: pinned ? t("Unpin") : t("Pin"), hint: t("Space"), run: () => tree.setMark("pinned", path, !pinned) },
     ...(entry.isDir ? [] : [guideItem(path, tree)]),
     why
       ? { icon: Eye, label: t("Show again"), hint: hiddenWhy(why), run: () => (why === "mark" ? tree.setMark("hidden", path, false) : tree.setMark("shown", path, true)) }
@@ -1100,7 +1143,7 @@ function manyMenu(paths: string[], tree: TreeState): MenuItem[] {
   return [
     { icon: Quote, label: t("Copy reference"), run: () => void navigator.clipboard.writeText(filesReference(entries)) },
     { icon: ScanSearch, label: t("Review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
-    { icon: Highlighter, label: t("Mark as important"), run: () => paths.forEach((path) => tree.setMark("important", path, true)) },
+    { icon: Pin, label: t("Pin"), run: () => paths.forEach((path) => tree.setMark("pinned", path, true)) },
     { icon: EyeOff, label: t("Hide"), run: () => paths.forEach((path) => tree.setMark("hidden", path, true)) },
     { icon: Copy, label: t("Copy the paths in the project"), divider: true, run: () => void navigator.clipboard.writeText(paths.join("\n")) },
     { icon: Copy, label: t("Copy the full paths"), run: () => void navigator.clipboard.writeText(paths.map(absolute).join("\n")) },
@@ -1120,61 +1163,147 @@ function manyMenu(paths: string[], tree: TreeState): MenuItem[] {
   ];
 }
 
-/** The chips in their kinds: state, then what CodeDeck knows of a file. */
-const CHIP_KINDS: Chip[][] = [
-  ["new", "changed"],
-  ["hints", "important"],
-];
+/**
+ * The pinned files and folders on top of the tree (docs/ENTSCHLACKEN.md 3): at most five, the rest
+ * behind "+ n more", so the tree keeps its room. A click chooses the entry in the tree.
+ */
+function PinnedGroup({ tree, load, loaded }: { tree: TreeState; load: (dir: string) => Promise<void>; loaded: Set<string> }) {
+  const [all, setAll] = useState(false);
+  const pinned = tree.marks.pinned;
+  // Whether an entry is a folder, and whether it is still there, its folder's listing says
+  useEffect(() => {
+    for (const dir of new Set(pinned.map(parentOf))) if (!loaded.has(dir)) void load(dir);
+  }, [pinned, load, loaded]);
+  const entries = pinned
+    .map((path) => tree.listings[parentOf(path)]?.find((e) => e.path === path))
+    .filter((e): e is Entry => !!e);
+  if (entries.length === 0) return null;
+  const shown = all ? entries : entries.slice(0, PINNED_SHOWN);
+  return (
+    <div className="mb-1.5">
+      <div className="flex h-6 items-center gap-1.5 px-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+        <Pin className="size-3" />
+        {t("Pinned")}
+      </div>
+      {shown.map((entry) => (
+        <Row key={entry.path} entry={entry} depth={0} tree={tree} pin />
+      ))}
+      {entries.length > PINNED_SHOWN && (
+        <button type="button" onClick={() => setAll(!all)} className="action-text ml-7 text-[11px] text-slate-500">
+          {all ? t("fewer") : t("+ {n} more", { n: entries.length - PINNED_SHOWN })}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** What each filter is called, in the popup and as a chip under the search. */
+function useFilterLabels(): (chip: Chip) => ReactNode {
+  const marks = useSessionMarks();
+  const words: Partial<Record<Chip, string>> = {
+    changed: t("changed"),
+    new: t("new"),
+    deleted: t("deleted"),
+    unviewed: t("not viewed yet"),
+    nosession: t("without a session"),
+    hints: t("@ai open"),
+    flags: t("⚑ look at this"),
+    pinned: t("pinned"),
+    guides: t("guide files"),
+    ignored: t("ignored by git"),
+    hidden: t("hidden"),
+  };
+  return (chip) => {
+    if (chip.startsWith("session:")) {
+      const m = marks.of(chip.slice(8));
+      return (
+        <span className="flex min-w-0 items-center gap-1">
+          {m && <SessionBadge mark={m} titled={false} />}
+          <span className="truncate">{m?.title ?? m?.short ?? t("a session")}</span>
+        </span>
+      );
+    }
+    return words[chip] ?? chip;
+  };
+}
+
+const GROUP_NAME: Record<ChipGroup, string> = { what: "What", by: "By", marked: "Marked", also: "Also" };
 
 /**
- * Chips under the search field: or within a kind, and between kinds. With one on, the tree gives
- * way to the flat list of what is found (docs/DATEISPALTE.md, C1). No chip per session: other views
- * show what a session did, and with several sessions the row would grow too long (user, 2026-11-21).
+ * The funnel in the search field: the filters in groups, the group's name on the left so each line
+ * reads as a sentence (user, 2026-12-03). Or within a line, and between lines; "Also" lets hidden
+ * things in. Closes with Esc and a click beside it.
  */
-function Chips({ chips, onChange }: { chips: Chip[]; onChange: (chips: Chip[]) => void }) {
-  const all: Record<Chip, [string, string]> = {
-    new: [t("New"), t("New files, not in git yet")],
-    changed: [t("Changed"), t("Uncommitted changes")],
-    hints: ["@ai", t("Files with @ai hints")],
-    important: [t("Important"), t("Marked as important")],
-  };
-  // Chips no longer offered (a session's, from before) are dropped
-  const valid = chips.filter((c) => c in all);
-  const flip = (chip: Chip) => onChange(valid.includes(chip) ? valid.filter((c) => c !== chip) : [...valid, chip]);
+function FilterButton({ chips, onChange }: { chips: Chip[]; onChange: (chips: Chip[]) => void }) {
+  const box = usePopover<HTMLSpanElement>();
+  const label = useFilterLabels();
+  const { sessions } = useUncommitted();
+  const groups: [ChipGroup, Chip[]][] = [
+    ["what", ["changed", "new", "deleted", "unviewed"]],
+    ["by", [...sessions.map((id): Chip => `session:${id}`), "nosession"]],
+    ["marked", ["hints", "flags", "pinned", "guides"]],
+    ["also", ["ignored", "hidden"]],
+  ];
+  const flip = (chip: Chip) => onChange(chips.includes(chip) ? chips.filter((c) => c !== chip) : [...chips, chip]);
   return (
-    <div className="flex flex-wrap items-start gap-x-3 gap-y-1 pt-1.5">
-      {CHIP_KINDS.map((kind, k) => (
-        // The kinds stand apart by a wider gap: within one a chip adds, between them it narrows. No
-        // line between them: wrapped, it stood at the start of the second row and indented it
-        <span key={k} className="flex flex-wrap items-center gap-1">
-          {kind.map((chip) => {
-            const on = valid.includes(chip);
-            const [label, says] = all[chip];
-            return (
-              <button
-                key={chip}
-                type="button"
-                aria-pressed={on}
-                title={says}
-                onClick={() => flip(chip)}
-                className={`rounded-full border px-2 py-px text-[11px] ${on ? "border-ai bg-ai/20 text-slate-50" : "border-line text-slate-400 hover:bg-raised hover:text-slate-200"}`}
-              >
-                {label}
-              </button>
-            );
-          })}
+    <span ref={box.ref} className="relative flex">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={box.open}
+        aria-label={t("Filter")}
+        title={t("Filter")}
+        onClick={(e) => {
+          e.preventDefault();
+          box.setOpen(!box.open);
+        }}
+        className={`flex items-center gap-0.5 rounded px-0.5 hover:text-slate-100 ${box.open || chips.length ? "text-brand-soft" : "text-slate-500"}`}
+      >
+        <Filter className="size-3.5" />
+        {chips.length > 0 && <span className="text-[11px] tabular-nums">{chips.length}</span>}
+      </button>
+      {box.open && (
+        <div role="dialog" className="surface-overlay absolute top-full right-0 z-30 mt-2 w-[300px] rounded-lg p-2.5 text-[12px]">
+          <div className="grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-2">
+            {groups.map(([group, list]) => (
+              <Fragment key={group}>
+                <span className="pt-0.5 text-slate-500">{t(GROUP_NAME[group])}</span>
+                <span className="flex flex-wrap gap-x-3 gap-y-1">
+                  {list.map((chip) => (
+                    <label key={chip} className="flex min-w-0 cursor-pointer items-center gap-1.5 text-slate-200">
+                      <input type="checkbox" checked={chips.includes(chip)} onChange={() => flip(chip)} />
+                      {label(chip)}
+                    </label>
+                  ))}
+                </span>
+              </Fragment>
+            ))}
+          </div>
+          <p className="mt-2.5 text-[11px] text-slate-500">{t("Or within a line, and between the lines.")}</p>
+        </div>
+      )}
+    </span>
+  );
+}
+
+/** Only the filters chosen, as chips under the search; nothing when there are none. */
+function ActiveFilters({ chips, onChange }: { chips: Chip[]; onChange: (chips: Chip[]) => void }) {
+  const label = useFilterLabels();
+  if (chips.length === 0) return null;
+  const chip = "flex max-w-full items-center gap-1 rounded-full border px-2 py-px text-[11px]";
+  return (
+    <div className="flex flex-wrap items-center gap-1 pt-1.5">
+      {chips.map((c) => (
+        <span key={c} className={`${chip} border-ai/60 bg-ai/15 text-slate-100`}>
+          {label(c)}
+          <button type="button" aria-label={t("Remove the filter")} onClick={() => onChange(chips.filter((x) => x !== c))} className="text-slate-400 hover:text-slate-100">
+            ×
+          </button>
         </span>
       ))}
-      {/* Back to the whole tree: stands out at the right edge while a chip narrows the list (user, 2026-11-21) */}
-      {valid.length > 0 && (
-        <button
-          type="button"
-          aria-label={t("Reset the filters")}
-          title={t("Reset the filters")}
-          onClick={() => onChange([])}
-          className="ml-auto rounded-full p-0.5 text-brand-soft hover:bg-brand/15 hover:text-brand"
-        >
-          <FilterX className="size-3.5" />
+      {chips.length > 1 && (
+        <button type="button" onClick={() => onChange([])} className={`${chip} border-line text-slate-400 hover:text-slate-100`}>
+          {t("all off")} ×
         </button>
       )}
     </div>
@@ -1257,7 +1386,7 @@ function GhostRow({ path, depth, tree }: { path: string; depth: number; tree: Tr
 }
 
 /** What a folder holds, when the mouse rests on its name (docs/DATEISPALTE.md, C3). */
-function FolderCard({ entry, tree, inside, hidden, important }: { entry: Entry; tree: TreeState; inside: number; hidden: ReturnType<typeof hiddenBy>; important: boolean }) {
+function FolderCard({ entry, tree, inside, hidden, pinned }: { entry: Entry; tree: TreeState; inside: number; hidden: ReturnType<typeof hiddenBy>; pinned: boolean }) {
   const [stats, setStats] = useState<{ files: number; bytes: number; truncated: boolean } | null>(null);
   const marks = useSessionMarks();
   useEffect(() => {
@@ -1286,7 +1415,7 @@ function FolderCard({ entry, tree, inside, hidden, important }: { entry: Entry; 
           {t("Written by")} {writers.map((w) => marks.of(w)?.short ?? "?").join(", ")}
         </span>
       )}
-      {important && <span>{t("Marked as important")}</span>}
+      {pinned && <span>{t("Pinned")}</span>}
       {hidden && <span className="text-slate-500">{hiddenWhy(hidden)}</span>}
     </span>
   );

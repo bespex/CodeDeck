@@ -59,7 +59,7 @@ use harness::Connection;
 use markers::Marker;
 use snapshot::Snapshot;
 use git::{ActionResult, GitRun, RepoStatus};
-use history::{Patch, RepoLog};
+use history::{Commit, Patch, RepoLog};
 use project::{Entry, PathStats, Project, ProjectInfo};
 use recent::RecentProject;
 use windows::{Win, Windows};
@@ -326,6 +326,18 @@ fn open_url(url: String, app: AppHandle) -> Result<(), String> {
         return Err(format!("{url}: not a web address"));
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Opens an HTML file of the project in the default browser, as a `file://` address (the file card
+/// and the tools of a file row). Only files in the project.
+#[tauri::command]
+fn open_in_browser(path: String, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    let full = project_of(&window)?.resolve(&path)?;
+    let ext = full.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if !["html", "htm", "svg"].contains(&ext.as_str()) {
+        return Err(format!("{path}: not a page for the browser"));
+    }
+    app.opener().open_url(format!("file://{}", full.display()), None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Copies a file a session left outside the project into the scratch folder.
@@ -633,6 +645,13 @@ async fn scratch_thumbnail(path: String, window: WebviewWindow) -> Result<Option
     tauri::async_runtime::spawn_blocking(move || scratch::thumbnail(&project, &path)).await.map_err(|e| e.to_string())?
 }
 
+/// A picture of the project as a `data:` address for the preview of the file card; null for other files or big ones.
+#[tauri::command]
+async fn file_image(path: String, window: WebviewWindow) -> Result<Option<String>, String> {
+    let project = project_of(&window)?;
+    tauri::async_runtime::spawn_blocking(move || scratch::image(&project, &path)).await.map_err(|e| e.to_string())?
+}
+
 /// Moves a file of the scratch folder into the project; the new project-relative path.
 #[tauri::command]
 fn scratch_move(from: String, to: String, window: WebviewWindow) -> Result<String, String> {
@@ -846,6 +865,18 @@ async fn git_snapshot_diff(repo: String, hash: String, app: AppHandle, window: W
 #[tauri::command]
 async fn git_restore_snapshot(repo: String, hash: String, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     blocking(app, windows::of(&window)?, move |win, project, report| win.git().restore_snapshot(report, &project, &repo, &hash)).await?
+}
+
+/// Puts one file (repository-relative) back as it was in a snapshot, keeping the present first.
+#[tauri::command]
+async fn git_restore_file(repo: String, hash: String, path: String, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    blocking(app, windows::of(&window)?, move |win, project, report| win.git().restore_file(report, &project, &repo, &hash, &path)).await?
+}
+
+/// The latest commits that changed one file (repository-relative), for the file card.
+#[tauri::command]
+async fn git_file_log(repo: String, path: String, app: AppHandle, window: WebviewWindow) -> Result<Vec<Commit>, String> {
+    blocking(app, windows::of(&window)?, move |win, project, report| win.git().file_log(report, &project, &repo, &path)).await?
 }
 
 /// The `@ai` markers in the project's documents.
@@ -1951,6 +1982,7 @@ pub fn run() {
             set_guide_role,
             guide_plan,
             scratch_thumbnail,
+            file_image,
             scratch_expire,
             scratch_move,
             prompt_list,
@@ -1976,6 +2008,8 @@ pub fn run() {
             git_snapshots,
             git_snapshot_diff,
             git_restore_snapshot,
+            git_restore_file,
+            git_file_log,
             find_markers,
             assistant_state,
             attach,
@@ -2009,6 +2043,7 @@ pub fn run() {
             notify_attention,
             app_info,
             open_url,
+            open_in_browser,
             global_shortcuts,
             platform,
             checkup,

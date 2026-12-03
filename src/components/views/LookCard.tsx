@@ -143,6 +143,16 @@ function hash(text: string): string {
 }
 const noteId = (key: string) => `flag:${hash(key)}`;
 
+/** Whether a flag is still open (not looked at, asked about or marked fine), for rows outside the card. */
+export function useFlagOpen(): (repo: string, flag: Flag) => boolean {
+  const store = useMarks();
+  const comments = notes.use();
+  return (repo, flag) => {
+    const key = flagKey(repo, flag);
+    return !store.get(key) && !comments.some((n) => String(n.id) === noteId(key));
+  };
+}
+
 /** The detail of a flag in words: a heading, "14 → 30", how much was in a deleted folder. */
 function detailOf(f: Flag): string | null {
   if (!f.detail) return null;

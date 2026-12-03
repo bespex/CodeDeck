@@ -215,6 +215,33 @@ impl Git {
         Ok(())
     }
 
+    /// Puts one file back as it was in a snapshot (the file card, "As before this turn"); `path` is
+    /// repository-relative. A file that did not exist then is deleted, if git does not track it yet.
+    /// The index stays; the present is kept as a snapshot first, so this can be undone.
+    pub fn restore_file(&self, report: Report, project: &Project, repo: &str, hash: &str, path: &str) -> Result<(), String> {
+        let repo = self.find(project, repo).ok_or_else(|| format!("{repo}: no repository here"))?;
+        if path.is_empty() || path.starts_with('/') || path.split('/').any(|p| p == ".." || p.is_empty()) {
+            return Err(format!("{path}: not a path in the repository"));
+        }
+        if !repo.prefix.is_empty() && !path.starts_with(&format!("{}/", repo.prefix)) {
+            return Err(format!("{path}: not in the project"));
+        }
+        let hash = self.known_snapshot(report, &repo, hash)?;
+        let short = &hash[..hash.len().min(7)];
+        let label = format!("Before putting {path} back to {short}");
+        self.take_snapshot(report, &repo, &Origin { back: true, ..Origin::before(&label, None, None) })?;
+        let there = self.run(report, &repo, &["cat-file", "-e", &format!("{hash}:{path}")]).is_ok();
+        if there {
+            let source = format!("--source={hash}");
+            return self.execute_change(report, &repo, &["restore", &source, "--worktree", "--", path]);
+        }
+        let tracked = self.run(report, &repo, &["ls-files", "--error-unmatch", "--", path]).is_ok();
+        if tracked {
+            return Err(format!("{path} did not exist then, and git tracks it now: unstage it first"));
+        }
+        self.execute_change(report, &repo, &["clean", "-f", "--", path])
+    }
+
     /// Only commits that are snapshots of this repository can be shown or gone back to.
     fn known_snapshot(&self, report: Report, repo: &Repo, hash: &str) -> Result<String, String> {
         self.list_snapshots(report, repo)
@@ -387,5 +414,48 @@ mod tests {
         paths.sort();
         assert_eq!(paths, ["a.txt", "keep.txt", "new.txt"]);
         assert!(g.compare(&report, &project, "", &snap, "nothex").is_err());
+    }
+
+    #[test]
+    fn one_file_goes_back_to_a_snapshot() {
+        let (dir, project) = {
+            let dir = std::env::temp_dir().join(format!("codedeck-snap-file-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            git(&dir, &["init", "-q", "-b", "main"]);
+            git(&dir, &["config", "user.name", "Ada"]);
+            git(&dir, &["config", "user.email", "ada@x.org"]);
+            let project = Project::open(&dir).unwrap();
+            (Temp(dir), project)
+        };
+        let root = dir.path();
+        std::fs::write(root.join("a.txt"), "one\n").unwrap();
+        std::fs::write(root.join("b.txt"), "bee\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "-qm", "first"]);
+        std::fs::write(root.join("a.txt"), "two\n").unwrap();
+
+        let g = Git::new();
+        let report = |_: &crate::git::GitRun| {};
+        let repo = g.repos(&project).into_iter().next().unwrap();
+        let snap = g.take_snapshot(&report, &repo, &Origin::before("Before: test", Some("s1"), None)).unwrap().hash;
+        // The turn changes both files and adds one
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(root.join("a.txt"), "three\n").unwrap();
+        std::fs::write(root.join("b.txt"), "changed\n").unwrap();
+        std::fs::write(root.join("new.txt"), "new\n").unwrap();
+
+        g.restore_file(&report, &project, "", &snap, "a.txt").unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "two\n");
+        assert_eq!(std::fs::read_to_string(root.join("b.txt")).unwrap(), "changed\n", "only the one file");
+        // Not there then and untracked: it goes
+        g.restore_file(&report, &project, "", &snap, "new.txt").unwrap();
+        assert!(!root.join("new.txt").exists());
+        // The present before each step is kept, so it can be undone
+        let list = g.snapshots(&report, &project, &[String::new()]);
+        assert!(list[0].back && list[0].label.starts_with("Before putting new.txt back"));
+        // Nothing outside the repository, no unknown snapshot
+        assert!(g.restore_file(&report, &project, "", &snap, "../x").is_err());
+        assert!(g.restore_file(&report, &project, "", "c0ffee", "a.txt").is_err());
     }
 }

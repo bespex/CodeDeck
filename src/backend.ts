@@ -337,36 +337,54 @@ export function scratchThumbnail(path: string): Promise<string | null> {
   return Promise.resolve(`data:image/svg+xml;base64,${btoa(svg)}`);
 }
 
+/** A picture of the project as a `data:` address for the preview of the file card; null for other files or big ones. */
+export function fileImage(path: string): Promise<string | null> {
+  if (live) return invoke("file_image", { path });
+  if (!/\.(png|jpe?g|gif|webp|svg)$/i.test(path)) return Promise.resolve(null);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80"><rect width="120" height="80" fill="#24283b"/><circle cx="40" cy="40" r="22" fill="none" stroke="#f26500" stroke-width="6"/><rect x="70" y="20" width="34" height="40" rx="4" fill="#7aa2f7"/></svg>';
+  return Promise.resolve(`data:image/svg+xml;base64,${btoa(svg)}`);
+}
+
+/** Opens an HTML file of the project in the default browser. */
+export function openInBrowser(path: string): Promise<void> {
+  if (live) return invoke("open_in_browser", { path });
+  console.info("would open in the browser", path);
+  return Promise.resolve();
+}
+
 /** What the user marked in the project's file list (`filemarks.rs`). */
 export interface FileMarks {
   hidden: string[];
   /** Hidden by default (the scratch folder, the list in the settings) and shown again */
   shown: string[];
-  important: string[];
+  /** Pinned files and folders: a group on top of the tree (docs/ENTSCHLACKEN.md 3) */
+  pinned: string[];
   /** Scratch files and folders kept from expiry (U8.5) */
   kept?: string[];
   /** The project's own names of guide files per role, replacing the machine's */
   guides?: Partial<Record<GuideRole, string[]>>;
 }
 
-let mockMarks: FileMarks = { hidden: [], shown: [], important: ["docs"] };
+let mockMarks: FileMarks = { hidden: [], shown: [], pinned: ["docs", "src/middleware/rate_limit.rs"] };
 
 export function fileMarks(): Promise<FileMarks> {
   if (live) return invoke("file_marks");
   return Promise.resolve(mockMarks);
 }
 
-/** Marks a path (`hidden`, `shown`, `important`) or takes the mark off; the marks afterwards. */
-export function setFileMark(kind: "hidden" | "shown" | "important" | "kept", path: string, on: boolean): Promise<FileMarks> {
+export type FileMarkKind = "hidden" | "shown" | "pinned" | "kept";
+
+/** Marks a path (`hidden`, `shown`, `pinned`, `kept`) or takes the mark off; the marks afterwards. */
+export function setFileMark(kind: FileMarkKind, path: string, on: boolean): Promise<FileMarks> {
   if (live) return invoke("set_file_mark", { kind, path, on });
   const without = (list: string[]) => list.filter((p) => p !== path);
   const add = (list: string[]) => (on ? [...list, path].sort() : list);
-  let { hidden, shown, important } = mockMarks;
+  let { hidden, shown, pinned } = mockMarks;
   if (kind === "kept") {
     mockMarks = { ...mockMarks, kept: add(without(mockMarks.kept ?? [])) };
     return Promise.resolve(mockMarks);
   }
-  if (kind === "important") important = add(without(important));
+  if (kind === "pinned") pinned = add(without(pinned));
   else {
     // Hiding takes it off the shown again, and the other way round
     hidden = without(hidden);
@@ -374,7 +392,7 @@ export function setFileMark(kind: "hidden" | "shown" | "important" | "kept", pat
     if (kind === "hidden") hidden = add(hidden);
     else shown = add(shown);
   }
-  mockMarks = { ...mockMarks, hidden, shown, important };
+  mockMarks = { ...mockMarks, hidden, shown, pinned };
   return Promise.resolve(mockMarks);
 }
 
@@ -853,6 +871,19 @@ export function gitRestoreSnapshot(repo: string, hash: string): Promise<void> {
   if (live) return invoke("git_restore_snapshot", { repo, hash });
   mockRun(`git restore --source=${hash.slice(0, 7)} --worktree -- .`, [repo]);
   return Promise.resolve();
+}
+
+/** Puts one file (repository-relative) back as it was in a snapshot; the present is kept as one before. */
+export function gitRestoreFile(repo: string, hash: string, path: string): Promise<void> {
+  if (live) return invoke("git_restore_file", { repo, hash, path });
+  mockRun(`git restore --source=${hash.slice(0, 7)} --worktree -- ${path}`, [repo]);
+  return Promise.resolve();
+}
+
+/** The latest commits that changed one file (repository-relative), newest first. */
+export function gitFileLog(repo: string, path: string): Promise<Commit[]> {
+  if (live) return invoke("git_file_log", { repo, path });
+  return Promise.resolve(mockCommits(repo).slice(1, 3));
 }
 
 /** Calls back after a snapshot was taken. */

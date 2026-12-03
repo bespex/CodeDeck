@@ -103,7 +103,7 @@ export function useLayout(project: string | undefined, projectsFolded: boolean) 
   const fold = useCallback(
     (folded?: boolean) =>
       update((next) => {
-        next.filesFolded = folded ?? !(next.filesFolded ?? true);
+        next.filesFolded = folded ?? !(next.filesFolded ?? false);
       }, true),
     [update],
   );
@@ -111,14 +111,14 @@ export function useLayout(project: string | undefined, projectsFolded: boolean) 
   // A fixed maximum with a lower minimum: in a narrow window the columns give way before the deck does
   const track = (side: Side, fallback: string) =>
     layout[side] === undefined ? fallback : `minmax(${LIMITS[side].min}px,${layout[side]}px)`;
-  // Folded until opened (user, 2026-11-19): CodeDeck has no editor, the tree is for looking things up
-  const folded = layout.filesFolded ?? true;
-  const files = folded ? `${RAIL}px` : track("files", "minmax(220px,20%)");
-  // From left to right: projects, sessions, deck (with the trail at its right), file list (user,
-  // 2026-11-19: the session list beside what it did, the files as reference at the right edge). `right`
-  // is the session list's width; the name stays, as stored layouts use it. The project list has a
-  // fixed width and no line to drag
+  // Open until folded: the user moves mostly between the session list and the files beside it
+  // (docs/ENTSCHLACKEN.md 1); a project folded before keeps its choice
+  const folded = layout.filesFolded ?? false;
+  const files = folded ? `${RAIL}px` : track("files", "minmax(240px,22%)");
+  // From left to right: projects, sessions, file list, deck with the trail at its right
+  // (docs/ENTSCHLACKEN.md 1). `right` is the session list's width; the name stays, as stored layouts
+  // use it. The project list has a fixed width and no line to drag
   const projects = `${projectsFolded ? RAIL : PROJECTS}px`;
-  const columns = `${projects} ${track("right", "minmax(300px,25%)")} 0px minmax(${DECK_MIN}px,1fr) 0px ${files}`;
+  const columns = `${projects} ${track("right", "minmax(300px,25%)")} 0px ${files} 0px minmax(${DECK_MIN}px,1fr)`;
   return { columns, resize, folded, fold };
 }

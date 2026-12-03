@@ -7,18 +7,16 @@ import { ChangesView } from "./views/ChangesView";
 import { NoticesPanel } from "./NoticesPanel";
 import { WorkbenchView } from "./views/WorkbenchView";
 import { useScratchExpiry } from "../scratchExpiry";
-import type { AssistantState } from "../backend";
+import type { AssistantState, Snapshot } from "../backend";
 import { projectHarness } from "../assistant";
 import type { GitView } from "../git";
 import { lacksGit } from "./GitInit";
-import { useHistory, useSnapshots } from "../history";
+import { useHistory } from "../history";
 import { useMarkers } from "../markers";
 import { useView, type ViewId } from "../view";
 import { plural, t } from "../i18n";
 import { Tooltip, ToolTipBody } from "./Tooltip";
-import { Splitter } from "./Splitter";
 import { usePerProject } from "../projectMemory";
-import type { Side } from "../layout";
 import { ReviewHost } from "./ReviewPicker";
 import { NextLine } from "./NextLine";
 import { useProjectLook } from "../projectLook";
@@ -36,13 +34,12 @@ interface Props {
   /** Selected in the file list */
   selected: string | null;
   assistant: AssistantState;
-  /** Resizes the file list: its grip also sits left of the trail, which goes with the file list */
-  onResize: (side: Side, width: number | null, store: boolean) => void;
-  /** The file list is folded: the trail runs to the bottom, no status bar reaches under it */
-  footless?: boolean;
+  /** Read once for the window (`App`), as the file list needs them too */
+  snapshots: Snapshot[];
+  reloadSnapshots: () => void;
 }
 
-export function Deck({ git, selected, assistant, onResize, footless = false }: Props) {
+export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: Props) {
   const [view, setView] = useView();
   // The point on the trail and the session filter come back with the project (projectMemory)
   const [point, setPoint] = usePerProject<Point>("point", () => ({ kind: "now" }));
@@ -51,7 +48,6 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
   useScratchExpiry(assistant);
   const commits = useHistory(git.repos);
   const projectPath = useProjectLook(undefined)?.path;
-  const { snapshots, reload: reloadSnapshots } = useSnapshots(git.repos);
   const marks = useMarkers();
   const openMarkers = marks.markers?.length ?? 0;
   const news = useNews();
@@ -112,7 +108,7 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
         className="block shrink-0"
         content={
           <ToolTipBody
-            says={t("This is where the work happens, from left to right: watch what the AI sessions do (Activity), check what they changed (Changes) and collect what else came up (Workbench). The narrow column on the right, beside the file list, is the trail: the history of your project with its commits and CodeDeck's snapshots.")}
+            says={t("This is where the work happens, from left to right: watch what the AI sessions do (Activity), check what they changed (Changes) and collect what else came up (Workbench). The narrow column at the right edge is the trail: the history of your project with its commits and CodeDeck's snapshots.")}
             hint={t("A click on a point in the trail shows in Changes what it changed.")}
           />
         }
@@ -222,11 +218,10 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
           {view === "workbench" && <WorkbenchView marks={marks} assistant={assistant} />}
         </section>
         {/* Commits and snapshots are git objects: without a repository the trail would only be empty.
-            At the right, beside the file list it goes with; it opens to the left, over the deck */}
+            At the window's right edge until E4 takes it into Changes; it opens to the left, over the deck */}
         {!lacksGit(git) && (
           <>
-            <Splitter side="files" onResize={onResize} />
-            <Trail commits={commits} snapshots={shownSnapshots} onCompare={compare} repos={git.repos} point={point} onSelect={select} focusRepo={focusRepo} footless={footless} />
+            <Trail commits={commits} snapshots={shownSnapshots} onCompare={compare} repos={git.repos} point={point} onSelect={select} focusRepo={focusRepo} />
           </>
         )}
       </div>

@@ -4,7 +4,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { openView } from "./view";
-import { gitCompare, type RepoStatus, type Session, type Snapshot } from "./backend";
+import { gitCompare, type Change, type RepoStatus, type Session, type Snapshot } from "./backend";
 
 export interface Turn {
   /** Stays the same when a running turn ends */
@@ -65,7 +65,28 @@ export function turnsOf(repos: RepoStatus[], snapshots: Snapshot[], sessions: Se
 }
 
 /** What a turn changed never changes: asked once per turn. */
-const changedPaths = new Map<string, Promise<string[]>>();
+const changed = new Map<string, Promise<Change[]>>();
+
+/** What an ended turn changed, file by file (repository-relative), asked of git once. */
+export function turnChanges(repo: string, from: string, to: string): Promise<Change[]> {
+  const id = `${repo}:${from}:${to}`;
+  if (!changed.has(id)) {
+    changed.set(
+      id,
+      gitCompare(repo, from, to).then(
+        (patch) => patch.changes,
+        () => {
+          changed.delete(id); // ask again next time
+          return [];
+        },
+      ),
+    );
+  }
+  return changed.get(id)!;
+}
+
+/** The paths (repository-relative) an ended turn changed. */
+export const turnPaths = (repo: string, from: string, to: string): Promise<string[]> => turnChanges(repo, from, to).then((list) => list.map((c) => c.path));
 
 /**
  * Who changed the uncommitted files of a repository: for each repository-relative path the
@@ -78,22 +99,7 @@ export function useTurnWriters(repo: string, turns: Turn[]): Map<string, string>
   useEffect(() => {
     let alive = true;
     Promise.all(
-      ended.map((t) => {
-        const id = `${repo}:${t.from}:${t.to}`;
-        if (!changedPaths.has(id)) {
-          changedPaths.set(
-            id,
-            gitCompare(repo, t.from, t.to!).then(
-              (patch) => patch.changes.map((c) => c.path),
-              () => {
-                changedPaths.delete(id); // ask again next time
-                return [];
-              },
-            ),
-          );
-        }
-        return changedPaths.get(id)!.then((paths) => ({ session: t.session!, paths }));
-      }),
+      ended.map((t) => turnPaths(repo, t.from, t.to!).then((paths) => ({ session: t.session!, paths }))),
     ).then((all) => {
       if (!alive) return;
       const next = new Map<string, string>();

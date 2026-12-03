@@ -175,6 +175,22 @@ impl Git {
         log
     }
 
+    /// The latest commits that changed one file (repository-relative `path`), newest first: the
+    /// history in the file card.
+    pub fn file_log(&self, report: Report, project: &Project, repo: &str, path: &str) -> Result<Vec<Commit>, String> {
+        let repo = self.find(project, repo).ok_or_else(|| format!("{repo}: no repository here"))?;
+        if path.is_empty() || path.starts_with('/') || path.split('/').any(|p| p == "..") {
+            return Err(format!("{path}: not a path in the repository"));
+        }
+        if self.verify(report, &repo, "HEAD").is_none() {
+            return Ok(Vec::new());
+        }
+        let format = "--format=%x1e%H%x1f%h%x1f%at%x1f%an%x1f%ae%x1f%P%x1f%s%x1f%b%x1f\
+                      %(trailers:key=Co-authored-by,valueonly,separator=%x1d)";
+        let out = self.run(report, &repo, &["log", "-n", "5", "--shortstat", format, "--", path])?;
+        Ok(parse_log(&String::from_utf8_lossy(&out), "", &[]))
+    }
+
     /// Whether there is any remote, and the commits on none. Without a remote nothing counts as
     /// unpushed (there is nowhere to push), though every commit is local.
     fn unpushed(&self, report: Report, repo: &Repo) -> (bool, Vec<String>) {

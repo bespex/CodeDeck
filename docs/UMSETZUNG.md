@@ -44,7 +44,16 @@ Dateien, worauf zu achten ist. Was hier „Bestand“ heißt, darf nicht stillsc
 Format in `docs/ENTSCHLACKEN.md` 8 und in der globalen Regel. Gelesen in `guides.rs` (`read_tasks`, `read_roadmap`,
 `resolve`), gezeigt in `PlanTile.tsx` und `NextLine.tsx`.
 
-### E3 Aufbau und Dateibrowser
+### E3 Aufbau und Dateibrowser (gebaut 2026-12-03)
+
+Gebaut: `layout.ts` (Spalten Projekte, Sessions, Dateien, Deck mit Trail rechts; Dateiliste offen, bis zugeklappt),
+`src/uncommitted.ts` (einmal je Fenster: Diff, angesehen, ⚑, Sessions seit dem Commit je Datei; auch für Änderungen),
+`FileLine.tsx` (Baustein Dateizeile), `FileCard.tsx` (Steckbrief, Vorschau für Bilder), Filter in `FilesPanel.tsx` und
+`fileFind.ts`, `filemarks.rs` (`pinned`, liest `important`), `snapshot.rs` `restore_file`, `history.rs` `file_log`.
+Hervorgehoben nach Regel (Nutzer, 2026-12-03): Build-Einstiege und Hauptordner (`src`, `docs`, `tests`, `lib`, `app`)
+im Hauptordner jedes Repositorys (`fileView.ts` `standsOut`). Die Dateizeile steht jetzt in Baum und Gruppe
+„Angeheftet“; Änderungen übernimmt sie in E4, die Werkbank in E5 (Nutzer, 2026-12-03). `@ai` zählt bis E6 nur offene.
+Plan war:
 
 - `layout.ts` (Reihenfolge der Spalten, Breiten je Projekt bleiben), `App.tsx`, `FilesPanel.tsx`, `FilesRail.tsx`.
 - Dateizeile als Baustein in `RowTools.tsx` bzw. eigener Komponente, genutzt von Baum, `ChangesView.tsx` und Werkbank;

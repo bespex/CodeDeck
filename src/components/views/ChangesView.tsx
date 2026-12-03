@@ -5,10 +5,8 @@ import {
   gitCompare,
   hasMarkdownViewer,
   showMarkdown,
-  showPatch,
   gitRestoreSnapshot,
   gitSnapshotDiff,
-  gitWorkingDiff,
   onFsChanged,
   sessionSeen,
   type AssistantState,
@@ -34,12 +32,13 @@ import { LOCALE, type Point } from "../Trail";
 import { Tooltip, TooltipHint, ToolTipBody } from "../Tooltip";
 import { AttachChange, Commands, DirqContext, LineCounts, useDirq, You, type DirqTarget } from "./DiffParts";
 import { revealDiff, StructureTree } from "./StructureTree";
-import { dirqId, lineBehindHeader, withHeader, type DirqMeta } from "../../dirq";
+import { openInDirq, worktreeMeta, type DirqMeta } from "../../dirq";
 import { NoRepository } from "../GitInit";
 import { flagsOf } from "../../flags";
 import { useGuides } from "../../guides";
 import { shownProject } from "../../projectMemory";
 import { FoundContext, LookCard, useOpenFlags, type Found } from "./LookCard";
+import { useUncommitted } from "../../uncommitted";
 import { known, snapshotLabel, t } from "../../i18n";
 
 interface Props {
@@ -608,22 +607,11 @@ function RepoChanges(props: {
   const [reviewError, setReviewError] = useState<string | null>(null);
   const marks = useSessionMarks();
   const ended = useTurnWriters(repo.path, props.turns);
-  // Edits to a file that is already modified do not change the status, only the disk
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const stop = onFsChanged(() => {
-      clearTimeout(timer);
-      timer = setTimeout(() => setTick((t) => t + 1), 400);
-    });
-    return () => {
-      clearTimeout(timer);
-      stop();
-    };
-  }, []);
-  const key = `${JSON.stringify(repo.files)}:${repo.head}:${tick}`;
-  const { patch, error } = usePatch(() => gitWorkingDiff(repo.path), key);
-  const files = useMemo(() => (patch ? parsePatch(patch.text) : []), [patch]);
+  // Read once for the window (uncommitted.ts): the file list shows the same
+  const work = useUncommitted().repos.get(repo.path);
+  const patch = work?.patch ?? null;
+  const error = work?.error ?? null;
+  const files = useMemo(() => work?.files ?? [], [work]);
   // Who changed a file: the session writing it right now, else the one whose turn changed it
   // last. Shown only if a session is known for one of the files: otherwise "You" would be a guess
   const writer = (path: string) => props.writing.get(toProject(repo, path)) ?? ended.get(path) ?? null;
@@ -638,7 +626,7 @@ function RepoChanges(props: {
   // Before the first commit there is no HEAD: everything is new against the empty tree
   const scope: ChangeScope = { repo, range: ["diff", repo.head ? "HEAD" : EMPTY_TREE], label: `Uncommitted changes${inRepo(repo)}`, shown: `${t("Uncommitted changes")}${inRepoShown(repo)}`, worktree: true };
 
-  const dirqMeta: DirqMeta = { subject: `${t("Uncommitted changes")} · ${repo.name}${repo.branch ? ` · ${repo.branch}` : ""}` };
+  const dirqMeta: DirqMeta = worktreeMeta(repo);
   // One repository at the project's root is shown directly: no name to repeat, nothing to fold (U10.3)
   const direct = !several && repo.path === "";
   const fold = useFold(`changes.repo.${repo.path}`, true);
@@ -1263,25 +1251,6 @@ function ScopeProvider(props: { scope: ChangeScope; patch: Patch | null; files: 
       <DirqContext.Provider value={dirq}>{props.children}</DirqContext.Provider>
     </ChangeScopeContext.Provider>
   );
-}
-
-/**
- * Shows the whole patch in Dirq; with `path` (repository-relative) that one file alone, as a double
- * click on a file means (Dirq steps to the others and shows all on request).
- * `--line` goes along for an older Dirq that does not know `--file`. Dirq may read the repository for more lines around a change; only a patch of the working
- * tree may be commented (Qiew docs/ANNOTATE.md, 4): its line numbers are those of the files on
- * disk, so a comment from Dirq points at the right line.
- */
-function openInDirq(patch: Patch, files: FileDiff[], meta: DirqMeta, scope: ChangeScope, path?: string) {
-  const annotate = scope.worktree;
-  const shown = annotate ? meta : { ...meta, session: undefined };
-  const start = path === undefined ? undefined : files.find((f) => f.path === path)?.start;
-  return showPatch(withHeader(patch.text, shown), dirqId(shown), {
-    line: start === undefined ? undefined : lineBehindHeader(shown, start),
-    file: path,
-    annotate,
-    repo: scope.repo.path,
-  });
 }
 
 /** Opens the patch in Dirq, side by side; only offered when Dirq is installed. */

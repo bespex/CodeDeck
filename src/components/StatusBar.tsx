@@ -23,15 +23,6 @@ interface GitProps {
  * is bright, with an icon and a short word; what only informs stays quiet grey and gives way first
  * when the column is narrow. Details are in the tooltips.
  */
-/**
- * The file list's status bar reaches under the trail (user, 2026-11-19): the trail ends above it, the
- * bar runs on to the trail's left edge (`w-11`, 44 px), so it has more room, and the folded rail's foot
- * too. Above the grips of the lines it crosses; its own left border carries the trail's line down.
- */
-export const UNDER_TRAIL = "relative z-30 -ml-11 border-l border-line";
-
-/** Whether the trail is shown, so the bar reaches under it (without git there is none, see `Deck`) */
-export const trailShown = (git: GitView) => !lacksGit(git);
 
 /**
  * The branch of the project's repository, as text in the header of the file list, between its title
@@ -102,7 +93,7 @@ export function GitStatusBar({ git, logOpen, onToggleLog, recent }: GitProps) {
   const withChanges = inFolders.filter((r) => r.files.length > 0).length;
 
   return (
-    <footer className={`zone-bar @container flex h-7 shrink-0 items-center gap-3 overflow-x-clip border-t border-line bg-panel px-3 text-[12px] whitespace-nowrap text-slate-500 ${trailShown(git) ? UNDER_TRAIL : ""}`}>
+    <footer className={`zone-bar @container flex h-7 shrink-0 items-center gap-3 overflow-x-clip border-t border-line bg-panel px-3 text-[12px] whitespace-nowrap text-slate-500`}>
       {lacksGit(git) && (
         <>
           <span className="shrink-0">{t("No git repository")}</span>

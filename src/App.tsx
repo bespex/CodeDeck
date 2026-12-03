@@ -22,6 +22,8 @@ import { useLayout, useProjectsFolded } from "./layout";
 import { ProjectsPanel } from "./components/ProjectsPanel";
 import { recentOf, useOverview } from "./components/OverviewApp";
 import { Splitter } from "./components/Splitter";
+import { useSnapshots } from "./history";
+import { UncommittedContext, useUncommittedReader } from "./uncommitted";
 
 export default function App() {
   const [project, setProject] = useState<ProjectInfo | null>(null);
@@ -41,6 +43,9 @@ export default function App() {
     () => sessionMarks(assistant, hoveredSession, setHoveredSession, (cwd) => (project ? elsewhereOf(project.path, cwd, listedProjects) : null)),
     [assistant, hoveredSession, project, listedProjects],
   );
+  // Snapshots and what is uncommitted: read once here for the file list, its card and the deck
+  const { snapshots, reload: reloadSnapshots } = useSnapshots(git.repos);
+  const uncommitted = useUncommittedReader(project?.path, git.repos, snapshots, assistant.sessions);
   // Attachments follow what the backend says (receipts, whether the tool takes them)
   useAttachments();
   // Comments written in Dirq become line comments of the next prompt, like those written here
@@ -168,6 +173,7 @@ export default function App() {
 
   return (
     <SessionMarksContext.Provider value={marks}>
+    <UncommittedContext.Provider value={uncommitted}>
     <div className="flex h-full flex-col">
       <div data-columns className="grid min-h-0 flex-1" style={{ gridTemplateColumns: layout.columns }}>
         <ProjectsPanel project={project} assistant={assistant} onOpen={(path, newWindow, view) => void open(path, newWindow, view)} folded={projectsFolded} onFold={foldProjects} />
@@ -187,17 +193,13 @@ export default function App() {
           onToggleLog={() => setLogOpen((o) => !o)}
         />
         <Splitter side="right" onResize={layout.resize} />
-        <Deck key={`deck:${project?.path}`} git={git} selected={selected} assistant={assistant} onResize={layout.resize} footless={layout.folded} />
-        <Splitter side="files" onResize={layout.resize} />
         <FilesPanel
           key={`files:${project?.path}`}
           project={project}
           git={git}
           selected={selected}
-          pinned={new Set(pins.map((p) => p.id))}
           onSelect={setSelected}
-          onPin={pin}
-          onUnpin={unpin}
+          onClearSelection={() => setSelected(null)}
           onOpenProject={open}
           onToggleLog={() => setLogOpen((o) => !o)}
           logOpen={logOpen}
@@ -207,6 +209,8 @@ export default function App() {
           folded={layout.folded}
           onFold={fold}
         />
+        <Splitter side="files" onResize={layout.resize} />
+        <Deck key={`deck:${project?.path}`} git={git} selected={selected} assistant={assistant} snapshots={snapshots} reloadSnapshots={reloadSnapshots} />
       </div>
       {logOpen && <GitLog runs={git.runs} onClose={() => setLogOpen(false)} />}
       <Dialogs assistant={assistant} />
@@ -220,6 +224,7 @@ export default function App() {
         />
       )}
     </div>
+    </UncommittedContext.Provider>
     </SessionMarksContext.Provider>
   );
 }

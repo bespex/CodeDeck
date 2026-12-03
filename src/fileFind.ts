@@ -1,10 +1,26 @@
 // Finding files in the whole project (docs/DATEISPALTE.md, C1/C2): the search field of the file list
-// looks through every file, not only the folders opened, and chips narrow the list to what is
-// new or changed, holds @ai hints or is marked important. With
-// a search or a chip the tree gives way to a flat list of what was found.
+// looks through every file, not only the folders opened, and the filters behind its funnel narrow
+// the list (docs/ENTSCHLACKEN.md 3). With a search or a filter the tree gives way to a flat list of
+// what was found; "Also" only lets hidden things into tree and list.
 
-/** A chip: one kind of file to show. */
-export type Chip = "changed" | "new" | "hints" | "important";
+/** A filter: one kind of file to show; `session:<id>` for the files a session changed since the commit. */
+export type Chip =
+  | "changed" | "new" | "deleted" | "unviewed"
+  | `session:${string}` | "nosession"
+  | "hints" | "flags" | "pinned" | "guides"
+  | "ignored" | "hidden";
+
+/** The groups of the filter popup: or within a group, and between groups. */
+export const CHIP_GROUPS = ["what", "by", "marked", "also"] as const;
+export type ChipGroup = (typeof CHIP_GROUPS)[number];
+
+export function groupOf(chip: Chip): ChipGroup | null {
+  if (chip === "changed" || chip === "new" || chip === "deleted" || chip === "unviewed") return "what";
+  if (chip.startsWith("session:") || chip === "nosession") return "by";
+  if (chip === "hints" || chip === "flags" || chip === "pinned" || chip === "guides") return "marked";
+  if (chip === "ignored" || chip === "hidden") return "also";
+  return null; // from before (important, attached): dropped
+}
 
 /**
  * How well `path` matches `query` (lower case), higher is better; `null`: not at all. The name

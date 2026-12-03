@@ -58,7 +58,7 @@ export const tree: FileNode[] = [
     file("fixtures/orders.json", 3900),
     file("fixtures/feed.xml", 2650),
   ]),
-  dir("docs", [file("docs/architecture.md", 1820), file("docs/api.md", 2410)]),
+  dir("docs", [file("docs/architecture.md", 1820), file("docs/api.md", 2410), file("docs/overview.png", 24800), file("docs/index.html", 3100)]),
   file(".codedeck.toml", 90),
   file("Cargo.toml", 310, { git: "M" }),
   file("CLAUDE.md", 2400),

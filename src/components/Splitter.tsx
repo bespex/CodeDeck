@@ -8,10 +8,10 @@ interface Props {
   onResize: (side: Side, width: number | null, store: boolean) => void;
 }
 
-/** Reads the drawn width of a column from the grid: its tracks are projects, sessions, line, deck, line, files. */
+/** Reads the drawn width of a column from the grid: its tracks are projects, sessions, line, files, line, deck. */
 function widthOf(side: Side, grid: HTMLElement | null): number {
   const tracks = grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").map(parseFloat) : [];
-  return (side === "files" ? tracks[5] : tracks[1]) ?? 0;
+  return (side === "files" ? tracks[3] : tracks[1]) ?? 0;
 }
 
 /**
@@ -21,8 +21,8 @@ function widthOf(side: Side, grid: HTMLElement | null): number {
  */
 export function Splitter({ side, onResize }: Props) {
   const drag = useRef<{ x: number; width: number } | null>(null);
-  // Dragging to the right widens the session list (left) but narrows the file list (right)
-  const sign = side === "files" ? -1 : 1;
+  // Both columns stand left of their line: dragging to the right widens them
+  const sign = 1;
   const grid = (e: { currentTarget: HTMLElement }) => e.currentTarget.closest<HTMLElement>("[data-columns]");
 
   return (

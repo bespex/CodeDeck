@@ -1,6 +1,6 @@
 //! What the user marked in a project's file list (docs/DATEISPALTE.md): files and folders hidden
-//! ("Ausblenden": shown faded or not at all, nothing to do with git's ignore) and those marked
-//! important (their name stands out in a colour). Kept per project in
+//! ("Ausblenden": shown faded or not at all, nothing to do with git's ignore) and those pinned
+//! (a group on top of the tree, docs/ENTSCHLACKEN.md 3; they were "important" before). Kept per project in
 //! `~/.config/codedeck/files.json`, so it works for every folder opened, on the project list or not,
 //! and never writes into the project itself.
 
@@ -18,8 +18,9 @@ pub struct FileMarks {
     /// Hidden by default and shown again by the user (e.g. the scratch folder)
     #[serde(default)]
     pub shown: Vec<String>,
-    #[serde(default)]
-    pub important: Vec<String>,
+    /// Pinned files and folders; stored as `important` until E3, read under both names
+    #[serde(default, alias = "important")]
+    pub pinned: Vec<String>,
     /// Scratch files and folders kept from expiry (U8.5)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<String>,
@@ -43,7 +44,7 @@ fn of_in(file: &Path, root: &Path) -> FileMarks {
     load_from(file).remove(&root.display().to_string()).unwrap_or_default()
 }
 
-/// Puts `path` into the list `kind` (`hidden`, `shown`, `important`) or takes it out; the marks
+/// Puts `path` into the list `kind` (`hidden`, `shown`, `pinned`, `kept`) or takes it out; the marks
 /// afterwards. Hiding a path takes it off `shown` and the other way round.
 pub fn set(root: &Path, kind: &str, path: &str, on: bool) -> Result<FileMarks, String> {
     set_in(&crate::config::file("files.json").ok_or("no config directory")?, root, kind, path, on)
@@ -59,7 +60,8 @@ fn set_in(file: &Path, root: &Path, kind: &str, path: &str, on: bool) -> Result<
     let (list, other) = match kind {
         "hidden" => (&mut marks.hidden, Some(&mut marks.shown)),
         "shown" => (&mut marks.shown, Some(&mut marks.hidden)),
-        "important" => (&mut marks.important, None),
+        // `important` is the old name, from windows still open across an update
+        "pinned" | "important" => (&mut marks.pinned, None),
         "kept" => (&mut marks.kept, None),
         _ => return Err(format!("{kind}: no such mark")),
     };
@@ -136,7 +138,7 @@ fn moved_in(file: &Path, root: &Path, moves: &[(String, String)]) -> Result<(), 
         })
     };
     let mut changed = false;
-    for list in [&mut marks.hidden, &mut marks.shown, &mut marks.important, &mut marks.kept] {
+    for list in [&mut marks.hidden, &mut marks.shown, &mut marks.pinned, &mut marks.kept] {
         let next: Vec<String> = list.iter().map(relocate).collect();
         if next != *list {
             *list = next;
@@ -168,16 +170,29 @@ mod tests {
         let file = std::env::temp_dir().join(format!("codedeck-files-{}.json", std::process::id()));
         let (a, b) = (Path::new("/p/a"), Path::new("/p/b"));
         set_in(&file, a, "shown", ".scratch", true).unwrap();
-        set_in(&file, a, "important", "docs", true).unwrap();
+        set_in(&file, a, "pinned", "docs", true).unwrap();
         let marks = set_in(&file, a, "hidden", ".scratch", true).unwrap();
-        assert_eq!(marks, FileMarks { hidden: vec![".scratch".into()], shown: vec![], important: vec!["docs".into()], ..Default::default() });
+        assert_eq!(marks, FileMarks { hidden: vec![".scratch".into()], shown: vec![], pinned: vec!["docs".into()], ..Default::default() });
         assert_eq!(of_in(&file, b), FileMarks::default());
         assert!(set_in(&file, a, "hidden", "../x", true).is_err());
         assert!(set_in(&file, a, "colour", "x", true).is_err());
         set_in(&file, a, "hidden", ".scratch", false).unwrap();
-        set_in(&file, a, "important", "docs", false).unwrap();
+        set_in(&file, a, "pinned", "docs", false).unwrap();
         // Nothing left: the project goes from the file
         assert!(!std::fs::read_to_string(&file).unwrap().contains("/p/a"));
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn important_marks_from_before_become_pinned() {
+        let file = std::env::temp_dir().join(format!("codedeck-files-old-{}.json", std::process::id()));
+        std::fs::write(&file, r#"{"/p/a": {"hidden": [], "shown": [], "important": ["docs", "src/main.rs"]}}"#).unwrap();
+        let a = Path::new("/p/a");
+        assert_eq!(of_in(&file, a).pinned, vec!["docs".to_string(), "src/main.rs".to_string()]);
+        // Written again under the new name only
+        set_in(&file, a, "pinned", "README.md", true).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("\"pinned\"") && !text.contains("important"), "{text}");
         let _ = std::fs::remove_file(&file);
     }
 
@@ -212,11 +227,11 @@ mod tests {
         moved_in(&file, a, &[("docs".into(), "notes/docs".into())]).unwrap();
         assert_eq!(
             of_in(&file, a),
-            FileMarks { hidden: vec!["notes/docs/old".into()], shown: vec![], important: vec!["docsets".into(), "notes/docs/plan.md".into()], ..Default::default() }
+            FileMarks { hidden: vec!["notes/docs/old".into()], shown: vec![], pinned: vec!["docsets".into(), "notes/docs/plan.md".into()], ..Default::default() }
         );
-        assert_eq!(of_in(&file, b).important, vec!["docs/plan.md".to_string()], "another project keeps its marks");
+        assert_eq!(of_in(&file, b).pinned, vec!["docs/plan.md".to_string()], "another project keeps its marks");
         moved_in(&file, a, &[("notes/docs/plan.md".into(), "plan.md".into())]).unwrap();
-        assert!(of_in(&file, a).important.contains(&"plan.md".to_string()));
+        assert!(of_in(&file, a).pinned.contains(&"plan.md".to_string()));
         let _ = std::fs::remove_file(&file);
     }
 }
