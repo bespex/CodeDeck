@@ -579,7 +579,7 @@ function ScratchExpiry() {
     <>
       <Setting
         label={t("Tidy up the scratch folder by itself")}
-        note={t("Old files go to the trash, where they can be brought back; the bell tells you. Files you keep, attach, have not seen yet or name in a guide file stay.")}
+        note={t("Old files go to the trash, where they can be brought back; the bell tells you. A draft goes as a whole, by the days of drafts. What you pinned in the Workbench, have not seen yet or name in a guide file stays.")}
         scope="machine"
       >
         <input type="checkbox" checked={rules.on} onChange={() => change({ ...rules, on: !rules.on })} />

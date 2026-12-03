@@ -1,13 +1,14 @@
-import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, Layers, Lightbulb, ListChecks, Check, Quote } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUpToLine, CircleCheck, CircleDashed, CircleDot, GripVertical, Layers, Lightbulb, ListChecks, Check, Quote } from "lucide-react";
 import { useCopy } from "../GitLog";
 import { planReference } from "../../reference";
-import { openFile, type Plan, type PlanEntry, type PlanStage, type PlanState } from "../../backend";
+import { openFile, roadmapReorder, type Plan, type PlanEntry, type PlanStage, type PlanState } from "../../backend";
 import { currentStage, planItems, planKey, stageWord, stepItem, type PlanItem } from "../../plan";
 import { useAttachEnabled } from "../../attachments";
 import { useConnections } from "../../assistant";
 import { plural, t } from "../../i18n";
 import { Tooltip } from "../Tooltip";
+import { HoverTools, Tool } from "../RowTools";
 
 const DOT: Record<PlanState, string> = { done: "bg-added", active: "bg-changed", open: "bg-slate-700" };
 const STATE_ICON: Record<PlanState, ReactNode> = {
@@ -16,14 +17,14 @@ const STATE_ICON: Record<PlanState, ReactNode> = {
   open: <CircleDashed className="size-3.5 text-slate-500" />,
 };
 
-type Open = "steps" | "stages" | "tasks" | "ideas" | null;
+type Open = "stages" | "tasks" | "ideas" | null;
 
 /**
- * The plan at the top of the Workbench (roadmap U8.3): what the project's planning files say. The
- * stage being worked on with its steps as dots and the next step, copied as a reference with one
- * click; below, in one line, the other stages in progress, the open points and tasks and the
- * ideas, each opening its list. The one surface of the view (docs/UMSETZUNG.md "U8 und U9"); there
- * only when the project has a planning file.
+ * The plan at the top of the Workbench (U8.3, T24): what the project's planning files say. The stage
+ * being worked on with its tasks as rows in the order of work (state as a chip, the next one marked,
+ * dragged into a new order that is written into the roadmap); below, in one line, the other stages
+ * in progress, the open points and tasks and the ideas, each opening its list. There only when the
+ * project has a planning file.
  */
 export function PlanTile({ plan }: { plan: Plan | null }) {
   const [open, setOpen] = useState<Open>(null);
@@ -39,7 +40,6 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
   const others = (roadmap?.stages ?? []).filter((s) => s.state === "active" && s !== current?.stage);
   const toggle = (which: Open) => setOpen(open === which ? null : which);
   const isAttached = (item: PlanItem) => attached.some((a) => planKey(a) === planKey(item));
-  const counts = current ? (["done", "active", "open"] as PlanState[]).map((s) => [s, current.stage.steps.filter((x) => x.state === s).length] as const) : [];
   const openTasks = (tasks?.questions.length ?? 0) + (tasks?.tasks.length ?? 0);
 
   return (
@@ -53,39 +53,13 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
               {[current.stage.id, current.stage.title].filter(Boolean).join(" · ")}
             </button>
             <span className="shrink-0 text-[12px] text-slate-500">{stageWord(current.stage.state)}</span>
-          </div>
-          {current.stage.steps.length > 0 && (
-            <button type="button" onClick={() => toggle("steps")} className="action-text group mt-1.5 flex flex-wrap items-center gap-1 text-left" aria-expanded={open === "steps"}>
-              {/* One dot per step, in the order of the file; each says which step it is */}
-              {current.stage.steps.map((s) => (
-                <Tooltip key={s.id ?? s.line} content={<StepTip step={s} />} className="flex">
-                  <span className={`size-2 rounded-full ${DOT[s.state]}`} />
-                </Tooltip>
-              ))}
-              {/* The counts are the legend: each with a dot in its colour */}
-              <span className="ml-2 flex items-center gap-2.5 text-[12px] text-slate-500 group-hover:text-slate-100 group-aria-expanded:text-slate-100">
-                {counts
-                  .filter(([, n]) => n > 0)
-                  .map(([s, n]) => (
-                    <span key={s} className="flex items-center gap-1">
-                      <span className={`size-1.5 rounded-full ${DOT[s]}`} />
-                      {n} {stateWord(s)}
-                    </span>
-                  ))}
+            {current.stage.steps.length > 0 && (
+              <span className="ml-auto shrink-0 text-[12px] text-slate-500 tabular-nums">
+                {t("{n} of {m} done", { n: current.stage.steps.filter((x) => x.state === "done").length, m: current.stage.steps.length })}
               </span>
-              {open === "steps" ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-            </button>
-          )}
-          {open === "steps" && (
-            <ul className="mt-1.5">
-              {current.stage.steps.map((s) => (
-                <EntryRow key={s.id ?? s.line} entry={s} path={s.path ?? roadmap!.path} icon={STATE_ICON[s.state]} item={s.state === "done" ? null : stepItem(roadmap!.path, current.stage, s)} attached={isAttached} canAttach={canAttach} />
-              ))}
-            </ul>
-          )}
-          {current.next && open !== "steps" && (
-            <NextStep text={current.next.text} item={stepItem(roadmap!.path, current.stage, current.next)} attached={isAttached} canAttach={canAttach} />
-          )}
+            )}
+          </div>
+          {current.stage.steps.length > 0 && <StageSteps path={roadmap!.path} stage={current.stage} />}
         </>
       ) : roadmap ? (
         <p className="mt-2 text-[13px] text-slate-400">{roadmap.stages.length ? t("Every stage of the roadmap is done.") : t("The roadmap has no stages yet.")}</p>
@@ -248,26 +222,6 @@ function Clip({ item, label }: { item: PlanItem; attached: (i: PlanItem) => bool
 }
 
 /**
- * The next step: what the plan is for, so it has room. Up to three lines, marked by a stroke in the
- * accent colour at its left and a larger type: it stands out without a box inside the card (KONZEPT 4.7).
- */
-function NextStep({ text, item, attached, canAttach }: { text: string; item: PlanItem; attached: (i: PlanItem) => boolean; canAttach: boolean }) {
-  return (
-    <div className="mt-3 flex items-start gap-3 border-l-2 border-brand-soft py-0.5 pl-3">
-      <div className="min-w-0 flex-1">
-        <div className="mb-0.5 text-[10px] font-semibold tracking-wider text-brand-soft uppercase">{t("Next")}</div>
-        <button type="button" onClick={() => void openFile(item.path, "view", item.line)} title={[item.id, `${item.path}:${item.line}`].filter(Boolean).join(" · ")} className="action-text block text-left">
-          <span className="line-clamp-3 text-[14px] leading-snug text-slate-100">{text}</span>
-        </button>
-      </div>
-      <span className="shrink-0 pt-4">
-        <Clip item={item} attached={attached} canAttach={canAttach} label={t("Copy reference")} />
-      </span>
-    </div>
-  );
-}
-
-/**
  * A stage whose open steps are all practical tests: built, waiting for the user to try it. Told in
  * words, not by a status or colour of its own (user, 2026-11-27: simple is better); the convention
  * stays as it is, and testing several steps at once changes nothing.
@@ -314,4 +268,136 @@ function EntryRow({ entry, path, icon, item, attached, canAttach }: { entry: Pla
       {item && <Clip item={item} attached={attached} canAttach={canAttach} />}
     </li>
   );
+}
+
+/** The share of the window the stage's tasks take at most; more scrolls (docs/ENTSCHLACKEN.md 5). */
+const STEPS_HEIGHT = "max-h-[40vh]";
+
+/**
+ * The tasks of the stage being worked on (T24), in the order of work: each a row with its state as a
+ * chip (done, next, in progress; open says nothing), a click opens it where it stands, and on hover
+ * "Make it next" and the reference. Dragging a row puts the tasks in a new order: the one line list
+ * of the stage in the roadmap is rewritten, nothing else (`roadmap_reorder`).
+ */
+function StageSteps({ path, stage }: { path: string; stage: PlanStage }) {
+  // The order dragged, until the roadmap is read again (the file watcher brings the new plan)
+  const key = stage.steps.map((s) => s.id ?? s.text).join("\u0000");
+  const [order, setOrder] = useState<{ key: string; order: number[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const box = useRef<HTMLUListElement>(null);
+  const shown = order?.key === key ? order.order : stage.steps.map((_, i) => i);
+  const steps = shown.map((i) => stage.steps[i]);
+  const next = stage.ordered ? steps.findIndex((s) => s.state !== "done") : steps.findIndex((s) => s.state === "open");
+  const canSort = steps.length > 1;
+  // The next task in sight, also when the done ones above fill the box
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>("[data-next]")?.scrollIntoView({ block: "nearest" });
+  }, [key]);
+
+  const move = (from: number, to: number) => {
+    if (from === to) return;
+    const list = [...shown];
+    const [moved] = list.splice(from, 1);
+    list.splice(to > from ? to - 1 : to, 0, moved);
+    setOrder({ key, order: list });
+    setError(null);
+    void roadmapReorder(path, stage.line, stage.steps.map((s) => s.id ?? null), list).catch((e) => {
+      setOrder(null);
+      setError(String(e));
+    });
+  };
+
+  return (
+    <>
+      <ul ref={box} className={`mt-1.5 ${STEPS_HEIGHT} overflow-y-auto`} onDragLeave={(e) => e.currentTarget === e.target && setOver(null)}>
+        {steps.map((s, i) => (
+          <StepRow
+            key={s.id ?? s.line}
+            step={s}
+            path={path}
+            stage={stage}
+            isNext={i === next}
+            canSort={canSort}
+            dropBefore={over === i && dragged !== null && dragged !== i && dragged !== i - 1}
+            onMakeNext={stage.ordered && s.state !== "done" && i !== next && next >= 0 ? () => move(i, next) : undefined}
+            onDragStart={() => setDragged(i)}
+            onDragEnd={() => (setDragged(null), setOver(null))}
+            onDragOver={(e) => {
+              if (dragged === null) return;
+              e.preventDefault();
+              // The lower half of a row drops after it
+              const r = e.currentTarget.getBoundingClientRect();
+              setOver(e.clientY > r.top + r.height / 2 ? i + 1 : i);
+            }}
+            onDrop={() => {
+              if (dragged !== null && over !== null) move(dragged, over);
+              setDragged(null);
+              setOver(null);
+            }}
+          />
+        ))}
+        {over === steps.length && dragged !== null && dragged !== steps.length - 1 && <li className="h-0.5 rounded bg-brand-soft" />}
+      </ul>
+      {error && <p className="selectable mt-1 text-[12px] text-problem">{error}</p>}
+      {canSort && <p className="mt-1 text-[11px] text-slate-600">{t("Drag to change the order of work; it is written into {file}.", { file: path })}</p>}
+    </>
+  );
+}
+
+function StepRow(props: {
+  step: PlanEntry;
+  path: string;
+  stage: PlanStage;
+  isNext: boolean;
+  canSort: boolean;
+  dropBefore: boolean;
+  onMakeNext?: () => void;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+  onDragOver: (e: React.DragEvent<HTMLLIElement>) => void;
+  onDrop: () => void;
+}) {
+  const { step: s, path, stage } = props;
+  const [copied, copy] = useCopy();
+  const item = stepItem(path, stage, s);
+  const done = s.state === "done";
+  return (
+    <li
+      data-next={props.isNext || undefined}
+      draggable={props.canSort}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", s.id ?? s.text);
+        props.onDragStart();
+      }}
+      onDragEnd={props.onDragEnd}
+      onDragOver={props.onDragOver}
+      onDrop={(e) => (e.preventDefault(), props.onDrop())}
+      className={`group relative flex h-7 min-w-0 items-center gap-2 rounded px-1 hover:bg-raised/50 ${props.dropBefore ? "shadow-[inset_0_2px_var(--color-brand-soft)]" : ""}`}
+    >
+      <span className={`flex w-3.5 shrink-0 justify-center text-slate-600 ${props.canSort ? "cursor-grab opacity-0 group-hover:opacity-100 active:cursor-grabbing" : "invisible"}`}>
+        <GripVertical className="size-3.5" />
+      </span>
+      {s.id && <span className="w-9 shrink-0 font-mono text-[11px] text-slate-500">{s.id}</span>}
+      <Tooltip content={<StepTip step={s} path={path} />} className="flex min-w-0 flex-1">
+        <button type="button" onClick={() => void openFile(s.path ?? path, "view", s.line)} className={`action-text min-w-0 truncate text-left text-[13px] ${done ? "text-slate-500 line-through decoration-slate-600" : "text-slate-200"}`}>
+          {s.text}
+        </button>
+      </Tooltip>
+      {props.isNext ? <NextChip /> : s.state === "active" ? <span className="shrink-0 text-[11px] text-changed">{t("in progress")}</span> : done ? <span className="shrink-0 text-[11px] text-slate-600">{t("done")}</span> : null}
+      <span className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2">
+        <HoverTools>
+          {props.onMakeNext && <Tool icon={ArrowUpToLine} label={t("Make it next")} says={t("Moves it before the other open tasks of the stage, in the roadmap")} onClick={props.onMakeNext} />}
+          <Tool icon={copied ? Check : Quote} label={copied ? t("Copied") : t("Copy reference")} says={t("Names the task and its stage, to paste into a chat")} onClick={() => copy(planReference(item.path, item.text, item.stage, item.id))} />
+        </HoverTools>
+      </span>
+    </li>
+  );
+}
+
+/** The one state that stands out: the next task, on a quiet ground in the accent. */
+function NextChip() {
+  return <span className="shrink-0 rounded-full bg-brand-soft/15 px-1.5 text-[11px] leading-[18px] font-medium text-brand-soft">{t("next")}</span>;
 }

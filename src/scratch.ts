@@ -21,8 +21,8 @@ export interface Moved {
 let last: Moved | null = null;
 const listeners = new Set<() => void>();
 
-/** Moves a scratch file into `dir` of the project (`""` for the root), under its own name. */
-export async function moveIntoProject(from: string, dir: string, name = from.split("/").pop() ?? from) {
+/** Moves a scratch file or a draft folder into `dir` of the project (`""` for the root), under its own name; how it went. */
+export async function moveIntoProject(from: string, dir: string, name = from.split("/").pop() ?? from): Promise<Moved> {
   const to = dir ? `${dir}/${name}` : name;
   try {
     last = { from, to: await scratchMove(from, to), error: null };
@@ -30,6 +30,7 @@ export async function moveIntoProject(from: string, dir: string, name = from.spl
     last = { from, to: null, error: String(e) };
   }
   listeners.forEach((l) => l());
+  return last;
 }
 
 export function useLastMove(): Moved | null {

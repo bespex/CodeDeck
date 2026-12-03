@@ -205,7 +205,7 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
               assistant={assistant}
             />
           )}
-          {view === "workbench" && <WorkbenchView marks={marks} assistant={assistant} />}
+          {view === "workbench" && <WorkbenchView assistant={assistant} />}
         </section>
       </div>
       {notices && <NoticesPanel assistant={assistant} git={git} view={view} onClose={() => setNotices(false)} />}

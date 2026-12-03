@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Anchor, ArrowLeft, ArrowRight, AtSign, Bell, ChevronDown, CircleCheck, Ellipsis, Globe, Keyboard, Map as MapIcon, Menu, MousePointerClick, Plus, Reply, SlidersHorizontal } from "lucide-react";
+import { Anchor, ArrowLeft, ArrowRight, Bell, ChevronDown, CircleCheck, Ellipsis, Globe, Keyboard, Map as MapIcon, Menu, MousePointerClick, Pin, Plus, Reply, SlidersHorizontal } from "lucide-react";
 import { machineSettings, setMachineSetting, windowHelp, type AssistantState } from "../backend";
 import { closeDialog, openDialog } from "../dialogs";
 import { t } from "../i18n";
@@ -104,13 +104,13 @@ const STEPS: Step[] = [
   {
     area: () => around("deck-tabs", "deck-view"),
     view: "workbench",
-    title: () => t("What else came up: Workbench"),
-    question: () => t("What did the AI leave beside the project?"),
-    says: () => t("CodeDeck tells the AI to put drafts, test data and throwaway scripts into a folder of their own: the *scratch folder .scratch/* of the project.\n\nHere you see these files. They are not part of the changes in the project, but often worth a look. What you want to keep you drag into the project's *file tree*."),
+    title: () => t("Plan and drafts: Workbench"),
+    question: () => t("What is planned, what was drafted?"),
+    says: () => t("CodeDeck tells the AI to put drafts, test data and throwaway scripts into the *scratch folder .scratch/* of the project, each draft in a folder of its own.\n\nHere you see the project's *plan* on top and the *drafts* below, one entry per folder, with the viewer each file opens in. What you want to keep you move into the project."),
     points: () => [
-      [icon(Globe), t("You also see pages the AI sessions published and files they put elsewhere, such as in /tmp.")],
-      [icon(AtSign), t("When you write @ai into a file, that is an instruction for the AI. Such hints are listed here; name the file in the chat and the AI works through them.")],
-      [icon(MapIcon), t("On top you see the plan from the project's ROADMAP and TODO files; its next step is copied as a reference with one click.")],
+      [icon(Globe), t("Pages the AI sessions published stand with their draft; files they put elsewhere, such as in /tmp, are at the bottom.")],
+      [icon(Pin), t("A pinned draft stays on top and is never tidied up.")],
+      [icon(MapIcon), t("Drag the tasks of the plan into a new order: CodeDeck writes it into the ROADMAP. Each task is copied as a reference with one click.")],
     ],
   },
   {

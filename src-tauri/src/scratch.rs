@@ -274,6 +274,62 @@ fn checked(path: &str) -> Result<PathBuf, String> {
     Ok(p.to_path_buf())
 }
 
+/// How much of a file is read for its title: a title stands at the start.
+const TITLE_BYTES: usize = 64 * 1024;
+
+/// The title a draft's entry gives itself (E5, a draft is named by its content): `<title>` of a page,
+/// the first heading of a Markdown file. `None` for other files and files without one.
+pub fn title(project: &Project, path: &str) -> Option<String> {
+    let full = in_scratch(project, path).ok()?;
+    let ext = full.extension()?.to_string_lossy().to_lowercase();
+    let mut bytes = Vec::with_capacity(TITLE_BYTES);
+    std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(&full).ok()?, TITLE_BYTES as u64), &mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    match ext.as_str() {
+        "html" | "htm" => html_title(&text),
+        "md" | "markdown" => markdown_title(&text),
+        _ => None,
+    }
+}
+
+fn html_title(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    let open = lower.find("<title")?;
+    let start = open + lower[open..].find('>')? + 1;
+    let end = start + lower[start..].find("</title")?;
+    let raw = text[start..end].split_whitespace().collect::<Vec<_>>().join(" ");
+    let plain = raw.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ");
+    (!plain.is_empty()).then_some(plain)
+}
+
+/// The first `#` heading, outside a front matter block and outside code blocks.
+fn markdown_title(text: &str) -> Option<String> {
+    let mut lines = text.lines().peekable();
+    if lines.peek().is_some_and(|l| l.trim() == "---") {
+        lines.next();
+        for l in lines.by_ref() {
+            if l.trim() == "---" {
+                break;
+            }
+        }
+    }
+    let mut fence = false;
+    for line in lines {
+        let l = line.trim_start();
+        if l.starts_with("```") || l.starts_with("~~~") {
+            fence = !fence;
+        } else if !fence {
+            if let Some(rest) = l.strip_prefix('#') {
+                let heading = rest.trim_start_matches('#').trim().trim_end_matches('#').trim();
+                if !heading.is_empty() && rest.starts_with([' ', '#']) {
+                    return Some(heading.replace("**", "").replace('`', ""));
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Biggest picture shown as a thumbnail in the Workbench; bigger ones show as a line.
 const THUMB_MAX: u64 = 1_500_000;
 
@@ -364,6 +420,22 @@ pub fn unit_of(path: &str) -> &str {
     path
 }
 
+/// What a viewer of be spex (or the browser) shows: a file like this at the top of a folder makes the
+/// folder a draft (E5). The same as `VIEWABLE` in `src/drafts.ts`.
+const VIEWABLE: &[&str] = &["html", "htm", "md", "markdown", "txt", "pdf", "tsx", "jsx", "csv", "tsv", "png", "jpg", "jpeg", "gif", "webp", "svg"];
+/// Folders of the scratch folder CodeDeck writes itself (handovers and reviews): never a draft.
+pub const OWN: &[&str] = &["handovers", "reviews"];
+
+/// The draft folder a file makes a draft (E5): a folder right below the scratch folder with this
+/// viewable file at its top; not a backup, not one of CodeDeck's own folders.
+fn draft_of(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(&format!("{DIR}/"))?;
+    let (folder, name) = rest.split_once('/')?;
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase())?;
+    let plain = !name.contains('/') && !OWN.contains(&folder) && !is_backup_dir(folder);
+    (plain && VIEWABLE.contains(&ext.as_str())).then(|| &path[..DIR.len() + 1 + folder.len()])
+}
+
 /// The days of each kind from the machine setting, or `None` when expiry is switched off.
 pub fn expiry_days(setting: &serde_json::Value) -> Option<std::collections::HashMap<&'static str, u64>> {
     if setting.get("on").and_then(|v| v.as_bool()) == Some(false) {
@@ -373,13 +445,24 @@ pub fn expiry_days(setting: &serde_json::Value) -> Option<std::collections::Hash
     Some(EXPIRY_DAYS.iter().map(|(kind, days)| (*kind, chosen.and_then(|c| c.get(*kind)).and_then(|v| v.as_u64()).unwrap_or(*days))).collect())
 }
 
-/// What is due for the trash at `now`: files, and backup folders as a whole (`unit_of`), judged by
-/// their newest file. A unit stays when anything in it is kept, protected or named.
+/// What is due for the trash at `now`: files, backup folders as a whole (`unit_of`) and draft folders
+/// as a whole (`draft_of`, by the days of drafts), judged by their newest file. A unit stays when
+/// anything in it is kept, protected or named.
 pub fn due(files: &[WorkFile], now: u64, days: &std::collections::HashMap<&str, u64>, kept: &[String], mentioned: &[String], protected: &std::collections::HashSet<String>) -> Vec<String> {
     const DAY: u64 = 24 * 3600_000;
     let is_kept = |path: &str| kept.iter().any(|k| path == k || path.starts_with(&format!("{k}/")));
     let is_named = |path: &str| mentioned.iter().any(|text| text.contains(path));
-    let mut units: Vec<(&str, u64, bool)> = Vec::new();
+    let drafts: std::collections::HashSet<&str> = files.iter().filter_map(|f| draft_of(&f.path)).collect();
+    // A draft goes as a whole or not at all: its entries without their assets would be broken
+    let unit_of = |path: &'_ str| -> String {
+        let backup = unit_of(path);
+        if backup != path {
+            return backup.to_string();
+        }
+        let top = path.strip_prefix(&format!("{DIR}/")).and_then(|r| r.split_once('/')).map(|(folder, _)| format!("{DIR}/{folder}"));
+        top.filter(|t| drafts.contains(t.as_str())).unwrap_or_else(|| path.to_string())
+    };
+    let mut units: Vec<(String, u64, bool)> = Vec::new();
     for f in files {
         let unit = unit_of(&f.path);
         let stays = is_kept(&f.path) || protected.contains(&f.path) || is_named(&f.path);
@@ -388,17 +471,21 @@ pub fn due(files: &[WorkFile], now: u64, days: &std::collections::HashMap<&str, 
                 entry.1 = entry.1.max(f.modified);
                 entry.2 |= stays;
             }
-            None => units.push((unit, f.modified, stays || (unit != f.path && (is_kept(unit) || is_named(unit))))),
+            None => {
+                let whole = unit != f.path && (is_kept(&unit) || is_named(&unit));
+                units.push((unit, f.modified, stays || whole));
+            }
         }
     }
     units
         .into_iter()
         .filter(|(unit, newest, stays)| {
-            let limit = days.get(kind_of(unit_file(unit, files))).copied().unwrap_or(14);
+            let kind = if drafts.contains(unit.as_str()) { "draft" } else { kind_of(unit_file(unit, files)) };
+            let limit = days.get(kind).copied().unwrap_or(14);
             // 0 days: this kind never expires
             !stays && limit > 0 && now.saturating_sub(*newest) > limit * DAY
         })
-        .map(|(unit, _, _)| unit.to_string())
+        .map(|(unit, _, _)| unit)
         .collect()
 }
 
@@ -499,6 +586,12 @@ mod tests {
         assert!(move_into(&p, ".scratch/c.md", ".scratch/d.md").is_err());
         assert!(move_into(&p, "docs/a.md", "a.md").unwrap_err().contains("not in"));
         assert!(trash(&p, &["docs/a.md".to_string()]).is_err());
+        // A draft moves as its folder, with its assets
+        std::fs::create_dir_all(root.join(".scratch/sketch/assets")).unwrap();
+        std::fs::write(root.join(".scratch/sketch/index.html"), "<p>").unwrap();
+        std::fs::write(root.join(".scratch/sketch/assets/a.png"), "png").unwrap();
+        assert_eq!(move_into(&p, ".scratch/sketch", "design/sketch").unwrap(), "design/sketch");
+        assert!(root.join("design/sketch/assets/a.png").is_file() && !root.join(".scratch/sketch").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -559,5 +652,41 @@ mod tests {
         assert!(expiry_days(&serde_json::json!({ "on": false })).is_none());
         assert_eq!(kind_of(".scratch/shots/A.PNG"), "image");
         assert_eq!(kind_of(".scratch/repo.git/config"), "backup");
+    }
+
+    #[test]
+    fn a_draft_folder_expires_as_a_whole_by_the_days_of_drafts() {
+        const DAY: u64 = 24 * 3600_000;
+        let now = 100 * DAY;
+        let f = |path: &str, age: u64| WorkFile { path: path.into(), size: 1, modified: now - age * DAY, files: None };
+        let days = expiry_days(&serde_json::json!(null)).unwrap();
+        let none = std::collections::HashSet::new();
+        // Its picture is 20 days old (pictures: 7), but the draft was worked on 10 days ago: it stays
+        let young = vec![f(".scratch/sketch/index.html", 10), f(".scratch/sketch/assets/shot.png", 20)];
+        assert!(due(&young, now, &days, &[], &[], &none).is_empty());
+        // 31 days without a change: the whole folder goes, as one entry
+        let old = vec![f(".scratch/sketch/index.html", 31), f(".scratch/sketch/assets/shot.png", 40)];
+        assert_eq!(due(&old, now, &days, &[], &[], &none), vec![".scratch/sketch"]);
+        // A folder of scripts only is no draft: its files go one by one, by their kind
+        let loose = vec![f(".scratch/bench/run.sh", 8), f(".scratch/bench/out.json", 3)];
+        assert_eq!(due(&loose, now, &days, &[], &[], &none), vec![".scratch/bench/run.sh"]);
+        // CodeDeck's own folders are never drafts
+        assert_eq!(draft_of(".scratch/handovers/a.md"), None);
+        assert_eq!(draft_of(".scratch/sketch/index.html"), Some(".scratch/sketch"));
+        assert_eq!(draft_of(".scratch/sketch/assets/a.png"), None);
+        assert_eq!(draft_of(".scratch/top.md"), None);
+    }
+
+    #[test]
+    fn a_draft_is_named_by_its_content() {
+        assert_eq!(html_title("<html><head><TITLE>\n  Werkbank &amp; Plan </title>").as_deref(), Some("Werkbank & Plan"));
+        assert_eq!(html_title("<title></title>"), None);
+        assert_eq!(markdown_title("---\ntitle: x\n---\n\n```\n# not this\n```\n## **Plan** for `E5`\n# Later").as_deref(), Some("Plan for E5"));
+        assert_eq!(markdown_title("#hashtag\ntext"), None);
+        let (p, root) = project();
+        std::fs::write(root.join(".scratch/sub/index.html"), "<title>Sketch</title>").unwrap();
+        assert_eq!(title(&p, ".scratch/sub/index.html").as_deref(), Some("Sketch"));
+        assert_eq!(title(&p, "../outside.md"), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

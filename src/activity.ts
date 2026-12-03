@@ -184,3 +184,9 @@ export function commandOf(step: string): string {
 const DOCS = /\.(md|markdown|html?|txt|adoc|rst)$/i;
 /** Documents among a request's files: what to read first. */
 export const docsOf = (a: Ask) => a.files.filter((f) => DOCS.test(f));
+
+/** The request of a session that something made at `time` came from: its latest prompt before then. */
+export function askOf(asks: Ask[], session: string | null, time: number): Ask | undefined {
+  // `asks` is newest first; a minute's grace for clocks of file systems and hooks
+  return session ? asks.find((a) => a.session === session && a.at <= time + 60_000) : undefined;
+}

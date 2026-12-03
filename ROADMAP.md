@@ -32,19 +32,9 @@ Ergebnis: Änderungen zeigt je Repository den Weg Nicht committet (nach Session)
 
 ## E5: Werkbank: Plan und Entwürfe
 
-Status: offen
+Status: erledigt
 
-Ziel: Die Werkbank zeigt oben den Plan, darunter die Entwürfe als Einheiten mit ihren Einstiegen; alles andere ist leise oder weg.
-
-Voraussetzung: E2, E3
-
-- [ ] T21 Entwürfe als Einheit
-- [ ] T22 Anheften statt Behalten
-- [ ] T23 Ins Projekt verschieben
-- [ ] T24 Plan-Kachel neu
-- [ ] T25 Alte Zonen der Werkbank entfernen
-
-Prüfung: Ein Entwurf mit zwei Varianten und einer TSX-Komponente ist ein Eintrag mit drei Einstiegen, lässt sich anheften und ins Projekt verschieben; der Plan lässt sich ohne KI umsortieren.
+Ergebnis: Die Werkbank zeigt nur noch den Plan (Aufgaben der Etappe als Zeilen, Ziehen ordnet sie in der Roadmap um) und die Entwürfe (ein Eintrag je Ordner mit Einstiegen und Betrachter, anheften, ins Projekt verschieben); Übergaben, lose Dateien mit Aufräumen und Außerhalb stehen leise in der Fußzeile (Prüfung im Testlauf 3).
 
 ## E6: Kommentare als der eine Weg zur KI
 

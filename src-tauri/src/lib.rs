@@ -597,6 +597,26 @@ async fn project_files(window: WebviewWindow) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || fileops::all_files(&project)).await.map_err(|e| e.to_string())
 }
 
+/// Puts the tasks of a roadmap stage in a new order (T24, dragging in the plan): only the order of
+/// its checkbox lines changes, and only when the file still says what the window saw.
+#[tauri::command]
+async fn roadmap_reorder(path: String, stage_line: usize, ids: Vec<Option<String>>, order: Vec<usize>, window: WebviewWindow) -> Result<(), String> {
+    let project = project_of(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // Only the project's roadmap, never another file
+        let found = guides::of(&project);
+        if !found.iter().any(|g| g.role == guides::Role::Roadmap && g.path == path) {
+            return Err(format!("{path}: not the project's roadmap"));
+        }
+        let full = project.resolve(&path)?;
+        let text = std::fs::read_to_string(&full).map_err(|e| format!("{path}: {e}"))?;
+        let next = guides::reorder_stage(&text, stage_line, &ids, &order)?;
+        std::fs::write(&full, next).map_err(|e| format!("{path}: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// The project's guide files with their role (U8.2): instructions, README, TODO, ROADMAP.
 #[tauri::command]
 async fn guide_files(window: WebviewWindow) -> Result<Vec<guides::Guide>, String> {
@@ -639,6 +659,13 @@ async fn scratch_thumbnail(path: String, window: WebviewWindow) -> Result<Option
     tauri::async_runtime::spawn_blocking(move || scratch::thumbnail(&project, &path)).await.map_err(|e| e.to_string())?
 }
 
+/// The titles drafts give themselves (`<title>`, first heading), in the order asked; null where there is none.
+#[tauri::command]
+async fn scratch_titles(paths: Vec<String>, window: WebviewWindow) -> Result<Vec<Option<String>>, String> {
+    let project = project_of(&window)?;
+    tauri::async_runtime::spawn_blocking(move || paths.iter().map(|p| scratch::title(&project, p)).collect()).await.map_err(|e| e.to_string())
+}
+
 /// A picture of the project as a `data:` address for the preview of the file card; null for other files or big ones.
 #[tauri::command]
 async fn file_image(path: String, window: WebviewWindow) -> Result<Option<String>, String> {
@@ -646,10 +673,16 @@ async fn file_image(path: String, window: WebviewWindow) -> Result<Option<String
     tauri::async_runtime::spawn_blocking(move || scratch::image(&project, &path)).await.map_err(|e| e.to_string())?
 }
 
-/// Moves a file of the scratch folder into the project; the new project-relative path.
+/// Moves a file or draft folder of the scratch folder into the project; the new project-relative path.
+/// Its marks go along; a pin of the Workbench stays behind (`filemarks::moved_out_of_scratch`).
 #[tauri::command]
 fn scratch_move(from: String, to: String, window: WebviewWindow) -> Result<String, String> {
-    scratch::move_into(&*project_of(&window)?, &from, &to)
+    let project = project_of(&window)?;
+    let moved = scratch::move_into(&project, &from, &to)?;
+    if let Err(e) = filemarks::moved_out_of_scratch(&project.root, &from, &moved) {
+        eprintln!("codedeck: marks after moving {from}: {e}");
+    }
+    Ok(moved)
 }
 
 /// The prepared prompts, last changed first; their folder is watched from now on.
@@ -1974,7 +2007,9 @@ pub fn run() {
             project_files,
             guide_files,
             guide_plan,
+            roadmap_reorder,
             scratch_thumbnail,
+            scratch_titles,
             file_image,
             scratch_expire,
             scratch_move,

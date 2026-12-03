@@ -55,3 +55,5 @@ Befund:
       Änderungen steht in der Zeile „Ohne Änderungen“
 
 Befund:
+
+- 2026-12-03, Nutzer: nicht alle Punkte geprüft; was sichtbar war, passt. Nachgereicht: Änderungen eines Commits in Dirq (Werkzeug beim Überfahren, Doppelklick auf den Hash).

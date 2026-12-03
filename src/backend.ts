@@ -307,6 +307,13 @@ let mockScratch: WorkFile[] = [
   { path: ".scratch/shots/old/first.png", size: 51_000, modified: Date.now() - 2 * DAY },
   // Copied into the project as docs/limits.md, left behind here
   { path: ".scratch/limits.md", size: 1_800, modified: Date.now() - 3 * DAY },
+  // A draft with two variants, a component and its assets (E5: one entry, three entry points)
+  { path: ".scratch/werkbank/index.html", size: 18_000, modified: Date.now() - 3 * 60_000 },
+  { path: ".scratch/werkbank/variante-b.html", size: 16_500, modified: Date.now() - 4 * 60_000 },
+  { path: ".scratch/werkbank/Zonen.tsx", size: 4_200, modified: Date.now() - 8 * 60_000 },
+  ...["preview.png", "style.css", "data.json", "logo.svg"].map((n, i) => ({ path: `.scratch/werkbank/assets/${n}`, size: 2000 + i * 500, modified: Date.now() - (10 + i) * 60_000 })),
+  // CodeDeck's own: a review it wrote, shown in the footer, never as a draft
+  { path: ".scratch/reviews/limiter-review.md", size: 2_400, modified: Date.now() - 50 * 60_000 },
 ];
 
 /** The files in the scratch folder, newest first; from now on a new one there is reported at once. */
@@ -322,9 +329,21 @@ export function scratchExpire(protectedPaths: string[]): Promise<string[]> {
   return Promise.resolve([]);
 }
 
+/** The titles drafts give themselves (`<title>`, first heading), in the order asked; null where there is none. */
+export function scratchTitles(paths: string[]): Promise<(string | null)[]> {
+  if (live) return invoke("scratch_titles", { paths });
+  const known: Record<string, string> = { ".scratch/werkbank/index.html": "Werkbank neu: drei Zonen", ".scratch/sketches/limiter-sketch.html": "Limiter: Grenzen je Client" };
+  return Promise.resolve(paths.map((p) => known[p] ?? null));
+}
+
 /** A picture of the scratch folder as a `data:` address for a thumbnail; null for other files or big ones. */
 export function scratchThumbnail(path: string): Promise<string | null> {
   if (live) return invoke("scratch_thumbnail", { path });
+  // The picture of the draft in .scratch/werkbank/: a page with three zones
+  if (path.endsWith("werkbank/assets/preview.png")) {
+    const page = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 90"><rect width="140" height="90" fill="#f4f1ea"/><rect width="140" height="12" fill="#d9d2c3"/><rect x="8" y="20" width="60" height="62" rx="3" fill="#e8b88f"/><rect x="74" y="20" width="58" height="28" rx="3" fill="#b9c7d8"/><rect x="74" y="54" width="58" height="28" rx="3" fill="#c5d6b4"/></svg>';
+    return Promise.resolve(`data:image/svg+xml;base64,${btoa(page)}`);
+  }
   const m = path.match(/icon-([a-d])\.svg$/);
   if (!m) return Promise.resolve(null);
   const shapes: Record<string, string> = {
@@ -363,7 +382,7 @@ export interface FileMarks {
   kept?: string[];
 }
 
-let mockMarks: FileMarks = { hidden: [], shown: [], pinned: ["docs", "src/middleware/rate_limit.rs"] };
+let mockMarks: FileMarks = { hidden: [], shown: [], pinned: ["docs", "src/middleware/rate_limit.rs"], kept: [".scratch/sketches"] };
 
 export function fileMarks(): Promise<FileMarks> {
   if (live) return invoke("file_marks");
@@ -483,6 +502,16 @@ export interface Plan {
   tasks: { path: string; questions: PlanEntry[]; tasks: PlanEntry[]; ideas: PlanEntry[] } | null;
 }
 
+/**
+ * Puts the tasks of a roadmap stage in a new order (T24): `order` names them by their place now, `ids`
+ * says what the window saw, so a file changed meanwhile is not overwritten.
+ */
+export function roadmapReorder(path: string, stageLine: number, ids: (string | null)[], order: number[]): Promise<void> {
+  if (live) return invoke("roadmap_reorder", { path, stageLine, ids, order });
+  console.info("roadmap reorder", path, stageLine, order);
+  return Promise.resolve();
+}
+
 export function guidePlan(): Promise<Plan> {
   if (live) return invoke("guide_plan");
   // `?plan=todo`: no roadmap; `?plan=ideas`: only ideas; `?plan=none`: no planning file
@@ -523,9 +552,13 @@ export function scratchTrash(paths: string[]): Promise<void> {
 /** Moves a file of the scratch folder into the project (`to` is project-relative); the new path. */
 export function scratchMove(from: string, to: string): Promise<string> {
   if (live) return invoke("scratch_move", { from, to });
-  if (!mockScratch.some((f) => f.path === from)) return Promise.reject(`${from}: not in .scratch/`);
+  // A file, or a folder (a draft) with everything in it
+  const moved = (f: WorkFile) => f.path === from || f.path.startsWith(`${from}/`);
+  if (!mockScratch.some(moved)) return Promise.reject(`${from}: not in .scratch/`);
   if (to.startsWith(".scratch")) return Promise.reject(`${to}: that is the scratch folder itself`);
-  mockScratch = mockScratch.filter((f) => f.path !== from);
+  mockScratch = mockScratch.filter((f) => !moved(f));
+  // As the backend: a pin of the Workbench stays behind
+  mockMarks = { ...mockMarks, kept: (mockMarks.kept ?? []).filter((k) => k !== from && !k.startsWith(`${from}/`)) };
   return Promise.resolve(to);
 }
 

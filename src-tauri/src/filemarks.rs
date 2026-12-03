@@ -79,6 +79,26 @@ fn set_in(file: &Path, root: &Path, kind: &str, path: &str, on: bool) -> Result<
     Ok(result)
 }
 
+/// A draft or file moved out of the scratch folder into the project (T23): its marks go along like
+/// any move, but "kept from expiry" (pinned in the Workbench) means nothing outside the scratch folder,
+/// and a new draft of the same name must not start pinned.
+pub fn moved_out_of_scratch(root: &Path, from: &str, to: &str) -> Result<(), String> {
+    moved_out_of_scratch_in(&crate::config::file("files.json").ok_or("no config directory")?, root, from, to)
+}
+
+fn moved_out_of_scratch_in(file: &Path, root: &Path, from: &str, to: &str) -> Result<(), String> {
+    moved_in(file, root, &[(from.to_string(), to.to_string())])?;
+    let mut all = load_from(file);
+    let Some(marks) = all.get_mut(&root.display().to_string()) else { return Ok(()) };
+    let before = marks.kept.len();
+    marks.kept.retain(|k| k != to && !k.starts_with(&format!("{to}/")));
+    if marks.kept.len() == before {
+        return Ok(());
+    }
+    let bytes = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
+    crate::config::write(file, &bytes)
+}
+
 /// Files and folders moved or renamed in the project (`from` → `to`, project-relative): their marks,
 /// and those of everything inside a folder, go along. Nothing to write when none is marked.
 pub fn moved(root: &Path, moves: &[(String, String)]) -> Result<(), String> {
@@ -143,6 +163,21 @@ mod tests {
         set_in(&file, a, "pinned", "README.md", true).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains("\"pinned\"") && !text.contains("important"), "{text}");
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn a_draft_moved_into_the_project_leaves_its_pin_behind() {
+        let file = std::env::temp_dir().join(format!("codedeck-files-draft-{}.json", std::process::id()));
+        let a = Path::new("/p/a");
+        set_in(&file, a, "kept", ".scratch/sketch", true).unwrap();
+        set_in(&file, a, "kept", ".scratch/sketch/a.png", true).unwrap();
+        set_in(&file, a, "kept", ".scratch/other", true).unwrap();
+        set_in(&file, a, "hidden", ".scratch/sketch/old", true).unwrap();
+        moved_out_of_scratch_in(&file, a, ".scratch/sketch", "design/sketch").unwrap();
+        let marks = of_in(&file, a);
+        assert_eq!(marks.kept, vec![".scratch/other".to_string()]);
+        assert_eq!(marks.hidden, vec!["design/sketch/old".to_string()]);
         let _ = std::fs::remove_file(&file);
     }
 

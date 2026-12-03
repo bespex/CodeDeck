@@ -439,6 +439,54 @@ pub fn line_at(root: &std::path::Path) -> Option<PlanLine> {
     })
 }
 
+/// The roadmap with the tasks of one stage in a new order (T24, dragging in the plan): `order` names
+/// the stage's checkbox items by their place now; each moves with its indented lines. Refused when
+/// the stage is not where it was (`ids` says what the window saw, in its order) or its items are not
+/// one list without other lines between them: then nothing is guessed. Only the order changes.
+pub fn reorder_stage(text: &str, stage_line: usize, ids: &[Option<String>], order: &[usize]) -> Result<String, String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let heading = stage_line.checked_sub(1).and_then(|i| lines.get(i)).filter(|l| l.starts_with("## "));
+    let Some(_) = heading else { return Err("the stage is no longer where it was: the roadmap changed meanwhile".into()) };
+    // The items of the stage as blocks of lines: [start, end)
+    let mut blocks: Vec<(usize, usize)> = Vec::new();
+    let mut i = stage_line;
+    while i < lines.len() && !lines[i].starts_with("## ") && !lines[i].starts_with("# ") {
+        if checkbox(lines[i]).is_some() {
+            let start = i;
+            i += 1;
+            while i < lines.len() && lines[i].starts_with([' ', '\t']) && !lines[i].trim().is_empty() {
+                i += 1;
+            }
+            blocks.push((start, i));
+        } else {
+            i += 1;
+        }
+    }
+    let seen: Vec<Option<String>> = blocks.iter().map(|(s, _)| checkbox(lines[*s]).map(|(_, rest)| split_id(rest).0).unwrap_or(None)).collect();
+    if seen != ids {
+        return Err("the stage's tasks changed meanwhile: look at the plan again".into());
+    }
+    let mut sorted = order.to_vec();
+    sorted.sort_unstable();
+    if sorted != (0..blocks.len()).collect::<Vec<_>>() {
+        return Err("not an order of the stage's tasks".into());
+    }
+    if blocks.windows(2).any(|w| w[0].1 != w[1].0) {
+        return Err("the stage's tasks are not one list (other lines stand between them): sort them in the file".into());
+    }
+    let Some((first, last)) = blocks.first().zip(blocks.last()).map(|(f, l)| (f.0, l.1)) else { return Ok(text.to_string()) };
+    let mut out: Vec<&str> = lines[..first].to_vec();
+    for &k in order {
+        out.extend_from_slice(&lines[blocks[k].0..blocks[k].1]);
+    }
+    out.extend_from_slice(&lines[last..]);
+    let mut joined = out.join("\n");
+    if text.ends_with('\n') {
+        joined.push('\n');
+    }
+    Ok(joined)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,4 +588,21 @@ mod tests {
         assert_eq!(split_id("D13: Ask"), (None, "D13: Ask"));
         assert_eq!(split_id("Tests per turn"), (None, "Tests per turn"));
     }
+
+    #[test]
+    fn dragging_reorders_the_tasks_of_one_stage_only() {
+        let text = "# ROADMAP: x\n\n## E1: A\n\nStatus: in Arbeit\n\n- [x] T1 One\n- [ ] T2 Two\n  - detail\n- [ ] T3 Three\n\nPrüfung: p\n\n## E2: B\n\n- [ ] T4 Four\n";
+        let ids = |v: &[&str]| v.iter().map(|s| Some(s.to_string())).collect::<Vec<_>>();
+        let out = reorder_stage(text, 3, &ids(&["T1", "T2", "T3"]), &[0, 2, 1]).unwrap();
+        assert!(out.contains("- [x] T1 One\n- [ ] T3 Three\n- [ ] T2 Two\n  - detail\n\nPrüfung"), "{out}");
+        assert!(out.ends_with("- [ ] T4 Four\n"));
+        // What the window saw is no longer there: nothing is written
+        assert!(reorder_stage(text, 3, &ids(&["T1", "T3", "T2"]), &[0, 1, 2]).is_err());
+        assert!(reorder_stage(text, 4, &ids(&["T1", "T2", "T3"]), &[0, 1, 2]).is_err());
+        assert!(reorder_stage(text, 3, &ids(&["T1", "T2", "T3"]), &[0, 0, 1]).is_err());
+        // Other lines between the tasks: refused, not guessed
+        let gap = "## E1: A\n- [ ] T1 One\ntext\n- [ ] T2 Two\n";
+        assert!(reorder_stage(gap, 1, &ids(&["T1", "T2"]), &[1, 0]).unwrap_err().contains("one list"));
+    }
+
 }

@@ -87,13 +87,13 @@ Plan war:
 - Bestand: Git-Aktionen je Repo (`RepoActions`), Git-Protokoll, Remote-Chip, Vergleich zweier Punkte,
   Struktur-Ansicht, „Open in Dirq“, Sitzungsfilter für Snapshots, „Wie sicher“ (`AtRisk`), Binärdateien.
 
-### E5 Werkbank
+### E5 Werkbank (gebaut 2026-12-03)
 
 - `scratch.rs` (`unit_of` für Entwurfsordner, Einstiege; Ablauf beachtet Anheften), `WorkbenchView.tsx`, `zones.tsx`,
   `NewZone.tsx`, `TodoZone.tsx` (entfällt; `@ai` steht in E3/E6 an den Dateien), `FoundTiles.tsx`, `findings.rs`
   (Veröffentlichtes), `HandoversZone.tsx` (Fußzeile), `PlanTile.tsx`, `news.ts` (neu/geändert als Wort an der Karte).
 - Verschieben: Fenster mit Verzeichnisbaum (aus dem Baum der Dateiliste), `moveIntoProject`, `SCRATCH_DRAG`.
-- Ziehen im Plan schreibt nur die Zeile `Reihenfolge:` (neuer Befehl in `guides.rs`).
+- Ziehen im Plan ordnet die Aufgabenzeilen der Etappe in der Roadmap um, sonst nichts (`guides::reorder_stage`; im Format D31 ist die Liste die Reihenfolge, eine Zeile `Reihenfolge:` entfällt).
 
 ### E6 Kommentare
 
