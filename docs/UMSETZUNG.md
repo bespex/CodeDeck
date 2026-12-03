@@ -5,6 +5,104 @@
 > ✅ ◐ ☐ geben den Stand vom 2026-11-27 wieder und werden hier nicht mehr gepflegt. **Was ansteht, steht in
 > `ROADMAP.md`, offene Fragen in `TODO.md`, Ideen in `IDEAS.md`.** Arbeitsweise: `AGENTS.md`.
 
+## E: CodeDeck entschlacken (ab 2026-12-03)
+
+Konzept `docs/ENTSCHLACKEN.md`, Entscheidungen D29–D35, Etappen in `ROADMAP.md`. Je Etappe: was sich ändert, welche
+Dateien, worauf zu achten ist. Was hier „Bestand“ heißt, darf nicht stillschweigend verschwinden (`AGENTS.md`, Schritt 2).
+
+### E1 Weglassen
+
+- **Nächster Prompt:** `NextPromptView.tsx`, `AttachmentList.tsx`, `AttachTarget.tsx`, Bereich „Next prompt“ in
+  `SessionsPanel.tsx`, Reiter in `Deck.tsx`, Zahl am Reiter; im Backend die Übergabe an den nächsten Prompt in
+  `bridge.rs` (Einfügen über den Hook). `attachments.ts` und die Anhangsteile (`files.ts`, `markers.ts`, `changes.ts`,
+  `notes.ts`, `plan.ts` `planItems`) verlieren ihre Aufgabe als Anhang; was sie sonst tun, bleibt (Marker laden und
+  „erledigt“ erkennen, Zeilenkommentare).
+- **Abhängigkeiten, vor dem Bau zu klären:**
+  - Pin im Dateibaum ist heute „anhängen“ (`files.ts`). Bis E3 (Anheften) hat er keine Aufgabe: ausblenden.
+  - Zeilenkommentare (Diff, Dirq `dirqComments.ts`, „Nachfragen“ in `LookCard.tsx`) erreichen die KI heute nur über den
+    Nächsten Prompt. Ohne ihn braucht es bis E6 einen Weg (Frage an den Nutzer, siehe Roadmap).
+  - Vorbereitete Prompts (`PreparedPrompts.tsx`) stehen heute im Bereich Nächster Prompt: wandern unter „Neue Session“.
+- **Referenz kopieren:** ein Baustein (`src/reference.ts` o. ä.) mit Textformen: Pfad (`@pfad` je nach Werkzeug über
+  `capabilities`), Datei mit offenen Kommentaren („… und bearbeite die @ai-Kommentare darin“), Session („die Änderungen
+  der Session L seit dem letzten Commit: <Dateien>“), Plan-Zeile („T13 aus TODO.md“). Ein Klick kopiert, Quittung an
+  der Stelle.
+- **Paare und Planen/Umsetzen:** `PairBlock.tsx`, `PartnerDialog.tsx`, `src/pairState.ts`, `plans.ts`,
+  `PlanOutcome.tsx`, `HandoverDialog.tsx` (Plan-Teile), Einträge im Menü der Karte und im Kopf der Zone Übergaben.
+  Backend (`pairs.rs`, Rollen in `rules.rs`) bleibt bis E7, damit gespeicherte Paare nicht stören; Befehle werden nur
+  nicht mehr aufgerufen.
+- **Startregeln** (`rules.rs` `START_RULES`, Kopf der Datei nennt den Nächsten Prompt): Entwürfe als eigener Ordner
+  unter `.scratch/` mit den Einstiegen oben und Zubehör in Unterordnern; erledigte `@ai`-Kommentare löschen; Prompts
+  „findet der Nutzer beim Start einer neuen Session“. Anzeige in Einstellungen → Coding-Agents (Überblick `Tools` in
+  `Dialogs.tsx`), wörtlich, mit dem Hinweis, dass jede Session sie beim Start bekommt.
+- **Früher** in `SessionsPanel.tsx`: eine Zeile „Früher (n)“, zugeklappt, je Rechner gemerkt.
+- Dazu passend aus `TODO.md`: Prüfskript „jeder `invoke` hat einen Befehl“, weil hier Befehle wegfallen.
+
+### E2 Leitdateien
+
+- Format: `docs/ENTSCHLACKEN.md` 8. Globale Regel `~/.codex/AGENTS.md` (Abschnitt „Aufgaben, Ideen, Roadmap“) erst mit
+  dem Nutzer entwerfen.
+- `guides.rs`: `read_tasks` liest Kennung, Titel, eingerückten Block, Abschnitt (Offene Punkte, Aufgaben, Ideen);
+  `read_roadmap` liest `Reihenfolge:` und löst Kennungen auf; ohne `Reihenfolge:` wie heute die Schritte der Etappe
+  (alte Roadmaps anderer Projekte). `read_ideas` und die Rolle „Ideen“ entfallen (`GUIDE_ROLES`, Einstellungen).
+- `plan.ts`, `PlanTile.tsx`, Zeile in der Projektliste (`line_at`): „Etappe (n/m) › Aufgabe“.
+- Umstellen von CodeDecks Dateien: IDEAS-Einträge als `I…` unter `## Ideen` in TODO; Roadmap-Schritte werden Aufgaben
+  mit Kennung, die Etappe nennt sie in `Reihenfolge:`. Danach `AGENTS.md` (Abschnitt „Aufgaben, Ideen, Roadmap“) anpassen.
+
+### E3 Aufbau und Dateibrowser
+
+- `layout.ts` (Reihenfolge der Spalten, Breiten je Projekt bleiben), `App.tsx`, `FilesPanel.tsx`, `FilesRail.tsx`.
+- Dateizeile als Baustein in `RowTools.tsx` bzw. eigener Komponente, genutzt von Baum, `ChangesView.tsx` und Werkbank;
+  Kreis aus `reviewed.ts` (Fingerabdruck bleibt).
+- Filter: `fileFind.ts`, Schnelleinstellungen der Liste; Popup mit Esc und Klick daneben.
+- Anheften: `filemarks.rs` (`FileMarks`: „wichtig“ wird „angeheftet“, Übernahme der alten Einträge), Gruppe oben,
+  `revealInTree`. Hervorhebung nach Regeln: vor dem Bau mit dem Nutzer festlegen (Vorschlag: Leitdateien, README,
+  Einstiegspunkte des Builds wie `package.json`, `Cargo.toml`).
+- Steckbrief: neue Komponente unter dem Baum; Verlauf aus `turns.ts` und `history.rs`, Zurücksetzen über
+  `snapshot.rs`; Vorschau über `scratch_thumbnail` bzw. Bild direkt.
+- Bestand: Kontextmenü und „Öffnen mit“, Ziehen, Umbenennen, Neu, Papierkorb, Mehrfachauswahl, Tastatur, Suche über das
+  Projekt, Git-Ignoriertes, Ausblenden.
+
+### E4 Änderungen als Weg
+
+- Erst Vorschau in `.scratch/entschlacken/` zur Abnahme (Stationen, Session-Zeilen, Runden beim Überfahren, zwei
+  Repositories, Vergleich).
+- `ChangesView.tsx`, `DiffParts.tsx`, `Trail.tsx` (entfällt als Spalte, Teile wandern), `turns.ts` (Session als
+  Einheit), `git.ts` (`commitSteps`, Klartext zum Index), `LookCard.tsx` (wird Chip), `flags/` unverändert.
+- Bestand: Git-Aktionen je Repo (`RepoActions`), Git-Protokoll, Remote-Chip, Vergleich zweier Punkte,
+  Struktur-Ansicht, „Open in Dirq“, Sitzungsfilter für Snapshots, „Wie sicher“ (`AtRisk`), Binärdateien.
+
+### E5 Werkbank
+
+- `scratch.rs` (`unit_of` für Entwurfsordner, Einstiege; Ablauf beachtet Anheften), `WorkbenchView.tsx`, `zones.tsx`,
+  `NewZone.tsx`, `TodoZone.tsx` (entfällt; `@ai` steht in E3/E6 an den Dateien), `FoundTiles.tsx`, `findings.rs`
+  (Veröffentlichtes), `HandoversZone.tsx` (Fußzeile), `PlanTile.tsx`, `news.ts` (neu/geändert als Wort an der Karte).
+- Verschieben: Fenster mit Verzeichnisbaum (aus dem Baum der Dateiliste), `moveIntoProject`, `SCRATCH_DRAG`.
+- Ziehen im Plan schreibt nur die Zeile `Reihenfolge:` (neuer Befehl in `guides.rs`).
+
+### E6 Kommentare
+
+- `markers.rs` (Kommentarform je Sprache, auch `/* */` für JSON), `markers.ts` (gesehen und verschwunden = erledigt,
+  seit dem Commit statt seit dem Anhängen), neuer Befehl „Kommentar an Zeile schreiben“ (`fileops.rs`), Aufrufer:
+  Diff, `dirqComments.ts`, „Nachfragen“. `notes.ts` entfällt oder wird nur noch Puffer.
+
+### E7 Zweite Meinung
+
+- Probe vorab, Ergebnis in `docs/NOTIZEN.md`. Lauf ohne Fenster über den Adapter (`Harness::launch` um eine
+  Berichtsform erweitern; nichts Werkzeugspezifisches außerhalb von `harness/`).
+- `review.ts`, `ReviewPicker.tsx` (neuer kleiner Dialog), `ReviewOutcome.tsx`, `reviewResult.ts` (`parseReview` bleibt),
+  `handovers.rs` (Erkennung bleibt), `lib.rs` `start_reviewer`. Danach `pairs.rs`, Planer/Umsetzer-Rollen,
+  `ResultDialog` aufräumen.
+
+### E8 Projektleiste und Startseite
+
+- `ProjectsPanel.tsx`, `ProjectsRail` und Startseite in `OverviewApp.tsx`, `projects.rs` (angeheftet statt der letzten
+  drei), `attention.ts` (meldende Projekte), `groups.ts` (im Dropdown „Projekte verwalten …“).
+
+### E9 Feinjustierung
+
+- Durchgang mit dem Nutzer, dann neue Liste. Doku: `KONZEPT.md` Teil 4, Karte in `AGENTS.md`, `WindowHelp.tsx`,
+  Willkommensseite, Hilfetexte in der Glocke.
+
 ## Stand (2026-11-18)
 
 MVP 1 und MVP 2 sind gebaut und in der echten App bestanden (Checklisten `docs/praxistest-*.md`). Von MVP 3 sind
