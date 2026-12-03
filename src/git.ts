@@ -214,12 +214,12 @@ export const commandLine = (args: string[]) => `git ${args.map(quote).join(" ")}
 export type Steps = string[][];
 
 /**
- * Commit: when something is staged already, exactly that is committed; otherwise everything
- * shown as changed. In a repo the project only lies inside, only the opened folder is added.
+ * Commit: everything shown as changed, also when something is staged already (D35: no staging in
+ * CodeDeck; the commit line says so in plain words). In a repo the project only lies inside, only the
+ * opened folder is added.
  */
 export function commitSteps(repo: RepoStatus, message: string): Steps {
   const msg = message.trim() || "…";
-  if (repo.files.some((f) => f.staged)) return [["commit", "-m", msg]];
   const add = repo.outer ? ["add", "-A", "--", repo.prefix] : ["add", "-A"];
   return [add, ["commit", "-m", msg]];
 }

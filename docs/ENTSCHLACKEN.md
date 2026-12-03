@@ -117,14 +117,18 @@ Verlauf        14:52  L „Per-client limits …“  +58 −10     ← Überfahr
 ```
 
 - Die **Session** ist die Einheit (eine Runde kann CodeDeck nicht als abgeschlossene Arbeit erkennen). Ihre Dateien
-  stehen zusammengefasst seit dem Commit; die Runden erscheinen beim Überfahren der Session als kompakte Zeilen mit
-  Diff, Vergleichen, Zurück vor diese Runde. Eine Datei, die zwei Sessions geändert haben, steht bei beiden.
+  stehen zusammengefasst seit dem Commit. Runden erscheinen nicht im Weg (Nutzer, 2026-12-03: zu kleinteilig); an der
+  Session steht beim Überfahren „Bericht in Marq“ mit Fragen und Schlussworten ihrer Runden. Zurückgehen und Vergleichen
+  gehen über die Snapshots unter „Frühere Stände“. Eine Datei, die zwei Sessions geändert haben, steht bei beiden.
+- **Zeilen** (Nutzer, 2026-12-03): rechts das Bedienelement (Kreis an der Datei, Chip ⚑ an der Session), davor immer ±
+  bzw. die Zahl der Dateien, links davon, was nur manchmal da ist. Die Werkzeuge beim Überfahren liegen immer an
+  derselben Stelle über Zeichen und Zahlen, wie im Dateibaum. Kein Baum der Änderungen.
 - **Commit** im Kopf von „Nicht committet“ (ein Klick klappt die Zeile für die Nachricht auf), **Push** im Kopf von
   „Committet, nicht gepusht“ mit der Zusammenfassung des Pushs. Commits standardmäßig seit dem letzten Push, ältere
   aufklappbar. Kein Vormerken (Git-Index); liegt etwas im Index, sagt die Commit-Zeile es in Klartext.
 - Keine Kästen: Sessions sind Zeilen, Dateien eingerückt, die Linie links verbindet die Stationen (sie ersetzt den
-  Trail). Vergleichen, Zurückgehen, Remote-Chip, Sitzungsfilter und mehrere Repositories (je Repository ein Weg) bleiben
-  erhalten.
+  Trail). Ein Commit, ein Snapshot oder ein Vergleich öffnet sich im Weg, die Ansicht wechselt nicht. Vergleichen,
+  Zurückgehen, Remote (als Station), Sitzungsfilter und mehrere Repositories (je Repository ein Weg) bleiben erhalten.
 - Dirq: eine Datei per Doppelklick; alle Dateien einer Session oder Station beim Überfahren ihres Kopfes.
 - „Schau dir das an“ nur als Chip an der Session und ⚑ an der Datei.
 - `/clear` ergibt schon heute eine neue Session (`docs/SITZUNGEN-PRUEFUNG.md` E6). Dass eine Session eine Änderung

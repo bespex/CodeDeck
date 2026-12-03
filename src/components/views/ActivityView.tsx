@@ -9,7 +9,7 @@ import { projectHarness, shortId, useSessionMarks } from "../../assistant";
 import type { GitView } from "../../git";
 import { Toolbar, useFold } from "../blocks";
 import { SessionBadge } from "../SessionBadge";
-import { LOCALE } from "../Trail";
+import { LOCALE } from "../../i18n";
 import { UsageCards } from "../UsagePanel";
 import { HoverTools, Tool } from "../RowTools";
 import { Tooltip, ToolTipBody } from "../Tooltip";
@@ -530,7 +530,7 @@ function TimelineHelp() {
       {sign(SWATCH_WAITING, t("Waiting for you"), t("It asked you something or needs your permission."))}
       {sign(SWATCH_BACKGROUND, t("Running in the background"), t("The turn is over, but something it started goes on (a build, a helper) and may wake the session. A hard end: it announced that it finished. A fading one: nothing says when."))}
       {sign(SWATCH_GAP, t("Gap"), t("Nothing runs: it waits for your next prompt."))}
-      {sign(SWATCH_ANCHOR, t("Snapshot before a turn"), t("The point you can go back to. In the trail it is ⚓, the one at the end of a turn ⚑, the one before going back ↶."))}
+      {sign(SWATCH_ANCHOR, t("Snapshot before a turn"), t("The point you can go back to. Under Changes, Earlier states, it is ⚓, the one at the end of a turn ⚑, the one before going back ↶."))}
       {sign(SWATCH_NOW, t("Now"), t("The current time."))}
       <p>
         <span className="font-semibold text-slate-200">{t("Zoom")}.</span> {t("Ctrl and the mouse wheel zoom at the pointer, dragging moves the view, a double click shows everything again.")}

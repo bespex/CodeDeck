@@ -2,7 +2,7 @@
 // between two snapshots of one repository: the one taken before the session's first write and
 // the one taken when it was done. A running turn has no end yet and reaches up to the present.
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { openView } from "./view";
 import { gitCompare, type Change, type RepoStatus, type Session, type Snapshot } from "./backend";
 
@@ -87,34 +87,6 @@ export function turnChanges(repo: string, from: string, to: string): Promise<Cha
 
 /** The paths (repository-relative) an ended turn changed. */
 export const turnPaths = (repo: string, from: string, to: string): Promise<string[]> => turnChanges(repo, from, to).then((list) => list.map((c) => c.path));
-
-/**
- * Who changed the uncommitted files of a repository: for each repository-relative path the
- * session of the latest ended turn that changed it. Files in no turn are missing.
- */
-export function useTurnWriters(repo: string, turns: Turn[]): Map<string, string> {
-  const ended = turns.filter((t) => t.repo === repo && t.to && t.session);
-  const key = ended.map((t) => t.to).join();
-  const [writers, setWriters] = useState<Map<string, string>>(new Map());
-  useEffect(() => {
-    let alive = true;
-    Promise.all(
-      ended.map((t) => turnPaths(repo, t.from, t.to!).then((paths) => ({ session: t.session!, paths }))),
-    ).then((all) => {
-      if (!alive) return;
-      const next = new Map<string, string>();
-      // Oldest first, so the latest turn has the last word
-      for (const { session, paths } of all) for (const path of paths) next.set(path, session);
-      setWriters(next);
-    });
-    return () => {
-      alive = false;
-    };
-    // `key` stands for what matters in `turns`
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, key]);
-  return writers;
-}
 
 /* A session's latest turn asked for from outside the Changes view (a session's card: "See the
    turn"). The view picks it up when it is there, even if it opens only now, and only once. */

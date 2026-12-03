@@ -14,7 +14,15 @@ import {
 } from "./backend";
 import { commandLine, type Steps } from "./git";
 
-/** At most this many points on the trail. */
+/** What Changes has open on the way: nothing, a commit, a snapshot, or two points compared. */
+export type Point =
+  | { kind: "now" }
+  | { kind: "commit"; repo: string; hash: string }
+  | { kind: "snapshot"; repo: string; hash: string }
+  /** Two points of one repository, the older one first */
+  | { kind: "compare"; repo: string; from: string; to: string };
+
+/** At most this many commits are read. */
 const TRAIL_LIMIT = 150;
 
 export interface TrailCommit {

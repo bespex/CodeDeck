@@ -1,6 +1,6 @@
 // Sizes and ages the way the Workbench shows them.
 
-import { LOCALE } from "../Trail";
+import { LOCALE } from "../../i18n";
 import { t } from "../../i18n";
 
 const DAY = 24 * 3600_000;

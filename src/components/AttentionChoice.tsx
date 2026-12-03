@@ -1,6 +1,6 @@
 import type { AttentionSettings } from "../backend";
 import { useAttentionSettings } from "../attention";
-import { LOCALE } from "./Trail";
+import { LOCALE } from "../i18n";
 import { t } from "../i18n";
 
 /** How long "Do not disturb" lasts, in minutes; "tomorrow" is until 8 o'clock the next morning. */

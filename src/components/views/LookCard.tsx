@@ -1,9 +1,9 @@
-// "Look at this" on top of Changes (roadmap U10.2): the flags of every diff shown, in one list over
-// all repositories, by weight. Each says why it is worth a look; it is done once looked at, asked
-// about (a line comment for the next prompt) or marked fine as it is.
+// "Look at this" (roadmap U10.2, since E4 a chip): the flags of a session's files since the commit, by
+// weight, unfolded under the session's row in Changes. Each says why it is worth a look; it is done
+// once looked at, asked about (a line comment) or marked fine as it is.
 
-import { createContext, useEffect, useState } from "react";
-import { Check, CircleCheckBig, Eye, EyeOff, Flag as FlagIcon, MessageSquarePlus, ScanSearch, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, CircleCheckBig, Eye, EyeOff, Flag as FlagIcon, MessageSquarePlus, type LucideIcon } from "lucide-react";
 import {
   Bug,
   FileCode,
@@ -27,18 +27,16 @@ import {
   Trash2,
   Workflow,
 } from "lucide-react";
-import type { Guide, RepoStatus } from "../../backend";
+import type { RepoStatus } from "../../backend";
 import { flagKey, LANGUAGES, RULES, textOf, type Flag, type FlagKind, type FlagResult, type FlagWeight } from "../../flags";
 import { addNote, notes, removeNote } from "../../notes";
 import { useSessionMarks } from "../../assistant";
 import { toProject } from "../../history";
 import { SessionBadge } from "../SessionBadge";
 import { HoverTools, Tool } from "../RowTools";
-import { TooltipHint } from "../Tooltip";
 import { plural, t } from "../../i18n";
-import { Zone, ZoneHead } from "./zones";
 
-/** What one diff shown in Changes found: reported by its scope, listed by the card. */
+/** What a group of changed files holds worth a look. */
 export interface Found {
   repo: RepoStatus;
   result: FlagResult;
@@ -48,15 +46,6 @@ export interface Found {
   /** The session that wrote a file (repository-relative), if known */
   session: (path: string) => string | null;
 }
-
-/** How a scope reports what it found; `null` when it goes away. */
-export const FoundContext = createContext<{
-  report: (id: string, found: Found | null) => void;
-  /** The project's guide files, project-relative */
-  guides: Guide[];
-  /** Shows a file's diff here (project-relative), when Dirq is not there to show it */
-  reveal: (path: string) => void;
-} | null>(null);
 
 /** The symbol of a kind; a kind without one (new, or a user's rule) gets the general one. */
 const ICON: Partial<Record<FlagKind, LucideIcon>> = {
@@ -208,7 +197,8 @@ export function useOpenFlags(found: Found[]): { open: number; weightOf: (path: s
   return { open: open.length, weightOf: (path) => by.get(path) ?? null };
 }
 
-export function LookCard({ found, several }: { found: Found[]; several: boolean }) {
+/** The list under a session's chip: by weight, then what was checked and what was not. */
+export function LookList({ found, several }: { found: Found[]; several: boolean }) {
   const store = useMarks();
   const comments = notes.use();
   const [showOk, setShowOk] = useState(false);
@@ -228,26 +218,10 @@ export function LookCard({ found, several }: { found: Found[]; several: boolean 
   const cut = found.some((f) => f.truncated);
 
   return (
-    <Zone section="look">
-      <ZoneHead
-        icon={ScanSearch}
-        title={t("Look at this")}
-        count={open}
-        says={rows.length ? t("What is risky or surprising in these changes. Done once you looked at it, asked about it or marked it fine.") : undefined}
-        aside={
-          hidden.length > 0 && (
-            <button type="button" onClick={() => setShowOk(!showOk)} className="action-text text-[12px] text-slate-400">
-              {showOk ? t("Hide those marked fine") : t("{n} marked fine", { n: hidden.length })}
-            </button>
-          )
-        }
-        help={
-          <>
-            <span>{t("CodeDeck checks the diff by fixed rules, it does not understand the code. Nothing listed does not mean nothing is wrong.")}</span>
-            <TooltipHint>{t("“What is checked?” at the bottom of the card lists every rule.")}</TooltipHint>
-          </>
-        }
-      />
+    <div className="@container/zone mt-0.5 mb-2 rounded-lg border border-line bg-panel/60 px-2 py-2">
+      <p className="mb-1.5 px-1.5 text-[12px] text-slate-500" title={t("CodeDeck checks the diff by fixed rules, it does not understand the code. Nothing listed does not mean nothing is wrong.")}>
+        {open > 0 ? t("What is risky or surprising in these changes. Done once you looked at it, asked about it or marked it fine.") : t("Nothing open: everything was looked at, asked about or marked fine.")}
+      </p>
       {rows.length === 0 && (
         <p className="flex items-center gap-2 px-1 py-1 text-[12px] text-slate-500">
           <CircleCheckBig className="size-4 shrink-0 text-added" />
@@ -291,13 +265,18 @@ export function LookCard({ found, several }: { found: Found[]; several: boolean 
         {rows.length > 0 && clean > 0 && <span>{t("{files} without anything that stands out.", { files: plural(clean, "more file") })}</span>}
         {noRules.length > 0 && <span className="text-changed">{t("No language rules for {exts}: only the checks for every file.", { exts: noRules.map((e) => `.${e}`).join(", ") })}</span>}
         {cut && <span className="text-changed">{t("The diff was cut off at its size limit: lines beyond it were not checked.")}</span>}
+        {hidden.length > 0 && (
+          <button type="button" onClick={() => setShowOk(!showOk)} className="action-text text-slate-400">
+            {showOk ? t("Hide those marked fine") : t("{n} marked fine", { n: hidden.length })}
+          </button>
+        )}
         <button type="button" aria-expanded={rulesOpen} onClick={() => setRulesOpen(!rulesOpen)} className="action-text ml-auto flex items-center gap-1 text-slate-400">
           <ListChecks className="size-3.5" />
           {rulesOpen ? t("Hide the rules") : t("What is checked?")}
         </button>
       </div>
       {rulesOpen && <Checked />}
-    </Zone>
+    </div>
   );
 }
 

@@ -48,7 +48,7 @@ import { needsYou, OPENED_AT, putAside, useNow, useWaiting, waitKey, waitsSince 
 import type { Pin } from "../files";
 import { showTurnOf } from "../turns";
 import { plural } from "../git";
-import { LOCALE } from "./Trail";
+import { LOCALE } from "../i18n";
 import { blockedUntil, resetAt } from "../usage";
 import { known, t } from "../i18n";
 import { PreparedPrompts } from "./PreparedPrompts";

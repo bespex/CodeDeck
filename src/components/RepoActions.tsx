@@ -224,9 +224,8 @@ export function RepoActions(props: { repo: RepoStatus; anchor: Anchor; onClose: 
                 {t("Commit")}
               </button>
               <span className="text-[11px] text-slate-400">
-                {staged > 0
-                  ? t("Saves the {changes} staged before as one commit in your repository; the rest stays.", { changes: plural(staged, "change") })
-                  : t("Saves all {changes} as one commit in your repository.", { changes: plural(repo.files.length, "change") })}
+                {t("Saves all {changes} as one commit in your repository.", { changes: plural(repo.files.length, "change") })}
+                {staged > 0 && ` ${t("{files} were staged before; the commit takes all the same.", { files: plural(staged, "file") })}`}
               </span>
             </div>
           </form>

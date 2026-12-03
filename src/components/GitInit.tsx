@@ -53,7 +53,7 @@ export function WhyGit({ tool }: { tool: string }) {
   return (
     <>
       <span>{t("With a local repository (no server, no account) CodeDeck can keep a snapshot before {tool} writes, show what changed in each turn and go back to any earlier state.", { tool })}</span>
-      <span className="text-slate-400">{t("Without one, none of that is possible: the trail, the changes per turn and Go back stay empty.")}</span>
+      <span className="text-slate-400">{t("Without one, none of that is possible: the changes by session, the earlier states and Go back stay empty.")}</span>
     </>
   );
 }

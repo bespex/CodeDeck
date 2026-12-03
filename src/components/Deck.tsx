@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { hintKey, lookingAtWorkbench, outsideKey, pageKey, reportNews, useNews } from "../news";
 import { Bell } from "lucide-react";
-import { Trail, type Point } from "./Trail";
 import { ActivityView } from "./views/ActivityView";
 import { ChangesView } from "./views/ChangesView";
 import { NoticesPanel } from "./NoticesPanel";
@@ -10,8 +9,7 @@ import { useScratchExpiry } from "../scratchExpiry";
 import type { AssistantState, Snapshot } from "../backend";
 import { projectHarness } from "../assistant";
 import type { GitView } from "../git";
-import { lacksGit } from "./GitInit";
-import { useHistory } from "../history";
+import { useHistory, type Point } from "../history";
 import { useMarkers } from "../markers";
 import { useView, type ViewId } from "../view";
 import { plural, t } from "../i18n";
@@ -25,7 +23,7 @@ import { useProjectLook } from "../projectLook";
 /** Three views for the three questions that come up when working with an assistant; `who` is its name. */
 const views: { id: ViewId; label: string; question: (who: string) => string; story: () => { says: string; hint: string } }[] = [
   { id: "activity", label: "Activity", question: () => t("What did the sessions do, and what did it cost?"), story: () => ({ says: t("Looking back on the last 24 hours, 48 hours or 7 days. On top the usage of your accounts and what is left. Below every request you sent, across all AI sessions, with what came of it, and the timeline of when each session worked and waited. At the bottom how you worked with the AI: how much, how long, and where work waited for you."), hint: t("A request whose turn is not committed yet opens under Changes. Zoom the timeline with Ctrl and the mouse wheel.") }) },
-  { id: "changes", label: "Changes", question: (who) => t("What did {who} change?", { who }), story: () => ({ says: t("What the AI sessions did to your files, shown as a diff. Normally everything that is not yet saved in Git; with a point selected on the trail it is exactly what that turn, commit or snapshot changed. Files carry the colour of the session that wrote them."), hint: t("Mark files as viewed once you have looked at them, save them in Git with a message, or go back to a snapshot if it was not what you wanted.") }) },
+  { id: "changes", label: "Changes", question: (who) => t("What did {who} change?", { who }), story: () => ({ says: t("The way of your work from not committed to the remote: the files of each AI session since the last commit, then the commits not pushed yet, then the remote with the earlier commits and snapshots below it."), hint: t("Mark files as viewed once you have looked at them, commit and push right where they act, or open an earlier snapshot to go back to it.") }) },
   { id: "workbench", label: "Workbench", question: () => t("What else came up that is not part of the project yet?"), story: () => ({ says: t("On top the plan from your planning files (ROADMAP and TODO). Below it what you asked of the AI and is not done yet, and what came up since you last looked. At the bottom the stores: what sessions put outside the project and the scratch folder with their drafts."), hint: t("Copy a step of the plan as a reference for the chat. Drag a new file onto a folder of the file list to keep it. An @ai comment disappears once the assistant has done what it asks.") }) },
 ];
 
@@ -41,7 +39,7 @@ interface Props {
 
 export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: Props) {
   const [view, setView] = useView();
-  // The point on the trail and the session filter come back with the project (projectMemory)
+  // What is open on the way and the session filter come back with the project (projectMemory)
   const [point, setPoint] = usePerProject<Point>("point", () => ({ kind: "now" }));
   const [notices, setNotices] = useState(false);
   // Old scratch files go to the trash by the rules, whether or not the Workbench is open (U8.5)
@@ -66,24 +64,15 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
   }, [view]);
   const changed = git.changed;
 
-  // The repository of the selection: on the trail its commits stay bright, others fade
-  const focusRepo =
-    selected === null || git.repos.length < 2
-      ? null
-      : ([...git.repoAt.keys()]
-          .filter((path) => selected === path || selected.startsWith(`${path}/`))
-          .sort((a, b) => b.length - a.length)[0] ?? (git.rootRepo ? "" : null));
-
   const select = (next: Point) => {
     setPoint(next);
     setView("changes");
   };
 
-  // Snapshots of one session only, when asked for in the snapshot view
+  // Snapshots of one session only, among the earlier states
   const [sessionFilter, setSessionFilter] = usePerProject<string | null>("sessionFilter", () => null);
-  const shownSnapshots = sessionFilter ? snapshots.filter((s) => s.session === sessionFilter || s.back) : snapshots;
 
-  /** Unix seconds of a point on the trail, to put the older one first. */
+  /** Unix seconds of a point, to put the older one first. */
   const timeOf = (repo: string, hash: string) =>
     commits.find((c) => c.repo === repo && c.commit.hash === hash)?.commit.at ??
     snapshots.find((s) => s.repo === repo && s.hash === hash)?.at ??
@@ -108,8 +97,8 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
         className="block shrink-0"
         content={
           <ToolTipBody
-            says={t("This is where the work happens, from left to right: watch what the AI sessions do (Activity), check what they changed (Changes) and collect what else came up (Workbench). The narrow column at the right edge is the trail: the history of your project with its commits and CodeDeck's snapshots.")}
-            hint={t("A click on a point in the trail shows in Changes what it changed.")}
+            says={t("This is where the work happens, from left to right: watch what the AI sessions do (Activity), check what they changed (Changes) and collect what else came up (Workbench).")}
+            hint={t("Changes shows the way from not committed to the remote, with the earlier commits and snapshots at its end.")}
           />
         }
       >
@@ -212,18 +201,12 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
               selected={selected}
               onShowNow={() => setPoint({ kind: "now" })}
               onSelect={setPoint}
+              onCompare={compare}
               assistant={assistant}
             />
           )}
           {view === "workbench" && <WorkbenchView marks={marks} assistant={assistant} />}
         </section>
-        {/* Commits and snapshots are git objects: without a repository the trail would only be empty.
-            At the window's right edge until E4 takes it into Changes; it opens to the left, over the deck */}
-        {!lacksGit(git) && (
-          <>
-            <Trail commits={commits} snapshots={shownSnapshots} onCompare={compare} repos={git.repos} point={point} onSelect={select} focusRepo={focusRepo} />
-          </>
-        )}
       </div>
       {notices && <NoticesPanel assistant={assistant} git={git} view={view} onClose={() => setNotices(false)} />}
     </main>

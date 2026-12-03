@@ -15,7 +15,7 @@ import { PlatformFacts, platformFacts } from "./PlatformFacts";
 const tips = (view: ViewId, tool: string): string[] =>
   ({
     activity: [
-      t("Before {tool} writes, CodeDeck saves a snapshot. Click it on the trail to see or undo the whole turn.", { tool }),
+      t("Before {tool} writes, CodeDeck saves a snapshot. Under Changes, Earlier states, a click on it shows what changed since and takes you back.", { tool }),
       t("The timeline shows when each AI session worked and when it waited for you. Point at a block to see the prompt."),
     ],
     changes: [

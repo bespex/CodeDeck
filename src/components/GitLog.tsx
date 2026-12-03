@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Copy, Search, SquareTerminal, X } from "lucide-react";
 import type { GitRun } from "../backend";
-import { LOCALE } from "./Trail";
+import { LOCALE } from "../i18n";
 import { t } from "../i18n";
 
 type Show = "all" | "changes";

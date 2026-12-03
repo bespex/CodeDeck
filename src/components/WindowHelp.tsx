@@ -93,9 +93,12 @@ const STEPS: Step[] = [
     view: "changes",
     title: () => t("When a turn is done: Changes"),
     question: () => t("What did the AI change?"),
-    says: () => t("A *turn* is everything an AI session does on one of your prompts, until it has finished and waits for you again.\n\nHere you see as a *diff* what the AI sessions changed. At first these are all changes that are not committed yet. When you pick a point on the *trail*, you see exactly what that turn, commit or snapshot changed.\n\nEvery file carries the *colour* of the session that wrote it."),
+    says: () => t("A *turn* is everything an AI session does on one of your prompts, until it has finished and waits for you again.\n\nHere you see the *way* of your work: first what is not committed yet, by the AI session that wrote it, then the commits not pushed yet, then the remote. Commit and Push stand right where they act."),
+    extra: () => <WayStations />,
     points: () => [
       [icon(CircleCheck), t("With “Viewed” you mark a file you have looked at. If it changes again afterwards, CodeDeck tells you.")],
+      [icon(Anchor), t("Below the remote are the earlier states: commits and snapshots. CodeDeck takes a snapshot when an AI session makes changes, and you can go back to it.")],
+      [icon(Keyboard), t("With Ctrl+click on two points you compare them.")],
     ],
   },
   {
@@ -108,18 +111,6 @@ const STEPS: Step[] = [
       [icon(Globe), t("You also see pages the AI sessions published and files they put elsewhere, such as in /tmp.")],
       [icon(AtSign), t("When you write @ai into a file, that is an instruction for the AI. Such hints are listed here; name the file in the chat and the AI works through them.")],
       [icon(MapIcon), t("On top you see the plan from the project's ROADMAP and TODO files; its next step is copied as a reference with one click.")],
-    ],
-  },
-  {
-    area: () => rectOf("trail"),
-    title: () => t("Keeping it safe: Trail"),
-    question: () => t("How safe is my work?"),
-    says: () => t("The trail shows the *git history* of the repository in the project's folder as one line, the newest on top. If there are more repositories in folders of the project, it shows them too.\n\nThe *colour of the line* tells you how safe your work is:"),
-    extra: () => <TrailColours />,
-    points: () => [
-      [icon(MousePointerClick), t("Hover over it and it opens as a timeline. A click on a point shows what that commit changed.")],
-      [icon(Anchor), t("An anchor is a snapshot. CodeDeck takes it when an AI session makes changes in the project, and you can go back to it.")],
-      [icon(Keyboard), t("With Ctrl+click on a second point you compare the two.")],
     ],
   },
   {
@@ -332,7 +323,7 @@ function SampleSession() {
 }
 
 /** The trail's three states as short pieces of line. */
-function TrailColours() {
+function WayStations() {
   const piece = (line: string, dot: string, label: string) => (
     <span className="flex items-center gap-2.5 text-[12px]">
       <span className="relative flex h-6 w-[18px] shrink-0 justify-center">

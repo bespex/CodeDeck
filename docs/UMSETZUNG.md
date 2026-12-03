@@ -67,7 +67,18 @@ Plan war:
 - Bestand: Kontextmenü und „Öffnen mit“, Ziehen, Umbenennen, Neu, Papierkorb, Mehrfachauswahl, Tastatur, Suche über das
   Projekt, Git-Ignoriertes, Ausblenden.
 
-### E4 Änderungen als Weg
+### E4 Änderungen als Weg (gebaut 2026-12-03)
+
+Vorschau `.scratch/e4-weg/index.html`, abgenommen mit Änderungen (Nutzer, 2026-12-03): rechts in jeder Zeile ±, links
+davon, was nur manchmal da ist (⚑, @ai); Werkzeuge beim Überfahren an einer festen Stelle über Zeichen und ±, nur
+Kreis bzw. Chip ⚑ (Bedienelemente) bleiben; die Struktur-Ansicht (Baum) entfällt; keine Runden im Weg, an der Session
+nur „Bericht in Marq“ (eigene Rundenansicht: Idee I9). Gebaut: `Way.tsx` (Stationen, Commit, Push, Fetch/Pull, frühere
+Stände mit Snapshots und Sitzungsfilter, Commit und Snapshot klappen im Weg auf), `ChangeRow.tsx`, `ChangesView.tsx`
+(Vergleich oben, Sprung aus Karte und Aktivität), `commitSteps` nimmt immer alles (D35), `LookCard.tsx` als Liste unter
+dem Chip, Ergebnis der Prüfregeln in `uncommitted.ts` (`looks`); entfallen: `Trail.tsx`, `StructureTree.tsx`, die
+Rundenleiste und die Karte „Schau dir das an“ über den Diffs. Hinweise zu Ordnern (gelöscht) stehen bei der Gruppe,
+deren Dateien darin liegen. Eine Datei zweier Sessions zeigt bei beiden ihr ganzes ±, nicht den Anteil der Session.
+Plan war:
 
 - Erst Vorschau in `.scratch/entschlacken/` zur Abnahme (Stationen, Session-Zeilen, Runden beim Überfahren, zwei
   Repositories, Vergleich).

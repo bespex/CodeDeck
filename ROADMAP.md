@@ -26,18 +26,9 @@ Ergebnis: Dateien stehen neben den Sessions; jede Datei im Baum hat dieselbe Zei
 
 ## E4: Änderungen als Weg
 
-Status: offen
+Status: erledigt
 
-Ziel: Der Reiter zeigt den Weg von „nicht committet“ bis „gepusht“, nach Session gegliedert, mit Commit und Push dort, worauf sie wirken.
-
-Voraussetzung: E3
-
-- [ ] T17 Vorschau des Wegs zur Abnahme, dann bauen
-- [ ] T18 Stationen mit Aktion im Kopf
-- [ ] T19 Trail-Spalte entfällt
-- [ ] T20 „Schau dir das an“ als Chip und ⚑
-
-Prüfung (Testlauf 2): Im Testprojekt mit zwei Sessions: je Session sichtbar, was sie geändert hat; Commit und Push eindeutig; Vergleichen und Zurückgehen ohne Trail-Spalte; mit zwei Repositories hat jedes seinen Weg.
+Ergebnis: Änderungen zeigt je Repository den Weg Nicht committet (nach Session) → Committet, nicht gepusht → Remote mit den früheren Ständen; Commit und Push stehen im Kopf ihrer Station, die Trail-Spalte ist weg, „Schau dir das an“ ist ein Chip ⚑ an der Session (Prüfung im Testlauf 2, `docs/praxistest-entschlacken-2.md`).
 
 ## E5: Werkbank: Plan und Entwürfe
 

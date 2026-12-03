@@ -1,6 +1,6 @@
 # TODO
 
-<!-- Nächste Kennungen: T42, I9. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T42, I10. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
@@ -28,14 +28,6 @@
 - [ ] T7 Prüfung „jeder `invoke` hat einen registrierten Befehl“
   - früher U8.8
   - Als Skript neben `cargo test` und `tsc` (heute nur einmal von Hand; die Rust-Seite prüft `registration::every_command_is_registered`).
-- [ ] T17 Vorschau des Wegs zur Abnahme, dann bauen
-- [ ] T18 Stationen mit Aktion im Kopf
-  - Commit nimmt alles, Index in Klartext (D35).
-  - Sessions als Zeilen mit ihren Dateien; Runden beim Überfahren (früher U10.4).
-- [ ] T19 Trail-Spalte entfällt
-  - Vergleichen, Zurück vor eine Runde, ältere Commits und Sicherungspunkte, Remote-Chip, Sitzungsfilter, mehrere Repositories wandern in den Weg.
-- [ ] T20 „Schau dir das an“ als Chip und ⚑
-  - Dirq für eine Datei per Doppelklick, für Session oder Station beim Überfahren.
 - [ ] T21 Entwürfe als Einheit
   - Ordner mit Einstiegen oben, Zubehör in Unterordnern (`unit_of`, zugleich früher U8.7).
   - Betrachter je Art, Veröffentlichtes in der Liste, Fußzeile.
@@ -92,3 +84,5 @@
 - I8 Woran habe ich am Tag X gearbeitet?
   - Idee des Nutzers (2026-11-15): CodeDeck weiß mehr als Git allein (Sitzungen mit Titel, Prompts, Zeiten, geschriebene Dateien, Sicherungspunkte, Commits je Projekt). Ein MCP-Server-Teil könnte das einer KI bereitstellen, um Arbeitszeiten und -themen zu erkennen. Braucht ein dauerhaftes Ereignisprotokoll je Projekt und eine Antwort darauf, was das Gerät verlassen darf.
   - Einschätzung (2026-11-30): Nutzen mittel, Aufwand groß (MCP-Server, Fragen zum Datenschutz); die Aktivität mit Journal (7 Tage) beantwortet die Frage heute schon in der Oberfläche.
+- I9 Eigene Rundenansicht
+  - Vorschlag des Nutzers (2026-12-03): Runden einer Session in einer eigenen Ansicht, ggf. als Dialog, statt verschachtelt im Weg (die Fassung in der Vorschau zu E4 war zu kleinteilig). Heute gibt es an der Session nur „Bericht in Marq“; eine Runde aus Karte oder Aktivität öffnet sich als Vergleich ihrer zwei Snapshots.

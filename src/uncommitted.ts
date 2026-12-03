@@ -8,7 +8,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { gitWorkingDiff, onFsChanged, type Change, type Patch, type RepoStatus, type Session, type Snapshot } from "./backend";
 import { parsePatch, type FileDiff } from "./diff";
 import { reviewKey, reviewSlot } from "./reviewed";
-import { flagsOf, type Flag } from "./flags";
+import { flagsOf, type Flag, type FlagResult } from "./flags";
 import { toProject } from "./history";
 import { turnPaths, turnsOf, type Turn } from "./turns";
 import { useGuides } from "./guides";
@@ -48,9 +48,11 @@ export interface Uncommitted {
   turns: Turn[];
   /** Sessions that changed something since the commit, in the order they first did */
   sessions: string[];
+  /** What "Look at this" found, by project-relative path of the repository */
+  looks: Map<string, FlagResult>;
 }
 
-const NOTHING: Uncommitted = { repos: new Map(), files: new Map(), turns: [], sessions: [] };
+const NOTHING: Uncommitted = { repos: new Map(), files: new Map(), turns: [], sessions: [], looks: new Map() };
 export const UncommittedContext = createContext<Uncommitted>(NOTHING);
 export const useUncommitted = () => useContext(UncommittedContext);
 
@@ -145,6 +147,7 @@ export function useUncommittedReader(project: string | undefined, repos: RepoSta
     for (const s of sessions) if (s.turn.length) for (const t of s.touched) add(t.path, s.id);
 
     const files = new Map<string, FileWork>();
+    const looks = new Map<string, FlagResult>();
     const order: string[] = [];
     for (const [path, work] of diffs) {
       const repo = byRepo.get(path);
@@ -156,6 +159,7 @@ export function useUncommittedReader(project: string | undefined, repos: RepoSta
         goneDirs: work.patch.goneDirs,
         guides: guides.filter((g) => g.path.startsWith(prefix)).map((g) => ({ ...g, path: g.path.slice(prefix.length) })),
       });
+      looks.set(path, result);
       const scope = worktreeScope(repo);
       const diffOf = new Map(work.files.map((f) => [f.path, f]));
       for (const change of work.patch.changes) {
@@ -177,6 +181,6 @@ export function useUncommittedReader(project: string | undefined, repos: RepoSta
         });
       }
     }
-    return { repos: diffs, files, turns, sessions: order };
+    return { repos: diffs, files, turns, sessions: order, looks };
   }, [diffs, repos, ended, sessions, turns, guides]);
 }

@@ -42,7 +42,7 @@ function purposeOf(c: Check): string {
     case "tool":
       return t("The coding agent: the program your AI sessions run in. CodeDeck shows you what the sessions do, what waits for you and what they changed. CodeDeck needs at least one coding agent.");
     case "git":
-      return t("CodeDeck reads the changes, the trail and the snapshots from git. With git, CodeDeck can also take you back to an earlier state.");
+      return t("CodeDeck reads the changes, the commits and the snapshots from git. With git, CodeDeck can also take you back to an earlier state.");
     case "tmux":
       return t("CodeDeck starts, continues and stops AI sessions in tmux. Without it, CodeDeck only watches sessions you start yourself.");
     case "terminal":

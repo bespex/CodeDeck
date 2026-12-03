@@ -21,7 +21,7 @@ import { toggleReviewed, useReviewed } from "../reviewed";
 import { fileReference } from "../reference";
 import { showTurn, turnChanges, type Turn } from "../turns";
 import { openView } from "../view";
-import { LOCALE } from "./Trail";
+import { LOCALE } from "../i18n";
 import type { GitState } from "../backend";
 import { useCopy } from "./GitLog";
 import { plural, t } from "../i18n";
