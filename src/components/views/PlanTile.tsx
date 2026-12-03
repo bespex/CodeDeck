@@ -31,9 +31,10 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
   const enabled = useAttachEnabled();
   const { connected } = useConnections();
   const canAttach = enabled && connected;
-  if (!plan || (!plan.roadmap && !plan.tasks && !plan.ideas)) return null;
+  if (!plan || (!plan.roadmap && !plan.tasks)) return null;
 
-  const { roadmap, tasks, ideas } = plan;
+  const { roadmap, tasks } = plan;
+  const ideas = tasks && tasks.ideas.length > 0 ? tasks : null;
   const current = currentStage(plan);
   const others = (roadmap?.stages ?? []).filter((s) => s.state === "active" && s !== current?.stage);
   const toggle = (which: Open) => setOpen(open === which ? null : which);
@@ -57,7 +58,7 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
             <button type="button" onClick={() => toggle("steps")} className="action-text group mt-1.5 flex flex-wrap items-center gap-1 text-left" aria-expanded={open === "steps"}>
               {/* One dot per step, in the order of the file; each says which step it is */}
               {current.stage.steps.map((s) => (
-                <Tooltip key={s.line} content={<StepTip step={s} />} className="flex">
+                <Tooltip key={s.id ?? s.line} content={<StepTip step={s} />} className="flex">
                   <span className={`size-2 rounded-full ${DOT[s.state]}`} />
                 </Tooltip>
               ))}
@@ -78,7 +79,7 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
           {open === "steps" && (
             <ul className="mt-1.5">
               {current.stage.steps.map((s) => (
-                <EntryRow key={s.line} entry={s} path={roadmap!.path} icon={STATE_ICON[s.state]} item={s.state === "done" ? null : stepItem(roadmap!.path, current.stage, s)} attached={isAttached} canAttach={canAttach} />
+                <EntryRow key={s.id ?? s.line} entry={s} path={s.path ?? roadmap!.path} icon={STATE_ICON[s.state]} item={s.state === "done" ? null : stepItem(roadmap!.path, current.stage, s)} attached={isAttached} canAttach={canAttach} />
               ))}
             </ul>
           )}
@@ -107,7 +108,7 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
               : `TODO: ${[tasks.questions.length > 0 && plural(tasks.questions.length, "open question"), tasks.tasks.length > 0 && plural(tasks.tasks.length, "task")].filter(Boolean).join(" · ")}`}
           </button>
         )}
-        {ideas && ideas.ideas.length > 0 && (
+        {ideas && (
           <button type="button" onClick={() => toggle("ideas")} aria-expanded={open === "ideas"} className="action-text flex items-center gap-1">
             <Lightbulb className="size-3.5" /> {plural(ideas.ideas.length, "idea")}
           </button>
@@ -119,13 +120,13 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
           {tasks.questions.length > 0 && <Heading>{t("Open points")}</Heading>}
           <ul>
             {tasks.questions.map((e) => (
-              <EntryRow key={e.line} entry={e} path={tasks.path} icon={<CircleDashed className="size-3.5 text-slate-500" />} item={{ kind: "question", path: tasks.path, line: e.line, text: e.text }} attached={isAttached} canAttach={canAttach} />
+              <EntryRow key={e.line} entry={e} path={tasks.path} icon={<CircleDashed className="size-3.5 text-slate-500" />} item={{ kind: "question", path: tasks.path, line: e.line, text: e.text, id: e.id }} attached={isAttached} canAttach={canAttach} />
             ))}
           </ul>
           {tasks.tasks.length > 0 && <Heading>{t("Planned tasks")}</Heading>}
           <ul>
             {tasks.tasks.map((e) => (
-              <EntryRow key={e.line} entry={e} path={tasks.path} icon={STATE_ICON[e.state]} item={{ kind: "task", path: tasks.path, line: e.line, text: e.text }} attached={isAttached} canAttach={canAttach} />
+              <EntryRow key={e.line} entry={e} path={tasks.path} icon={STATE_ICON[e.state]} item={{ kind: "task", path: tasks.path, line: e.line, text: e.text, id: e.id }} attached={isAttached} canAttach={canAttach} />
             ))}
           </ul>
         </div>
@@ -160,7 +161,7 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
           <Heading>{t("Ideas: drafts, nothing is built without your approval")}</Heading>
           <ul>
             {ideas.ideas.map((e) => (
-              <EntryRow key={e.line} entry={e} path={ideas.path} icon={<Lightbulb className="size-3.5 text-slate-500" />} item={null} attached={isAttached} canAttach={false} />
+              <EntryRow key={e.line} entry={e} path={ideas.path} icon={<Lightbulb className="size-3.5 text-slate-500" />} item={{ kind: "task", path: ideas.path, line: e.line, text: e.text, id: e.id }} attached={isAttached} canAttach={false} />
             ))}
           </ul>
         </div>
@@ -169,7 +170,7 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
   );
 }
 
-/** How many entries of a TODO or IDEAS file show as cards when there is no roadmap. */
+/** How many entries of a TODO file show as cards when there is no roadmap. */
 const CARDS = 3;
 
 /**
@@ -179,22 +180,23 @@ const CARDS = 3;
  * steps of a stage do (user, 2026-11-27).
  */
 function LooseCards({ plan, attached, canAttach }: { plan: Plan; attached: (i: PlanItem) => boolean; canAttach: boolean }) {
-  const { tasks, ideas } = plan;
+  const { tasks } = plan;
   type Card = { entry: PlanEntry; path: string; kind: "task" | "question" | "idea" };
-  const cards: Card[] = tasks
-    ? [...tasks.tasks.map((entry) => ({ entry, path: tasks.path, kind: "task" as const })), ...tasks.questions.map((entry) => ({ entry, path: tasks.path, kind: "question" as const }))]
-    : (ideas?.ideas ?? []).map((entry) => ({ entry, path: ideas!.path, kind: "idea" as const }));
-  if (cards.length === 0) return <p className="mt-2 text-[13px] text-slate-400">{tasks ? t("Nothing open in the TODO file.") : t("No ideas written down yet.")}</p>;
+  const open: Card[] = tasks ? [...tasks.tasks.map((entry) => ({ entry, path: tasks.path, kind: "task" as const })), ...tasks.questions.map((entry) => ({ entry, path: tasks.path, kind: "question" as const }))] : [];
+  // Nothing planned: the first ideas, if there are any
+  const ideasOnly = open.length === 0 && !!tasks && tasks.ideas.length > 0;
+  const cards: Card[] = ideasOnly ? tasks.ideas.map((entry) => ({ entry, path: tasks.path, kind: "idea" as const })) : open;
+  if (cards.length === 0) return <p className="mt-2 text-[13px] text-slate-400">{t("Nothing open in the TODO file.")}</p>;
   const word = { task: t("Task"), question: t("Open point"), idea: t("Idea") };
   const Icon = { task: ListChecks, question: CircleDashed, idea: Lightbulb };
   return (
     <>
-      <div className="mt-2 mb-1.5 text-[10px] font-semibold tracking-wider text-brand-soft uppercase">{tasks ? t("Next from the TODO file") : t("Ideas: drafts, nothing is built without your approval")}</div>
+      <div className="mt-2 mb-1.5 text-[10px] font-semibold tracking-wider text-brand-soft uppercase">{ideasOnly ? t("Ideas: drafts, nothing is built without your approval") : t("Next from the TODO file")}</div>
       {/* Rows, not tiles: no boxes inside a card (KONZEPT 4.7) */}
       <ul className="divide-y divide-line/50">
         {cards.slice(0, CARDS).map(({ entry, path, kind }) => {
           const K = Icon[kind];
-          const item: PlanItem | null = kind === "idea" ? null : { kind, path, line: entry.line, text: entry.text };
+          const item: PlanItem | null = kind === "idea" ? null : { kind, path, line: entry.line, text: entry.text, id: entry.id };
           return (
             <li key={`${kind}${entry.line}`} className="group flex min-h-8 min-w-0 items-start gap-2 py-1.5">
               <Tooltip content={<span>{word[kind]}</span>} className="flex shrink-0 pt-0.5">
@@ -216,7 +218,7 @@ function LooseCards({ plan, attached, canAttach }: { plan: Plan; attached: (i: P
 export function planSource(plan: Plan | null): string | undefined {
   if (!plan) return undefined;
   if (plan.roadmap) return plan.roadmap.asOf ? t("from {file} · as of {date}", { file: plan.roadmap.path, date: plan.roadmap.asOf }) : t("from {file}", { file: plan.roadmap.path });
-  const file = (plan.tasks ?? plan.ideas)?.path;
+  const file = plan.tasks?.path;
   return file ? t("from {file}", { file }) : undefined;
 }
 
@@ -231,7 +233,7 @@ function Clip({ item, label }: { item: PlanItem; attached: (i: PlanItem) => bool
     <button
       type="button"
       title={t("Copy reference")}
-      onClick={() => copy(planReference(item.path, item.text, item.stage))}
+      onClick={() => copy(planReference(item.path, item.text, item.stage, item.id))}
       // With a label it is text to click like the others (`action-text`); bare, the tool of a row
       className={
         label
@@ -254,7 +256,7 @@ function NextStep({ text, item, attached, canAttach }: { text: string; item: Pla
     <div className="mt-3 flex items-start gap-3 border-l-2 border-brand-soft py-0.5 pl-3">
       <div className="min-w-0 flex-1">
         <div className="mb-0.5 text-[10px] font-semibold tracking-wider text-brand-soft uppercase">{t("Next")}</div>
-        <button type="button" onClick={() => void openFile(item.path, "view", item.line)} title={`${item.path}:${item.line}`} className="action-text block text-left">
+        <button type="button" onClick={() => void openFile(item.path, "view", item.line)} title={[item.id, `${item.path}:${item.line}`].filter(Boolean).join(" · ")} className="action-text block text-left">
           <span className="line-clamp-3 text-[14px] leading-snug text-slate-100">{text}</span>
         </button>
       </div>
@@ -279,14 +281,17 @@ const stateWord = (s: PlanState) => (s === "done" ? t("done") : s === "active" ?
 
 /** What a step is, for the tooltip of its dot or line: its whole text, its state, where it stands. */
 function StepTip({ step, path }: { step: PlanEntry; path?: string }) {
+  const file = step.path ?? path;
   return (
     <span className="flex max-w-96 flex-col gap-1">
       <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
         <span className={`size-2 rounded-full ${DOT[step.state]}`} />
         {stateWord(step.state)}
-        {path && <span className="font-mono">· {path}:{step.line}</span>}
+        {step.id && <span className="font-mono">· {step.id}</span>}
+        {file && <span className="font-mono">· {file}:{step.line}</span>}
       </span>
       <span>{step.text}</span>
+      {step.detail && <span className="line-clamp-8 text-[12px] whitespace-pre-line text-slate-400">{step.detail}</span>}
     </span>
   );
 }
@@ -300,7 +305,7 @@ function EntryRow({ entry, path, icon, item, attached, canAttach }: { entry: Pla
       <Tooltip content={<StepTip step={entry} path={path} />} className="flex min-w-0 flex-1">
         <button
           type="button"
-          onClick={() => void openFile(path, "view", entry.line)}
+          onClick={() => void openFile(entry.path ?? path, "view", entry.line)}
           className={`action-text min-w-0 flex-1 text-left text-[13px] leading-snug ${entry.state === "done" ? "text-slate-500" : "text-slate-300"}`}
         >
           <span className="line-clamp-2">{entry.text}</span>

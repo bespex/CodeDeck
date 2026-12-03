@@ -1,9 +1,9 @@
 // Guide files (roadmap U8.2, `guides.rs`): the files that steer the work with the AI. Instructions for
-// the tool, the README, and the planning files TODO, IDEAS and ROADMAP. Which names count is a machine
+// the tool, the README, and the planning files TODO and ROADMAP. Which names count is a machine
 // setting (`guides`), a project can name its own; the backend decides, this file only follows it.
 
 import { useEffect, useState } from "react";
-import { BookOpen, Bot, Lightbulb, ListChecks, Map as MapIcon, type LucideIcon } from "lucide-react";
+import { BookOpen, Bot, ListChecks, Map as MapIcon, type LucideIcon } from "lucide-react";
 import { guideFiles, onFsChanged, onSettingsChanged, type Guide, type GuideRole } from "./backend";
 import { t } from "./i18n";
 
@@ -11,8 +11,7 @@ import { t } from "./i18n";
 export const GUIDE_ROLES: Record<GuideRole, { icon: LucideIcon; label: () => string; says: () => string }> = {
   instructions: { icon: Bot, label: () => t("Instructions"), says: () => t("Standing instructions the AI reads at the start of every session") },
   readme: { icon: BookOpen, label: () => t("Description"), says: () => t("What the project is, for people and the AI") },
-  tasks: { icon: ListChecks, label: () => t("Tasks"), says: () => t("Open questions and planned tasks") },
-  ideas: { icon: Lightbulb, label: () => t("Ideas"), says: () => t("Drafts; nothing here is built without your approval") },
+  tasks: { icon: ListChecks, label: () => t("Tasks"), says: () => t("Open questions, planned tasks and ideas") },
   roadmap: { icon: MapIcon, label: () => t("Roadmap"), says: () => t("Planned stages towards a goal") },
 };
 
@@ -21,7 +20,6 @@ export const GUIDE_DEFAULTS: Record<GuideRole, string[]> = {
   instructions: ["AGENTS.md"],
   readme: ["README.md", "README"],
   tasks: ["TODO.md"],
-  ideas: ["IDEAS.md"],
   roadmap: ["ROADMAP.md"],
 };
 

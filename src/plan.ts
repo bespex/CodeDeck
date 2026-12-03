@@ -19,6 +19,8 @@ export interface PlanItem {
   text: string;
   /** For a step: its stage, e.g. `M2 Limits per client` */
   stage?: string;
+  /** `T13` */
+  id?: string | null;
 }
 
 /** Lines move when a file is edited: an entry is known by file, kind and text. */
@@ -43,25 +45,28 @@ export const planItems = createPart<PlanItem>(PLAN_KEY, { id: planKey, text: pla
 /** A step of a stage as an attachment. */
 export const stepItem = (path: string, stage: PlanStage, step: PlanEntry): PlanItem => ({
   kind: "step",
-  path,
+  path: step.path ?? path,
   line: step.line,
   text: step.text,
+  id: step.id,
   stage: [stage.id, stage.title].filter(Boolean).join(" "),
 });
 
 /**
- * The stage to show: the first being worked on, else the first open one; its next step is the first
- * open one, else the first being worked on.
+ * The stage to show: the first being worked on, else the first open one. Its next step: with an
+ * order line the first not done; otherwise the first open one, else the first being worked on.
  */
 export function currentStage(plan: Plan): { stage: PlanStage; next: PlanEntry | null } | null {
   const stages = plan.roadmap?.stages ?? [];
   const stage = stages.find((s) => s.state === "active") ?? stages.find((s) => s.state === "open");
   if (!stage) return null;
-  const next = stage.steps.find((s) => s.state === "open") ?? stage.steps.find((s) => s.state === "active") ?? null;
+  const next = stage.ordered
+    ? (stage.steps.find((s) => s.state !== "done") ?? null)
+    : (stage.steps.find((s) => s.state === "open") ?? stage.steps.find((s) => s.state === "active") ?? null);
   return { stage, next };
 }
 
-const EMPTY: Plan = { roadmap: null, tasks: null, ideas: null };
+const EMPTY: Plan = { roadmap: null, tasks: null };
 
 /** The plan of the project in this window; read again when one of its files or a setting changes. */
 export function usePlan(project: string | undefined): Plan | null {

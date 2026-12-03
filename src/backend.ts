@@ -411,9 +411,9 @@ export function projectFiles(): Promise<string[]> {
 }
 
 /** The role of a guide file (`guides.rs`). */
-export type GuideRole = "instructions" | "readme" | "tasks" | "ideas" | "roadmap";
+export type GuideRole = "instructions" | "readme" | "tasks" | "roadmap";
 
-/** A file that steers the work with the AI: instructions, README, TODO, IDEAS, ROADMAP (U8.2). */
+/** A file that steers the work with the AI: instructions, README, TODO, ROADMAP (U8.2). */
 export interface Guide {
   path: string;
   role: GuideRole;
@@ -426,7 +426,6 @@ export function guideFiles(): Promise<Guide[]> {
     ["instructions", ["CLAUDE.md", "AGENTS.md"]],
     ["readme", ["README.md"]],
     ["tasks", ["TODO.md"]],
-    ["ideas", ["IDEAS.md"]],
     ["roadmap", ["ROADMAP.md"]],
   ];
   const files = mockTree.flatMap((n) => leaves(n)).map((f) => f.path);
@@ -444,6 +443,12 @@ export interface PlanEntry {
   text: string;
   line: number;
   state: PlanState;
+  /** `T13`, ideas `I4` */
+  id?: string | null;
+  /** The indented lines below the entry */
+  detail?: string | null;
+  /** The file the line counts in, when it is not the one the entry is listed with */
+  path?: string | null;
 }
 
 export interface PlanStage {
@@ -454,13 +459,14 @@ export interface PlanStage {
   goal: string | null;
   line: number;
   steps: PlanEntry[];
+  /** The steps come from a `Reihenfolge:` line: the next one is the first not done */
+  ordered?: boolean;
 }
 
 /** What the project's planning files say (`guides.rs`, U8.3); a part is null without its file. */
 export interface Plan {
   roadmap: { path: string; title: string | null; goal: string | null; asOf: string | null; stages: PlanStage[]; later: number } | null;
-  tasks: { path: string; questions: PlanEntry[]; tasks: PlanEntry[] } | null;
-  ideas: { path: string; ideas: PlanEntry[] } | null;
+  tasks: { path: string; questions: PlanEntry[]; tasks: PlanEntry[]; ideas: PlanEntry[] } | null;
 }
 
 export function guidePlan(): Promise<Plan> {
@@ -468,8 +474,8 @@ export function guidePlan(): Promise<Plan> {
   // `?plan=todo`: no roadmap; `?plan=ideas`: only ideas; `?plan=none`: no planning file
   const which = new URLSearchParams(window.location.search).get("plan");
   if (which === "todo") return Promise.resolve({ ...mockPlan, roadmap: null });
-  if (which === "ideas") return Promise.resolve({ ...mockPlan, roadmap: null, tasks: null });
-  if (which === "none") return Promise.resolve({ roadmap: null, tasks: null, ideas: null });
+  if (which === "ideas") return Promise.resolve({ roadmap: null, tasks: { ...mockPlan.tasks!, questions: [], tasks: [] } });
+  if (which === "none") return Promise.resolve({ roadmap: null, tasks: null });
   return Promise.resolve(mockPlan);
 }
 

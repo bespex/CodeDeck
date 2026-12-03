@@ -41,7 +41,7 @@ export function fileContext(patch: PatchContext, file: FileDiff): FileContext {
     ext: e,
     language: languageOf(e),
     role,
-    planFile: role === "tasks" || role === "ideas" || role === "roadmap",
+    planFile: role === "tasks" || role === "roadmap",
     isTest: TEST_PATH.test(file.path),
     printsOnPurpose: PRINTS_ON_PURPOSE.test(file.path),
     lines,

@@ -20,6 +20,7 @@ import { Splitter } from "./Splitter";
 import { usePerProject } from "../projectMemory";
 import type { Side } from "../layout";
 import { ReviewHost } from "./ReviewPicker";
+import { NextLine } from "./NextLine";
 import { useProjectLook } from "../projectLook";
 
 
@@ -27,7 +28,7 @@ import { useProjectLook } from "../projectLook";
 const views: { id: ViewId; label: string; question: (who: string) => string; story: () => { says: string; hint: string } }[] = [
   { id: "activity", label: "Activity", question: () => t("What did the sessions do, and what did it cost?"), story: () => ({ says: t("Looking back on the last 24 hours, 48 hours or 7 days. On top the usage of your accounts and what is left. Below every request you sent, across all AI sessions, with what came of it, and the timeline of when each session worked and waited. At the bottom how you worked with the AI: how much, how long, and where work waited for you."), hint: t("A request whose turn is not committed yet opens under Changes. Zoom the timeline with Ctrl and the mouse wheel.") }) },
   { id: "changes", label: "Changes", question: (who) => t("What did {who} change?", { who }), story: () => ({ says: t("What the AI sessions did to your files, shown as a diff. Normally everything that is not yet saved in Git; with a point selected on the trail it is exactly what that turn, commit or snapshot changed. Files carry the colour of the session that wrote them."), hint: t("Mark files as viewed once you have looked at them, save them in Git with a message, or go back to a snapshot if it was not what you wanted.") }) },
-  { id: "workbench", label: "Workbench", question: () => t("What else came up that is not part of the project yet?"), story: () => ({ says: t("On top the plan from your planning files (ROADMAP, TODO, IDEAS). Below it what you asked of the AI and is not done yet, and what came up since you last looked. At the bottom the stores: what sessions put outside the project and the scratch folder with their drafts."), hint: t("Copy a step of the plan as a reference for the chat. Drag a new file onto a folder of the file list to keep it. An @ai comment disappears once the assistant has done what it asks.") }) },
+  { id: "workbench", label: "Workbench", question: () => t("What else came up that is not part of the project yet?"), story: () => ({ says: t("On top the plan from your planning files (ROADMAP and TODO). Below it what you asked of the AI and is not done yet, and what came up since you last looked. At the bottom the stores: what sessions put outside the project and the scratch folder with their drafts."), hint: t("Copy a step of the plan as a reference for the chat. Drag a new file onto a folder of the file list to keep it. An @ai comment disappears once the assistant has done what it asks.") }) },
 ];
 
 interface Props {
@@ -194,6 +195,8 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
         </button>
       </nav>
       </Tooltip>
+
+      <NextLine project={projectPath} />
 
       <div className="flex min-h-0 flex-1">
         <section data-tour="deck-view" className="min-w-0 flex-1 overflow-y-auto" role="tabpanel">

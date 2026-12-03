@@ -23,7 +23,8 @@ export function sessionReference(s: Pick<Session, "title" | "id" | "touched">, s
   return `the changes of ${who} in these files (git diff shows what is not committed yet):\n${files.map((f) => `- ${f}`).join("\n")}`;
 }
 
-/** A step or task of the plan, by where it stands. */
-export function planReference(file: string, text: string, stage?: string): string {
-  return stage ? `${text} (stage "${stage}" in ${file})` : `${text} (in ${file})`;
+/** A step or task of the plan, by its id and where it stands: the details stay in the file. */
+export function planReference(file: string, text: string, stage?: string, id?: string | null): string {
+  const what = id ? `${id} in ${file}: ${text}` : `${text} (in ${file})`;
+  return stage ? `${what} (stage "${stage}")` : what;
 }

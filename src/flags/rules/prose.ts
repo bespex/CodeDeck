@@ -1,6 +1,6 @@
 // Layer 2, prose: what matters when you work on concepts and docs rather than code. Markdown gets
 // sections, links, to-dos, placeholders and decisions; every prose file gets changed figures.
-// Planning files (tasks, ideas, roadmap) are left out: their entries come and go by design.
+// Planning files (tasks, roadmap) are left out: their entries come and go by design.
 
 import type { DiffLine } from "../../diff";
 import type { Rule } from "../types.ts";

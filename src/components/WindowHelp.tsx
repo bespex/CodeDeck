@@ -107,7 +107,7 @@ const STEPS: Step[] = [
     points: () => [
       [icon(Globe), t("You also see pages the AI sessions published and files they put elsewhere, such as in /tmp.")],
       [icon(AtSign), t("When you write @ai into a file, that is an instruction for the AI. Such hints are listed here; name the file in the chat and the AI works through them.")],
-      [icon(MapIcon), t("On top you see the plan from the project's ROADMAP, TODO and IDEAS files; its next step is copied as a reference with one click.")],
+      [icon(MapIcon), t("On top you see the plan from the project's ROADMAP and TODO files; its next step is copied as a reference with one click.")],
     ],
   },
   {

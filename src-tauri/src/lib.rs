@@ -591,7 +591,7 @@ async fn project_files(window: WebviewWindow) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || fileops::all_files(&project)).await.map_err(|e| e.to_string())
 }
 
-/// The project's guide files with their role (U8.2): instructions, README, TODO, IDEAS, ROADMAP.
+/// The project's guide files with their role (U8.2): instructions, README, TODO, ROADMAP.
 #[tauri::command]
 async fn guide_files(window: WebviewWindow) -> Result<Vec<guides::Guide>, String> {
     let project = project_of(&window)?;

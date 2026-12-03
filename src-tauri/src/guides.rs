@@ -1,6 +1,6 @@
 //! Guide files (roadmap U8, docs/UMSETZUNG.md "U8 und U9"): the files that steer the work with the
 //! AI and have a role of their own: standing instructions for the tool, the README, and the planning
-//! files TODO, IDEAS and ROADMAP. Which names count is a machine setting (`guides` in settings.json,
+//! files TODO and ROADMAP. Which names count is a machine setting (`guides` in settings.json,
 //! one list of names per role), a project can name its own (`guides` in files.json, e.g. a roadmap
 //! under another name), and the names of the instruction files come from the adapters, so no tool's
 //! name is written here.
@@ -18,19 +18,17 @@ pub enum Role {
     Instructions,
     Readme,
     Tasks,
-    Ideas,
     Roadmap,
 }
 
 impl Role {
-    pub const ALL: [Role; 5] = [Role::Instructions, Role::Readme, Role::Tasks, Role::Ideas, Role::Roadmap];
+    pub const ALL: [Role; 4] = [Role::Instructions, Role::Readme, Role::Tasks, Role::Roadmap];
 
     fn key(self) -> &'static str {
         match self {
             Role::Instructions => "instructions",
             Role::Readme => "readme",
             Role::Tasks => "tasks",
-            Role::Ideas => "ideas",
             Role::Roadmap => "roadmap",
         }
     }
@@ -42,7 +40,6 @@ impl Role {
             Role::Instructions => &["AGENTS.md"],
             Role::Readme => &["README.md", "README"],
             Role::Tasks => &["TODO.md"],
-            Role::Ideas => &["IDEAS.md"],
             Role::Roadmap => &["ROADMAP.md"],
         };
         names.iter().map(|n| n.to_string()).collect()
@@ -121,9 +118,11 @@ pub fn of(project: &crate::project::Project) -> Vec<Guide> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Reading the planning files (U8.3). Their form is fixed by the convention (stages `## M1: …` with
-// `Status:`, steps `- [ ]`/`- [~]`/`- [x]`; TODO with "open points" and "planned tasks"; IDEAS one
-// `## ` heading per idea), read leniently: what does not fit is left out, nothing fails.
+// Reading the planning files (U8.3, format D31). TODO is the pool: "open points", "tasks" and
+// "ideas", each entry with an id (`T13`, ideas `I4`) and its details indented below. ROADMAP has
+// stages `## M1: …` with `Status:` and a line `Reihenfolge: T12 ✓ → T13 → T14` that names the tasks
+// of the stage in order; done tasks leave TODO and keep a tick there. Stages with checkbox steps of
+// their own are still read. Read leniently: what does not fit is left out, nothing fails.
 
 /// Where an entry stands: open, being worked on, done.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +141,13 @@ pub struct Entry {
     /// From 1
     pub line: usize,
     pub state: State,
+    /// `T13`, `I4`
+    pub id: Option<String>,
+    /// The indented lines below the entry
+    pub detail: Option<String>,
+    /// The file the line counts in, when it is not the one the entry is listed with: a step of a
+    /// stage that stands in TODO
+    pub path: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -154,6 +160,11 @@ pub struct Stage {
     pub goal: Option<String>,
     pub line: usize,
     pub steps: Vec<Entry>,
+    /// The steps come from a `Reihenfolge:` line: the next one is the first not done
+    pub ordered: bool,
+    /// What that line names, with its line: id and whether ticked; resolved against TODO
+    #[serde(skip)]
+    pub order: Vec<(String, bool, usize)>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
@@ -176,12 +187,7 @@ pub struct Tasks {
     pub questions: Vec<Entry>,
     /// Planned tasks
     pub tasks: Vec<Entry>,
-}
-
-#[derive(Serialize, Clone, Debug, PartialEq, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct Ideas {
-    pub path: String,
+    /// Drafts; nothing is built from them without the user's approval
     pub ideas: Vec<Entry>,
 }
 
@@ -191,7 +197,6 @@ pub struct Ideas {
 pub struct Plan {
     pub roadmap: Option<Roadmap>,
     pub tasks: Option<Tasks>,
-    pub ideas: Option<Ideas>,
 }
 
 /// `**Name** more` → `Name`; otherwise the line without Markdown's emphasis and code marks, shortened.
@@ -232,6 +237,45 @@ fn checkbox(line: &str) -> Option<(State, &str)> {
     Some((state, rest))
 }
 
+/// `T13 Title` or `**T13** Title` → the id and the rest; ids are `T` (tasks) and `I` (ideas) with a number.
+fn split_id(text: &str) -> (Option<String>, &str) {
+    let t = text.trim();
+    let bare = t.strip_prefix("**").unwrap_or(t);
+    let end = bare.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(bare.len());
+    let (head, tail) = bare.split_at(end);
+    let mut chars = head.chars();
+    let is_id = matches!(chars.next(), Some('T' | 'I')) && head.len() > 1 && chars.all(|c| c.is_ascii_digit());
+    if !is_id {
+        return (None, t);
+    }
+    // After a bold id its closing marks go; a colon or separator after the id too
+    let tail = if bare.len() < t.len() {
+        // `**T13 Title**`: the marks close later and stay for the title
+        match tail.strip_prefix("**") {
+            Some(rest) => rest,
+            None => return (Some(head.to_string()), tail.trim_start().trim_end_matches("**")),
+        }
+    } else {
+        tail
+    };
+    (Some(head.to_string()), tail.trim_start_matches([':', ' ', '·']))
+}
+
+/// An entry from the text after its list mark.
+fn entry(rest: &str, line: usize, state: State) -> Entry {
+    let (id, rest) = split_id(rest);
+    Entry { text: title_of(rest), line, state, id, detail: None, path: None }
+}
+
+/// The names of a `Reihenfolge:` line: `T12 ✓ → T13 -> T14`.
+fn order_of(value: &str, line: usize) -> Vec<(String, bool, usize)> {
+    value
+        .replace("->", "→")
+        .split(['→', ','])
+        .filter_map(|part| split_id(part).0.map(|id| (id, part.contains(['✓', '✔']), line)))
+        .collect()
+}
+
 fn stage_state(word: &str) -> Option<State> {
     let w = word.trim().to_lowercase();
     if w.starts_with("erledigt") || w.starts_with("done") {
@@ -266,7 +310,7 @@ pub fn read_roadmap(path: &str, text: &str) -> Roadmap {
                 continue;
             }
             let (id, title) = h.split_once(':').map(|(a, b)| (a.trim(), b.trim())).unwrap_or(("", h));
-            map.stages.push(Stage { id: id.to_string(), title: title_of(title), state: State::Open, goal: None, line: i + 1, steps: Vec::new() });
+            map.stages.push(Stage { id: id.to_string(), title: title_of(title), state: State::Open, goal: None, line: i + 1, steps: Vec::new(), ordered: false, order: Vec::new() });
         } else if in_later {
             if line.starts_with("- ") {
                 map.later += 1;
@@ -278,8 +322,10 @@ pub fn read_roadmap(path: &str, text: &str) -> Roadmap {
                 }
             } else if let Some(v) = line.strip_prefix("Ziel:").or_else(|| line.strip_prefix("Goal:")) {
                 stage.goal = Some(v.trim().to_string());
+            } else if let Some(v) = line.strip_prefix("Reihenfolge:").or_else(|| line.strip_prefix("Order:")) {
+                stage.order = order_of(v, i + 1);
             } else if let Some((state, rest)) = checkbox(line) {
-                stage.steps.push(Entry { text: title_of(rest), line: i + 1, state });
+                stage.steps.push(entry(rest, i + 1, state));
             }
         } else if let Some(v) = line.strip_prefix("Ziel:").or_else(|| line.strip_prefix("Goal:")) {
             map.goal = Some(v.trim().to_string());
@@ -290,55 +336,116 @@ pub fn read_roadmap(path: &str, text: &str) -> Roadmap {
     map
 }
 
-/// Reads a TODO file: unchecked items under the heading of open points and of planned tasks (by
-/// what the heading says; items before any heading count as tasks).
+/// Reads a TODO file: the entries under the heading of open points, of tasks and of ideas (by what
+/// the heading says; items before any heading count as tasks), each with its indented details.
+/// Ticked entries are left out. Ideas need no checkbox.
 pub fn read_tasks(path: &str, text: &str) -> Tasks {
+    #[derive(Clone, Copy)]
+    enum Part {
+        Questions,
+        Tasks,
+        Ideas,
+    }
     let mut tasks = Tasks { path: path.to_string(), ..Default::default() };
-    let mut questions = false;
+    let mut part = Part::Tasks;
     let mut in_comment = false;
+    // The entry the indented lines below belong to
+    let mut open: Option<Part> = None;
     for (i, raw) in text.lines().enumerate() {
         let line = raw.trim_end();
         if in_comment || line.trim_start().starts_with("<!--") {
             in_comment = !line.contains("-->");
             continue;
         }
+        if line.starts_with([' ', '\t']) && !line.is_empty() {
+            let list = match open {
+                Some(Part::Questions) => &mut tasks.questions,
+                Some(Part::Tasks) => &mut tasks.tasks,
+                Some(Part::Ideas) => &mut tasks.ideas,
+                None => continue,
+            };
+            if let Some(last) = list.last_mut() {
+                let more = line.strip_prefix("  ").unwrap_or_else(|| line.trim_start());
+                match &mut last.detail {
+                    Some(d) => {
+                        d.push('\n');
+                        d.push_str(more);
+                    }
+                    None => last.detail = Some(more.to_string()),
+                }
+            }
+            continue;
+        }
+        open = None;
         if let Some(h) = line.strip_prefix("## ") {
             let h = h.to_lowercase();
-            questions = h.contains("offen") || h.contains("open") || h.contains("prüf") || h.contains("question");
-        } else if let Some((state, rest)) = checkbox(line) {
-            if state == State::Done {
-                continue;
-            }
-            let entry = Entry { text: title_of(rest), line: i + 1, state };
-            if questions {
-                tasks.questions.push(entry);
+            part = if h.contains("idee") || h.contains("idea") {
+                Part::Ideas
+            } else if h.contains("offen") || h.contains("open") || h.contains("prüf") || h.contains("question") {
+                Part::Questions
             } else {
-                tasks.tasks.push(entry);
-            }
+                Part::Tasks
+            };
+            continue;
         }
+        let found = match (checkbox(line), part) {
+            (Some((state, rest)), _) => Some((state, rest)),
+            (None, Part::Ideas) => line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).map(|rest| (State::Open, rest)),
+            (None, _) => None,
+        };
+        let Some((state, rest)) = found else { continue };
+        if state == State::Done {
+            continue;
+        }
+        let new = entry(rest, i + 1, state);
+        match part {
+            Part::Questions => tasks.questions.push(new),
+            Part::Tasks => tasks.tasks.push(new),
+            Part::Ideas => tasks.ideas.push(new),
+        }
+        open = Some(part);
     }
     tasks
 }
 
-/// Reads an IDEAS file: one idea per `## ` heading.
-pub fn read_ideas(path: &str, text: &str) -> Ideas {
-    let ideas = text
-        .lines()
-        .enumerate()
-        .filter_map(|(i, l)| l.strip_prefix("## ").map(|h| Entry { text: h.trim().to_string(), line: i + 1, state: State::Open }))
-        .collect();
-    Ideas { path: path.to_string(), ideas }
+/// Fills the steps of stages with a `Reihenfolge:` line from the TODO file. A ticked id is done
+/// (its entry has left TODO); one that is nowhere shows as itself.
+fn resolve(roadmap: &mut Roadmap, tasks: Option<&Tasks>) {
+    for stage in roadmap.stages.iter_mut().filter(|s| !s.order.is_empty()) {
+        stage.ordered = true;
+        stage.steps = stage
+            .order
+            .iter()
+            .map(|(id, ticked, line)| {
+                let found = tasks.and_then(|t| {
+                    t.tasks.iter().chain(&t.questions).find(|e| e.id.as_ref() == Some(id)).map(|e| Entry { path: Some(t.path.clone()), ..e.clone() })
+                });
+                match found {
+                    Some(e) if !ticked => e,
+                    found => Entry {
+                        text: found.map_or_else(|| id.clone(), |e| e.text),
+                        line: *line,
+                        state: if *ticked { State::Done } else { State::Open },
+                        id: Some(id.clone()),
+                        detail: None,
+                        path: None,
+                    },
+                }
+            })
+            .collect();
+    }
 }
 
 /// The plan of a project from its guide files: the first of each role in the top folder, else the first found.
 pub fn plan_of(project: &crate::project::Project, guides: &[Guide]) -> Plan {
     let first = |role: Role| guides.iter().find(|g| g.role == role).map(|g| g.path.clone());
     let read = |path: &str| std::fs::read_to_string(project.root.join(path)).ok();
-    Plan {
-        roadmap: first(Role::Roadmap).and_then(|p| read(&p).map(|t| read_roadmap(&p, &t))),
-        tasks: first(Role::Tasks).and_then(|p| read(&p).map(|t| read_tasks(&p, &t))),
-        ideas: first(Role::Ideas).and_then(|p| read(&p).map(|t| read_ideas(&p, &t))),
-    }
+    let tasks = first(Role::Tasks).and_then(|p| read(&p).map(|t| read_tasks(&p, &t)));
+    let roadmap = first(Role::Roadmap).and_then(|p| read(&p).map(|t| read_roadmap(&p, &t))).map(|mut r| {
+        resolve(&mut r, tasks.as_ref());
+        r
+    });
+    Plan { roadmap, tasks }
 }
 
 /// The plan in one line, for the project list (U8.3): the stage being worked on and what is open.
@@ -375,7 +482,7 @@ pub fn line_at(root: &std::path::Path) -> Option<PlanLine> {
     let names = names(&machine, &own, &[]);
     let found = find(&files, &names);
     let plan = plan_of(&crate::project::Project { root: root.to_path_buf() }, &found);
-    if plan.roadmap.is_none() && plan.tasks.is_none() && plan.ideas.is_none() {
+    if plan.roadmap.is_none() && plan.tasks.is_none() {
         return None;
     }
     let stage = plan.roadmap.as_ref().and_then(|r| r.stages.iter().find(|s| s.state == State::Active).or_else(|| r.stages.iter().find(|s| s.state == State::Open)));
@@ -383,7 +490,7 @@ pub fn line_at(root: &std::path::Path) -> Option<PlanLine> {
         stage: stage.map(|s| [s.id.as_str(), s.title.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" ")),
         questions: plan.tasks.as_ref().map_or(0, |t| t.questions.len()),
         tasks: plan.tasks.as_ref().map_or(0, |t| t.tasks.len()),
-        ideas: plan.ideas.as_ref().map_or(0, |i| i.ideas.len()),
+        ideas: plan.tasks.as_ref().map_or(0, |t| t.ideas.len()),
     })
 }
 
@@ -418,7 +525,6 @@ mod tests {
                 ("TOOL.md", Role::Instructions),
                 ("Readme.md", Role::Readme),
                 ("TODO.md", Role::Tasks),
-                ("IDEAS.md", Role::Ideas),
                 ("ROADMAP.md", Role::Roadmap),
                 (".tool/TOOL.md", Role::Instructions),
                 ("src/TOOL.md", Role::Instructions),
@@ -434,7 +540,7 @@ mod tests {
         let names = names(&machine, &own, &["TOOL.md"]);
         assert_eq!(names[&Role::Roadmap], vec!["PLAN.md"]);
         assert_eq!(names[&Role::Instructions], vec!["RULES.md", "TOOL.md"]);
-        assert_eq!(names[&Role::Ideas], vec!["IDEAS.md"]);
+        assert_eq!(names[&Role::Tasks], vec!["docs/tasks.md"]);
         let found = find(&files(&["PLAN.md", "ROADMAP.md", "TODO.md", "docs/tasks.md", "TOOL.md"]), &names);
         let got: Vec<&str> = found.iter().map(|g| g.path.as_str()).collect();
         assert_eq!(got, vec!["TOOL.md", "PLAN.md", "docs/tasks.md"]);
@@ -457,12 +563,46 @@ mod tests {
     }
 
     #[test]
-    fn reads_tasks_and_ideas() {
-        let text = "# TODO\n\n## Offene Punkte & Prüfungen\n<!-- Fragen\n- [ ] example -->\n- [ ] **D13: Ask?** Long text\n- [x] Settled\n\n## Geplante Aufgaben & Anpassungen\n- [ ] Build it\n";
+    fn reads_tasks_with_ids_details_and_ideas() {
+        let text = "# TODO\n\n## Offene Punkte\n<!-- Fragen\n- [ ] example -->\n- [ ] T7 Ask? Long text\n- [x] Settled\n\n## Aufgaben\n- [ ] T13 Build it\n  - Warum: so\n  - [ ] a part\n- [~] **T14** And this\n- [ ] Without an id\n\n## Ideen\n- I4 Limits per team\n  - only if wanted\n- [ ] I5 Another\n";
         let t = read_tasks("TODO.md", text);
-        assert_eq!(t.questions.iter().map(|e| (e.text.as_str(), e.line)).collect::<Vec<_>>(), vec![("D13: Ask?", 6)]);
-        assert_eq!(t.tasks.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), vec!["Build it"]);
-        let i = read_ideas("IDEAS.md", "# IDEAS\n\n## One\ntext\n## Two\n");
-        assert_eq!(i.ideas.iter().map(|e| (e.text.as_str(), e.line)).collect::<Vec<_>>(), vec![("One", 3), ("Two", 5)]);
+        let short = |list: &[Entry]| list.iter().map(|e| (e.id.clone().unwrap_or_default(), e.text.clone(), e.line)).collect::<Vec<_>>();
+        let want = |list: &[(&str, &str, usize)]| list.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), *c)).collect::<Vec<_>>();
+        assert_eq!(short(&t.questions), want(&[("T7", "Ask? Long text", 6)]));
+        assert_eq!(short(&t.tasks), want(&[("T13", "Build it", 10), ("T14", "And this", 13), ("", "Without an id", 14)]));
+        assert_eq!(t.tasks[0].detail.as_deref(), Some("- Warum: so\n- [ ] a part"));
+        assert_eq!(t.tasks[1].state, State::Active);
+        assert_eq!(short(&t.ideas), want(&[("I4", "Limits per team", 17), ("I5", "Another", 19)]));
+        assert_eq!(t.ideas[0].detail.as_deref(), Some("- only if wanted"));
+    }
+
+    #[test]
+    fn a_stage_takes_its_steps_from_the_order_line() {
+        let tasks = read_tasks("TODO.md", "## Aufgaben\n- [ ] T13 Second\n- [ ] T14 Third\n");
+        let mut map = read_roadmap("ROADMAP.md", "## M2: Limits\nStatus: in Arbeit\nReihenfolge: T12 ✓ → T13 -> T14, T99\n");
+        resolve(&mut map, Some(&tasks));
+        let stage = &map.stages[0];
+        assert!(stage.ordered);
+        let steps: Vec<(&str, &str, State, Option<&str>, usize)> =
+            stage.steps.iter().map(|s| (s.id.as_deref().unwrap(), s.text.as_str(), s.state, s.path.as_deref(), s.line)).collect();
+        assert_eq!(
+            steps,
+            vec![
+                ("T12", "T12", State::Done, None, 3),
+                ("T13", "Second", State::Open, Some("TODO.md"), 2),
+                ("T14", "Third", State::Open, Some("TODO.md"), 3),
+                ("T99", "T99", State::Open, None, 3),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_id_is_a_t_or_i_with_a_number() {
+        assert_eq!(split_id("T13 Do it"), (Some("T13".to_string()), "Do it"));
+        assert_eq!(split_id("**I4** Idea"), (Some("I4".to_string()), "Idea"));
+        assert_eq!(split_id("**T5 All bold**"), (Some("T5".to_string()), "All bold"));
+        assert_eq!(split_id("T13: Do it"), (Some("T13".to_string()), "Do it"));
+        assert_eq!(split_id("D13: Ask"), (None, "D13: Ask"));
+        assert_eq!(split_id("Tests per turn"), (None, "Tests per turn"));
     }
 }

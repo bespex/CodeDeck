@@ -1587,7 +1587,7 @@ export const de: Record<string, string> = {
   Roadmap: "Roadmap",
   "Standing instructions the AI reads at the start of every session": "Feste Anweisungen, die die KI zu Beginn jeder KI-Session liest",
   "What the project is, for people and the AI": "Worum es im Projekt geht, für Menschen und die KI",
-  "Open questions and planned tasks": "Offene Punkte und geplante Aufgaben",
+  "Open questions, planned tasks and ideas": "Offene Punkte, geplante Aufgaben und Ideen",
   "Drafts; nothing here is built without your approval": "Entwürfe; nichts davon wird ohne deine Freigabe gebaut",
   "Planned stages towards a goal": "Geplante Etappen auf ein Ziel hin",
   "Guide file": "Leitdatei",
@@ -1632,9 +1632,9 @@ export const de: Record<string, string> = {
   "{n} handed over": "{n} übergeben",
   "published page · {url}": "veröffentlichte Seite · {url}",
   "all {n}": "alle {n}",
-  "On top the plan from your planning files (ROADMAP, TODO, IDEAS). Below it what you asked of the AI and is not done yet, and what came up since you last looked. At the bottom the stores: what sessions put outside the project and the scratch folder with their drafts.": "Oben der Plan aus deinen Planungsdateien (ROADMAP, TODO, IDEAS). Darunter, was du der KI aufgetragen hast und noch nicht erledigt ist, und was seit deinem letzten Blick entstanden ist. Unten die Ablagen: was KI-Sessions außerhalb des Projekts abgelegt haben, und der Scratch-Ordner mit ihren Entwürfen.",
+  "On top the plan from your planning files (ROADMAP and TODO). Below it what you asked of the AI and is not done yet, and what came up since you last looked. At the bottom the stores: what sessions put outside the project and the scratch folder with their drafts.": "Oben der Plan aus deinen Planungsdateien (ROADMAP und TODO). Darunter, was du der KI aufgetragen hast und noch nicht erledigt ist, und was seit deinem letzten Blick entstanden ist. Unten die Ablagen: was KI-Sessions außerhalb des Projekts abgelegt haben, und der Scratch-Ordner mit ihren Entwürfen.",
   "Copy a step of the plan as a reference for the chat. Drag a new file onto a folder of the file list to keep it. An @ai comment disappears once the assistant has done what it asks.": "Kopiere einen Schritt des Plans als Referenz für den Chat. Zieh eine neue Datei auf einen Ordner der Dateiliste, um sie zu behalten. Ein @ai-Kommentar verschwindet, sobald die KI erledigt hat, worum er bittet.",
-  "On top you see the plan from the project's ROADMAP, TODO and IDEAS files; its next step is copied as a reference with one click.": "Oben siehst du den Plan aus ROADMAP, TODO und IDEAS des Projekts; sein nächster Schritt wird mit einem Klick als Referenz kopiert.",
+  "On top you see the plan from the project's ROADMAP and TODO files; its next step is copied as a reference with one click.": "Oben siehst du den Plan aus ROADMAP und TODO des Projekts; sein nächster Schritt wird mit einem Klick als Referenz kopiert.",
   // Scratch expiry (U8.5)
   Kept: "Behalten",
   "Do not keep": "Nicht mehr behalten",
@@ -1672,7 +1672,6 @@ export const de: Record<string, string> = {
   "Nothing open. Write {ai} at the start of a line in any file of the project, and it shows up here.": "Nichts offen. Schreib {ai} an den Anfang einer Zeile in einer beliebigen Datei des Projekts, dann erscheint es hier.",
   "Next from the TODO file": "Als Nächstes aus der TODO-Datei",
   "Nothing open in the TODO file.": "Nichts offen in der TODO-Datei.",
-  "No ideas written down yet.": "Noch keine Ideen notiert.",
   Task: "Aufgabe",
   "Open point": "Offener Punkt",
   Idea: "Idee",
@@ -1690,7 +1689,7 @@ export const de: Record<string, string> = {
   "no open steps": "keine offenen Schritte",
   // Sentences under the titles of the Workbench cards
   "What you asked of the AI and is not done yet": "Was du der KI aufgetragen hast und noch offen ist",
-  "What is next by the project's ROADMAP, TODO and IDEAS": "Was laut ROADMAP, TODO und IDEAS des Projekts als Nächstes ansteht",
+  "What is next by the project's ROADMAP and TODO": "Was laut ROADMAP und TODO des Projekts als Nächstes ansteht",
   // Look at this (Changes, U10)
   "Looks like a secret": "Sieht aus wie ein Schlüssel",
   "A new line holds something that looks like an access key or password.": "Eine neue Zeile enthält etwas, das wie ein Zugangsschlüssel oder Passwort aussieht.",
@@ -1947,4 +1946,6 @@ export const de: Record<string, string> = {
   "What every session gets at its start": "Was jede Session beim Start bekommt",
   "Every new AI session gets these rules once when it starts while its project is open in CodeDeck, and again after its context was cleared or compacted. Short, fixed and always on; a coding agent that cannot take text at the start does not get them.": "Jede neue KI-Session bekommt diese Regeln einmal beim Start, wenn ihr Projekt in CodeDeck offen ist, und wieder, nachdem ihr Kontext geleert oder verdichtet wurde. Kurz, fest und immer an; ein Coding-Agent, der beim Start keinen Text annehmen kann, bekommt sie nicht.",
   "Show its project here": "Sein Projekt hier zeigen",
+  "Next up": "Als Nächstes",
+  Reference: "Referenz",
 };

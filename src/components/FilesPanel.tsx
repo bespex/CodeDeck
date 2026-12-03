@@ -651,7 +651,7 @@ interface TreeState extends Props {
   setMark: (kind: "hidden" | "shown" | "important", path: string, on: boolean) => void;
   /** Path → number of @ai hints */
   hints: Map<string, number>;
-  /** Guide files (instructions, README, TODO, IDEAS, ROADMAP) and their role */
+  /** Guide files (instructions, README, TODO, ROADMAP) and their role */
   guides: Map<string, GuideRole>;
   /** Makes a file this project's guide file of a role; `null` takes the project's choice back */
   setGuide: (path: string, role: GuideRole | null) => void;

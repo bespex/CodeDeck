@@ -88,7 +88,7 @@ export interface FileContext {
   ext: string;
   language: LanguagePack | undefined;
   role: GuideRole | undefined;
-  /** A planning file (tasks, ideas, roadmap): its entries come and go by design */
+  /** A planning file (tasks, roadmap): its entries come and go by design */
   planFile: boolean;
   isTest: boolean;
   /** Prints on purpose: tools, scripts, examples */

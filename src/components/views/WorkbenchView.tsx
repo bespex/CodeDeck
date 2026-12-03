@@ -53,9 +53,9 @@ export function WorkbenchView({ marks, assistant }: { marks: Markers; assistant:
     <KeptContext.Provider value={kept}>
     <div className="@container flex min-h-full flex-col">
       <div className="flex flex-col gap-5 px-4 pt-4 pb-2">
-        {plan && (plan.roadmap || plan.tasks || plan.ideas) && (
+        {plan && (plan.roadmap || plan.tasks) && (
           <Zone section="plan">
-            <ZoneHead icon={MapIcon} title={t("Plan")} note={planSource(plan)} says={t("What is next by the project's ROADMAP, TODO and IDEAS")} />
+            <ZoneHead icon={MapIcon} title={t("Plan")} note={planSource(plan)} says={t("What is next by the project's ROADMAP and TODO")} />
             <PlanTile plan={plan} />
           </Zone>
         )}

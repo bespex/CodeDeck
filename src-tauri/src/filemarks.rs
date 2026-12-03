@@ -92,7 +92,7 @@ fn set_guide_in(file: &Path, root: &Path, role: Option<&str>, path: &str) -> Res
         return Err(format!("{path}: not a path in the project"));
     }
     if let Some(role) = role {
-        if !["instructions", "readme", "tasks", "ideas", "roadmap"].contains(&role) {
+        if !["instructions", "readme", "tasks", "roadmap"].contains(&role) {
             return Err(format!("{role}: no such role"));
         }
     }

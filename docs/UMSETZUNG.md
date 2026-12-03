@@ -3,7 +3,7 @@
 > Einzelheiten der Schritte, die im Plan (`docs/PLAN.md`, bis 2026-11-27) standen: Stand, MVP-Phasen mit Ziel,
 > Dateien und Abnahme, die ausgearbeiteten Vorhaben unter „Später“ und die älteren Pakete P0–P10. Die Zeichen
 > ✅ ◐ ☐ geben den Stand vom 2026-11-27 wieder und werden hier nicht mehr gepflegt. **Was ansteht, steht in
-> `ROADMAP.md`, offene Fragen in `TODO.md`, Ideen in `IDEAS.md`.** Arbeitsweise: `AGENTS.md`.
+> `ROADMAP.md`, offene Fragen, Aufgaben und Ideen in `TODO.md`.** Arbeitsweise: `AGENTS.md`.
 
 ## E: CodeDeck entschlacken (ab 2026-12-03)
 
