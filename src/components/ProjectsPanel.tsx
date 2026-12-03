@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import type { AssistantState, ProjectInfo } from "../backend";
 import OverviewApp, { type InWindow } from "./OverviewApp";
 import { ProjectBar } from "./ProjectBar";
-import { AppMenu, QuickSettings } from "./HeaderBar";
+import { AppMenu } from "./HeaderBar";
 import { Tooltip, ToolTipBody } from "./Tooltip";
 import { t } from "../i18n";
 
@@ -41,12 +41,6 @@ export function ProjectsPanel({ project, assistant, onOpen, managing, onManage }
         </div>
       </div>
       <ProjectBar inWindow={inWindow} onManage={() => onManage(true)} />
-      {/* A small toolbar at the foot of the bar (user, 2026-12-03): the quick settings, opening upwards */}
-      <div className="flex w-full shrink-0 items-center justify-center border-t border-line/60 py-1">
-        <div className="relative">
-          <QuickSettings below />
-        </div>
-      </div>
       {managing && <Manage inWindow={inWindow} onClose={() => onManage(false)} />}
     </aside>
   );

@@ -11,6 +11,7 @@ import { needsYou, useNow, waitsForYou } from "../attention";
 import { ProjectMark, recentOf, relevant, statusOf, useOverview, type InWindow } from "./OverviewApp";
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
 import { useContextMenu } from "./ContextMenu";
+import { QuickSettings } from "./HeaderBar";
 import { plural, t } from "../i18n";
 
 const HEADING = "px-1.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase";
@@ -85,6 +86,13 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
           </>
         )}
       </ul>
+      {/* A small toolbar at the foot of the bar (user, 2026-12-03): the quick settings, opening upwards. Inside
+          the bar, so a right click here opens every project too, when the bar is full */}
+      <div className="flex w-full shrink-0 items-center justify-center border-t border-line/60 py-1">
+        <div className="relative">
+          <QuickSettings below />
+        </div>
+      </div>
       {menu.element}
     </div>
   );
@@ -148,11 +156,20 @@ function Picker({ at: where, projects, inWindow, onManage, onClose }: { at: { x:
   useEffect(() => {
     setAt(0);
   }, [needle]);
-  // A click outside closes it; not the click that opened it
+  // A click outside closes it, and Escape wherever the focus is (user, 2026-12-03)
   useEffect(() => {
     const away = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && onClose();
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onClose();
+    };
     window.addEventListener("mousedown", away);
-    return () => window.removeEventListener("mousedown", away);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.removeEventListener("mousedown", away);
+      window.removeEventListener("keydown", escape, true);
+    };
   }, [onClose]);
   useLayoutEffect(() => {
     box.current?.querySelector<HTMLElement>(`[data-at="${at}"]`)?.scrollIntoView({ block: "nearest" });
@@ -162,8 +179,7 @@ function Picker({ at: where, projects, inWindow, onManage, onClose }: { at: { x:
     inWindow.onOpen(p.path, newWindow);
   };
   const keys = (e: KeyboardEvent) => {
-    if (e.key === "Escape") onClose();
-    else if (e.key === "ArrowDown") (e.preventDefault(), setAt((i) => Math.min(order.length - 1, i + 1)));
+    if (e.key === "ArrowDown") (e.preventDefault(), setAt((i) => Math.min(order.length - 1, i + 1)));
     else if (e.key === "ArrowUp") (e.preventDefault(), setAt((i) => Math.max(0, i - 1)));
     else if (e.key === "Enter" && order[at]) open(order[at], e.ctrlKey || e.metaKey);
   };
@@ -187,7 +203,6 @@ function Picker({ at: where, projects, inWindow, onManage, onClose }: { at: { x:
         >
           <ProjectMark project={p} size={18} />
           <span className="min-w-0 flex-1 truncate">{nameIn(p.name, sectionOf(p))}</span>
-          {state && <span className={`shrink-0 text-[11px] ${state.className}`}>{state.word}</span>}
           <button
             type="button"
             aria-label={p.pinned ? t("Unpin from the bar") : t("Pin to the bar")}
@@ -197,6 +212,8 @@ function Picker({ at: where, projects, inWindow, onManage, onClose }: { at: { x:
           >
             <Pin className="size-3.5" />
           </button>
+          {/* A column of its own, so the pins before it stand on one line (user, 2026-12-03) */}
+          <span className={`w-[72px] shrink-0 truncate text-right text-[11px] ${state?.className ?? ""}`}>{state?.word}</span>
         </div>
       </li>
     );
