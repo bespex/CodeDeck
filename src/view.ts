@@ -1,9 +1,9 @@
-// Which view of the deck is open, for every component: the right column jumps into a view
-// (e.g. its summary of the next prompt opens the Next prompt view), the deck shows it.
+// Which view of the deck is open, for every component: other columns jump into a view (e.g. a
+// session's "Turn" opens Changes), the deck shows it.
 
 import { useEffect, useState } from "react";
 
-export type ViewId = "activity" | "changes" | "workbench" | "next";
+export type ViewId = "activity" | "changes" | "workbench";
 
 /** A project opens in Changes (D14). */
 let current: ViewId = "changes";

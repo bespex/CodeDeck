@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, Layers, Lightbulb, ListChecks, Paperclip } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, Layers, Lightbulb, ListChecks, Check, Quote } from "lucide-react";
+import { useCopy } from "../GitLog";
+import { planReference } from "../../reference";
 import { openFile, type Plan, type PlanEntry, type PlanStage, type PlanState } from "../../backend";
 import { currentStage, planItems, planKey, stageWord, stepItem, type PlanItem } from "../../plan";
 import { useAttachEnabled } from "../../attachments";
@@ -18,8 +20,8 @@ type Open = "steps" | "stages" | "tasks" | "ideas" | null;
 
 /**
  * The plan at the top of the Workbench (roadmap U8.3): what the project's planning files say. The
- * stage being worked on with its steps as dots and the next step, which goes to the next prompt with
- * one click; below, in one line, the other stages in progress, the open points and tasks and the
+ * stage being worked on with its steps as dots and the next step, copied as a reference with one
+ * click; below, in one line, the other stages in progress, the open points and tasks and the
  * ideas, each opening its list. The one surface of the view (docs/UMSETZUNG.md "U8 und U9"); there
  * only when the project has a planning file.
  */
@@ -222,25 +224,23 @@ function Heading({ children }: { children: ReactNode }) {
   return <h4 className="mt-1.5 mb-0.5 text-[11px] font-medium text-slate-500">{children}</h4>;
 }
 
-/** The paperclip: on hover, staying lit once attached, as everywhere. */
-function Clip({ item, attached, canAttach, label }: { item: PlanItem; attached: (i: PlanItem) => boolean; canAttach: boolean; label?: string }) {
-  if (!canAttach) return null;
-  const on = attached(item);
+/** Copies the entry as a reference for the chat (D29): on hover in a row, as text at the next step. */
+function Clip({ item, label }: { item: PlanItem; attached: (i: PlanItem) => boolean; canAttach: boolean; label?: string }) {
+  const [copied, copy] = useCopy();
   return (
     <button
       type="button"
-      aria-pressed={on}
-      title={on ? t("Remove from next prompt") : t("Attach to next prompt")}
-      onClick={() => planItems.toggle([item])}
-      // With a label it is text to click like the others (`action-text`); bare, the paperclip of a row
+      title={t("Copy reference")}
+      onClick={() => copy(planReference(item.path, item.text, item.stage))}
+      // With a label it is text to click like the others (`action-text`); bare, the tool of a row
       className={
         label
-          ? `action-text flex shrink-0 items-center gap-1 text-[12px] whitespace-nowrap ${on ? "text-brand-soft" : "text-slate-300"}`
-          : `flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] hover:bg-raised ${on ? "text-brand-soft" : "text-slate-500 opacity-0 group-hover:opacity-100 hover:text-slate-100 focus:opacity-100"}`
+          ? `action-text flex shrink-0 items-center gap-1 text-[12px] whitespace-nowrap ${copied ? "text-added" : "text-slate-300"}`
+          : `flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] hover:bg-raised ${copied ? "text-added" : "text-slate-500 opacity-0 group-hover:opacity-100 hover:text-slate-100 focus:opacity-100"}`
       }
     >
-      <Paperclip className="size-3.5" />
-      {label && (on ? t("Attached") : label)}
+      {copied ? <Check className="size-3.5" /> : <Quote className="size-3.5" />}
+      {label && (copied ? t("Copied") : label)}
     </button>
   );
 }
@@ -259,7 +259,7 @@ function NextStep({ text, item, attached, canAttach }: { text: string; item: Pla
         </button>
       </div>
       <span className="shrink-0 pt-4">
-        <Clip item={item} attached={attached} canAttach={canAttach} label={t("For the next prompt")} />
+        <Clip item={item} attached={attached} canAttach={canAttach} label={t("Copy reference")} />
       </span>
     </div>
   );

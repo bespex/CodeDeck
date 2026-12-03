@@ -1,175 +1,118 @@
-# ROADMAP: CodeDeck ersetzt das Start-Script und wird für andere benutzbar
+# ROADMAP: CodeDeck entschlacken
 
-<!-- Status: [ ] offen, [~] in Arbeit, [x] erledigt. Offene Etappen in Reihenfolge der Umsetzung (Nutzer, 2026-11-30: Arbeitsmodi zuerst), danach die erledigten. -->
+<!-- Status: [ ] offen, [~] in Arbeit, [x] erledigt. Etappen in Reihenfolge der Umsetzung. Ersetzt die Roadmap „CodeDeck ersetzt das Start-Script“ (Nutzer, 2026-12-03); deren Reste stehen unter „Später“ und in TODO.md. -->
 
-Ziel: Der Tag beginnt in CodeDeck (MVP 3), und andere können es ohne Vorwissen einrichten und nutzen (MVP 4); Maßstab sind die Grundsätze „Sehen“ und „Einfach bedienen“ aus `docs/KONZEPT.md`.
-Stand: 2026-11-30
+Ziel: CodeDeck zeigt, was der Chat nicht zeigt (Sessions, Dateien, Änderungen, Entwürfe, Plan), und gibt Referenzen statt eigener Abläufe; die Oberfläche hat drei Reiter, keinen Nächsten Prompt, keine Paare, und jede Ansicht hat einen ruhigen Zustand und Aktionen beim Überfahren.
+Stand: 2026-12-03
 
-Einzelheiten je Schritt (Ziel, Dummy, Dateien, Abnahme) stehen in `docs/UMSETZUNG.md` unter derselben Nummer bzw. demselben Titel; Arbeitsweise in `AGENTS.md`, Entscheidungen in `docs/ENTSCHEIDUNGEN.md`. „Praxistest offen“ heißt: gebaut, die Abnahme durch den Nutzer in der echten App steht aus.
+Konzept: `docs/ENTSCHLACKEN.md`. Einzelheiten je Etappe (Dateien, Abnahme) in `docs/UMSETZUNG.md` unter „E: CodeDeck entschlacken“, Entscheidungen D29–D35 in `docs/ENTSCHEIDUNGEN.md`. Jede Etappe endet mit `cargo test`, `tsc`, den Node-Tests, einem Screenshot der Vorschau und einem Commit. Der Nutzer arbeitet erst nach E8 wieder mit CodeDeck; Lücken zwischen den Etappen (z. B. Zeilenkommentare zwischen E1 und E6) sind in Kauf genommen (Nutzer, 2026-12-03). Getestet wird in vier Testläufen des Nutzers in der echten App, je mit kurzem Testplan in `docs/praxistest-entschlacken-<n>.md`; der Praxistest im Alltag gehört zu E9. Testlauf 1 nach E1–E3 (E1 und E2 bergen wenig Risiko, E3 ist der Baustein, auf dem E4–E6 aufbauen, und soll vorher stimmen). Testlauf 2 nach E4 (Commit, Push und Zurücksetzen berühren Git; Fehler dort sollen nicht unter weiteren Umbauten liegen). Testlauf 3 nach E5 und E6 (Ablauf der Entwürfe und Kommentare schreiben in Dateien; die alten Marken „Behalten“ und „Wichtig“ müssen übernommen sein). Testlauf 4 nach E7 und E8. Was Daten verändert (Git, Dateien, Papierkorb, globale Regel), sichern zusätzlich automatische Tests in einem Temp-Repository. Reihenfolge: zuerst Einfaches und Wirksames, dann die großen Umbauten, zuletzt die Feinjustierung.
 
-## U13: Arbeitsmodi
-Status: in Arbeit (Review, Konzeption und Plan freigegeben 2026-11-30)
-Ziel: Zwei Sessions, die an einer Aufgabe zusammenarbeiten, stehen als ein Paar in der Sessionspalte: fest verbunden, mit dem Modus am Paar und dem einen nächsten Schritt im Paar-Kopf; Übergaben im Paar brauchen keine Zielauswahl, und man sieht jederzeit, wer was tut, mit welchem Konto und Modell, wie voll ihr Kontext ist und was gebrochen ist.
-Voraussetzung: U12 erledigt. Beschreibung, Arbeitsweise je Modus, Review, Risiken und technische Konzeption in `docs/UMSETZUNG.md` unter „U13“; Konzept `docs/ARBEITSMODI.md` 4, Entscheidungen 10.12–10.17.
+## E1: Weglassen
+Status: erledigt
+Ergebnis: Nächster Prompt, Anhängen, Paare und Planen/Umsetzen sind aus der Oberfläche; „Referenz kopieren“ an Datei, Session und Plan; Startregeln neu und unter Einstellungen → Coding-Agents; „Früher“ zugeklappt (Prüfung im Testlauf 1).
 
-Jeder Schritt endet mit `cargo test`, `tsc`, den Node-Tests, der Vorschau (auch bei 340 px Spaltenbreite), einem Praxistest in einem Testprojekt (freie Arbeit ohne Paar immer mit) und einem Commit (Nutzer, 2026-11-30). Hinter jedem Schritt das empfohlene Modell für die bauende Session; geprüft wird jeder Schritt über „Prüfen lassen“ mit Codex.
-
-- [x] U13.0 Wer an jeder Karte: Konto und Modell an jeder Session-Karte (Modell aus dem Protokoll), Startfeld „Neue Session“ mit Konto, erstem Prompt und „nur lesend“; Haupt-Agent der Kopfleiste entfällt. Praxistest bestanden 2026-11-30.
-- [x] U13.1 Grundlagen: `pairs.rs` (Paare, Start-ID → Session-ID), Kontextgröße je Session aus Protokoll und Statuszeile (Probe in `docs/ARBEITSMODI.md` 8.2), `Handover.pair`; committet 2026-11-30, im Alltag mit U13.2 im Einsatz.
-- [~] U13.2 Paar Prüfen (Opus 5.5: der Kern, an dem sich U13.3–U13.5 ausrichten). `PartnerDialog.tsx` (Modus, Arbeitsweise einmal je Modus bestätigen, Konto, neuer Prüfer oder laufende Session); `PairBlock.tsx` (Kopf mit Name, Modus, Stand, einem Knopf, „?“, Menü mit Auflösen; Hauptkarte; kompakte Partnerzeile); `src/pairState.ts` rein mit Tests `tools/pair-test.mjs`; `ReviewDialog` und `ResultDialog` mit festem Ziel im Paar.
-  Prüfung: ein Prüf-Paar über zwei Runden nur über den Knopf im Kopf; Auflösen; Prüfen ohne Paar unverändert.
-  (in Arbeit: gebaut 2026-11-30, „Partner …“ im Menü der Karte; Prüfer startet nach fertiger Runde gleich mit dem ersten Auftrag (Nutzer), jedes Einfügen wird in Dialog und Paar-Kopf angesagt; nach erstem Praxistest überarbeitet (wer dran ist, Schritte, Rollenschilder, erneut prüfen nach Weiterarbeit) und committet 2026-11-30; Praxistest über zwei Runden und Auflösen offen)
-- [ ] U13.3 Planen und Umsetzen im Paar (Sonnet 5.5: Tabelle nach dem Muster aus U13.2). Rolle der vorhandenen Session im Dialog; nächste Schritte Planen → Freigeben oder Plan prüfen lassen → Einwände → Umsetzen → Abnehmen → Zurückgeben; Stand „n von m Kriterien offen“; `SpecDialog`, `HandoverDialog` mit festem Ziel.
-  Prüfung: ein Durchlauf mit „Plan prüfen lassen“ (aus U12.6 noch ungetestet) nur über den Knopf im Kopf.
-- [ ] U13.4 Sichtbarkeit (Sonnet 5.5: viele kleine Teile auf vorhandener Grundlage). Kontextbalken an jeder Karte (nur mit verlässlicher Zahl), „Erneuern“ ab 70 %; gebrochene Partner mit Reparatur (beendet, fehlt, nicht eingefügt, Konto nicht bereit); Name des Paars; Paare in „Wartet auf dich“, Projektliste und Desktop-Meldung; Zone „Übergaben“ je Paar; Hinweis bei Abweichung vom Modus.
-  Prüfung: Partner beenden → „Partner beendet · Fortsetzen“ → ein Klick; Kontext beider Sessions sichtbar.
-- [ ] U13.5 Staffel als Paar (Opus 5.5: Start ohne Klick, nie zwei Schreiber). „Am Zug“ und „pausiert“; Regel im Backend (Übergabetext aus `prompts_of`, `full_report`, `git diff HEAD` je Repository); Zurückgeben. Nur zwischen Konten, ein Modellwechsel geschieht in der Session.
-  Prüfung: mit `?relay` in der Vorschau und einem knappen Konto im Alltag (Praxistest aus U12.4): Übernahme erst nach dem Rundenende, nie zwei Schreiber; Zurückgeben mit dem, was inzwischen geschah.
-- [ ] U13.6 Aufräumen (Sonnet 5.5: Texte und Abgleich). Einzelknöpfe, die das Paar ersetzt, nur noch für freie Sessions; `KONZEPT.md`, `docs/ARBEITSMODI.md`, Hilfetexte; Hinweis „nur auf diesem Rechner“.
-  Prüfung: Durchgang durch alle Wege ohne Paar (Karte, Änderungen, Dateiliste) und mit Paar.
-- [ ] U13.7 Codex in der Desktop-App und Remote-Sitzungen, nachrangig (Sonnet 5.5: Probe und Recherche). Erreicht die Codex-Desktop-App eine laufende CLI-Session über Remote Control (offener Test aus U12.2)? Runde über den Codex-Daemon ohne Terminal? Sessions, die nur remote laufen, als Partner?
-  Prüfung: Übergabe an einen Codex-Partner öffnet ihn dort, wo er erreichbar ist, oder sagt klar, warum nicht.
-- [ ] U13.8 Umbau der Dateien, letzter Bauschritt (Opus 5.5: groß, ohne Verhaltensänderung, verlangt Überblick über viele Abhängigkeiten). `SessionsPanel.tsx` in Liste, Karte, Startkarte, Paar-Block; `bridge.rs` in Sitzungen, Anhänge, Snapshots, Übergaben; `review.ts` in Quellen, Vorlagen, Start; `ReviewOutcome.tsx` in Ergebnis-Dialog, Zeile, Stand.
-  Prüfung: alle Tests vorher und nachher gleich; Vorschau unverändert; Karte in `AGENTS.md` nachgezogen.
-
-Prüfung: Wer einen Modus zum ersten Mal wählt, liest seine Arbeitsweise und bestätigt sie. Ein Prüf-Paar und ein Planen-und-Umsetzen-Paar laufen über je drei Runden nur über den Knopf im Paar-Kopf, ohne Zielauswahl und ohne Suchen; jede Karte zeigt Konto und Modell; ein beendeter Partner wird als gebrochen gezeigt und mit einem Klick fortgesetzt; der Kontext beider Sessions ist sichtbar; eine Staffel übernimmt nach dem Rundenende bei 90 % ohne zweiten Schreiber; ohne Paar sieht CodeDeck aus wie heute.
-
-## U8: Werkbank neu: Plan, Neues, Scratch mit Ablauf
-Status: in Arbeit
-Ziel: Die Werkbank zeigt auf einen Blick, was ansteht (Plan aus den Leitdateien), was zu tun ist und was neu entstanden ist; der Scratch-Ordner räumt sich nach festen Regeln selbst auf (Nutzer, 2026-11-27).
-Voraussetzung: keine (vom Nutzer vorgezogen)
-
-- [x] U8.1 Skizze abgenommen (2026-11-27); die Skizze ist mit U8.4 entfernt.
-- [x] U8.2 Leitdateien erkennen: gebaut 2026-11-27, Praxistest bestanden 2026-11-29 (`guides.rs`, `src/guides.ts`, Dateiliste, Einstellungen → Dateien und Verzeichnisse, Menü einer Datei „Leitdatei“).
-- [x] U8.3 Leitdateien auslesen: gebaut 2026-11-27, Praxistest bestanden 2026-11-29 (`guides.rs` liest ROADMAP, TODO, IDEAS; Zone „Plan“ oben in der Werkbank, `PlanTile.tsx`; Anhangsteil „Aus dem Plan“, `src/plan.ts`; Zeile unter dem Namen in der Projektliste).
-- [x] U8.4 Werkbank in Zonen: gebaut 2026-11-27, Praxistest bestanden 2026-11-29 (Plan, Zu tun, Neu nach KI-Session mit Vorschaubildern, Ablagen Außerhalb und Scratch zugeklappt; `TodoZone.tsx`, `NewZone.tsx`, `zones.tsx`, `scratch_thumbnail`).
-- [x] U8.5 Scratch-Ablauf: Behalten je Datei und Ordner, Papierkorb nach Tagen je Art, Schutz für Behaltenes, Angehängtes, Ungesehenes und Dateien laufender KI-Sessions; im Alltag bewährt (Nutzer, 2026-11-30).
-- [ ] U8.7 Art und Einheit einer Scratch-Datei liefert das Backend mit jeder Datei (`WorkFile`), statt sie in `scratch.rs` und `src/scratch.ts` doppelt zu bestimmen.
-- [ ] U8.8 Prüfung „jeder `invoke` des Frontends hat einen registrierten Befehl“ als Skript neben `cargo test` und `tsc` (heute nur einmal von Hand; Rust-Seite prüft `registration::every_command_is_registered`).
-
-Prüfung: Praxistest: im Projekt CodeDeck zeigt die Werkbank Etappe und nächsten Schritt, die Runde von eben unter „Neu entstanden“, und eine alte, unbenutzte Scratch-Datei landet nach Ablauf im Papierkorb.
-
-## U10: Änderungen: Schau dir das an
-Status: in Arbeit
-Ziel: Der Reiter Änderungen zeigt zuerst, was an den Änderungen riskant oder überraschend ist, mit Grund, Stelle und Rückfrage an die KI; darunter die Änderungen je Repository ruhig und vollständig (Nutzer, 2026-11-27).
-Voraussetzung: keine (vom Nutzer vorgezogen); Skizze abgenommen 2026-11-27, entfernt mit U10.3.
-
-- [x] U10.1 Gebaut 2026-11-27, Praxistest bestanden 2026-11-29: Prüfregeln im Frontend (`src/flags/`) aus dem Diff: Schicht 1 ohne Sprachkenntnis (Gelöschtes, neu geschrieben, ausführbar, große Datei, Leitdateien mit Plan und Ideen, Build und CI, Abhängigkeiten, Schlüsselverdacht), Schicht 2 je Dateiart für Markdown, Rust, JS/TS, Java und Kotlin (Tests ab- oder ausgeschaltet, Prüfung unterdrückt, Debug-Ausgabe, TODO, Platzhalter, auskommentierter Code; in Markdown Abschnitt entfernt oder umbenannt, Zahl geändert, Link auf Gelöschtes, Entscheidung geändert); Prüfskript `tools/flags-test.mjs`; als erweiterbare Architektur (Katalog, Sprachpakete, Regeln mit Id; `docs/PRUEFREGELN.md`).
-- [x] U10.2 Gebaut 2026-11-27, Praxistest bestanden 2026-11-29: Karte „Schau dir das an“ oben im Reiter (`LookCard.tsx`), für nicht Committetes über alle Repositories, für Runde, Commit, Snapshot und Vergleich: drei Gruppen nach Gewicht, Ansehen, Nachfragen (Zeilenkommentar mit vorgeschlagener Frage), Passt so; „Was wird geprüft?“ nennt, wofür es keine Sprachregeln gibt.
-- [x] U10.3 Gebaut 2026-11-28, Praxistest bestanden 2026-11-29: Änderungen als Karten: ein Repository im Hauptordner direkt („Änderungen“, nichts zum Zuklappen), mehrere als zuklappbare Karten mit Kopf (Sessions, offene Hinweise, +/−, angesehen oder „bereit“); Zähler je Art als eine Zeile von Filtern, Punkt am Dateinamen für Hinweise aus „Schau dir das an“, Haken statt Knopf „Angesehen“, Commit mit „Noch offen“ am Ende der Karte; Repositories ohne Änderungen als eine Zeile.
-- [ ] U10.4 Gruppieren nach Session (quer durch die Repositories); eine Runde, die in mehreren Repositories schrieb, ist ein Eintrag.
-
-Prüfung: Praxistest: Eine Runde, die einen Test mit `#[ignore]` abschaltet und einen Abschnitt aus einer Markdown-Datei löscht, zeigt beides unter „Bitte prüfen“; „Nachfragen“ legt den Kommentar für den nächsten Prompt an.
-
-## U11: Werkbank und Aktivität: nach vorn und zurück
-Status: in Arbeit
-Ziel: Die Werkbank beantwortet „Was steht an, was ist neu?“, die Aktivität „Was haben die Sessions getan, was hat es gekostet?“, beide als ruhige Karten; die Aktivität zeigt für 24 Std, 48 Std oder 7 Tage alle Anfragen aller Sessions, wie man mit der KI gearbeitet hat, und den Verbrauch mit Ausblick (Nutzer, 2026-11-28).
-Voraussetzung: Skizze abgenommen 2026-11-28 (Sicherheit nach Änderungen, Geschriebene Dokumente entfallen, Tokens zuletzt); die Skizze ist entfernt.
-
-- [x] U11.1 Journal: das Ende einer Runde trägt den Anfang des Berichts, eine Frage den Schritt, um dessen Erlaubnis sie bittet (`journal::Line::with`, `about`).
-- [x] U11.2 Gebaut 2026-11-28, Praxistest bestanden 2026-11-29: Werkbank: Zu tun und Neu untereinander statt nebeneinander; Neu nach der Runde gruppiert, mit ihrem Prompt und dem Weg zur Anfrage in Aktivität; „Ohne KI-Session“ statt „Keine Session bekannt“.
-- [x] U11.3 Gebaut 2026-11-28, Praxistest bestanden 2026-11-29: Aktivität als Karten (`ActivityView.tsx`, Auswertung `src/activity.ts`, Tests `tools/activity-test.mjs`): Zeitraum oben (24 Std / 48 Std / 7 Tage); Verbrauch wie heute als Karte; „Deine Anfragen“ mit der Zeitleiste oben und allen Prompts darunter (Bericht, Dauer, Dateien, Warten, Dokumente; Klick öffnet die Runde); „Wie du mit der KI gearbeitet hast“ (Runden, Arbeitszeit, Dauer, parallel, Wartezeit, Balken je Stunde, häufigste Erlaubnisse).
-- [x] U11.4 Gebaut 2026-11-28, Praxistest bestanden 2026-11-29: „Wie sicher ist deine Arbeit“ wandert in den Kopf des Repositorys unter Änderungen; die Liste „Geschriebene Dokumente“ entfällt.
-- [ ] U11.5 Tokens je Runde aus dem Gesprächsprotokoll (vorher klären, was es je Antwort liefert; teilt sich das mit U7), Anteil am Kontingent als „ca.“, „Wofür“ im Verbrauch.
-
-Prüfung: Praxistest nach einem Tag mit mehreren Sessions: Die Anfragen stehen vollständig in Reihenfolge mit Bericht, die Wartezeit nennt den Befehl, ein Klick führt zur Runde; die Werkbank zeigt Neues bei seiner Runde.
-
-## U5: Sitzungen: Prüfung und Überarbeitung
-Status: in Arbeit
-Ziel: Betriebswege, Kapselung je KI-Werkzeug und Fallbacks der Sitzungen sind geprüft und überarbeitet (Befunde, Konzept K1–K8, Schritte S1–S9 und Entscheidungen in `docs/SITZUNGEN-PRUEFUNG.md`).
-Voraussetzung: U3, U4
-
-- [x] S1 bis S8 (Gruppen G1–G3) gebaut, Praxistest auf Mint bestanden (2026-11-29).
-- [ ] Praxistest Wayland (G3, S7) auf einem Wayland-Rechner, als eigener Testplan, zuletzt.
-- [ ] G4: Probe OpenCode (S9), nach „Später“ (opencode-Adapter).
-
-Prüfung: Praxistests aller Gruppen bestanden.
-
-## MVP 4: Für andere benutzbar
-Status: in Arbeit
-Ziel: Ein neuer Nutzer kommt ohne Vorwissen bis zur ersten Sitzung und findet ein Handbuch.
-Voraussetzung: MVP 3 (4.3 darf vorgezogen werden)
-
-- [ ] 4.1 Ersteinrichtung nach `KONZEPT.md` 4.8 (löst P8 ab).
-- [ ] 4.2 Tutorial: fünf Schritte auf der echten Oberfläche mit Beispielprojekt.
-- [ ] 4.3 Tests je Runde: Testbefehl je Projekt, Ergebnis in Changes, roter Test in den nächsten Prompt (zum Vorziehen empfohlen).
-- [ ] 4.4 Qiew-Rückkanal (P7).
-- [ ] 4.5 Worktrees (P6, soweit nach MVP 3 noch offen).
-- [~] 4.6 Handbuch auf der Webseite (in Arbeit: Einleitung de fertig, englische Struktur angelegt; weiter nach der Reihenfolge in `docs/UMSETZUNG.md`, 4.6).
-
-Prüfung: Auf einem frischen Benutzerkonto führt eine Seite bis zur ersten Sitzung; alle Handbuchseiten ohne `draft: true`, vom Nutzer abgenommen.
-
-## U4: Sitzungen im Hintergrund
-Status: in Arbeit
-Ziel: Sitzungen nach `/background` bleiben auffindbar und erreichbar (`claude attach`).
-Voraussetzung: keine
-
-- [x] Gebaut 2026-11-20: `Place.background`, `Harness::parked`, `Harness::attach`, Schild „im Hintergrund“, Verweise zwischen Ursprungs- und Hintergrund-Sitzung.
-- [ ] Praxistest (noch nicht im Alltag geprüft, Stand 2026-11-29): `/background` in einer Sitzung; alte als beendet mit Verweis, neue „im Hintergrund“; „Terminal“ öffnet `claude attach`; Frage am Rundenende erscheint als „fragt“; nach Neustart von CodeDeck wieder da.
-
-Prüfung: Praxistest bestanden.
-
-## U7: Token sparen
+## E2: Leitdateien im neuen Format
 Status: offen
-Ziel: CodeDeck macht sichtbar, wo Tokens bleiben, und gibt dem Nutzer Mittel, weniger in den Kontext zu geben (vorgesehen, Nutzer 2026-11-22).
-Voraussetzung: 2.4 (Nutzung aus der Statuszeile); vorher klären, welche Zahlen die Protokolle je Nachricht und Werkzeugaufruf liefern, woher die Kontextgröße kommt und wie `permissions.deny` mit vorhandenen Einstellungen zusammenspielt
+Ziel: TODO.md ist der Vorrat, ROADMAP.md nennt Etappen und Reihenfolge; CodeDeck liest daraus verlässlich den nächsten Schritt.
+Voraussetzung: E1
 
-- [ ] Tokens je Runde sichtbar, im Kurzbericht der Runde.
-- [ ] Teure Lesezugriffe sperren (Lock-Dateien, `dist/`, Generiertes) über die Berechtigungen des Werkzeugs, vorbelegt mit Dirqs Mustertabelle.
-- [ ] Warnung bei großen Anhängen.
-- [ ] Kosten der Startregeln und der `CLAUDE.md` je Sitzung zeigen.
-- [ ] Kosten je Runde (eine Modellwahl beim Start entfällt, U13: das Modell wird beobachtet; Kontextgröße und „Erneuern“ sind U13.4).
+- [ ] Globale Regel in `~/.codex/AGENTS.md` neu (Kennungen T/I, Detail eingerückt, Ideen in TODO, `Reihenfolge:`), Entwurf vorher mit dem Nutzer.
+- [ ] `guides.rs` und `plan.ts` lesen das neue Format; die Rolle „Ideen“ als eigene Datei entfällt.
+- [ ] Zeile „Als Nächstes: Etappe (n/m) › Aufgabe“; Kennungen nur im Tooltip und in der Referenz.
+- [ ] CodeDecks `ROADMAP.md`, `TODO.md`, `IDEAS.md` umstellen.
 
-Prüfung: Je Runde und Sitzung ist der Verbrauch sichtbar; eine gesperrte Datei wird nicht mehr gelesen. Einzelheiten in `docs/UMSETZUNG.md`, „Token sparen“.
+Prüfung: Die Zeile „Als Nächstes“ nennt die richtige Aufgabe; IDEAS.md gibt es nicht mehr; eine neue Session legt Aufgaben im Format an.
 
-## U9: Leitdateien pflegen
+## E3: Aufbau und Dateibrowser
 Status: offen
-Ziel: Aufträge zu den Leitdateien gehen mit einem Klick an die KI, und was eine Runde an ihnen geändert hat, ist ohne Diff verständlich (Nutzer, 2026-11-27).
-Voraussetzung: U8.2, U8.3. Reihenfolge (2026-11-27): U9.6, U9.1, U9.3, U9.5, U9.4, U9.2.
+Ziel: Dateien stehen neben den Sessions, jede Datei hat überall dieselbe Zeile, und der Steckbrief sagt, was mit der gewählten Datei ist.
+Voraussetzung: E1
 
-- [ ] U9.6 Die Konvention als abschaltbare Startregel für Nutzer ohne eigene Regeln (MVP 4), mit den eingestellten Namen der Leitdateien (z. B. „die Roadmap dieses Projekts ist docs/PLAN.md“).
-- [ ] U9.1 Aufträge im Nächsten Prompt: Chips je Leitdatei (neu lesen bei geänderter Anweisungsdatei, Regel ergänzen, nächster Schritt, Einträge, Stand nachziehen, Idee freigeben oder aufnehmen, README nachziehen); vorher mit `claude-code-guide` klären, wann Claude Code die Anweisungsdatei von selbst neu liest.
-- [ ] U9.3 Änderungen an Leitdateien als Zusammenfassung im Kurzbericht der Runde und in Activity.
-- [ ] U9.5 Schnell festhalten (Idee oder Aufgabe notieren von Startseite, Tray, Kürzel) und fehlende Leitdateien mit Vorlage anlegen (Plan ohne Leitdateien: „TODO.md anlegen?“).
-- [ ] U9.4 Prüfungen: sensible Inhalte in Leitdateien vor dem Commit, Formatpflege mit „Aufräumen lassen“.
-- [ ] U9.2 „Was die KI beim Start liest“: Kette der Anweisungsdateien mit Token-Zahl (zusammen mit U7).
+- [ ] Spalten: Projekte, Sessions, Dateien, Deck (Trail-Spalte bis E4).
+- [ ] Baustein Dateizeile: Zeichen der Sessions, Kreis als Knopf für angesehen, `@ai n/m`, ⚑; Werkzeuge beim Überfahren; Doppel- und Mittelklick.
+- [ ] Filter hinter dem Trichter, gewählte als Chips; Esc und Klick daneben schließen.
+- [ ] Anheften für Dateien und Ordner statt „Wichtig“; Gruppe oben mit höchstens fünf; Hervorhebung besonderer Dateien nach Regeln (vorher festlegen).
+- [ ] Steckbrief: Überblick ohne Auswahl; Zeichenleiste, zwei Knöpfe, ⋯; Verlauf mit Diff und Zurücksetzen; Vorschau für Bilder mit gemerkter Wahl.
 
-Prüfung: Praxistest: „Nächster Schritt“ startet eine Runde am richtigen Schritt, deren Kurzbericht „ROADMAP: … erledigt“ zeigt; eine IP in TODO.md wird vor dem Commit gemeldet.
+Prüfung (Testlauf 1): Dateien stehen direkt neben den Sessions; eine geänderte Datei sagt im Steckbrief, wer sie wann geändert hat, und lässt sich dort auf den Stand vor einer Runde setzen.
 
-## MVP 1: Der Leitstand im Projekt
-Status: erledigt
-Ergebnis: Ein Projekt mit von Hand gestarteten Sitzungen lässt sich im neuen Aufbau beobachten, prüfen und lenken (Schritte 1.1–1.7, Praxistests bestanden).
+## E4: Änderungen als Weg
+Status: offen
+Ziel: Der Reiter zeigt den Weg von „nicht committet“ bis „gepusht“, nach Session gegliedert, mit Commit und Push dort, worauf sie wirken.
+Voraussetzung: E3
 
-## MVP 2: Nichts bleibt unbemerkt
-Status: erledigt
-Ergebnis: Auch was außerhalb des Projekts entsteht und was über den Tag geschah, ist sichtbar (Schritte 2.1–2.5 mit Werkbank, Aufmerksamkeit, Kopf- und Seitenleiste, Fundstücken, Activity, Verbrauch, Größen; Praxistests bestanden).
+- [ ] Vorschau des Wegs zur Abnahme, dann bauen.
+- [ ] Stationen mit Aktion im Kopf (Commit nimmt alles, Index in Klartext, D35); Sessions als Zeilen mit ihren Dateien; Runden beim Überfahren (früher U10.4).
+- [ ] Trail-Spalte entfällt; Vergleichen, Zurück vor eine Runde, ältere Commits und Sicherungspunkte, Remote-Chip, Sitzungsfilter, mehrere Repositories wandern in den Weg.
+- [ ] „Schau dir das an“ als Chip und ⚑; Dirq für eine Datei per Doppelklick, für Session oder Station beim Überfahren.
 
-## MVP 3: CodeDeck ersetzt das Start-Script
-Status: erledigt
-Ergebnis: Der Tag beginnt in CodeDeck: ein Prozess, Startseite und Projektliste, Sessions in tmux mit sichtbarem Befehl, Konten, Start im Tray bei der Anmeldung (3.0–3.5, Praxistests bestanden). Tagesliste und Neustart stehen unter „Später“, der Praxistest „Ort der Sitzung“ in `TODO.md`.
+Prüfung (Testlauf 2): Im Testprojekt mit zwei Sessions: je Session sichtbar, was sie geändert hat; Commit und Push eindeutig; Vergleichen und Zurückgehen ohne Trail-Spalte; mit zwei Repositories hat jedes seinen Weg.
 
-## U1: Linke Spalte zu- und aufklappen
-Status: erledigt
-Ergebnis: Die Dateispalte klappt auf eine Leiste zu (`Ctrl+B`, Projektzeichen), je Projekt gemerkt; Praxistest bestanden (2026-11-29).
+## E5: Werkbank: Plan und Entwürfe
+Status: offen
+Ziel: Die Werkbank zeigt oben den Plan, darunter die Entwürfe als Einheiten mit ihren Einstiegen; alles andere ist leise oder weg.
+Voraussetzung: E2, E3
 
-## U2: Projektliste im Fenster statt Übersicht
-Status: erledigt
-Ergebnis: Links im Projektfenster die Projektliste, Wechsel im selben Fenster, ohne Projekt die Startseite; Praxistest bestanden (2026-11-29).
+- [ ] Entwürfe als Einheit (Ordner mit Einstiegen oben, Zubehör in Unterordnern; `unit_of`, zugleich früher U8.7), Betrachter je Art, Veröffentlichtes in der Liste, Fußzeile.
+- [ ] Anheften statt Behalten.
+- [ ] Ins Projekt verschieben: Fenster mit Verzeichnisbaum und Vorschlag; Ziehen auf einen Ordner im Baum.
+- [ ] Plan-Kachel: Zustand als Chip, Aktionen beim Überfahren, Ziehen schreibt `Reihenfolge:`, höchstens 40 % Höhe.
+- [ ] Alte Zonen entfallen (Zu tun, Übergaben, Neu als eigene Zone, Außerhalb als Ablage).
 
-## U3: Sitzungsliste überarbeitet
-Status: erledigt
-Ergebnis: Rückfragen mit Befehl, Schlussworte fertiger Runden und „Früher“ in einer Liste; Praxistest bestanden (2026-11-29).
+Prüfung: Ein Entwurf mit zwei Varianten und einer TSX-Komponente ist ein Eintrag mit drei Einstiegen, lässt sich anheften und ins Projekt verschieben; der Plan lässt sich ohne KI umsortieren.
 
-## U6: Prompts vorbereiten
-Status: erledigt
-Ergebnis: Benannte Prompts als Markdown in `.scratch/prompts/`, Editor im Nächsten Prompt; Praxistest bestanden (2026-11-29). Weiteres steht in `IDEAS.md`.
+## E6: Kommentare als der eine Weg zur KI
+Status: offen
+Ziel: Jede Anweisung an einer Stelle ist ein `@ai`-Kommentar in der Datei; CodeDeck zählt offen und erledigt.
+Voraussetzung: E3
 
-## U12: Übergaben mit zwei KIs
-Status: erledigt
-Ergebnis: Prüfen, Planen und Umsetzen und die Staffel laufen über einen Mechanismus, die Übergabe, mit Claude und Codex (Codex-Adapter, Übergaben in `.scratch/handovers/`, Zone „Übergaben“; Praxistests Prüfen und Planen → Umsetzen → Abnehmen bestanden 2026-11-30). Offene Tests („Plan prüfen lassen“, Staffel, Remote Control über den Codex-Daemon) gehen in U13.3, U13.5 und U13.7 auf (Nutzer, 2026-11-30).
+- [ ] Zählung seit dem Commit (gesehen, dann gelöscht oder abgehakt = erledigt); `@ai n/m` an Datei, Ordner, Session.
+- [ ] Kommentare am Diff, aus Dirq und „Nachfragen“ als `@ai` in der Kommentarform der Sprache; JSON als `/* @ai: … */`.
+- [ ] „Referenz mit Kommentaren“ für Datei und Ordner.
+
+Prüfung (Testlauf 3): Ein Kommentar aus Dirq landet in der Datei; nach der Runde steht „@ai 0/3“ an der Datei und „3 erledigt“ an der Session.
+
+## E7: Zweite Meinung als Werkzeug
+Status: offen
+Ziel: Eine zweite KI prüft über einen kleinen Dialog, als Bericht ohne Fenster oder als Gespräch; die Befunde stehen an den Dateien, der Rückweg ist eine Referenz.
+Voraussetzung: E4
+
+- [ ] Probe: `codex exec -s read-only` und `claude -p` nur lesend (vollständiger Bericht, Ausgabe live lesbar, Kosten).
+- [ ] Dialog „Zweite Meinung“ (Wer, Worauf, Als: Bericht/Gespräch) an Session, Station, Datei, Ordner; ersetzt Review- und Partner-Dialog.
+- [ ] Bericht im Hintergrund mit „mitlesen“; Befunde an den Dateien und im Steckbrief.
+- [ ] „Befunde an …“: Haken je Befund, Referenz kopieren, Terminal öffnen; Erkennung bleibt.
+- [ ] „Weitergeben an …“ im Steckbrief.
+- [ ] Backend aufräumen: `pairs.rs`, Rollen Planer/Umsetzer, Ergebnis-Dialog.
+
+Prüfung: Eine Zweite Meinung von Codex als Bericht zu einer Claude-Session, Befunde an den Dateien, zwei davon per Referenz an Claude; dieselbe Prüfung als Gespräch.
+
+## E8: Projektleiste und Startseite
+Status: offen
+Ziel: Links stehen die angehefteten Projekte mit Namen, alle anderen im Dropdown; ein Projekt, das sich meldet, erscheint vorübergehend; ohne Projekt zeigt das Fenster eine schlanke Startseite.
+Voraussetzung: E3
+
+- [ ] Leiste mit Zeichen und kurzem Namen; Dropdown mit Suche, Anheften, „Projekte verwalten …“; die letzten drei entfallen.
+- [ ] Vorübergehende Zeichen für meldende, nicht angeheftete Projekte.
+- [ ] Startseite ohne Projekt: Wartet auf dich, angeheftete Projekte mit „Als Nächstes“, Projekt öffnen.
+
+Prüfung (Testlauf 4): Eine Session in einem nicht angehefteten Projekt wird fertig, sein Zeichen erscheint und verschwindet nach dem Ansehen; ohne Projekt beginnt der Tag auf der Startseite.
+
+## E9: Feinjustierung
+Status: offen
+Ziel: Was nach dem Umbau auffällt, ist bewertet und geplant.
+Voraussetzung: E1–E8
+
+- [ ] Praxistest im Alltag über alle Etappen, danach Durchgang mit dem Nutzer: Begriffe, Abstände, Farben (Orange nur für „du bist dran“), was fehlt, was zu viel ist.
+- [ ] Kandidaten: Hinweis „committet, neue Session?“, Tests je Runde aus den Befehlen der Session (früher MVP 4.3), Kennnummer je Kommentar, große Dateien aufteilen (früher U13.8), toten Code der Anhänge entfernen.
+- [ ] `KONZEPT.md`, Karte in `AGENTS.md`, Hilfetexte und Führung (`WindowHelp`) nachziehen.
+
+Prüfung: Neue Liste der Feinarbeiten, vom Nutzer freigegeben.
 
 ## Später
-- 3.4 Tagesliste und Startseite (`docs/SITZUNGEN.md` A12, A13, B12) und 3.3b Neustart überstehen (B9, B10; Teil 3 von `docs/praxistest-3-vorarbeit.md`), zurückgestellt 2026-11-29.
-- U10: „Schau dir das an“ beim echten Programmieren auf Alltagstauglichkeit prüfen (Nutzer, 2026-11-29); eigene Prüfregeln (Muster und Grund in den Einstellungen); weitere Sprachen (Python, Go, Shell); die KI nennt im Schlussbericht, was sie gelöscht, abgeschaltet oder an Zahlen geändert hat (Startregel).
-- Karte / Blast Radius (P9), zurückgestellt.
-- Trio (Planer, Coder, Prüfer, `docs/ARBEITSMODI.md` 10.1) nach Erfahrung mit dem Paar; opencode-Adapter über ein Plugin (früher U12.5, mit G4), zurückgestellt 2026-11-30.
+- Andere bespex-Projekte auf das neue Leitdatei-Format umstellen (nach E2).
+- MVP 4 „Für andere benutzbar“: Ersteinrichtung (4.1), Tutorial (4.2), Qiew-Rückkanal (4.4), Worktrees (4.5), Handbuch (4.6, Einleitung de fertig); Einzelheiten in `docs/UMSETZUNG.md`.
+- Token sparen (früher U7): Tokens je Runde, teure Lesezugriffe sperren, Kosten der Startregeln; zusammen mit „Was die KI beim Start liest“ (früher U9.2).
+- Leitdateien pflegen, soweit nach E2 und E6 noch nötig (früher U9: Schnell festhalten, sensible Inhalte vor dem Commit prüfen).
+- 3.4 Tagesliste und 3.3b Neustart überstehen (`docs/SITZUNGEN.md` A12, A13, B9, B10, B12).
+- „Schau dir das an“: Alltagstauglichkeit beim echten Programmieren, eigene Prüfregeln, weitere Sprachen.
+- Karte / Blast Radius (P9); opencode-Adapter über ein Plugin (mit Probe G4).

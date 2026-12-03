@@ -46,6 +46,8 @@ const publish = () => listeners.forEach((l) => l());
 /** The state as last heard, and whether the tool takes attachments with a prompt. */
 let current: AssistantState | null = null;
 let enabled = false;
+/** Off since D29 (2026-12-03); the parts stay until E9 removes them with the backend side. */
+const ATTACHING = false;
 
 export function createPart<T>(
   key: string,
@@ -171,7 +173,10 @@ function heard(state: AssistantState) {
   const first = current === null;
   current = state;
   const was = enabled;
-  enabled = projectHarness(state).capabilities.attach === "withNextPrompt";
+  // Attaching to the next prompt is retired (D29): CodeDeck gives references to paste instead. Nothing
+  // reaches a prompt behind the user's back; what the backend still holds from before is dropped.
+  enabled = ATTACHING && projectHarness(state).capabilities.attach === "withNextPrompt";
+  if (!ATTACHING) for (const a of state.attachments) void attach(a.key, null);
   if (enabled && (!was || first)) {
     // Now possible, or this window is new: what is here goes out, what only the backend still has
     // (from before the window was reloaded) is gone

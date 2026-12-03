@@ -1,3 +1,4 @@
+import { StartRules } from "./StartRules";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Copy, X } from "lucide-react";
 import { openWelcome, closeWindow, panelView, harnessList, onSettingsSection, type HarnessInfo, appInfo, autostartState, setAutostart, type AutostartState, machineSettings, setMachineSetting, onSettingsChanged, createDesktopProfile, desktopProfiles, setHarnessConnection, harnessConnections, reviewHooks, live, type Connection, globalShortcuts, onShortcutsChanged, openUrl, setAccount, trashAccount, type Account, type AppInfo, type AssistantState, type GlobalShortcut } from "../backend";
@@ -957,6 +958,7 @@ function Tools({ harnesses, open }: { harnesses: HarnessInfo[]; open: (id: strin
           );
         })}
       </ul>
+      <StartRules />
     </>
   );
 }

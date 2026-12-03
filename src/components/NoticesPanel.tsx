@@ -19,16 +19,12 @@ const tips = (view: ViewId, tool: string): string[] =>
       t("The timeline shows when each AI session worked and when it waited for you. Point at a block to see the prompt."),
     ],
     changes: [
-      t("Point at a diff line and click the bubble to leave a note for {tool}, right where it belongs.", { tool }),
+      t("Copy a reference to a file or a session and paste it into the chat of {tool}.", { tool }),
       t("Go back is safe: your current state is saved first, so you can go forward again."),
     ],
     workbench: [
       t("The scratch folder is ignored by Git. Drag a file onto a folder in the file list when it becomes a result."),
       t("Pages online stay where they are. CodeDeck only keeps the link."),
-    ],
-    next: [
-      t("{tool} gets paths, not contents. It reads the files itself, so it always sees the current state.", { tool }),
-      t("Besides the start rules, nothing reaches {tool} unless it is listed here.", { tool }),
     ],
   })[view];
 
@@ -37,11 +33,6 @@ function abilities(c: Capabilities): { label: string; can: boolean; note?: strin
   return [
     { label: t("Live status: working, waiting, done"), can: c.liveStatus },
     { label: t("Snapshots before it writes"), can: c.beforeWrite },
-    {
-      label: t("Attachments with the next prompt"),
-      can: c.attach === "withNextPrompt",
-      note: c.attach === "clipboard" ? t("only by copy and paste") : undefined,
-    },
     { label: t("Start rules for every new AI session"), can: c.startRules },
     { label: t("Earlier sessions from its logs"), can: c.pastSessions },
     { label: t("How much of the allowance is used"), can: c.usage },

@@ -1,15 +1,14 @@
 import { useMemo, useState } from "react";
-import { CircleCheckBig, ClipboardCopy, ListChecks, ListTodo, MessageSquare, Paperclip } from "lucide-react";
+import { CircleCheckBig, ClipboardCopy, ListChecks, ListTodo, MessageSquare, Paperclip, X } from "lucide-react";
 import { openFile, type HarnessInfo, type Marker, type Plan } from "../../backend";
 import { useConnections } from "../../assistant";
 import { useAttachEnabled } from "../../attachments";
 import { markerKey, markers as hints, markerTask, type Markers } from "../../markers";
-import { notes } from "../../notes";
+import { notes, removeNote } from "../../notes";
 import { planItems, planKey, type PlanItem } from "../../plan";
 import { hintKey, markSeen, useNews } from "../../news";
 import { NewsTag, newsClass } from "../News";
-import { openView } from "../../view";
-import { Tooltip, TooltipHint } from "../Tooltip";
+import { Tooltip } from "../Tooltip";
 import { plural, T, t } from "../../i18n";
 import { MoreButton, Zone, ZoneEmpty, ZoneHead, ZoneRow } from "./zones";
 
@@ -77,7 +76,7 @@ export function TodoZone({ marks, harness, plan }: { marks: Markers; harness: Ha
       }),
   ];
   const commentRows = [
-    // A line comment is attached once written: it goes with the next prompt, or is removed there
+    // Line comments stay here until removed; they reach the AI again with E6 (written into the file)
     ...comments.map((n) => (
       <ZoneRow
         key={`n${n.id}`}
@@ -86,9 +85,9 @@ export function TodoZone({ marks, harness, plan }: { marks: Markers; harness: Ha
         title={t("Double-click: view at this line")}
         onDoubleClick={() => void openFile(n.path, "view", n.line)}
         aside={
-          <Tooltip content={<span>{t("Goes with your next prompt; remove it there")}</span>}>
-            <button type="button" aria-label={t("Show in Next prompt")} onClick={() => openView("next")} className="rounded p-0.5 text-brand-soft hover:bg-raised">
-              <Paperclip className="size-3.5" />
+          <Tooltip content={<span>{t("Remove the comment")}</span>}>
+            <button type="button" aria-label={t("Remove the comment")} onClick={() => removeNote(n.id)} className="rounded p-0.5 text-slate-400 hover:bg-raised hover:text-slate-100">
+              <X className="size-3.5" />
             </button>
           </Tooltip>
         }
@@ -170,18 +169,10 @@ export function TodoZone({ marks, harness, plan }: { marks: Markers; harness: Ha
                 tool={harness.shortName}
               />
             </span>
-            <TooltipHint>{t("The paperclip attaches an entry to your next prompt.")}</TooltipHint>
           </>
         }
       />
       {error && <p className="selectable text-[12px] text-problem">{error}</p>}
-      {!canAttach && open.length > 0 && (
-        <p className="mb-1 text-[12px] text-changed">
-          {enabled
-            ? t("Needs {tool} connected (status bar) to attach them.", { tool: harness.name })
-            : t("{tool} takes nothing with a prompt: copy them as a task instead.", { tool: harness.name })}
-        </p>
-      )}
       {markers && count === 0 && waiting.length === 0 && (
         <ZoneEmpty icon={CircleCheckBig}>
           <T text="Nothing open. Write {ai} at the start of a line in any file of the project, and it shows up here." ai={<Code>@ai</Code>} />

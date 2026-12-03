@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Anchor, ArrowLeft, ArrowRight, ArrowUpRight, AtSign, Bell, ChevronDown, CircleCheck, Ellipsis, Globe, Keyboard, Map as MapIcon, Menu, MessageSquarePlus, MousePointerClick, Paperclip, Plus, Reply, SlidersHorizontal, Users } from "lucide-react";
+import { Anchor, ArrowLeft, ArrowRight, AtSign, Bell, ChevronDown, CircleCheck, Ellipsis, Globe, Keyboard, Map as MapIcon, Menu, MousePointerClick, Plus, Reply, SlidersHorizontal } from "lucide-react";
 import { machineSettings, setMachineSetting, windowHelp, type AssistantState } from "../backend";
 import { closeDialog, openDialog } from "../dialogs";
 import { t } from "../i18n";
-import { projectHarness } from "../assistant";
 import { currentView, openView, type ViewId } from "../view";
 
 /** A guided tour through the real project window (docs/KONZEPT.md 4.8 "Tutorial"): one part after
@@ -49,7 +48,7 @@ const STEPS: Step[] = [
   {
     area: null,
     title: () => t("A round with CodeDeck"),
-    says: () => t("CodeDeck runs beside your coding agent and keeps an eye on your *AI sessions*. You go on writing your prompts in the *chat* of each session.\n\nCodeDeck shows you what the sessions do, what they changed and how safe your work is. It also gathers what you want to give them next.\n\nCome along on one *round of work*, from the first prompt to the commit."),
+    says: () => t("CodeDeck runs beside your coding agent and keeps an eye on your *AI sessions*. You go on writing your prompts in the *chat* of each session.\n\nCodeDeck shows you what the sessions do, what they changed and how safe your work is, and copies references to files and sessions for you to paste into the chat.\n\nCome along on one *round of work*, from the first prompt to the commit."),
   },
   {
     area: () => rectOf("projects"),
@@ -65,11 +64,11 @@ const STEPS: Step[] = [
     ],
   },
   {
-    // The column above "Next prompt": header, usage and the sessions
+    // The column above the prepared prompts: header, usage and the sessions
     area: () => {
       const column = rectOf("sessions");
-      const next = rectOf("next");
-      return column && next ? new DOMRect(column.left, column.top, column.width, next.top - column.top) : column;
+      const below = rectOf("prompts");
+      return column && below ? new DOMRect(column.left, column.top, column.width, below.top - column.top) : column;
     },
     title: () => t("Start an AI session"),
     question: () => t("How do I get the AI working, and what is it doing?"),
@@ -86,7 +85,7 @@ const STEPS: Step[] = [
     view: "activity",
     title: () => t("While it works: Activity"),
     question: () => t("What have the sessions done?"),
-    says: () => t("The deck in the middle has *four tabs*, one for each question of a round.\n\nThe tab *Activity* looks back on the last hours or days. If your coding agent states it, you see its *usage* on top: how much of your account's allowance is used and what is left.\n\nBelow it *every request* you sent, across all AI sessions, with what came of it, and a *timeline* of when each session worked and waited for you."),
+    says: () => t("The deck in the middle has *three tabs*, one for each question of a round.\n\nThe tab *Activity* looks back on the last hours or days. If your coding agent states it, you see its *usage* on top: how much of your account's allowance is used and what is left.\n\nBelow it *every request* you sent, across all AI sessions, with what came of it, and a *timeline* of when each session worked and waited for you."),
     points: () => [[icon(Bell), t("The bell beside the tabs shows the latest events, tips for the open tab and what CodeDeck found on this computer.")]],
   },
   {
@@ -96,9 +95,7 @@ const STEPS: Step[] = [
     question: () => t("What did the AI change?"),
     says: () => t("A *turn* is everything an AI session does on one of your prompts, until it has finished and waits for you again.\n\nHere you see as a *diff* what the AI sessions changed. At first these are all changes that are not committed yet. When you pick a point on the *trail*, you see exactly what that turn, commit or snapshot changed.\n\nEvery file carries the *colour* of the session that wrote it."),
     points: () => [
-      [icon(MessageSquarePlus), t("With the speech bubble at a line you write a comment for the AI. It goes along with your next prompt.")],
       [icon(CircleCheck), t("With “Viewed” you mark a file you have looked at. If it changes again afterwards, CodeDeck tells you.")],
-      [icon(Paperclip), t("The paperclip at a turn, a commit or a file attaches it to your next prompt.")],
     ],
   },
   {
@@ -109,30 +106,9 @@ const STEPS: Step[] = [
     says: () => t("CodeDeck tells the AI to put drafts, test data and throwaway scripts into a folder of their own: the *scratch folder .scratch/* of the project.\n\nHere you see these files. They are not part of the changes in the project, but often worth a look. What you want to keep you drag into the project's *file tree*."),
     points: () => [
       [icon(Globe), t("You also see pages the AI sessions published and files they put elsewhere, such as in /tmp.")],
-      [icon(AtSign), t("When you write @ai into a file, that is an instruction for the AI. Such hints are listed here, and the paperclip attaches them.")],
-      [icon(MapIcon), t("On top you see the plan from the project's ROADMAP, TODO and IDEAS files; its next step goes to your next prompt with one click.")],
+      [icon(AtSign), t("When you write @ai into a file, that is an instruction for the AI. Such hints are listed here; name the file in the chat and the AI works through them.")],
+      [icon(MapIcon), t("On top you see the plan from the project's ROADMAP, TODO and IDEAS files; its next step is copied as a reference with one click.")],
     ],
-  },
-  {
-    // First all four tabs of the deck, then the summary beside the sessions (user, 2026-11-21)
-    area: () => around("deck-tabs", "deck-view"),
-    view: "next",
-    title: () => t("Hand over: Next prompt"),
-    question: () => t("What does the AI get with my next prompt?"),
-    says: () => t("*Attaching* means: you gather here what the AI should know for its next turn, and CodeDeck hands it over with your next prompt. You do not copy anything into the chat.\n\nYou can attach *files*, *changes* (a turn, a commit or single files of them), *comments on lines* of a diff and *@ai hints* from your files.\n\nWhen you send your next prompt in the *session's chat*, your coding agent tells CodeDeck, and CodeDeck adds the attachments to that prompt as text: files as their path, which the agent reads itself when it needs them, changes as the git command that shows them, comments with file and line. Then the list is empty again, and a receipt says which session got it.\n\nThis tab shows the *exact text* that goes along; what should not go along you *remove* here. At the bottom are the *start rules* every new session gets once."),
-    points: () => [
-      [icon(Paperclip), t("You attach with the paperclip: files in the file list, turns and files in Changes, @ai hints in the Workbench. Comments you write with the speech bubble at a line.")],
-      [icon(Users), t("When several AI sessions are running, you choose which one the attachments are for.")],
-    ],
-    // Only for a coding agent that cannot take text with a prompt: what happens there instead
-    extra: (assistant) => <AttachNote assistant={assistant} />,
-  },
-  {
-    area: () => rectOf("next"),
-    title: () => t("Next prompt at a glance"),
-    question: () => t("What goes along right now?"),
-    says: () => t("Below the sessions you see a *summary* of the tab Next prompt: what is attached and which AI session it is for.\n\nSo you always see what is attached for the next AI session, without leaving the session list. After processing it shows when and to which session the attachments went."),
-    points: () => [[icon(ArrowUpRight), t("“Open” on the right opens the tab Next prompt with everything in full.")]],
   },
   {
     area: () => rectOf("trail"),
@@ -160,7 +136,7 @@ const STEPS: Step[] = [
   {
     area: null,
     title: () => t("That's the round"),
-    says: () => t("You start an AI session, follow it, look at what it changed, hand over the next prompt and commit: that is a *round with CodeDeck*.\n\nEvery symbol explains itself in its *tooltip* when you point at it.\n\nThe keyboard shortcuts, this tour and the welcome are always in the *CodeDeck menu* behind the logo at the top left."),
+    says: () => t("You start an AI session, follow it, look at what it changed, write your next prompt in its chat and commit: that is a *round with CodeDeck*.\n\nEvery symbol explains itself in its *tooltip* when you point at it.\n\nThe keyboard shortcuts, this tour and the welcome are always in the *CodeDeck menu* behind the logo at the top left."),
   },
 ];
 
@@ -352,20 +328,6 @@ function SampleSession() {
       </div>
       <span className="text-[11px] text-slate-500">{t("This is how an AI session looks in the list once it runs.")}</span>
     </div>
-  );
-}
-
-/** For a coding agent that does not take attachments with the next prompt (asked of its
- *  capabilities, never its name): how they reach it instead, or that they do not. */
-function AttachNote({ assistant }: { assistant: AssistantState }) {
-  const { name, capabilities } = projectHarness(assistant);
-  if (capabilities.attach === "withNextPrompt") return null;
-  return (
-    <p className="rounded-md border border-changed/40 bg-changed/10 px-2.5 py-1.5 text-[12px] text-slate-200">
-      {capabilities.attach === "clipboard"
-        ? t("{tool} cannot take text with a prompt. CodeDeck then offers to copy the attachments to the clipboard, and you paste them into the chat yourself.", { tool: name })
-        : t("{tool} cannot take attachments. What you gather here is only for you to look at.", { tool: name })}
-    </p>
   );
 }
 

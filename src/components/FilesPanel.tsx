@@ -18,7 +18,7 @@ import {
   FolderOpen,
   Eye,
   FolderSearch,
-  Paperclip,
+  Quote,
   Search,
   SquarePen,
   Settings2,
@@ -57,7 +57,7 @@ import { size } from "./views/units";
 import type { AssistantState, GitState } from "../backend";
 import { aheadBehind, stateMeaning, stateSymbol, type GitView } from "../git";
 import { Tooltip } from "./Tooltip";
-import { AtRest, HoverTools, Tool } from "./RowTools";
+import { HoverTools, Tool } from "./RowTools";
 import { pathItems, useContextMenu, type MenuItem } from "./ContextMenu";
 import { AppName, openAs } from "../apps";
 import { useSessionMarks } from "../assistant";
@@ -70,6 +70,8 @@ import { inScratch, moveIntoProject, scratchKind, SCRATCH_DRAG, type ScratchKind
 import { movePins } from "../files";
 import { moveNotes } from "../notes";
 import { plural, T, t } from "../i18n";
+import { fileReference, filesReference } from "../reference";
+import { useCopy } from "./GitLog";
 
 /** Entries of the tree being dragged to another folder of it: their paths, as JSON. */
 const TREE_DRAG = "application/x-codedeck-paths";
@@ -726,7 +728,6 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
   const isOpen = !flat && entry.isDir && tree.open.has(entry.path);
   const isSelected = tree.chosen.size > 0 ? tree.chosen.has(entry.path) : tree.selected === entry.path;
   const isCursor = tree.cursor === entry.path;
-  const isPinned = tree.pinned.has(entry.path);
   const changed = entry.isDir
     ? !isOpen && tree.recentPaths.some((path) => path.startsWith(`${entry.path}/`))
     : tree.recentPaths.includes(entry.path);
@@ -876,7 +877,7 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          <RowTools entry={entry} tree={tree} pinned={isPinned} />
+          <RowTools entry={entry} tree={tree} />
           {repo && <RepoBadge repo={repo} tree={tree} />}
           {changed && (
             <span
@@ -900,10 +901,6 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
               {stateSymbol(state)}
             </span>
           )}
-          {/* At rest only an attached entry shows its paperclip; on hover it is the toolbar's last tool */}
-          <AtRest show={isPinned}>
-            <Paperclip className="size-3.5 text-brand-soft" />
-          </AtRest>
         </span>
       </div>
       {isOpen && <Rows dir={entry.path} depth={depth + 1} tree={tree} />}
@@ -913,10 +910,11 @@ function Row({ entry, depth, tree, flat = false }: { entry: Entry; depth: number
 
 /**
  * The tools of a row, shown while the mouse is on it: only what is done often (user, 2026-11-21).
- * Edit (files; also middle click), the paperclip (again to remove it), and ⋯ with everything else,
+ * Edit (files; also middle click), copy a reference for the chat (D29), and ⋯ with everything else,
  * the same menu as the right mouse button. Viewing is the double click.
  */
-function RowTools({ entry, tree, pinned }: { entry: Entry; tree: TreeState; pinned: boolean }) {
+function RowTools({ entry, tree }: { entry: Entry; tree: TreeState }) {
+  const [copied, copy] = useCopy();
   return (
     <HoverTools>
       {!entry.isDir && (
@@ -929,11 +927,11 @@ function RowTools({ entry, tree, pinned }: { entry: Entry; tree: TreeState; pinn
         />
       )}
       <Tool
-        icon={Paperclip}
-        label={pinned ? t("Remove from next prompt") : t("Attach to next prompt")}
-        says={pinned ? t("It is attached to your next prompt; click to remove it") : t("Attaches its path to your next prompt; the assistant reads it as far as it needs")}
-        active={pinned}
-        onClick={() => (pinned ? tree.onUnpin(entry.path) : tree.onPin(entry))}
+        icon={copied ? Check : Quote}
+        label={copied ? t("Copied") : t("Copy reference")}
+        says={t("Copies its path to paste into the chat of an AI session; with open @ai comments it asks to work through them")}
+        active={copied}
+        onClick={() => copy(fileReference(entry.path, entry.isDir, tree.hints.get(entry.path) ?? 0))}
       />
       <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={(e) => tree.menu(e, entry.path || entry.name, entryMenu(entry, tree))} />
     </HoverTools>
@@ -954,7 +952,6 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
   const absolute = tree.project ? (path ? `${tree.project.path}/${path}` : tree.project.path) : path;
   const why = hiddenOf(path, tree);
   const important = isImportant(path, tree.marks);
-  const pinned = tree.pinned.has(path);
   const state = tree.git.stateOf(path);
   // Where it lies: path, name, trash; first for a folder, after opening for a file (user, 2026-11-21)
   const place: MenuItem[] = [
@@ -1028,10 +1025,10 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
   // What it is to CodeDeck
   items.push(
     {
-      icon: Paperclip,
-      label: pinned ? t("Remove from next prompt") : t("Attach to next prompt"),
+      icon: Quote,
+      label: t("Copy reference"),
       divider: true,
-      run: () => (pinned ? tree.onUnpin(path) : tree.onPin(entry)),
+      run: () => void navigator.clipboard.writeText(fileReference(path, entry.isDir, tree.hints.get(path) ?? 0)),
     },
     { icon: ScanSearch, label: t("Review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
     { icon: Highlighter, label: important ? t("Remove the important mark") : t("Mark as important"), run: () => tree.setMark("important", path, !important) },
@@ -1101,7 +1098,7 @@ function manyMenu(paths: string[], tree: TreeState): MenuItem[] {
   const absolute = (path: string) => (tree.project ? `${tree.project.path}/${path}` : path);
   const entries = paths.map((path): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), isDir: !!tree.listings[path], size: 0 }));
   return [
-    { icon: Paperclip, label: t("Attach to next prompt"), run: () => entries.filter((e) => !tree.pinned.has(e.path)).forEach((e) => tree.onPin(e)) },
+    { icon: Quote, label: t("Copy reference"), run: () => void navigator.clipboard.writeText(filesReference(entries)) },
     { icon: ScanSearch, label: t("Review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
     { icon: Highlighter, label: t("Mark as important"), run: () => paths.forEach((path) => tree.setMark("important", path, true)) },
     { icon: EyeOff, label: t("Hide"), run: () => paths.forEach((path) => tree.setMark("hidden", path, true)) },
@@ -1126,7 +1123,7 @@ function manyMenu(paths: string[], tree: TreeState): MenuItem[] {
 /** The chips in their kinds: state, then what CodeDeck knows of a file. */
 const CHIP_KINDS: Chip[][] = [
   ["new", "changed"],
-  ["attached", "hints", "important"],
+  ["hints", "important"],
 ];
 
 /**
@@ -1138,7 +1135,6 @@ function Chips({ chips, onChange }: { chips: Chip[]; onChange: (chips: Chip[]) =
   const all: Record<Chip, [string, string]> = {
     new: [t("New"), t("New files, not in git yet")],
     changed: [t("Changed"), t("Uncommitted changes")],
-    attached: [t("Attached"), t("Attached to your next prompt")],
     hints: ["@ai", t("Files with @ai hints")],
     important: [t("Important"), t("Marked as important")],
   };

@@ -4,7 +4,6 @@ import { Bell } from "lucide-react";
 import { Trail, type Point } from "./Trail";
 import { ActivityView } from "./views/ActivityView";
 import { ChangesView } from "./views/ChangesView";
-import { NextPromptView } from "./views/NextPromptView";
 import { NoticesPanel } from "./NoticesPanel";
 import { WorkbenchView } from "./views/WorkbenchView";
 import { useScratchExpiry } from "../scratchExpiry";
@@ -14,7 +13,6 @@ import type { GitView } from "../git";
 import { lacksGit } from "./GitInit";
 import { useHistory, useSnapshots } from "../history";
 import { useMarkers } from "../markers";
-import { useAttachedCount } from "./AttachmentList";
 import { useView, type ViewId } from "../view";
 import { plural, t } from "../i18n";
 import { Tooltip, ToolTipBody } from "./Tooltip";
@@ -25,12 +23,11 @@ import { ReviewHost } from "./ReviewPicker";
 import { useProjectLook } from "../projectLook";
 
 
-/** Four views for the four questions that come up when working with an assistant; `who` is its name. */
+/** Three views for the three questions that come up when working with an assistant; `who` is its name. */
 const views: { id: ViewId; label: string; question: (who: string) => string; story: () => { says: string; hint: string } }[] = [
   { id: "activity", label: "Activity", question: () => t("What did the sessions do, and what did it cost?"), story: () => ({ says: t("Looking back on the last 24 hours, 48 hours or 7 days. On top the usage of your accounts and what is left. Below every request you sent, across all AI sessions, with what came of it, and the timeline of when each session worked and waited. At the bottom how you worked with the AI: how much, how long, and where work waited for you."), hint: t("A request whose turn is not committed yet opens under Changes. Zoom the timeline with Ctrl and the mouse wheel.") }) },
-  { id: "changes", label: "Changes", question: (who) => t("What did {who} change?", { who }), story: () => ({ says: t("What the AI sessions did to your files, shown as a diff. Normally everything that is not yet saved in Git; with a point selected on the trail it is exactly what that turn, commit or snapshot changed. Files carry the colour of the session that wrote them."), hint: t("Comment on lines (they go with your next prompt), mark files as viewed once you have looked at them, save them in Git with a message, or go back to a snapshot if it was not what you wanted.") }) },
-  { id: "workbench", label: "Workbench", question: () => t("What else came up that is not part of the project yet?"), story: () => ({ says: t("On top the plan from your planning files (ROADMAP, TODO, IDEAS). Below it what you asked of the AI and is not done yet, and what came up since you last looked. At the bottom the stores: what sessions put outside the project and the scratch folder with their drafts."), hint: t("Attach a step of the plan or a hint to your next prompt. Drag a new file onto a folder of the file list to keep it. An @ai comment disappears once the assistant has done what it asks.") }) },
-  { id: "next", label: "Next prompt", question: () => t("What do you attach to your next prompt?"), story: () => ({ says: t("The last step before you write: what goes along with your next prompt. The files, changes, comments on lines and @ai hints you attached, each with where it comes from, and the exact text the assistant will receive. At the bottom are the start rules every new AI session gets once."), hint: t("Remove what should not go along. You write the prompt itself in the chat of the AI session; CodeDeck adds only what is listed here.") }) },
+  { id: "changes", label: "Changes", question: (who) => t("What did {who} change?", { who }), story: () => ({ says: t("What the AI sessions did to your files, shown as a diff. Normally everything that is not yet saved in Git; with a point selected on the trail it is exactly what that turn, commit or snapshot changed. Files carry the colour of the session that wrote them."), hint: t("Mark files as viewed once you have looked at them, save them in Git with a message, or go back to a snapshot if it was not what you wanted.") }) },
+  { id: "workbench", label: "Workbench", question: () => t("What else came up that is not part of the project yet?"), story: () => ({ says: t("On top the plan from your planning files (ROADMAP, TODO, IDEAS). Below it what you asked of the AI and is not done yet, and what came up since you last looked. At the bottom the stores: what sessions put outside the project and the scratch folder with their drafts."), hint: t("Copy a step of the plan as a reference for the chat. Drag a new file onto a folder of the file list to keep it. An @ai comment disappears once the assistant has done what it asks.") }) },
 ];
 
 interface Props {
@@ -55,7 +52,6 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
   const projectPath = useProjectLook(undefined)?.path;
   const { snapshots, reload: reloadSnapshots } = useSnapshots(git.repos);
   const marks = useMarkers();
-  const attachedCount = useAttachedCount();
   const openMarkers = marks.markers?.length ?? 0;
   const news = useNews();
   // What the Workbench shows besides the scratch folder, for "new" (the scratch folder reports itself)
@@ -115,7 +111,7 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
         className="block shrink-0"
         content={
           <ToolTipBody
-            says={t("This is where the work happens, from left to right: watch what the AI sessions do (Activity), check what they changed (Changes), collect what else came up (Workbench) and see what goes with your next prompt (Next prompt). The narrow column on the right, beside the file list, is the trail: the history of your project with its commits and CodeDeck's snapshots.")}
+            says={t("This is where the work happens, from left to right: watch what the AI sessions do (Activity), check what they changed (Changes) and collect what else came up (Workbench). The narrow column on the right, beside the file list, is the trail: the history of your project with its commits and CodeDeck's snapshots.")}
             hint={t("A click on a point in the trail shows in Changes what it changed.")}
           />
         }
@@ -127,23 +123,18 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
       >
         {views.map(({ id, label, story }) => {
           const active = id === view;
-          // Next prompt: how much is attached (every item counts); Workbench: the hints still open
-          // and the files left elsewhere not fetched yet
-          const attached = attachedCount;
+          // Workbench: the hints still open and the files left elsewhere not fetched yet
           const workbench = openMarkers + assistant.found.outside.filter((f) => !f.fetched).length;
           const badge =
             id === "changes" && changed > 0
               ? changed
-              : id === "next" && attached > 0
-                ? attached
-                : id === "workbench" && workbench > 0
-                  ? workbench
-                  : undefined;
+              : id === "workbench" && workbench > 0
+                ? workbench
+                : undefined;
           // Each tab counts something else: the tooltip says what, so a number is never a riddle
           const counted = (tab: ViewId, n: number | undefined) => {
             const lines: string[] = [];
             if (tab === "changes" && n) lines.push(t("The number: {what}.", { what: plural(n, "file with uncommitted changes", "files with uncommitted changes") }));
-            if (tab === "next" && n) lines.push(t("The number: {what}.", { what: plural(n, "attachment for your next prompt", "attachments for your next prompt") }));
             if (tab === "workbench") {
               const outside = assistant.found.outside.filter((f) => !f.fetched).length;
               const parts = [
@@ -226,7 +217,6 @@ export function Deck({ git, selected, assistant, onResize, footless = false }: P
             />
           )}
           {view === "workbench" && <WorkbenchView marks={marks} assistant={assistant} />}
-          {view === "next" && <NextPromptView assistant={assistant} />}
         </section>
         {/* Commits and snapshots are git objects: without a repository the trail would only be empty.
             At the right, beside the file list it goes with; it opens to the left, over the deck */}

@@ -5,7 +5,6 @@ import { Deck } from "./components/Deck";
 import { SessionsPanel } from "./components/SessionsPanel";
 import { overviewState, closeWindow, live, onOpenView, openProject, openSettings, openWindow, projectInfo, type Entry, type ProjectInfo } from "./backend";
 import { currentView, openView, type ViewId } from "./view";
-import { initialPins } from "./mock";
 import { files, pinFromEntry } from "./files";
 import { switchAttachments, useAttachments } from "./attachments";
 import { useDirqComments } from "./dirqComments";
@@ -23,9 +22,6 @@ import { useLayout, useProjectsFolded } from "./layout";
 import { ProjectsPanel } from "./components/ProjectsPanel";
 import { recentOf, useOverview } from "./components/OverviewApp";
 import { Splitter } from "./components/Splitter";
-
-// The preview starts with something attached, to show what that looks like
-if (!live) files.add(initialPins);
 
 export default function App() {
   const [project, setProject] = useState<ProjectInfo | null>(null);

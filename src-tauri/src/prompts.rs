@@ -1,6 +1,6 @@
 //! Prepared prompts: named prompts the user writes over time in CodeDeck, without the risk of sending
 //! them too early (in the tool, Enter sends). One Markdown file each in `.scratch/prompts/`, managed by
-//! CodeDeck alone: the Workbench's scratch tile leaves the folder out, the Next prompt area lists it.
+//! CodeDeck alone: the Workbench's scratch tile leaves the folder out, the session column lists it below the sessions.
 //! The file name is the prompt's name, so a prompt can also be opened in one's own editor.
 //! Handing a prompt to a session is copy and paste for now (docs/UMSETZUNG.md, "Prompts vorbereiten").
 

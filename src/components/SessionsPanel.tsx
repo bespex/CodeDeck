@@ -1,25 +1,21 @@
 import { AccountMark } from "./ProjectMark";
 import { accountLook, useAccounts } from "../accounts";
-import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
-  AtSign,
-  Map as MapIcon,
   Check,
   ChevronDown,
   ChevronRight,
-  ClipboardCopy,
   Copy,
   Ellipsis,
   Monitor,
   GitCompareArrows,
-  MessageSquare,
   Paperclip,
+  Eraser,
+  Quote,
   Pencil,
   Play,
   Layers,
-  Link2,
-  Eraser,
   Loader,
   Radio,
   RotateCcw,
@@ -27,21 +23,15 @@ import {
   SquareTerminal,
   X,
   User,
-  type LucideIcon,
 } from "lucide-react";
-import { DRAG_TYPE } from "./FilesPanel";
 import { HookPanel } from "./AssistantStatus";
 import { Tooltip, ToolTipBody } from "./Tooltip";
-import { changes } from "../changes";
-import { notes } from "../notes";
-import { markers } from "../markers";
 import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Entry, type Handover, type HarnessInfo, type Pair, type ProjectInfo, type RepoStatus, type Session } from "../backend";
 import { ReviewButton } from "./ReviewPicker";
-import { PairBlock } from "./PairBlock";
 import { RoleChip, roleWorking } from "./RoleChip";
-import { PartnerDialog } from "./PartnerDialog";
 import { DialogueBadge, HandoverLine, ReviewOutcome } from "./ReviewOutcome";
-import { AcceptButton, RelayButton, SpecButton } from "./PlanOutcome";
+import { RelayButton } from "./PlanOutcome";
+import { sessionReference } from "../reference";
 import { handoversTo } from "../review";
 import { useProjectAccount, useProjectLook } from "../projectLook";
 import { usePending, type Pending } from "../pending";
@@ -55,15 +45,12 @@ import { SidebarSummary } from "./SidebarSummary";
 import type { GitView } from "../git";
 import type { OpenProject } from "./ProjectHeader";
 import { needsYou, OPENED_AT, putAside, useNow, useWaiting, waitKey, waitsSince } from "../attention";
-import { files, filesText, type Pin } from "../files";
-import { formatTokens, useAttachedKinds } from "./AttachmentList";
-import { openView } from "../view";
+import type { Pin } from "../files";
 import { showTurnOf } from "../turns";
-import { AttachTarget, ChooseTarget, TargetLost } from "./AttachTarget";
 import { plural } from "../git";
 import { LOCALE } from "./Trail";
 import { blockedUntil, resetAt } from "../usage";
-import { known, T, t } from "../i18n";
+import { known, t } from "../i18n";
 import { PreparedPrompts } from "./PreparedPrompts";
 import { usePerProject } from "../projectMemory";
 
@@ -100,7 +87,7 @@ export function SessionsPanel(props: Props) {
       <HeaderBar project={props.project} />
       <SidebarSummary git={props.git} assistant={props.assistant} project={props.project} />
       <Sessions state={props.assistant} repos={props.git.repos} onShowFile={props.onShowFile} />
-      <NextPrompt {...props} openPrompt={openPrompt} onOpenPrompt={setOpenPrompt} />
+      <Prompts openPrompt={openPrompt} onOpenPrompt={setOpenPrompt} />
     </aside>
   );
 }
@@ -115,16 +102,11 @@ const time = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-
 function Outcome({ session: s, review, project, onError }: { session: Session; review: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[] }; project: string; onError: (e: unknown) => void }) {
   const answered = handoversTo(s, review.handovers).find((h) => h.stage !== "given" && h.stage !== "pasting");
   const common = { sessions: review.sessions, handovers: review.handovers, harnesses: review.harnesses, project, onError };
-  return (
-    <>
-      {answered && s.role === "planner" && (answered.kind === "plan" || answered.kind === "return") ? (
-        <SpecButton session={s} handover={answered} {...common} />
-      ) : (answered && answered.kind !== "build" && answered.kind !== "return") || s.role === "reviewer" ? (
-        <ReviewOutcome session={s} sessions={review.sessions} handovers={review.handovers} project={project} onError={onError} />
-      ) : null}
-      <AcceptButton session={s} repos={review.repos} {...common} />
-    </>
-  );
+  // Planning, building and accepting are gone with the pairs (D29); a review's findings stay
+  void common;
+  return (answered && answered.kind !== "build" && answered.kind !== "return") || s.role === "reviewer" ? (
+    <ReviewOutcome session={s} sessions={review.sessions} handovers={review.handovers} project={project} onError={onError} />
+  ) : null;
 }
 
 const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortId(s.id) });
@@ -263,13 +245,11 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
   // place each time it asks or finishes costs more than it shows (user, 2026-11-20; replaces the
   // group "Needs you" of D27). What waits for you says so on its own card
   // Open pairs stand as one block each (docs/ARBEITSMODI.md 4): their sessions leave the lists below
-  const pairs = state.pairs.filter((p) => p.closed === null);
-  const pairOf = (s: Session) => pairs.find((p) => p.members.some((m) => m.id === s.id || (!!s.place?.launched && m.id === s.place.launched)));
-  const current = state.sessions.filter((s) => !isEarlier(s) && !pairOf(s));
-  const earlier = state.sessions.filter((s) => isEarlier(s) && !pairOf(s));
-  // Folded unless nothing runs: then continuing one of them is what one is here for
+  // Pairs are gone from the surface (D29): their sessions stand in the list like any other
+  const earlier = state.sessions.filter((s) => isEarlier(s));
+  // Folded until opened: earlier sessions are rarely what one is here for (user, 2026-12-03)
   const [showEarlier, setShowEarlier] = useState<boolean | null>(null);
-  const earlierOpen = showEarlier ?? current.length === 0;
+  const earlierOpen = showEarlier ?? false;
   const Fold = earlierOpen ? ChevronDown : ChevronRight;
   // What the last tidying did, for a few seconds under the bar
   const [tidied, setTidied] = useState<string | null>(null);
@@ -279,8 +259,7 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
     </p>
   );
   const allPending = usePending(look?.path, state.sessions);
-  // A partner that is starting shows in its pair
-  const pending = allPending.filter((p) => !pairs.some((pair) => pair.members.some((m) => m.id === p.id)));
+  const pending = allPending;
   const waiting = useWaiting(state);
   const waits = new Map(waiting.map((s) => [s.id, needsYou(s) ?? undefined]));
   const asking = waiting.filter((s) => needsYou(s) === "asks").length;
@@ -303,42 +282,13 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
         toolShort={tool.shortName}
         projectPath={look?.path}
         projectTool={mine.harness.id}
-        aimed={state.attachments.length > 0 && state.target === s.id}
+        aimed={false}
         starting={pending.some((p) => p.id === s.id)}
         review={{ sessions: state.sessions, handovers: state.handovers, repos, harnesses: state.harnesses, usage: state.usage, pairs: state.pairs }}
       />
     );
   };
-  // In the order the sessions started: a pair where its first session stands, pairs of sessions not listed (yet) at the end
-  const shownPairs = new Set<string>();
-  const block = (pair: Pair) => {
-    shownPairs.add(pair.id);
-    return (
-      <PairBlock
-        key={pair.id}
-        pair={pair}
-        sessions={state.sessions}
-        handovers={state.handovers}
-        repos={repos}
-        harnesses={state.harnesses}
-        project={look?.path ?? ""}
-        pending={allPending.map((p) => p.id)}
-        card={(s, role, compact) => item(s, false, true, role, compact)}
-        startingRow={(id) => {
-          const p = allPending.find((x) => x.id === id);
-          return p ? <PendingItem key={p.name} pending={p} projectPath={look?.path} /> : null;
-        }}
-        onError={(e) => window.alert(String(e))}
-      />
-    );
-  };
-  const listed: ReactNode[] = [];
-  for (const s of state.sessions) {
-    const pair = pairOf(s);
-    if (pair && !shownPairs.has(pair.id)) listed.push(block(pair));
-    else if (!pair && !isEarlier(s)) listed.push(item(s));
-  }
-  for (const pair of pairs) if (!shownPairs.has(pair.id)) listed.push(block(pair));
+  const listed: ReactNode[] = state.sessions.filter((s) => !isEarlier(s)).map((s) => item(s));
   return (
     // No tint of its own (user, 2026-11-17); a theme with zones colours the column
     <section className="flex min-h-0 flex-col border-b border-line">
@@ -349,7 +299,7 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
           asks={asking > 0}
           hint={plural(asking, "AI session asks you", "AI sessions ask you")}
         />
-        {state.sessions.length > 0 || pending.length > 0 || pairs.length > 0 ? (
+        {state.sessions.length > 0 || pending.length > 0 ? (
           // Left as a whole: between two sessions the highlight stays, so nothing flickers on the way
           <div onMouseLeave={() => marks.hover(null)}>
             {listed.length > 0 || pending.length > 0 ? (
@@ -538,7 +488,6 @@ function TidyEarlier({ sessions, onDone }: { sessions: Session[]; onDone: (said:
 
 function SessionItem({ session: s, wait, earlier = false, paired = false, pairRole = null, compact = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, aimed, starting, review }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; paired?: boolean; pairRole?: string | null; compact?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; aimed: boolean; starting: boolean; review?: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[]; pairs: Pair[] } }) {
   const [open, setOpen] = useState(false);
-  const [partnering, setPartnering] = useState(false);
   // Two lines until opened: under "Earlier", and the member of a pair that is not at it (the same card, folded)
   const folded = (earlier || compact) && !open;
   const [renaming, setRenaming] = useState(false);
@@ -610,10 +559,8 @@ function SessionItem({ session: s, wait, earlier = false, paired = false, pairRo
         label: t("Rename"),
         run: () => setRenaming(true),
       },
-      // A partner for a session at work (docs/ARBEITSMODI.md 4): not for one in a pair, nor for a reviewer or planner itself
-      ...(!paired && review && projectPath && s.status !== "ended" && s.capabilities.liveStatus && s.role !== "reviewer" && s.role !== "planner"
-        ? [{ icon: Link2, label: t("Partner …"), hint: t("work on as a pair"), run: () => setPartnering(true) }]
-        : []),
+      // What it wrote, to name in the chat of another session (D29)
+      { icon: Quote, label: t("Copy reference"), hint: t("its files, for the chat"), run: () => void navigator.clipboard.writeText(sessionReference(s, mark.short)) },
       ...(commands?.start ? [{ icon: Copy, label: t("Copy how it was started"), run: () => void navigator.clipboard.writeText(commands.start!) }] : []),
       {
         icon: X,
@@ -779,7 +726,8 @@ function SessionItem({ session: s, wait, earlier = false, paired = false, pairRo
             {/* A reviewer's own turn is reviewed by nobody: its findings go back instead */}
             {/* At every finished turn, not only one CodeDeck saw files in: a turn may write with the shell alone */}
             {s.status === "idle" && s.turnDone != null && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && !paired && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
-            <Receipt session={s} aimed={aimed} />
+            {/* No receipt of attachments any more (D29) */}
+            {aimed && <Receipt session={s} aimed={aimed} />}
             <span className="flex-1" />
             <HoverTools show="group-hover/session:flex group-has-[:focus-visible]/session:flex" open={!!menu.element}>
               {s.doors.length > 0 && (
@@ -878,9 +826,6 @@ function SessionItem({ session: s, wait, earlier = false, paired = false, pairRo
       </div>
       {failed && <p className="selectable px-3 pb-1.5 pl-[54px] text-[11px] text-problem">{failed}</p>}
       {menu.element}
-      {partnering && review && projectPath && (
-        <PartnerDialog session={s} sessions={review.sessions} pairs={review.pairs} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} onClose={() => setPartnering(false)} />
-      )}
       {open && (
         <div className="pr-3 pb-2 pl-[54px] text-[12px]">
           {/* Only what the card does not say already */}
@@ -1088,160 +1033,15 @@ function TitleField({ session: s, onDone }: { session: Session; onDone: () => vo
 /* ── Next prompt: what is attached to it, only when asked ──────────────────── */
 
 /** The context window the token meter measures against. */
-const CONTEXT_TOKENS = 200_000;
-
 /**
- * The summary of the next prompt, always in sight, like a small dashboard: how many files, changes,
- * comments and hints are attached, what reading the files costs, who it is for, and the receipt once
- * a session took it. The items themselves are in the Next prompt view, one click away. Files can be
- * dropped here.
+ * Prepared prompts, at the bottom of the column. The Next prompt with its attachments is gone (D29):
+ * what goes with a prompt is a reference the user pastes into the chat.
  */
-function NextPrompt({ assistant, onPin, openPrompt, onOpenPrompt }: Props & { openPrompt: string | null; onOpenPrompt: (name: string | null) => void }) {
+function Prompts({ openPrompt, onOpenPrompt }: { openPrompt: string | null; onOpenPrompt: (name: string | null) => void }) {
   const now = useNow();
-  const [over, setOver] = useState(false);
-  const kinds = useAttachedKinds();
-  const count = kinds.files + kinds.changes + kinds.comments + kinds.hints + kinds.plan;
-  const share = Math.min(1, kinds.tokens / CONTEXT_TOKENS);
-  // Coloured only when it is much: a quarter of the context and more
-  const tokenTone = share > 0.5 ? "text-problem" : share > 0.25 ? "text-changed" : "text-slate-500";
-  const { connected } = useConnections();
-  const marks = useSessionMarks();
-  // What is offered follows the tool's capabilities, never its name
-  const { shortName, name, capabilities } = projectHarness(assistant);
-  const attaches = capabilities.attach === "withNextPrompt";
-  const pins = files.use();
-  const { delivered } = assistant;
-  // Each count carries the icon of the place where such things are attached, so it says where
-  // they come from; the tooltip says it in words
-  const tiles: [number, string, LucideIcon, string][] = [
-    [kinds.files, "file", Paperclip, t("Files, folders and passages: the paperclip in the file list")],
-    [kinds.changes, "change", GitCompareArrows, t("Changes of a turn, commit or file: the paperclip in Changes")],
-    [kinds.comments, "line comment", MessageSquare, t("Comments on diff lines: the speech bubble at a line in Changes")],
-    [kinds.hints, "hint", AtSign, t("@ai hints from your files: the paperclip in the Workbench")],
-    [kinds.plan, "plan entry", MapIcon, t("Steps and tasks from your planning files: the paperclip at the plan in the Workbench")],
-  ];
-
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    setOver(false);
-    const data = e.dataTransfer.getData(DRAG_TYPE);
-    if (data) onPin(JSON.parse(data) as Entry);
-  };
-
   return (
-    <section
-      data-tour="next"
-      className={`flex min-h-0 flex-col transition-shadow ${over ? "shadow-[inset_0_0_0_1px_var(--color-ai)]" : ""}`}
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes(DRAG_TYPE)) {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "copy";
-          setOver(true);
-        }
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={onDrop}
-    >
-      <AreaHeader title={t("Next prompt")}>
-        {count > 0 && (
-          <button
-            type="button"
-            title={t("Remove everything: files, changes, line comments and hints")}
-            aria-label={t("Clear the next prompt")}
-            onClick={() => [files, changes, notes, markers].forEach((part) => part.clear())}
-            className="flex items-center gap-0.5 rounded px-1 text-[11px] text-slate-400 hover:bg-raised hover:text-slate-100"
-          >
-            <Eraser className="size-3.5" /> {t("Clear")}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => openView("next")}
-          className="flex items-center gap-0.5 rounded px-1 text-[11px] text-slate-400 hover:bg-raised hover:text-slate-100"
-        >
-          {t("Open")} <ArrowUpRight className="size-3.5" />
-        </button>
-      </AreaHeader>
-
-      <div className={`flex min-h-0 flex-col gap-2 overflow-y-auto px-3 pt-0.5 pb-2 ${openPrompt ? "max-h-[30%] flex-none" : "max-h-[35vh] flex-none"}`}>
-        {/* Who it is for comes first: the numbers below read as what goes to them */}
-        {count > 0 && attaches && assistant.held && <ChooseTarget state={assistant} />}
-        {count > 0 && attaches && !assistant.held && (
-          <div className="flex flex-col gap-1 text-[12px] text-slate-400">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0">{t("For")}</span>
-              <AttachTarget state={assistant} className="min-w-0 flex-1" />
-            </div>
-            <TargetLost state={assistant} />
-            {!connected && <span className="text-changed">{t("Not connected: nothing reaches {tool} (status bar).", { tool: name })}</span>}
-          </div>
-        )}
-
-        {/* What is attached, one narrow line: only the kinds there are. The sum stands at the tab already */}
-        {count > 0 && (
-          <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
-            {tiles
-              .filter(([n]) => n > 0)
-              .map(([n, noun, Icon, hint]) => (
-                <Tooltip key={noun} className="flex min-w-0" content={<span>{hint}</span>}>
-                  <button
-                    type="button"
-                    onClick={() => openView("next")}
-                    className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-slate-400 hover:bg-raised/70 hover:text-slate-200"
-                  >
-                    <Icon className="size-3.5 text-slate-500" />
-                    <span className="text-slate-200">{noun === "plan entry" ? plural(n, noun, "plan entries") : plural(n, noun)}</span>
-                  </button>
-                </Tooltip>
-              ))}
-            {/* What reading the files costs, in words on the same line: a bar of a few percent said nothing */}
-            {kinds.files > 0 && (
-              <Tooltip className="flex min-w-0" content={<T text="about {tokens} tokens if {tool} reads all files" tokens={formatTokens(kinds.tokens)} tool={shortName} />}>
-                <span className={`px-1 text-[12px] tabular-nums ${tokenTone}`}>≈ {formatTokens(kinds.tokens)}</span>
-              </Tooltip>
-            )}
-          </div>
-        )}
-
-        {/* Nothing attached: one line, the receipt of what went out last, else how to attach */}
-        {count === 0 && delivered && !over && (
-          <p className="flex items-start gap-1.5 text-[12px] text-slate-300">
-            <Check className="mt-0.5 size-3.5 shrink-0 text-added" />
-            <span className="min-w-0">
-              <T
-                text="Sent at {time} to {who}"
-                time={time(delivered.at)}
-                who={
-                  <>
-                    {marks.of(delivered.session) && <SessionBadge mark={marks.of(delivered.session)!} className="mx-0.5 align-[-2px]" />}
-                    {marks.of(delivered.session)?.title ?? t("session {id}", { id: shortId(delivered.session) })}
-                  </>
-                }
-              />
-            </span>
-          </p>
-        )}
-        {count === 0 && (!delivered || over) && (
-          <p className="text-[12px] text-slate-500">
-            {over ? t("Drop to attach it") : t("Nothing attached. Drag files here; the other ways are in the Next prompt view.")}
-          </p>
-        )}
-        {capabilities.attach === "clipboard" && pins.length > 0 && (
-          <Tooltip content={<span>{t("Copy the files to paste into {tool}", { tool: shortName })}</span>}>
-            <button
-              type="button"
-              onClick={() => navigator.clipboard.writeText(filesText(pins))}
-              className="flex items-center gap-1 self-start rounded-md border border-line px-2 py-0.5 text-[12px] text-slate-300 hover:bg-raised hover:text-slate-100"
-            >
-              <ClipboardCopy className="size-3.5" />
-              {t("Copy")}
-            </button>
-          </Tooltip>
-        )}
-      </div>
-      {/* Outside the scrolling part: with many attachments or a short window the list must not slip out of sight.
-          The same area: the prepared prompts follow what is attached, set off by room only */}
-      <div className={`flex flex-col px-3 pb-2.5 ${openPrompt ? "min-h-0 flex-1" : "shrink-0"}`}>
+    <section data-tour="prompts" className="flex min-h-0 flex-col">
+      <div className={`flex flex-col px-3 pt-2 pb-2.5 ${openPrompt ? "min-h-0 flex-1" : "shrink-0"}`}>
         <PreparedPrompts open={openPrompt} onOpen={onOpenPrompt} age={(ms) => since(ms, now)} />
       </div>
     </section>

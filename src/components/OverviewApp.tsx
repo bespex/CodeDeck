@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { AppWindow, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, Shapes, Eye, EyeOff, ListX, Loader, Check, Copy, Ellipsis, FolderPlus, FolderTree, GitBranch, Inbox, Monitor, Paperclip, Play, Plus, Power, RotateCcw, SquareTerminal } from "lucide-react";
+import { AppWindow, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, Shapes, Eye, EyeOff, ListX, Loader, Check, Copy, Ellipsis, FolderPlus, FolderTree, GitBranch, Inbox, Monitor, Play, Plus, Power, RotateCcw, SquareTerminal } from "lucide-react";
 import { openPanel, openSettings, openUrl, openWelcome, isTerminalDoor, forgetRecent, toggleOverview, onTodayStarted, sessionCommands, pendingSession, addProject, addProjectsIn, focusProject, onOverviewChanged, openSession, overviewState, pickFolder, quit, removeProject, reorderProjects, setProject, showProject, sortProjects, startSession, startToday, stopSession, toggleProjectWindow, type OverviewProject, type PlanLine, type ProjectSort, type Session } from "../backend";
 import { elsewhereOf, type Elsewhere, type SessionMark } from "../assistant";
 import { accountLook, useAccounts } from "../accounts";
@@ -593,11 +593,6 @@ function ProjectRow({ project, name, drag, umbrella = false }: { project: Overvi
         {label && (summary.gitFailed || !!summary.uncommitted) && (
           <RowIcon title={`${t("Git")}: ${summary.git ?? "…"}`} tone={summary.gitFailed ? "text-problem" : "text-changed"} onClick={() => look2("changes")}>
             <GitBranch className="size-4" />
-          </RowIcon>
-        )}
-        {label && !!summary.next && (
-          <RowIcon title={t("Next prompt: {n} attached", { n: summary.next })} tone="text-brand-soft" onClick={() => look2("next")}>
-            <Paperclip className="size-4" />
           </RowIcon>
         )}
         {label && !!summary.news && (

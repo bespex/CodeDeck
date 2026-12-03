@@ -144,7 +144,7 @@ pub fn list(project: &Project) -> (Vec<WorkFile>, Vec<PathBuf>) {
                     if let Some(backup) = backup_entry(project, &entry.path()) {
                         files.push(backup);
                     }
-                // Prepared prompts are CodeDeck's own and listed in the Next prompt area
+                // Prepared prompts are CodeDeck's own and listed below the sessions
                 } else if !crate::prompts::is_own(project, &entry.path()) {
                     todo.push(entry.path());
                 }

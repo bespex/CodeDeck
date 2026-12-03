@@ -3,7 +3,7 @@
 // about (a line comment for the next prompt) or marked fine as it is.
 
 import { createContext, useEffect, useState } from "react";
-import { Check, CircleCheckBig, Eye, EyeOff, Flag as FlagIcon, MessageSquarePlus, Paperclip, ScanSearch, type LucideIcon } from "lucide-react";
+import { Check, CircleCheckBig, Eye, EyeOff, Flag as FlagIcon, MessageSquarePlus, ScanSearch, type LucideIcon } from "lucide-react";
 import {
   Bug,
   FileCode,
@@ -327,7 +327,7 @@ function FlagRow({ row, tone, several, state, asking, onAsk }: { row: Row; tone:
             )}
             {state === "asked" && (
               <span className="flex shrink-0 items-center gap-1 text-[11px] text-brand-soft group-hover:hidden">
-                <Paperclip className="size-3.5" />
+                <MessageSquarePlus className="size-3.5" />
                 {t("asked")}
               </span>
             )}
@@ -337,7 +337,7 @@ function FlagRow({ row, tone, several, state, asking, onAsk }: { row: Row; tone:
               <Tool
                 icon={MessageSquarePlus}
                 label={state === "asked" ? t("Take the question back") : t("Ask the AI about it")}
-                says={state === "asked" ? t("Removes the question from your next prompt") : t("A question about this place goes with your next prompt")}
+                says={state === "asked" ? t("Removes the question from To do in the Workbench") : t("Notes a question about this place under To do in the Workbench")}
                 active={state === "asked" || asking}
                 onClick={() => (state === "asked" ? removeNote(noteId(row.key)) : onAsk(!asking))}
               />
@@ -385,8 +385,8 @@ function Ask({ row, session, onDone }: { row: Row; session: string | null; onDon
         className="h-7 min-w-0 flex-1 rounded-md border border-line bg-base px-2 text-[12px] text-slate-200 focus:border-brand-soft focus:outline-none"
       />
       <button type="button" onClick={send} className="flex items-center gap-1 rounded-md bg-brand px-2.5 text-[12px] font-medium text-white hover:bg-brand-soft">
-        <Paperclip className="size-3.5" />
-        {t("Attach")}
+        <MessageSquarePlus className="size-3.5" />
+        {t("Add comment")}
       </button>
     </div>
   );

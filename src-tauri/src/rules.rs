@@ -1,17 +1,19 @@
 //! The rules every session gets when it starts (docs/KONZEPT.md 4.5): few, short, fixed, and
-//! shown word for word in the Next prompt view, so the assistant gets nothing the user cannot see.
-//! They live here, in one place, for both the hook that gives them and the view that shows them.
-//! Always on (D17); how they reach a session is the adapter's business ([`crate::harness`]).
+//! shown word for word in the settings (Coding agents), so the assistant gets nothing the user
+//! cannot see. They live here, in one place, for both the hook that gives them and the page that
+//! shows them. Always on (D17); how they reach a session is the adapter's business ([`crate::harness`]).
 
 /// Exactly the text a session gets. Each rule points only to something the user can see in CodeDeck:
-/// the scratch folder rule came with the Workbench view (step 2.1), the prompts rule with prepared
-/// prompts (user, 2026-11-23: a prompt for another project, laid there, showed in its window), the
-/// rule to delete throwaway files with the expiry of scratch files (U8.5, user 2026-11-27).
+/// the scratch folder rule came with the Workbench view (step 2.1), drafts as folders with their
+/// entries on top with the slimmed Workbench (D29, 2026-12-03), the prompts rule with prepared
+/// prompts (user, 2026-11-23), the rule to delete throwaway files with the expiry of scratch files
+/// (U8.5), and deleting done @ai comments with D33 (as decided for Marq in Qiew).
 pub const START_RULES: &str = "\
 Rules from CodeDeck, the app the user watches this project with. They are always the same and the user sees them there:
-- Put drafts, mock-ups, throwaway scripts and test data into .scratch/ in this project, not into /tmp or your home folder. Git ignores that folder; the user sees it in CodeDeck. Delete throwaway scripts and test data there once you no longer need them; keep what the user should look at.
+- Put drafts, mock-ups, throwaway scripts and test data into .scratch/ in this project, not into /tmp or your home folder. Git ignores that folder; the user sees it in CodeDeck. Give each draft a folder of its own (.scratch/<name>/): the files the user should open sit at its top (index.html or the main document first, variants beside it), everything else goes into subfolders. Delete throwaway scripts and test data once you no longer need them; keep what the user should look at.
+- A comment that starts with @ai in a file is an instruction from the user. Once you have done what it asks, delete the comment.
 - When you publish a page somewhere else (a shared document, an artifact, a gist, a paste), say so in your answer and give its link.
-- When you write a prompt for a later session, in this project or another one, save it as a Markdown file in .scratch/prompts/ of that project, named after what it asks for. The user finds it in CodeDeck under Next prompt.";
+- When you write a prompt for a later session, in this project or another one, save it as a Markdown file in .scratch/prompts/ of that project, named after what it asks for. The user finds it there in CodeDeck.";
 
 /// The role a session can be started in (docs/ARBEITSMODI.md 3): its name in CodeDeck and the
 /// brief it gets with the start rules. A request, not a guarantee: the start itself (only reading)

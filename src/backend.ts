@@ -1632,9 +1632,10 @@ export function startRules(): Promise<string> {
   if (live) return invoke("start_rules");
   return Promise.resolve(
     "Rules from CodeDeck, the app the user watches this project with. They are always the same and the user sees them there:\n" +
-      "- Put drafts, mock-ups, throwaway scripts and test data into .scratch/ in this project, not into /tmp or your home folder. Git ignores that folder; the user sees it in CodeDeck. Delete throwaway scripts and test data there once you no longer need them; keep what the user should look at.\n" +
+      "- Put drafts, mock-ups, throwaway scripts and test data into .scratch/ in this project, not into /tmp or your home folder. Git ignores that folder; the user sees it in CodeDeck. Give each draft a folder of its own (.scratch/<name>/): the files the user should open sit at its top (index.html or the main document first, variants beside it), everything else goes into subfolders. Delete throwaway scripts and test data once you no longer need them; keep what the user should look at.\n" +
+      "- A comment that starts with @ai in a file is an instruction from the user. Once you have done what it asks, delete the comment.\n" +
       "- When you publish a page somewhere else (a shared document, an artifact, a gist, a paste), say so in your answer and give its link.\n" +
-      "- When you write a prompt for a later session, in this project or another one, save it as a Markdown file in .scratch/prompts/ of that project, named after what it asks for. The user finds it in CodeDeck under Prepared.",
+      "- When you write a prompt for a later session, in this project or another one, save it as a Markdown file in .scratch/prompts/ of that project, named after what it asks for. The user finds it there in CodeDeck.",
   );
 }
 

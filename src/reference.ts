@@ -1,0 +1,29 @@
+// References to paste into the chat of an AI session (D29: CodeDeck shows, the chat steers). One
+// building block for files, sessions and the plan, so a reference reads the same wherever it is
+// copied. The text goes to the AI and is therefore not translated.
+
+import type { Session } from "./backend";
+
+/** A file or folder by its path in the project; with open @ai comments it asks to work through them. */
+export function fileReference(path: string, isDir = false, openComments = 0): string {
+  const shown = isDir && !path.endsWith("/") ? `${path}/` : path;
+  if (openComments <= 0) return shown;
+  return `${shown} (work through the open @ai comments in it)`;
+}
+
+/** Several entries, one per line. */
+export const filesReference = (entries: { path: string; isDir?: boolean }[]) => entries.map((e) => fileReference(e.path, e.isDir)).join("\n");
+
+/** What a session wrote, by its title and the files it touched (newest first). */
+export function sessionReference(s: Pick<Session, "title" | "id" | "touched">, shortName?: string): string {
+  const name = s.title ? `"${s.title}"` : `${s.id.slice(0, 8)}`;
+  const who = shortName ? `session ${shortName} ${name}` : `session ${name}`;
+  const files = [...new Map([...s.touched].sort((a, b) => b.at - a.at).map((t) => [t.path, t])).keys()];
+  if (!files.length) return `the work of ${who}`;
+  return `the changes of ${who} in these files (git diff shows what is not committed yet):\n${files.map((f) => `- ${f}`).join("\n")}`;
+}
+
+/** A step or task of the plan, by where it stands. */
+export function planReference(file: string, text: string, stage?: string): string {
+  return stage ? `${text} (stage "${stage}" in ${file})` : `${text} (in ${file})`;
+}

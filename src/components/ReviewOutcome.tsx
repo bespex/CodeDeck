@@ -301,7 +301,7 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
         )}
         <label className="flex items-center gap-2 text-[12px] text-slate-400">
           <input type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} />
-          {t("Also put the findings with a line into the diff as line comments (they go with the next prompt)")}
+          {t("Also put the findings with a line into the diff as line comments (they show under To do in the Workbench)")}
         </label>
 
         {alive && handover && !done && coder && (

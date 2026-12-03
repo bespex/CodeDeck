@@ -49,7 +49,7 @@ export function HeaderBar({ project }: { project: ProjectInfo | null }) {
     ? `linear-gradient(90deg, ${color}, color-mix(in oklab, ${color} 25%, transparent)) bottom / 100% 3px no-repeat, linear-gradient(90deg, color-mix(in oklab, ${color} 60%, var(--color-panel)), var(--color-panel))`
     : undefined;
   return (
-    <Tooltip area className="block shrink-0" content={<ToolTipBody says={t("The project shown in this window and where it lives. Below: its AI sessions and what goes with your next prompt.")} />}>
+    <Tooltip area className="block shrink-0" content={<ToolTipBody says={t("The project shown in this window and where it lives. Below: its AI sessions and your prepared prompts.")} />}>
       {/* 43 px plus the line: the same 44 px as the headers beside it, so their lines meet */}
       <header className={`zone-tabs relative flex h-[44px] shrink-0 items-center gap-2.5 bg-panel pr-3 pl-3 ${fill ? "" : "border-b border-line"}`} style={fill ? { background: fill } : undefined} title={project?.root}>
         {look && <ProjectMark mark={look.mark} color={look.color} name={look.name} size={32} shape="bare" ink={color ?? undefined} />}

@@ -1,10 +1,10 @@
 // Finding files in the whole project (docs/DATEISPALTE.md, C1/C2): the search field of the file list
 // looks through every file, not only the folders opened, and chips narrow the list to what is
-// new or changed, attached, holds @ai hints or is marked important. With
+// new or changed, holds @ai hints or is marked important. With
 // a search or a chip the tree gives way to a flat list of what was found.
 
 /** A chip: one kind of file to show. */
-export type Chip = "changed" | "new" | "attached" | "hints" | "important";
+export type Chip = "changed" | "new" | "hints" | "important";
 
 /**
  * How well `path` matches `query` (lower case), higher is better; `null`: not at all. The name
