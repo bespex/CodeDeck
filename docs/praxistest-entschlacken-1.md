@@ -30,7 +30,7 @@ Befund:
       den Buchstaben (M, N, …) und rechts einen Kreis; Klick auf den Kreis: angesehen; ändert die Session die Datei
       danach, ist er wieder leer
 - [ ] Eine Datei mit `@ai`-Kommentar trägt `@ai n`; eine mit Hinweis aus „Schau dir das an“ trägt ⚑ (Grund im Tooltip)
-- [ ] Beim Überfahren einer Zeile: Ansehen, Bearbeiten, (bei HTML) Browser, Dateimanager, Terminal, ⋯; Doppelklick
+- [ ] Beim Überfahren einer Zeile: Ansehen, Bearbeiten, (bei HTML) Browser, Dateimanager, Terminal; Doppelklick
       öffnet zum Ansehen, Mittelklick zum Bearbeiten; der Kreis bleibt an seinem Platz
 - [ ] Der Trichter in der Suche öffnet die Filter (Was, Von, Markiert, Auch); nur die gewählten stehen als Chips
       darunter; Esc und Klick daneben schließen das Fenster; „Von: <Session>“ zeigt genau deren Dateien

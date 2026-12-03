@@ -142,10 +142,10 @@ export function FileSigns({ facts }: { facts: FileFacts }) {
 
 /**
  * The tools of a file or folder while the mouse is on its row, the same wherever it shows: view (also
- * the double click), edit (also the middle click), the browser for a page, file manager, terminal, ⋯
- * (the menu of the right mouse button). `first` goes in front, e.g. "Diff" in Changes.
+ * the double click), edit (also the middle click), the browser for a page, file manager, terminal. `onMore`
+ * adds ⋯ where there is no row to right-click (the file card). `first` goes in front, e.g. "Diff" in Changes.
  */
-export function FileTools({ path, isDir, onMore, first, show, open }: { path: string; isDir: boolean; onMore: (e: React.MouseEvent) => void; first?: ReactNode; show?: string; open?: boolean }) {
+export function FileTools({ path, isDir, onMore, first, show, open }: { path: string; isDir: boolean; onMore?: (e: React.MouseEvent) => void; first?: ReactNode; show?: string; open?: boolean }) {
   const report = (e: unknown) => console.error(e);
   return (
     <HoverTools show={show} open={open}>
@@ -164,7 +164,7 @@ export function FileTools({ path, isDir, onMore, first, show, open }: { path: st
         onClick={() => void (isDir ? openPath(path) : showInFileManager(path)).catch(report)}
       />
       <Tool icon={SquareTerminal} label={t("Open in terminal")} says={isDir ? undefined : t("its folder")} onClick={() => void openTerminalIn(path).catch(report)} />
-      <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={onMore} />
+      {onMore && <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={onMore} />}
     </HoverTools>
   );
 }

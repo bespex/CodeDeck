@@ -1944,6 +1944,9 @@ export const de: Record<string, string> = {
   "Next up": "Als Nächstes",
   Reference: "Referenz",
   // E3: file list, file row, file card
+  "Copy reference for the AI": "Referenz für die KI kopieren",
+  "Have an AI review it…": "Von einer KI prüfen lassen …",
+  "CodeDeck knows no files this session wrote": "CodeDeck kennt keine Dateien, die diese Session geschrieben hat",
   "line {n}": "Zeile {n}",
   "Changed since the commit by": "Seit dem Commit geändert von",
   "Mark as viewed": "Als angesehen markieren",

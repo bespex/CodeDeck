@@ -14,12 +14,13 @@ export function fileReference(path: string, isDir = false, openComments = 0): st
 /** Several entries, one per line. */
 export const filesReference = (entries: { path: string; isDir?: boolean }[]) => entries.map((e) => fileReference(e.path, e.isDir)).join("\n");
 
-/** What a session wrote, by its title and the files it touched (newest first). */
+/** What a session wrote, by its title and the files it touched (newest first). Another session knows
+ *  nothing of this name: the files are what it can act on, so without any there is no reference. */
 export function sessionReference(s: Pick<Session, "title" | "id" | "touched">, shortName?: string): string {
   const name = s.title ? `"${s.title}"` : `${s.id.slice(0, 8)}`;
   const who = shortName ? `session ${shortName} ${name}` : `session ${name}`;
   const files = [...new Map([...s.touched].sort((a, b) => b.at - a.at).map((t) => [t.path, t])).keys()];
-  if (!files.length) return `the work of ${who}`;
+  if (!files.length) return "";
   return `the changes of ${who} in these files (git diff shows what is not committed yet):\n${files.map((f) => `- ${f}`).join("\n")}`;
 }
 

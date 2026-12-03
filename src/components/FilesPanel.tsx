@@ -606,7 +606,7 @@ export function FilesPanel(props: Props) {
       {!listMode && !error && <PinnedGroup tree={tree} load={load} loaded={loaded.current} />}
 
       <div
-        className={`min-h-0 flex-1 overflow-y-auto px-1 py-2 outline-none ${rootDrop ? "ring-1 ring-ai ring-inset" : ""}`}
+        className={`min-h-0 flex-1 overflow-y-auto py-2 pr-3 pl-1 outline-none ${rootDrop ? "ring-1 ring-ai ring-inset" : ""}`}
         role="tree"
         aria-multiselectable
         data-file-rows
@@ -891,7 +891,7 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
               : isSelected
                 ? "bg-ai/25 text-slate-50"
                 : "hover:bg-raised"
-        } ${faded || hidden ? "opacity-45" : ""} ${isCursor ? "[[data-file-rows]:focus-visible_&]:ring-1 [[data-file-rows]:focus-visible_&]:ring-slate-400" : ""}`}
+        } ${faded || hidden ? "[&>*:not(:last-child)]:opacity-45 [&>:last-child>*:not([data-tools])]:opacity-45" : ""} ${isCursor ? "[[data-file-rows]:focus-visible_&]:ring-1 [[data-file-rows]:focus-visible_&]:ring-slate-400" : ""}`}
         title={
           pin
             ? `${entry.path} · ${t("Click: show it in the tree")}`
@@ -944,7 +944,14 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          {!renaming && <FileTools path={entry.path} isDir={entry.isDir} onMore={(e) => tree.menu(e, entry.path || entry.name, entryMenu(entry, tree))} />}
+          {/* Always at the same place, over the signs (user, 2026-12-03); on a repository's folder left of
+              its branch, which stays clickable. Solid underneath, so nothing of the signs shows through. No "⋯":
+              the right mouse button opens the same menu (user, 2026-12-03) */}
+          {!renaming && (
+            <span data-tools className={`rounded-md bg-base ${repo ? "flex" : "absolute top-1/2 right-7 z-10 flex -translate-y-1/2"}`}>
+              <FileTools path={entry.path} isDir={entry.isDir} />
+            </span>
+          )}
           {repo && <RepoBadge repo={repo} tree={tree} />}
           {changed && (
             <span
@@ -955,6 +962,7 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
               }`}
             />
           )}
+          {pinned && (pin || !flat) && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
           {/* Closed folders tell who changed something inside; open ones leave it to their files */}
           <FileSigns facts={entry.isDir && isOpen ? { ...shownFacts, sessions: [] } : shownFacts} />
           {state && (
@@ -965,8 +973,7 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
               {stateSymbol(state)}
             </span>
           )}
-          {facts.work && facts.work.change?.status !== "D" && <ViewedCircle work={facts.work} />}
-          {pinned && (pin || !flat) && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
+          <span className="grid w-4 shrink-0 place-items-center">{facts.work && facts.work.change?.status !== "D" && <ViewedCircle work={facts.work} />}</span>
         </span>
       </div>
       {isOpen && <Rows dir={entry.path} depth={depth + 1} tree={tree} />}
@@ -1057,17 +1064,20 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
       });
     }
   }
-  items.push(...place.map((item, i) => (i === 0 ? { ...item, divider: true } : item)));
+  // Where it lies, then what goes to an AI (user, 2026-12-03), then renaming and the trash
+  const at = place.findIndex((item) => item.label === t("Rename…"));
+  const forAI: MenuItem[] = [
+    { icon: Quote, label: t("Copy reference for the AI"), divider: true, run: () => void navigator.clipboard.writeText(fileReference(path, entry.isDir, tree.hints.get(path) ?? 0)) },
+    { icon: ScanSearch, label: t("Have an AI review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
+  ];
+  items.push(
+    ...place.slice(0, at).map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
+    ...forAI,
+    ...place.slice(at).map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
+  );
   // What it is to CodeDeck
   items.push(
-    {
-      icon: Quote,
-      label: t("Copy reference"),
-      divider: true,
-      run: () => void navigator.clipboard.writeText(fileReference(path, entry.isDir, tree.hints.get(path) ?? 0)),
-    },
-    { icon: ScanSearch, label: t("Review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
-    { icon: pinned ? PinOff : Pin, label: pinned ? t("Unpin") : t("Pin"), hint: t("Space"), run: () => tree.setMark("pinned", path, !pinned) },
+    { divider: true, icon: pinned ? PinOff : Pin, label: pinned ? t("Unpin") : t("Pin"), hint: t("Space"), run: () => tree.setMark("pinned", path, !pinned) },
     why
       ? { icon: Eye, label: t("Show again"), hint: hiddenWhy(why), run: () => (why === "mark" ? tree.setMark("hidden", path, false) : tree.setMark("shown", path, true)) }
       : { icon: EyeOff, label: t("Hide"), run: () => tree.setMark("hidden", path, true) },
@@ -1106,8 +1116,8 @@ function manyMenu(paths: string[], tree: TreeState): MenuItem[] {
   const absolute = (path: string) => (tree.project ? `${tree.project.path}/${path}` : path);
   const entries = paths.map((path): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), isDir: !!tree.listings[path], size: 0 }));
   return [
-    { icon: Quote, label: t("Copy reference"), run: () => void navigator.clipboard.writeText(filesReference(entries)) },
-    { icon: ScanSearch, label: t("Review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
+    { icon: Quote, label: t("Copy reference for the AI"), run: () => void navigator.clipboard.writeText(filesReference(entries)) },
+    { icon: ScanSearch, label: t("Have an AI review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
     { icon: Pin, label: t("Pin"), run: () => paths.forEach((path) => tree.setMark("pinned", path, true)) },
     { icon: EyeOff, label: t("Hide"), run: () => paths.forEach((path) => tree.setMark("hidden", path, true)) },
     { icon: Copy, label: t("Copy the paths in the project"), divider: true, run: () => void navigator.clipboard.writeText(paths.join("\n")) },
@@ -1145,7 +1155,7 @@ function PinnedGroup({ tree, load, loaded }: { tree: TreeState; load: (dir: stri
   if (entries.length === 0) return null;
   const shown = all ? entries : entries.slice(0, PINNED_SHOWN);
   return (
-    <div className="mt-1.5 max-h-[35%] shrink-0 overflow-y-auto border-b border-line px-1 pb-1.5">
+    <div className="mt-1.5 max-h-[35%] shrink-0 overflow-y-auto border-b border-line pr-3 pb-1.5 pl-1">
       <div className="flex h-6 items-center gap-1.5 px-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
         <Pin className="size-3" />
         {t("Pinned")}
