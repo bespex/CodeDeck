@@ -239,22 +239,24 @@ export function UsageSummary({ assistant }: { assistant: AssistantState }) {
   const tip = rows.length
     ? rows.map(({ look, limits }) => `${look.name}: ${limits.length ? limits.map((l) => `${l.label} ${Math.round(l.window.used)} %`).join(" · ") : t("no figures yet")}`).join("\n")
     : t("usage: set up");
+  // Three accounts must fit a narrow column (user, 2026-12-03): names are capped and go first when room
+  // runs out (colour and tooltip still say whose it is), the share never does
   return (
     <button
       type="button"
       aria-label={t("AI usage")}
       title={`${t("AI usage")}\n${tip}\n${t("Click: details in Activity")}`}
       onClick={() => openView("activity")}
-      className="flex h-7 min-w-0 items-center gap-3 overflow-hidden rounded-md px-2 text-[12px] whitespace-nowrap hover:bg-raised"
+      className="flex h-7 min-w-0 items-center gap-2.5 overflow-hidden rounded-md px-1.5 text-[11.5px] whitespace-nowrap hover:bg-raised"
     >
       {rows.length === 0 ? (
         <span className="text-slate-500">{t("usage: set up")}</span>
       ) : (
         rows.map(({ c, look, top, standing }) => (
-          <span key={`${c.harness} ${c.dir}`} className="flex min-w-0 items-center gap-1.5">
+          <span key={`${c.harness} ${c.dir}`} className="flex min-w-0 items-center gap-1">
             <span className="size-2 shrink-0 rounded-[2px]" style={{ background: look.color }} />
-            <span className="min-w-0 truncate text-slate-400">{look.name}</span>
-            <span className={`shrink-0 tabular-nums ${top ? STANDING_TEXT[standing] : "text-slate-500"}`}>{top ? `${Math.round(top.window.used)} %` : "–"}</span>
+            <span className="max-w-[5.5rem] min-w-0 truncate text-slate-400 @max-[19rem]/sfoot:hidden">{look.name}</span>
+            <span className={`shrink-0 tabular-nums ${top ? STANDING_TEXT[standing] : "text-slate-500"}`}>{top ? `${Math.round(top.window.used)}%` : "–"}</span>
           </span>
         ))
       )}

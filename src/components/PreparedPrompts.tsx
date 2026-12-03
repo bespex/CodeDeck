@@ -114,7 +114,7 @@ export function ReadyToStart({ prompts, error, reload, open, onOpen, age, projec
   const Fold = folded ? ChevronRight : ChevronDown;
 
   return (
-    <div data-tour="prepared" className={`flex flex-col gap-1.5 ${open ? "min-h-[11rem] flex-1" : ""}`}>
+    <div data-tour="prepared" className="flex flex-col gap-1.5">
       {(ready.length > 0 || open) && (
         <button
           type="button"
@@ -412,7 +412,7 @@ function OpenPrompt({ name, fresh, started, onClose, onRenamed, onTrashed }: { n
   const status: Record<SaveState, string> = { saved: t("Saved"), pending: t("Not saved yet"), saving: t("Saving…"), failed: t("Not saved") };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col rounded-md border border-line bg-base">
+    <div className="flex h-[14rem] shrink-0 flex-col rounded-md border border-line bg-base">
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line pr-1 pl-2">
         <input
           ref={nameField}

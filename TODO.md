@@ -1,6 +1,6 @@
 # TODO
 
-<!-- Nächste Kennungen: T43, I10. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T44, I10. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
@@ -44,6 +44,10 @@
   - Warum: E8 kam vor E7, und nach E8 kamen Leisten, Farben und „Bereit zum Start“ dazu; Testlauf 4 bleibt nach E7.
   - Fertig, wenn: der Nutzer den Testplan durchgegangen ist und die Befunde behoben oder eingeplant sind.
   - Siehe: docs/praxistest-entschlacken-3.md
+- [ ] T43 Testlauf 4: E7
+  - Warum: die zweite Meinung startet Sessions und schreibt Befunde an Dateien; das soll in der echten App stimmen, bevor E9 beginnt.
+  - Fertig, wenn: der Nutzer den Testplan durchgegangen ist und die Befunde behoben oder eingeplant sind.
+  - Siehe: docs/UMSETZUNG.md (Testläufe unter „E: CodeDeck entschlacken“); Testplan `docs/praxistest-entschlacken-4.md` entsteht mit E7.
 - [ ] T38 Praxistest im Alltag über alle Etappen
   - Danach Durchgang mit dem Nutzer: Begriffe, Abstände, Farben (Orange nur für „du bist dran“), was fehlt, was zu viel ist.
 - [ ] T39 Kandidaten der Feinjustierung durchgehen

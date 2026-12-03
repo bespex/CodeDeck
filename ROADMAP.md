@@ -44,9 +44,13 @@ Ergebnis: Kommentare aus Diff, Dirq und „Nachfragen“ landen als `@ai` in der
 
 ## E8: Projektleiste und Startseite
 
-Status: erledigt
+Status: in Arbeit
 
-Ergebnis: Links eine schmale Leiste mit den angehefteten Projekten (Zeichen, kurzer Name), darunter vorübergehend meldende; Rechtsklick auf eine freie Stelle zeigt alle Projekte gruppiert, das Logo klappt die ganze Liste aus; die Startseite sieht aus wie diese Liste, mit „Projekt öffnen …“ (Prüfung im Testlauf 3).
+Ziel: Projektleiste und Startseite (links die angehefteten Projekte, Rechtsklick zeigt alle, das Logo klappt die ganze Liste aus) sind gebaut und zusammen mit E5, E6 und dem Feinschliff vom 2026-12-03 in der echten App geprüft.
+
+- [ ] T42 Testlauf 3: E5, E6, E8 und Feinschliff vom 2026-12-03
+
+Prüfung: Der Nutzer ist `docs/praxistest-entschlacken-3.md` durchgegangen; die Befunde sind behoben oder eingeplant.
 
 ## E7: Zweite Meinung als Werkzeug
 
@@ -62,6 +66,7 @@ Voraussetzung: E4
 - [ ] T32 „Befunde an …“
 - [ ] T33 „Weitergeben an …“ im Steckbrief
 - [ ] T34 Backend aufräumen: `pairs.rs`, Rollen Planer/Umsetzer, Ergebnis-Dialog
+- [ ] T43 Testlauf 4: E7
 
 Prüfung: Eine Zweite Meinung von Codex als Bericht zu einer Claude-Session, Befunde an den Dateien, zwei davon per Referenz an Claude; dieselbe Prüfung als Gespräch.
 
@@ -73,7 +78,6 @@ Ziel: Was nach dem Umbau auffällt, ist bewertet und geplant.
 
 Voraussetzung: E1–E8
 
-- [ ] T42 Testlauf 3: E5, E6, E8 und Feinschliff vom 2026-12-03
 - [ ] T38 Praxistest im Alltag über alle Etappen
 - [ ] T39 Kandidaten der Feinjustierung durchgehen
 - [ ] T40 `KONZEPT.md`, Karte in `AGENTS.md`, Hilfetexte und Führung (`WindowHelp`) nachziehen

@@ -123,7 +123,7 @@ export function FilesFoot({ left, children, right }: FootProps) {
  */
 export function SessionsFoot({ assistant }: { assistant: AssistantState }) {
   return (
-    <footer className={`zone-bar flex ${BAR_HEIGHT} shrink-0 items-center justify-center border-t border-line bg-panel px-1.5`}>
+    <footer className={`zone-bar @container/sfoot flex ${BAR_HEIGHT} shrink-0 items-center justify-center border-t border-line bg-panel px-1.5`}>
       <UsageSummary assistant={assistant} />
     </footer>
   );

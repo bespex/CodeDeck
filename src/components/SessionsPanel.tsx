@@ -80,16 +80,12 @@ interface Props {
  * overview of all projects (docs/UEBERSICHT.md).
  */
 export function SessionsPanel(props: Props) {
-  // The prepared prompt open in its editor, kept per project; while one is, the Next prompt area takes more room
+  // The prepared prompt open in its editor, kept per project
   const [openPrompt, setOpenPrompt] = usePerProject<string | null>("openPrompt", () => null);
-  // Closed, the Next prompt area is as high as what it holds and the session list above gives way:
-  // capped at 40% as a whole, it cut its own text short, since the prepared prompts below it never
-  // shrink (user, 2026-11-23). What is attached has its own cap and scrolls
   // Read once here: the cards below the sessions, and those that went to a session under "Earlier"
   const prepared = usePreparedPrompts();
-  const rows = openPrompt ? "grid-rows-[auto_auto_minmax(0,1fr)_minmax(0,1.5fr)_auto]" : "grid-rows-[auto_auto_minmax(0,1fr)_auto_auto]";
   return (
-    <aside data-tour="sessions" className={`zone-side grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] ${rows} border-r border-line bg-panel`}>
+    <aside data-tour="sessions" className={`zone-side grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto_auto] border-r border-line bg-panel`}>
       <HeaderBar project={props.project} />
       <SidebarSummary git={props.git} assistant={props.assistant} project={props.project} />
       <Sessions state={props.assistant} repos={props.git.repos} onShowFile={props.onShowFile} started={(prepared.prompts ?? []).filter((p) => p.started)} onOpenPrompt={setOpenPrompt} onPromptsChanged={prepared.reload} />
@@ -1047,7 +1043,9 @@ function Prompts({ openPrompt, onOpenPrompt, prepared, project, assistant }: { o
   const asking = useWaiting(assistant).some((s) => needsYou(s) === "asks");
   return (
     <section data-tour="prompts" className="flex min-h-0 flex-col">
-      <div className={`flex flex-col px-2 pt-2 pb-2.5 ${openPrompt ? "min-h-0 flex-1" : "shrink-0"}`}>
+      {/* As high as what it holds, the editor at a fixed height (user, 2026-12-03); many cards scroll, so the
+          sessions above always keep room */}
+      <div className="flex max-h-[50vh] shrink-0 flex-col overflow-y-auto px-2 pt-2 pb-2.5">
         <ReadyToStart
           prompts={prepared.prompts}
           error={prepared.error}

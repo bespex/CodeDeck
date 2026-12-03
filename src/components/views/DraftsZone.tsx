@@ -267,7 +267,7 @@ function DraftCard({ draft, title, session, ask, pages }: { draft: Draft; title:
         e.dataTransfer.effectAllowed = "move";
       }}
       onClickCapture={() => news && all.forEach((f) => markSeen(newsItem(f)))}
-      className={`group/draft flex gap-3 border-b border-line/60 py-2.5 last:border-b-0 ${newsClass(news)}`}
+      className={`group/draft flex gap-3 border-b border-line/60 px-2.5 py-2.5 last:border-b-0 ${news ? "my-1" : ""} ${newsClass(news)}`}
     >
       <Thumb draft={draft} />
       {moving && <MoveDialog draft={draft} title={title} onClose={() => setMoving(false)} />}
