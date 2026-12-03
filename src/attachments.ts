@@ -137,12 +137,6 @@ export function createPart<T>(
   return part;
 }
 
-/** Removes a whole part: from the list here and from the next prompt. */
-export function removeAttachment(key: string) {
-  stores.get(key)?.clear();
-  void attach(key, null);
-}
-
 /**
  * The window shows another project: what was attached to the old one stays with it (its bridge in the
  * backend keeps the text, so its next prompt still gets it), what the new one had comes back.

@@ -1,6 +1,5 @@
 // Sample data for the browser preview (`npx vite`, no Tauri backend).
 
-import type { Pin } from "./files";
 
 /** `M` modified, `A` added, `D` deleted, `R` renamed, `U` conflict, `?` untracked */
 export type GitState = "M" | "A" | "D" | "R" | "U" | "?";
@@ -65,32 +64,6 @@ export const tree: FileNode[] = [
   file("README.md", 780),
   file("ROADMAP.md", 1900),
   file("TODO.md", 520),
-];
-
-export const initialPins: Pin[] = [
-  {
-    id: "src/middleware/rate_limit.rs",
-    kind: "file",
-    label: "rate_limit.rs",
-    detail: "src/middleware",
-    tokens: 960,
-  },
-  {
-    id: "src/routes/orders.rs",
-    kind: "file",
-    label: "orders.rs",
-    detail: "src/routes",
-    tokens: 2130,
-  },
-  {
-    id: "snippet-1",
-    kind: "snippet",
-    label: ".orders[] | select(.status == \"held\")",
-    detail: "fixtures/orders.json",
-    tokens: 340,
-    via: "jayq",
-  },
-  { id: "docs", kind: "folder", label: "docs/", detail: "", count: { files: 2, truncated: false }, tokens: 4230 }, // sample data, as the backend would count
 ];
 
 /** The planning files of the sample project (Workbench, Plan). */

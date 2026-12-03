@@ -1,4 +1,5 @@
-// Starting a new session (U13.0, user 2026-11-30): at the left of the line under the session column's header.
+// Starting a new session (U13.0, user 2026-11-30): at the left of the line under the session column's header,
+// and from a prepared prompt's card (`useStarter`, `StartField` with the prompt's text).
 // A click on the button starts at once with the account it shows; ▾ opens the start field: the account (with
 // its usage and state), a first prompt (a prepared one or free text) and "only reading". There is no main
 // account of a project: the account chosen last is remembered as the next one's default.
@@ -25,8 +26,12 @@ interface Standing {
   tight: boolean;
 }
 
-export function NewSession({ project, assistant }: { project: ProjectInfo | null; assistant: AssistantState }) {
-  const field = usePopover<HTMLDivElement>();
+/**
+ * How a session starts here, for the button and for the cards of prepared prompts: the accounts, the one
+ * offered (the one chosen last, another when its limit is nearly used up), and `start`, which remembers the
+ * account and gives the tmux session it started in.
+ */
+export function useStarter(project: ProjectInfo | null, assistant: AssistantState) {
   const now = useNow();
   const look = useProjectLook(project?.path);
   const remembered = useProjectAccount(assistant, look).account;
@@ -38,36 +43,51 @@ export function NewSession({ project, assistant }: { project: ProjectInfo | null
     const limits = limitsOf(assistant.usage.find((u) => u.account === a.dir), now);
     return { limits, blocked: blockedUntil(assistant.usage, a.dir, now), tight: limits.some((l) => l.window.used >= TIGHT) };
   };
-  // What the button starts with: the account chosen last, unless its limit is (nearly) used up and another
+  // What a click starts with: the account chosen last, unless its limit is (nearly) used up and another
   // connected one has room. It says so, it does not switch in silence
   const fallback = remembered ?? accounts[0] ?? null;
   const roomy = (a: Account) => a.connected && !standing(a).tight && standing(a).blocked === null;
   const offered = fallback && !roomy(fallback) ? (accounts.find((a) => a.dir !== fallback.dir && roomy(a)) ?? fallback) : fallback;
-  const [note, setNote] = useState<string | null>(null);
+  const switched = !!offered && !!fallback && offered.dir !== fallback.dir;
   const [busy, setBusy] = useState(false);
+  /** Starts a session; the tmux session it runs in (null: one runs there already). */
+  const start = async (account: Account | null, prompt?: string, readOnly?: boolean): Promise<string | null> => {
+    if (!project || busy) return null;
+    setBusy(true);
+    try {
+      // Remembered first: the backend starts with the project's account
+      if (account && account.dir !== remembered?.dir) await setProject(project.path, "account", account.dir);
+      return await startSession(project.path, true, prompt, readOnly);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const canReadOnly = (a: Account | null) => !!tools.find((h) => h.id === (a?.harness ?? tools[0]?.id))?.capabilities.readOnly;
+  // The backend knows: the project's tool starts sessions, and tmux is there (the bell says what lacks)
+  return { can: assistant.canStart && !!project, accounts, offered, fallback, switched, standing, start, busy, canReadOnly, now };
+}
+export type Starter = ReturnType<typeof useStarter>;
+
+export function NewSession({ project, assistant }: { project: ProjectInfo | null; assistant: AssistantState }) {
+  const field = usePopover<HTMLDivElement>();
+  const starter = useStarter(project, assistant);
+  const { offered, fallback, switched, busy } = starter;
+  const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     if (!note) return;
     const timer = setTimeout(() => setNote(null), 6000);
     return () => clearTimeout(timer);
   }, [note]);
   const start = async (account: Account | null, prompt?: string, readOnly?: boolean) => {
-    if (!project || busy) return;
-    setBusy(true);
     try {
-      // Remembered first: the backend starts with the project's account
-      if (account && account.dir !== remembered?.dir) await setProject(project.path, "account", account.dir);
-      const name = await startSession(project.path, true, prompt, readOnly);
+      const name = await starter.start(account, prompt, readOnly);
       field.setOpen(false);
       setNote(name ? t("Started in tmux {name}", { name }) : t("A session runs there already"));
     } catch (e) {
       setNote(String(e));
-    } finally {
-      setBusy(false);
     }
   };
-  // The backend knows: the project's tool starts sessions, and tmux is there (the bell says what lacks)
   if (!assistant.canStart) return null;
-  const switched = offered && fallback && offered.dir !== fallback.dir;
   const title = !offered
     ? t("Start a new conversation")
     : switched
@@ -75,13 +95,13 @@ export function NewSession({ project, assistant }: { project: ProjectInfo | null
       : t("Start a new conversation with {account}", { account: offered.name });
   return (
     <div ref={field.ref} className="flex min-w-0 items-center">
-      <div className={`flex min-w-0 items-center rounded-md border ${field.open ? "border-ai/60 bg-raised" : "border-line"}`}>
+      <div className={`flex h-7 min-w-0 items-center rounded-md border ${field.open ? "border-line bg-raised" : "border-line"}`}>
         <button
           type="button"
           disabled={!project || busy}
           title={title}
           onClick={() => void start(offered)}
-          className="flex min-w-0 items-center gap-1.5 rounded-l-md py-0.5 pr-2 pl-1.5 text-[12px] font-medium text-slate-200 hover:bg-overlay-hover disabled:opacity-60"
+          className="flex h-full min-w-0 items-center gap-1.5 rounded-l-md px-2 text-[12px] font-medium text-slate-200 hover:bg-raised disabled:opacity-60"
         >
           {busy ? <Loader className="size-3.5 shrink-0 animate-spin" /> : <Plus className="size-3.5 shrink-0" />}
           <span className="shrink-0">{t("New session")}</span>
@@ -101,24 +121,29 @@ export function NewSession({ project, assistant }: { project: ProjectInfo | null
           aria-expanded={field.open}
           title={t("Choose the account, a first prompt, only reading")}
           onClick={() => field.setOpen(!field.open)}
-          className="flex self-stretch items-center rounded-r-md border-l border-line px-1 text-slate-400 hover:bg-overlay-hover hover:text-slate-100"
+          className="flex h-full items-center rounded-r-md border-l border-line px-1.5 text-slate-500 hover:bg-raised hover:text-slate-100"
         >
-          <ChevronDown className="size-3.5" />
+          <ChevronDown className="size-3" />
         </button>
       </div>
-      {field.open && <StartField accounts={accounts} first={offered} canReadOnly={(a) => !!tools.find((h) => h.id === (a?.harness ?? tools[0]?.id))?.capabilities.readOnly} standing={standing} busy={busy} now={now} onStart={(a, p, r) => void start(a, p, r)} onClose={() => field.setOpen(false)} />}
+      {field.open && <StartField starter={starter} onStart={(a, p, r) => void start(a, p, r)} onClose={() => field.setOpen(false)} />}
       {note && !field.open && <p className="selectable surface-overlay absolute top-full left-1.5 z-30 mt-1 max-w-[340px] rounded-md px-2.5 py-1.5 text-[12px] text-slate-200">{note}</p>}
     </div>
   );
 }
 
 /** The start field under the button: account, first prompt, only reading; Enter (Ctrl+Enter in the text) starts. */
-function StartField({ accounts, first, canReadOnly, standing, busy, now, onStart, onClose }: { accounts: Account[]; first: Account | null; canReadOnly: (a: Account | null) => boolean; standing: (a: Account) => Standing; busy: boolean; now: number; onStart: (account: Account | null, prompt: string, readOnly: boolean) => void; onClose: () => void }) {
+export function StartField({ starter, initialText, below = true, onStart, onClose }: { starter: Starter; initialText?: string; below?: boolean; onStart: (account: Account | null, prompt: string, readOnly: boolean) => void; onClose: () => void }) {
+  const { accounts, offered: first, canReadOnly, standing, busy, now } = starter;
   const [chosen, setChosen] = useState<Account | null>(first);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText ?? "");
+  useEffect(() => {
+    if (initialText !== undefined) setText(initialText);
+  }, [initialText]);
   const [from, setFrom] = useState("");
   const [readOnly, setReadOnly] = useState(false);
-  const { prompts } = usePreparedPrompts();
+  // Only those ready to start; given with the field (a card's own): no choice
+  const prompts = usePreparedPrompts().prompts?.filter((p) => !p.started);
   const area = useRef<HTMLTextAreaElement>(null);
   const pick = (name: string) => {
     setFrom(name);
@@ -142,7 +167,7 @@ function StartField({ accounts, first, canReadOnly, standing, busy, now, onStart
         e.preventDefault();
         go();
       }}
-      className="surface-overlay absolute top-full left-1.5 z-30 mt-1 flex w-[min(360px,calc(100%-12px))] flex-col gap-2.5 rounded-lg p-2.5 text-[12px] whitespace-normal"
+      className={`surface-overlay absolute left-1.5 z-30 flex w-[min(360px,calc(100%-12px))] flex-col gap-2.5 rounded-lg p-2.5 text-[12px] whitespace-normal ${below ? "top-full mt-1" : "bottom-full mb-1"}`}
     >
       <section className="flex flex-col gap-0.5">
         <h3 className="px-1 text-[11px] text-slate-500">{t("Account")}</h3>
@@ -167,7 +192,7 @@ function StartField({ accounts, first, canReadOnly, standing, busy, now, onStart
       <section className="flex flex-col gap-1">
         <div className="flex items-center gap-2 px-1">
           <h3 className="flex-1 text-[11px] text-slate-500">{t("First prompt (optional)")}</h3>
-          {!!prompts?.length && (
+          {initialText === undefined && !!prompts?.length && (
             <select value={from} onChange={(e) => pick(e.target.value)} className="max-w-[60%] rounded border border-line bg-base px-1 py-0.5 text-[11px] text-slate-200 outline-none focus:border-ai">
               <option value="">{t("Prepared prompt…")}</option>
               {prompts.map((p) => (

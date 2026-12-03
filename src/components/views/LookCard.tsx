@@ -173,27 +173,6 @@ interface Row {
   found: Found;
 }
 
-/** The card; nothing at all while no diff with changes is shown. */
-/** The dot of a weight, as in the card's groups: in the tree beside a file that has a hint. */
-export const weightDot = (w: FlagWeight) => WEIGHTS.find((x) => x.id === w)?.dot ?? "bg-slate-500";
-
-/**
- * What is still open in "Look at this" for some finds (one repository's): how many, and per file
- * (repository-relative) the heaviest weight. Open = not looked at, asked about or marked fine.
- */
-export function useOpenFlags(found: Found[]): { open: number; weightOf: (path: string) => FlagWeight | null } {
-  const store = useMarks();
-  const rows = found.flatMap((f) => f.result.flags.map((flag) => ({ key: flagKey(f.repo.path, flag), flag })));
-  const open = rows.filter((r) => !store.get(r.key));
-  const order = WEIGHTS.map((w) => w.id);
-  const by = new Map<string, FlagWeight>();
-  for (const r of open) {
-    const had = by.get(r.flag.path);
-    if (!had || order.indexOf(r.flag.weight) < order.indexOf(had)) by.set(r.flag.path, r.flag.weight);
-  }
-  return { open: open.length, weightOf: (path) => by.get(path) ?? null };
-}
-
 /** The list under a session's chip: by weight, then what was checked and what was not. */
 export function LookList({ found, several }: { found: Found[]; several: boolean }) {
   const store = useMarks();

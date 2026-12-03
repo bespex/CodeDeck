@@ -4,6 +4,7 @@
 // finished a turn nobody looked at yet; the project this window shows stands there too while shown.
 // Window title, taskbar and desktop notice still tell as before.
 
+import { BAR_HEIGHT } from "./StatusBar";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ListTree, Pin, PinOff, Search } from "lucide-react";
 import { machineSettings, setMachineSetting, setProject, type OverviewProject } from "../backend";
@@ -88,7 +89,7 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
       </ul>
       {/* A small toolbar at the foot of the bar (user, 2026-12-03): the quick settings, opening upwards. Inside
           the bar, so a right click here opens every project too, when the bar is full */}
-      <div className="flex w-full shrink-0 items-center justify-center border-t border-line/60 py-1">
+      <div className={`zone-bar flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center border-t border-line bg-panel`}>
         <div className="relative">
           <QuickSettings below />
         </div>

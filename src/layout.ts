@@ -9,12 +9,9 @@ export const LIMITS: Record<Side, { min: number; max: number }> = {
   right: { min: 250, max: 600 },
 };
 export const DECK_MIN = 420;
-/** The folded file list: a rail as wide as the header is high (docs/KONZEPT.md 4.7 rule 4) */
-export const RAIL = 44;
 /** The project bar at the left (E8): marks with a short name; the start page keeps the old width of the
  *  list (`OVERVIEW_WIDTH` in src-tauri/src/windows.rs) */
 export const BAR = 64;
-export const PROJECTS = 300;
 
 const clamp = (side: Side, width: number) => Math.round(Math.min(LIMITS[side].max, Math.max(LIMITS[side].min, width)));
 
@@ -47,38 +44,28 @@ export function useLayout(project: string | undefined) {
     });
   }, []);
 
-  /** While dragging only the window follows; `store` writes once the hand lets go. Dragging the
-   *  line of a folded file list pulls it out again. */
+  /** While dragging only the window follows; `store` writes once the hand lets go. */
   const resize = useCallback(
     (side: Side, width: number | null, store: boolean) =>
       update((next) => {
-        if (side === "files") next.filesFolded = false;
+        // The file list folds no more (user, 2026-12-03): a choice stored before goes
+        delete next.filesFolded;
         if (width === null) delete next[side];
         else next[side] = clamp(side, width);
       }, store),
     [update],
   );
 
-  /** Folds the file list to its rail or opens it again; without `folded` it switches. */
-  const fold = useCallback(
-    (folded?: boolean) =>
-      update((next) => {
-        next.filesFolded = folded ?? !(next.filesFolded ?? false);
-      }, true),
-    [update],
-  );
-
   // A fixed maximum with a lower minimum: in a narrow window the columns give way before the deck does
   const track = (side: Side, fallback: string) =>
     layout[side] === undefined ? fallback : `minmax(${LIMITS[side].min}px,${layout[side]}px)`;
-  // Open until folded: the user moves mostly between the session list and the files beside it
-  // (docs/ENTSCHLACKEN.md 1); a project folded before keeps its choice
-  const folded = layout.filesFolded ?? false;
-  const files = folded ? `${RAIL}px` : track("files", "minmax(240px,22%)");
+  // Always open: the user moves mostly between the session list and the files beside it
+  // (docs/ENTSCHLACKEN.md 1); folding it went (user, 2026-12-03)
+  const files = track("files", "minmax(240px,22%)");
   // From left to right: projects, sessions, file list, deck with the trail at its right
   // (docs/ENTSCHLACKEN.md 1). `right` is the session list's width; the name stays, as stored layouts
   // use it. The project list has a fixed width and no line to drag
   const projects = `${BAR}px`;
   const columns = `${projects} ${track("right", "minmax(300px,25%)")} 0px ${files} 0px minmax(${DECK_MIN}px,1fr)`;
-  return { columns, resize, folded, fold };
+  return { columns, resize };
 }

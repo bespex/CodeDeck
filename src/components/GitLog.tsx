@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Copy, Search, SquareTerminal, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, ScrollText, Search, X } from "lucide-react";
 import type { GitRun } from "../backend";
 import { LOCALE } from "../i18n";
 import { t } from "../i18n";
@@ -115,10 +115,10 @@ export function GitLog({ runs, onClose }: { runs: GitRun[]; onClose: () => void 
   return (
     <section
       aria-label={t("Git commands")}
-      className="surface-overlay fixed inset-x-2 bottom-7 z-30 flex h-[45vh] min-h-56 flex-col rounded-lg"
+      className="surface-overlay fixed inset-x-2 top-[82px] z-30 flex h-[45vh] min-h-56 flex-col rounded-lg"
     >
       <header className="flex h-10 shrink-0 items-center gap-3 border-b border-overlay-line px-3">
-        <SquareTerminal className="size-4 text-slate-400" />
+        <ScrollText className="size-4 text-slate-400" />
         <span className="font-semibold text-slate-100">{t("Git commands")}</span>
         <span className="text-[12px] text-slate-500">
           {t("{n} run here · {changes} changed something", { n: runs.length, changes: actions })}

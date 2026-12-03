@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Anchor, ArrowLeft, ArrowRight, Bell, ChevronDown, CircleCheck, Globe, Keyboard, Map as MapIcon, Menu, MousePointerClick, Pin, Plus, Reply, SlidersHorizontal } from "lucide-react";
+import { Anchor, ArrowLeft, ArrowRight, Bell, ChevronDown, CircleCheck, Globe, Keyboard, Map as MapIcon, Menu, Pin, Plus, Reply, SlidersHorizontal } from "lucide-react";
 import { machineSettings, setMachineSetting, windowHelp, type AssistantState } from "../backend";
 import { closeDialog, openDialog } from "../dialogs";
 import { t } from "../i18n";
@@ -117,11 +117,10 @@ const STEPS: Step[] = [
     area: () => rectOf("files"),
     title: () => t("Files and commit"),
     question: () => t("Where is what, and how does the work get into git?"),
-    says: () => t("Here you see the project's *file tree*. Files an AI session changed carry its colour.\n\nAt the top beside “Files” is the *branch* of the project with the number of uncommitted changes and of commits not pushed yet. A click on it opens the *git actions*: fetch, pull, commit and push. Repositories in folders of the project have their branch at their folder.\n\nWith the commit the round of work ends."),
+    says: () => t("Here you see the project's *file tree*. Files an AI session changed carry its colour.\n\nIn the middle of the toolbar is the *branch* of the project with the number of uncommitted changes and of commits not pushed yet. A click on it opens the *git actions*: fetch, pull, commit and push; *Log* beside it shows every git command CodeDeck ran. Repositories in folders of the project have their branch at their folder.\n\nWith the commit the round of work ends."),
     points: () => [
       [icon(Keyboard), <>{key(`${t("Ctrl")}+G`)} {t("opens the git actions of the project's repository")}</>],
-      [icon(Keyboard), <>{key(t("Ctrl+B"))} {t("folds the file list and opens it again")}</>],
-      [icon(MousePointerClick), t("When the file list is folded, a narrow rail remains. A click on it opens the list again.")],
+      [icon(Keyboard), <>{key(`${t("Ctrl")}+${t("Shift")}+G`)} {t("shows the log of the git commands")}</>],
     ],
   },
   {

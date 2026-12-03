@@ -93,10 +93,9 @@ export function instructionFor(chosen: Finding[], kind = "review", background: s
  * the report, puts the instruction on the clipboard and opens that session's terminal (CodeDeck never
  * types into a session); findings with a line can go into the diff as line comments too.
  */
-export function ResultDialog({ session, sessions, handover, project, text, result, onError, onClose, pair }: { session: Session; sessions: Session[]; handover: Handover | null; project: string; text: string; result: ReviewResult; onError: (e: unknown) => void; onClose: () => void; pair?: { id: string; coder: Session | null } }) {
+export function ResultDialog({ session, sessions, handover, project, text, result, onError, onClose }: { session: Session; sessions: Session[]; handover: Handover | null; project: string; text: string; result: ReviewResult; onError: (e: unknown) => void; onClose: () => void }) {
   const path = handover ? `.scratch/handovers/${handover.id}-result.md` : null;
-  // In a pair it goes back to the pair's coder, nobody is asked (docs/ARBEITSMODI.md 4)
-  const known = pair?.coder ?? (handover?.from ? sessions.find((s) => s.id === handover.from) : undefined);
+  const known = (handover?.from ? sessions.find((s) => s.id === handover.from) : undefined);
   // Without a session whose work it was (a repository's or files' review): the user picks one that
   // runs, the most recently busy first, or only copies the instruction
   const candidates = sessions
@@ -170,7 +169,6 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
           prompt,
           text: said,
           file,
-          pair: pair?.id ?? handover.pair ?? null,
         });
         await handoverStage(project, handover.id, "returned", coder.id);
         await copied;

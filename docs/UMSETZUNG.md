@@ -7,7 +7,7 @@
 
 ## E: CodeDeck entschlacken (ab 2026-12-03)
 
-**Arbeitsweise und Testläufe.** Jede Etappe endet mit `cargo test`, `tsc`, den Node-Tests, einem Screenshot der Vorschau und einem Commit. Der Nutzer arbeitet erst nach E8 wieder mit CodeDeck; Lücken zwischen den Etappen (z. B. Zeilenkommentare zwischen E1 und E6) sind in Kauf genommen (Nutzer, 2026-12-03). Getestet wird in vier Testläufen des Nutzers in der echten App, je mit kurzem Testplan in `docs/praxistest-entschlacken-<n>.md`; der Praxistest im Alltag gehört zu E9. Testlauf 1 nach E1–E3 (E1 und E2 bergen wenig Risiko, E3 ist der Baustein, auf dem E4–E6 aufbauen, und soll vorher stimmen). Testlauf 2 nach E4 (Commit, Push und Zurücksetzen berühren Git; Fehler dort sollen nicht unter weiteren Umbauten liegen). Testlauf 3 nach E5 und E6 (Ablauf der Entwürfe und Kommentare schreiben in Dateien; die alten Marken „Behalten“ und „Wichtig“ müssen übernommen sein). Testlauf 4 nach E7 und E8. Was Daten verändert (Git, Dateien, Papierkorb, globale Regel), sichern zusätzlich automatische Tests in einem Temp-Repository. Reihenfolge: zuerst Einfaches und Wirksames, dann die großen Umbauten, zuletzt die Feinjustierung.
+**Arbeitsweise und Testläufe.** Jede Etappe endet mit `cargo test`, `tsc`, den Node-Tests, einem Screenshot der Vorschau und einem Commit. Der Nutzer arbeitet erst nach E8 wieder mit CodeDeck; Lücken zwischen den Etappen (z. B. Zeilenkommentare zwischen E1 und E6) sind in Kauf genommen (Nutzer, 2026-12-03). Getestet wird in vier Testläufen des Nutzers in der echten App, je mit kurzem Testplan in `docs/praxistest-entschlacken-<n>.md`; der Praxistest im Alltag gehört zu E9. Testlauf 1 nach E1–E3 (E1 und E2 bergen wenig Risiko, E3 ist der Baustein, auf dem E4–E6 aufbauen, und soll vorher stimmen). Testlauf 2 nach E4 (Commit, Push und Zurücksetzen berühren Git; Fehler dort sollen nicht unter weiteren Umbauten liegen). Testlauf 3 nach E5, E6 und dem vorgezogenen E8, mit dem Feinschliff vom 2026-12-03 (Ablauf der Entwürfe und Kommentare schreiben in Dateien; die alten Marken „Behalten“ und „Wichtig“ müssen übernommen sein; Leisten, Farben, „Bereit zum Start“). Testlauf 4 nach E7. Was Daten verändert (Git, Dateien, Papierkorb, globale Regel), sichern zusätzlich automatische Tests in einem Temp-Repository. Reihenfolge: zuerst Einfaches und Wirksames, dann die großen Umbauten, zuletzt die Feinjustierung.
 
 Konzept `docs/ENTSCHLACKEN.md`, Entscheidungen D29–D35, Etappen in `ROADMAP.md`. Je Etappe: was sich ändert, welche
 Dateien, worauf zu achten ist. Was hier „Bestand“ heißt, darf nicht stillschweigend verschwinden (`AGENTS.md`, Schritt 2).
@@ -30,8 +30,8 @@ Dateien, worauf zu achten ist. Was hier „Bestand“ heißt, darf nicht stillsc
   der Stelle.
 - **Paare und Planen/Umsetzen:** `PairBlock.tsx`, `PartnerDialog.tsx`, `src/pairState.ts`, `plans.ts`,
   `PlanOutcome.tsx`, `HandoverDialog.tsx` (Plan-Teile), Einträge im Menü der Karte und im Kopf der Zone Übergaben.
-  Backend (`pairs.rs`, Rollen in `rules.rs`) bleibt bis E7, damit gespeicherte Paare nicht stören; Befehle werden nur
-  nicht mehr aufgerufen.
+  Backend (`pairs.rs`, Rollen Planer/Umsetzer in `rules.rs`) am 2026-12-03 vorgezogen ausgebaut; gespeicherte Paare im
+  Zustandsordner `pairs/` liest niemand mehr.
 - **Startregeln** (`rules.rs` `START_RULES`, Kopf der Datei nennt den Nächsten Prompt): Entwürfe als eigener Ordner
   unter `.scratch/` mit den Einstiegen oben und Zubehör in Unterordnern; erledigte `@ai`-Kommentare löschen; Prompts
   „findet der Nutzer beim Start einer neuen Session“. Anzeige in Einstellungen → Coding-Agents (Überblick `Tools` in
@@ -106,8 +106,8 @@ Plan war:
 - Probe vorab, Ergebnis in `docs/NOTIZEN.md`. Lauf ohne Fenster über den Adapter (`Harness::launch` um eine
   Berichtsform erweitern; nichts Werkzeugspezifisches außerhalb von `harness/`).
 - `review.ts`, `ReviewPicker.tsx` (neuer kleiner Dialog), `ReviewOutcome.tsx`, `reviewResult.ts` (`parseReview` bleibt),
-  `handovers.rs` (Erkennung bleibt), `lib.rs` `start_reviewer`. Danach `pairs.rs`, Planer/Umsetzer-Rollen,
-  `ResultDialog` aufräumen.
+  `handovers.rs` (Erkennung bleibt), `lib.rs` `start_reviewer`. Danach `ResultDialog` aufräumen (`pairs.rs` und die
+  Rollen Planer/Umsetzer sind seit 2026-12-03 weg).
 
 ### E8 Projektleiste und Startseite (gebaut 2026-12-03)
 

@@ -23,7 +23,6 @@ pub mod hook;
 mod hub;
 mod identity;
 mod handovers;
-mod pairs;
 mod journal;
 mod markers;
 mod place;
@@ -61,7 +60,6 @@ use snapshot::Snapshot;
 use git::{ActionResult, GitRun, RepoStatus};
 use history::{Commit, Patch, RepoLog};
 use project::{Entry, PathStats, Project, ProjectInfo};
-use recent::RecentProject;
 use windows::{Win, Windows};
 
 /// Locks that survive a panic elsewhere: with one process for all windows, a thread that panicked
@@ -711,11 +709,23 @@ fn scratch_move(from: String, to: String, window: WebviewWindow) -> Result<Strin
 #[tauri::command]
 fn prompt_list(window: WebviewWindow) -> Result<Vec<prompts::Prompt>, String> {
     let win = windows::of(&window)?;
-    let (found, dir) = prompts::list(&win.current.get());
+    let (mut found, dir) = prompts::list(&win.current.get());
     if let Some(dir) = dir {
         win.watch.add(&dir);
     }
+    // Written by a session: its card names it (one the user wrote here has none)
+    for p in &mut found {
+        p.by = win.bridge().wrote(p.path(), 0);
+    }
     Ok(found)
+}
+
+/// Remembers that a prepared prompt went to a session (a new one in tmux, or a running one it was
+/// given to); with neither it is ready to start again.
+#[tauri::command]
+fn prompt_started(name: String, tmux: Option<String>, session: Option<String>, window: WebviewWindow) -> Result<(), String> {
+    let started = (tmux.is_some() || session.is_some()).then(|| prompts::Started { at: bridge::now_ms(), tmux, session });
+    prompts::set_started(&*project_of(&window)?, &name, started)
 }
 
 /// A prepared prompt's text.
@@ -754,11 +764,6 @@ fn prompt_trash(name: String, window: WebviewWindow) -> Result<(), String> {
 async fn open_window(path: String, app: AppHandle) -> Result<(), String> {
     let project = Project::open(Path::new(&path))?;
     windows::open(&app, project).map(drop)
-}
-
-#[tauri::command]
-fn recent_projects(window: WebviewWindow) -> Result<Vec<RecentProject>, String> {
-    Ok(recent::list(&project_of(&window)?.root))
 }
 
 /// The system's folder dialog, starting next to the current project. `None` when cancelled.
@@ -1312,9 +1317,6 @@ struct HandoverRequest {
     text: String,
     /// The file's name, without folder and `.md`
     file: String,
-    /// The pair it is given within, if any
-    #[serde(default)]
-    pair: Option<String>,
 }
 
 fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stage) -> handovers::Handover {
@@ -1332,7 +1334,6 @@ fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stag
         result: None,
         stage,
         returned_to: None,
-        pair: r.pair.clone(),
         changed: now,
     }
 }
@@ -1391,115 +1392,6 @@ async fn give_handover(project: String, session: String, request: HandoverReques
     let bridge = windows::bridge_for(&app, &root);
     bridge.add_handover(&app, handover_of(&request, &relative, &session, handovers::Stage::Pasting));
     Ok(request.prompt.trim().replace("{file}", &relative))
-}
-
-/// One member of a pair as the interface names it: a session's id (or the id CodeDeck started it
-/// under) and its role.
-#[derive(serde::Deserialize)]
-struct PairMember {
-    id: String,
-    role: Option<String>,
-}
-
-/// Binds two sessions of the project into a pair (docs/ARBEITSMODI.md 4): running ones, or one CodeDeck
-/// just started, by the id it gave it. `mode` is `review`, `planBuild` or `relay`. The pair's id.
-#[tauri::command]
-async fn pair_add(project: String, mode: pairs::Mode, members: Vec<PairMember>, name: Option<String>, app: AppHandle) -> Result<String, String> {
-    let root = Project::open(Path::new(&project))?.root;
-    let now = bridge::now_ms();
-    let members = members.into_iter().map(|m| pairs::Member { id: m.id, role: m.role, since: now }).collect();
-    let pair = pairs::Pair::new(tmux::new_id()?, mode, members, name, now).ok_or("a pair is two different sessions")?;
-    let id = pair.id.clone();
-    windows::bridge_for(&app, &root).add_pair(&app, pair)?;
-    Ok(id)
-}
-
-/// How the partner of a new pair starts: in which account and role, only reading or not, and its title.
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PartnerStart {
-    account: String,
-    role: String,
-    read_only: bool,
-    title: String,
-}
-
-/// Starts the partner of a new pair (docs/ARBEITSMODI.md 4) beside the running session `with`: in its
-/// account and role, at once with its first request where there is one (a handover, as
-/// [`start_handover`] gives it), else without a prompt, waiting. The pair is there before the session
-/// reports, under the id CodeDeck gave it, so that a tool choosing its own id is found (`pairs::adopt`).
-/// The pair's id.
-#[tauri::command]
-async fn pair_start(project: String, mode: pairs::Mode, with: PairMember, partner: PartnerStart, name: Option<String>, request: Option<HandoverRequest>, app: AppHandle) -> Result<String, String> {
-    let root = Project::open(Path::new(&project))?.root;
-    let tool = accounts::list().into_iter().find(|a| a.dir == partner.account).map(|a| a.harness).and_then(|h| harness::by_id(Some(h))).ok_or("that account is not known")?;
-    let capabilities = tool.capabilities();
-    if !capabilities.launch {
-        return Err(format!("CodeDeck cannot start sessions of {}", tool.name()));
-    }
-    if let Some(r) = &request {
-        if r.text.trim().is_empty() || !r.prompt.contains("{file}") {
-            return Err("say what is to be done".into());
-        }
-    }
-    let bridge = windows::bridge_for(&app, &root);
-    let id = tmux::new_id()?;
-    let now = bridge::now_ms();
-    let members = vec![pairs::Member { id: with.id, role: with.role, since: now }, pairs::Member { id: id.clone(), role: Some(partner.role.clone()), since: now }];
-    let pair = pairs::Pair::new(tmux::new_id()?, mode, members, name, now).ok_or("a pair is two different sessions")?;
-    let pid = pair.id.clone();
-    bridge.add_pair(&app, pair)?;
-    let started_with = (|| {
-        let first = match &request {
-            Some(r) => {
-                let relative = write_handover(&root, &r.file, &r.text)?;
-                Some((r.prompt.trim().replace("{file}", &relative), relative))
-            }
-            None => None,
-        };
-        bridge.expect_role(&id, &partner.role, Some(&partner.title));
-        let with = tmux::StartWith {
-            role: Some(&partner.role),
-            read_only: partner.read_only && capabilities.read_only,
-            prompt: first.as_ref().map(|(p, _)| p.as_str()),
-            id: Some(&id),
-            model: None,
-            subject: Some(&partner.title),
-        };
-        tmux::start(&root, tool, Some(&partner.account), None, &with)?;
-        Ok::<_, String>(first.map(|(_, relative)| relative))
-    })();
-    match started_with {
-        Ok(file) => {
-            if let (Some(r), Some(file)) = (request.as_ref(), file) {
-                let mut handover = handover_of(r, &file, &id, handovers::Stage::Given);
-                handover.pair = Some(pid.clone());
-                bridge.add_handover(&app, handover);
-            }
-            started(&app);
-            Ok(pid)
-        }
-        // Nothing started: no pair of one
-        Err(e) => {
-            bridge.drop_pair(&app, &pid);
-            Err(e)
-        }
-    }
-}
-
-/// Dissolves a pair: its sessions go on as free ones, its handovers stay as they are.
-#[tauri::command]
-async fn pair_close(project: String, id: String, app: AppHandle) -> Result<(), String> {
-    let root = Project::open(Path::new(&project))?.root;
-    windows::bridge_for(&app, &root).change_pair(&app, &id, |p| p.closed = p.closed.or(Some(bridge::now_ms())))
-}
-
-/// Names a pair after its task; an empty name takes it back.
-#[tauri::command]
-async fn pair_rename(project: String, id: String, name: String, app: AppHandle) -> Result<(), String> {
-    let root = Project::open(Path::new(&project))?.root;
-    let name = Some(name.trim().to_string()).filter(|n| !n.is_empty());
-    windows::bridge_for(&app, &root).change_pair(&app, &id, |p| p.name = name)
 }
 
 /// Keeps a handover's result as the user edited it, next to its request (`<id>-result.md`). Its
@@ -1860,14 +1752,6 @@ async fn toggle_overview(app: AppHandle) -> Result<(), String> {
     windows::toggle_overview(&app)
 }
 
-/// "Remove from Recently" in the project list: `recent.json` keeps only the projects still shown there
-/// (`keep`), every list shows it at once.
-#[tauri::command]
-fn forget_recent(app: AppHandle, keep: Vec<String>) {
-    recent::forget(&keep.into_iter().map(PathBuf::from).collect::<Vec<_>>());
-    windows::overview_changed(&app);
-}
-
 /// "Close project" (Ctrl+W): the window goes with its project; when it was the last project window the
 /// start page shows (see `Destroyed`). A window has no state without a project to fall back to.
 #[tauri::command]
@@ -2049,8 +1933,8 @@ pub fn run() {
             prompt_create,
             prompt_rename,
             prompt_trash,
+            prompt_started,
             open_window,
-            recent_projects,
             pick_folder,
             git_status,
             git_init,
@@ -2087,10 +1971,6 @@ pub fn run() {
             give_handover,
             keep_handover_result,
             handover_stage,
-            pair_add,
-            pair_start,
-            pair_close,
-            pair_rename,
             handover_text,
             session_prompts,
             session_report,
@@ -2128,7 +2008,6 @@ pub fn run() {
             focus_project,
             toggle_overview,
             close_window,
-            forget_recent,
             quit,
             add_project,
             set_project,

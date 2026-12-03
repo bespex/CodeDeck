@@ -6,7 +6,7 @@
 import { pathStats, tokensFor, type Entry } from "./backend";
 import { plural } from "./git";
 import { createPart } from "./attachments";
-import { known, t } from "./i18n";
+import { t } from "./i18n";
 
 export interface Pin {
   /** The project-relative path, or an id of its own for a passage */
@@ -22,15 +22,6 @@ export interface Pin {
   content?: string;
   /** For a folder: how many files it holds, worded when shown so it follows the language */
   count?: { files: number; truncated: boolean };
-}
-
-/** Where a pin is, or for a folder how many files it holds, in the language of the interface. */
-export function pinDetail(pin: Pin): string {
-  if (pin.count) {
-    const files = plural(pin.count.files, "file");
-    return pin.count.truncated ? t("over {files}", { files }) : files;
-  }
-  return known(pin.detail);
 }
 
 export async function pinFromEntry(entry: Entry): Promise<Pin> {

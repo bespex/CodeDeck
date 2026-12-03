@@ -1,27 +1,28 @@
-import { ArrowDown, ArrowUp, FilePen, GitBranch, GitFork, Plug, SquareTerminal } from "lucide-react";
-import { changeSummary, type GitView } from "../git";
+import { ArrowDown, ArrowUp, ChevronDown, FilePen, GitBranch, GitFork, Plug, ScrollText } from "lucide-react";
+import type { ReactNode } from "react";
+import type { GitView } from "../git";
 import { Tooltip, TooltipHint } from "./Tooltip";
 import { RepoTooltip } from "./RepoTooltip";
 import { GitInitButton, lacksGit } from "./GitInit";
 import { openSettings, type AssistantState, type GitRun, type ProjectInfo, type RepoStatus } from "../backend";
 import { useProjectAccount, useProjectLook, type ProjectAccount } from "../projectLook";
-import { UsageChip } from "./UsagePanel";
+import { UsageSummary } from "./UsagePanel";
 import { NewSession } from "./NewSession";
 import { plural, t } from "../i18n";
 
-interface GitProps {
-  /** Files changed lately (on disk or by a session): one quiet note in the bar */
-  recent: number;
-  git: GitView;
-  logOpen: boolean;
-  onToggleLog: () => void;
+interface FootProps {
+  /** At the left: the file list's quick settings */
+  left: ReactNode;
+  /** In the middle: the search */
+  children: ReactNode;
+  /** At the right: the top folder in the file manager and the terminal */
+  right: ReactNode;
 }
 
 /**
- * The bar at the foot of the file column: what changed lately and git (user, 2026-11-17: one bar per column
- * instead of one across the window; the middle has none). One line, never two: what can be clicked
- * is bright, with an icon and a short word; what only informs stays quiet grey and gives way first
- * when the column is narrow. Details are in the tooltips.
+ * The bar at the foot of the file column (user, 2026-12-03): at the left the file list's quick settings,
+ * in the middle the search, at the right the top folder in the file manager and the terminal. Git is in
+ * the toolbar under the header.
  */
 
 /**
@@ -38,17 +39,36 @@ export function BranchButton({ git, onRepoActions }: { git: GitView; onRepoActio
       <button
         type="button"
         data-git-actions
+        aria-haspopup="menu"
         aria-label={t("Git actions, branch {branch}", { branch: root.branch ?? t("detached") })}
         onClick={(e) => onRepoActions(root.path, e.currentTarget, false)}
-        className={`${CLICKABLE.replace("shrink-0", "min-w-0")} text-[12px] ${root.error ? "text-problem" : root.files.length > 0 ? "text-changed" : "text-slate-200"}`}
+        className={`flex h-full min-w-0 items-center gap-1.5 rounded-l-md pr-1.5 pl-2 text-[12px] font-medium hover:bg-raised ${root.error ? "text-problem" : root.files.length > 0 ? "text-changed" : "text-slate-200"}`}
       >
         {root.worktreeOf ? <GitFork className="size-3.5 shrink-0" /> : <GitBranch className="size-3.5 shrink-0" />}
         {/* In a narrow file list only the icon and the numbers: a name cut to "f…" says nothing; the
             tooltip has it */}
-        <span className="min-w-0 truncate @max-[18rem]/files-head:hidden">{root.branch ?? t("detached")}</span>
+        <span className="min-w-0 truncate @max-[16rem]/files-bar:hidden">{root.branch ?? t("detached")}</span>
         <RepoCounts repo={root} />
+        {/* It opens a menu: fetch, pull, commit, push */}
+        <ChevronDown className="size-3 shrink-0 text-slate-500" />
       </button>
     </Tooltip>
+  );
+}
+
+/**
+ * Git in the middle of the file list's toolbar (user, 2026-12-03): one framed group, so that it reads
+ * as one thing. At the left the branch with its numbers, a click opens the git actions; at the right
+ * the log of every git command CodeDeck ran, which unfolds over the window from above. Without a
+ * repository, the offer to make one.
+ */
+export function GitGroup({ git, onRepoActions, logOpen, onToggleLog }: { git: GitView; onRepoActions: (repo: string, at: HTMLElement, above: boolean) => void; logOpen: boolean; onToggleLog: () => void }) {
+  if (lacksGit(git)) return <GitInitButton git={git} className={`${CLICKABLE} mx-0 text-slate-200`} />;
+  return (
+    <span className="flex h-7 min-w-0 items-center rounded-md border border-line">
+      <BranchButton git={git} onRepoActions={onRepoActions} />
+      <GitCommands runs={git.runs} open={logOpen} onToggle={onToggleLog} grouped={!!git.rootRepo} />
+    </span>
   );
 }
 
@@ -87,42 +107,24 @@ export function RepoCounts({ repo, stacked = false }: { repo: RepoStatus; stacke
   );
 }
 
-export function GitStatusBar({ git, logOpen, onToggleLog, recent }: GitProps) {
-  const root = git.rootRepo;
-  const inFolders = git.repos.filter((r) => r.path);
-  const withChanges = inFolders.filter((r) => r.files.length > 0).length;
-
+export function FilesFoot({ left, children, right }: FootProps) {
   return (
-    <footer className={`zone-bar @container flex h-7 shrink-0 items-center gap-3 overflow-x-clip border-t border-line bg-panel px-3 text-[12px] whitespace-nowrap text-slate-500`}>
-      {lacksGit(git) && (
-        <>
-          <span className="shrink-0">{t("No git repository")}</span>
-          <GitInitButton git={git} className={`${CLICKABLE} text-slate-200`} />
-        </>
-      )}
-      {recent > 0 && (
-        <span className="flex min-w-0 items-center gap-1.5" title={t("{n} changed recently", { n: recent })}>
-          <span className="ai-dot shrink-0" />
-          <span className="truncate">{t("{n} changed recently", { n: recent })}</span>
-        </span>
-      )}
-      {inFolders.length > 0 && (
-        <span
-          // The first to go when the column is narrow; the tooltip has the details
-          className="hidden min-w-0 truncate @sm:inline"
-          title={inFolders
-            .map((r) => `${r.path} · ${r.branch ?? t("detached")} · ${changeSummary(r)}`)
-            .join("\n")}
-        >
-          {root
-            ? t(inFolders.length === 1 ? "{n} nested repository" : "{n} nested repositories", { n: inFolders.length })
-            : plural(inFolders.length, "repository")}
-          {withChanges > 0 && <span className="text-changed"> · {t("{n} with changes", { n: withChanges })}</span>}
-        </span>
-      )}
-      {/* At the right edge, away from the branch: it opens the log of every git command */}
-      <span className="ml-auto" />
-      <GitCommands runs={git.runs} open={logOpen} onToggle={onToggleLog} />
+    <footer className={`zone-bar relative flex ${BAR_HEIGHT} shrink-0 items-center gap-1.5 border-t border-line bg-panel px-1.5 text-[12px] whitespace-nowrap`}>
+      {left}
+      {children}
+      <span className="flex shrink-0 items-center gap-0.5">{right}</span>
+    </footer>
+  );
+}
+
+/**
+ * The foot of the session column, as the file list has one (user, 2026-12-03): in the middle how the
+ * usage of every account stands, a click opens Activity.
+ */
+export function SessionsFoot({ assistant }: { assistant: AssistantState }) {
+  return (
+    <footer className={`zone-bar flex ${BAR_HEIGHT} shrink-0 items-center justify-center border-t border-line bg-panel px-1.5`}>
+      <UsageSummary assistant={assistant} />
     </footer>
   );
 }
@@ -130,7 +132,7 @@ export function GitStatusBar({ git, logOpen, onToggleLog, recent }: GitProps) {
 /**
  * The line under the session column's header, as high as the bars under the other headers (h-9): at the
  * left the start of a new session (`NewSession`: at once, or with account, first prompt and only reading),
- * at the right a small icon for the state of the usage, whose details open on a click (user, 2026-11-24).
+ * the usage is in the column's foot (`SessionsFoot`, user, 2026-12-03).
  * Which account and model a session works with stands on its card (U13.0).
  */
 export function AssistantLine({ project, assistant }: { project: ProjectInfo | null; assistant: AssistantState }) {
@@ -138,20 +140,15 @@ export function AssistantLine({ project, assistant }: { project: ProjectInfo | n
   const mine = useProjectAccount(assistant, look);
   // `relative`: the account's menu and the note of the start button hang under this line
   return (
-    <section aria-label={t("AI usage")} className="relative flex h-9 shrink-0 items-center gap-1 border-b border-line px-1.5 text-[12px] whitespace-nowrap text-slate-500">
+    <section aria-label={t("AI usage")} className={`relative flex ${BAR_HEIGHT} shrink-0 items-center gap-1 border-b border-line px-1.5 text-[12px] whitespace-nowrap text-slate-500`}>
       <NewSession project={project} assistant={assistant} />
       <NotConnected mine={mine} />
-      <span className="flex-1" />
-      <UsageChip assistant={assistant} accounts={accountsAtWork(assistant, mine.account?.dir)} />
     </section>
   );
 }
 
-/** The accounts of the project's sessions that have not ended, and the one a new session would start in. */
-function accountsAtWork(assistant: AssistantState, start: string | undefined): string[] {
-  const running = assistant.sessions.filter((s) => s.status !== "ended" && s.account).map((s) => s.account!);
-  return [...new Set([...running, ...(start ? [start] : [])])];
-}
+/** The height of every toolbar and foot of the columns (user, 2026-12-03: all alike); the headers are h-11. */
+export const BAR_HEIGHT = "h-9";
 
 /** How everything clickable in the status bar looks, apart from its colour. */
 export const CLICKABLE = "-mx-1 flex shrink-0 items-center gap-1.5 rounded px-1 font-medium hover:bg-raised";
@@ -161,7 +158,7 @@ export const CLICKABLE = "-mx-1 flex shrink-0 items-center gap-1.5 rounded px-1 
  * command itself is in the tooltip, as one would type it. The same command in several repos within
  * a moment (one status round) counts once, with the number of repos.
  */
-export function GitCommands({ runs, open, onToggle, compact = false }: { runs: GitRun[]; open: boolean; onToggle: () => void; compact?: boolean }) {
+export function GitCommands({ runs, open, onToggle, grouped = false }: { runs: GitRun[]; open: boolean; onToggle: () => void; grouped?: boolean }) {
   const last = runs.at(-1);
   const round = last ? runs.filter((r) => r.command === last.command && last.at - r.at < 1000) : [];
   const where = round.length > 1 ? plural(round.length, "repository") : last?.repo;
@@ -188,11 +185,12 @@ export function GitCommands({ runs, open, onToggle, compact = false }: { runs: G
         aria-expanded={open}
         aria-label={t("Git commands")}
         onClick={onToggle}
-        // Compact, in the foot of the folded file list's rail: the icon alone
-        className={`${compact ? "flex items-center rounded-md p-1 hover:bg-raised" : CLICKABLE} ${open ? "bg-raised text-slate-50" : last && !last.ok ? "text-problem" : compact ? "text-slate-400 hover:text-slate-100" : "text-slate-200"}`}
+        // Beside the branch in one frame, apart by a line; the word goes first when the bar is narrow
+        className={`flex h-full items-center gap-1 px-2 text-[12px] hover:bg-raised ${grouped ? "rounded-r-md border-l border-line" : "rounded-md"} ${open ? "bg-raised text-slate-50" : last && !last.ok ? "text-problem" : "text-slate-400 hover:text-slate-100"}`}
       >
-        <SquareTerminal className={compact ? "size-4" : "size-3.5"} />
-        {!compact && "git"}
+        <ScrollText className="size-3.5" />
+        <span className="@max-[26rem]/files-bar:hidden">{t("Log")}</span>
+        {failed > 0 && <span className="size-1.5 rounded-full bg-problem" />}
       </button>
     </Tooltip>
   );

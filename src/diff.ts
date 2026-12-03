@@ -132,5 +132,3 @@ export function parsePatch(text: string): FileDiff[] {
   return files;
 }
 
-/** Lines a diff shows, to decide whether it opens collapsed. */
-export const diffSize = (file: FileDiff) => file.hunks.reduce((n, h) => n + h.lines.length, 0);

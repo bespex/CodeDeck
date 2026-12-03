@@ -1,33 +1,82 @@
-// Prepared prompts in the Next prompt area (docs/UMSETZUNG.md, "Prompts vorbereiten"): part of the same
-// area as what is attached, no heading of their own, since both prepare the next prompt (user, 2026-11-28). One prompt at a time opens in its editor right
-// there; the area grows for it, so it can stay open beside the deck and the file list while one looks
-// things up and copies them in. Handing a prompt over is copy and paste for now.
+// "Ready to start" at the foot of the session column (user, 2026-12-03): prepared prompts are sessions that
+// do not run yet. The column reads as a time line: what runs, what comes next, and folded "Earlier". Each
+// prompt is a dashed card, as the "Starting…" row of a session that has not reported: its name, the
+// beginning of its text, who wrote it (you here, or a session that laid it into `.scratch/prompts/` as the
+// start rules ask), "new" until seen. Three ways, as the place suggests: start a new session with it (▾:
+// account, only reading), drag it onto a running session (the text goes to the clipboard and its terminal
+// opens: CodeDeck types nothing into a chat), or copy it. Once it went to a session it stands under
+// "Earlier" with it and can be made ready again. One prompt at a time opens in its editor right here.
 
-import { useEffect, useRef, useState } from "react";
-import { ClipboardCopy, FileText, Pencil, Plus, Trash2, X } from "lucide-react";
-import { onPromptsChanged, promptCreate, promptRead, promptRename, promptTrash, promptWrite, tokensFor, type PreparedPrompt } from "../backend";
-import { usePreparedPrompts } from "../prompts";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import { ChevronDown, ChevronRight, ClipboardCopy, Loader, Pencil, Play, Plus, Trash2, User, X } from "lucide-react";
+import { onPromptsChanged, promptCreate, promptRead, promptRename, promptStarted, promptTrash, promptWrite, tokensFor, type Account, type AssistantState, type PreparedPrompt, type ProjectInfo } from "../backend";
 import { PromptEditor } from "./PromptEditor";
 import { HoverTools, Tool, ToolGap } from "./RowTools";
-import { formatTokens } from "./AttachmentList";
+import { SessionBadge } from "./SessionBadge";
+import { AccountMark } from "./ProjectMark";
+import { StartField, useStarter, type Starter } from "./NewSession";
+import { usePopover } from "./ProjectHeader";
+import { useSessionMarks } from "../assistant";
 import { t } from "../i18n";
 
-/** Rows shown before "all n": prepared prompts are few, the column is narrow. */
-const SHOWN = 3;
 /** Saved this long after the last key: no save button to forget. */
 const SAVE_AFTER_MS = 600;
+/** What a card carries while dragged onto a session: the prompt's name. */
+export const PROMPT_DRAG = "application/x-codedeck-prompt";
 
 const copy = (text: string) => navigator.clipboard.writeText(text);
+/** The preview as a card reads it: no heading marks, no empty lines between the paragraphs. */
+const plain = (text: string) => text.replace(/^#{1,6}\s+/gm, "").replace(/\n\s*\n+/g, "\n").trim();
+
+/** Prompts a session wrote and the user has not looked at yet, per project in this browser store. */
+const SEEN_KEY = (project: string) => `codedeck.promptsSeen:${project}`;
+function seenOf(project: string | undefined): Record<string, number> {
+  if (!project) return {};
+  try {
+    return JSON.parse(localStorage.getItem(SEEN_KEY(project)) ?? "{}") as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+function markSeen(project: string | undefined, p: PreparedPrompt) {
+  if (!project) return;
+  const seen = seenOf(project);
+  if (seen[p.name] === p.modified) return;
+  seen[p.name] = p.modified;
+  try {
+    localStorage.setItem(SEEN_KEY(project), JSON.stringify(seen));
+  } catch {
+    // Remembering is a convenience only
+  }
+}
+
+/** A prompt dropped on a session: its text to the clipboard, the session's terminal opens, the prompt goes "Earlier". */
+export async function givePrompt(name: string, session: string, open: () => Promise<void>) {
+  await copy(await promptRead(name));
+  await open();
+  await promptStarted(name, { session });
+}
 
 /**
- * The list and the open prompt. `open` is the prompt in the editor (kept per project by the column,
- * which also makes room for it); `age` says how long ago a time was, as the column says it.
+ * The area: a heading with the number, the cards, "Prepare a prompt" at the end; only that line while
+ * there are none. While a session asks, the cards fold into one line: who asks comes first.
  */
-export function PreparedPrompts({ open, onOpen, age }: { open: string | null; onOpen: (name: string | null) => void; age: (ms: number) => string }) {
-  const { prompts, error, reload } = usePreparedPrompts();
-  const [all, setAll] = useState(false);
+export function ReadyToStart({ prompts, error, reload, open, onOpen, age, project, assistant, asking }: {
+  prompts: PreparedPrompt[] | null;
+  error: string | null;
+  reload: () => void;
+  open: string | null;
+  onOpen: (name: string | null) => void;
+  age: (ms: number) => string;
+  project: ProjectInfo | null;
+  assistant: AssistantState;
+  asking: boolean;
+}) {
   const [fresh, setFresh] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [unfolded, setUnfolded] = useState(false);
+  const starter = useStarter(project, assistant);
+  const [, setSeenTick] = useState(0);
 
   // Gone on disk (deleted elsewhere): the editor closes. Only once the list has shown it: right after
   // creating or renaming, the list read before does not know the name yet
@@ -52,28 +101,42 @@ export function PreparedPrompts({ open, onOpen, age }: { open: string | null; on
       setProblem(String(e));
     }
   };
-  const trash = async (name: string) => {
-    try {
-      await promptTrash(name);
-      setProblem(null);
-    } catch (e) {
-      setProblem(String(e));
-    }
-    reload();
+  const fail = (e: unknown) => setProblem(String(e));
+  const seen = seenOf(project?.path);
+  const isNew = (p: PreparedPrompt) => !!p.by && seen[p.name] !== p.modified;
+  const see = (p: PreparedPrompt) => {
+    markSeen(project?.path, p);
+    setSeenTick((n) => n + 1);
   };
 
-  const others = (prompts ?? []).filter((p) => p.name !== open);
-  const shown = all ? others : others.slice(0, SHOWN);
-  const more = others.length - shown.length;
+  const ready = (prompts ?? []).filter((p) => !p.started && p.name !== open);
+  const folded = asking && !unfolded && !open;
+  const Fold = folded ? ChevronRight : ChevronDown;
 
   return (
-    <div data-tour="prepared" className={`flex flex-col gap-0.5 ${open ? "min-h-[11rem] flex-1" : ""}`}>
+    <div data-tour="prepared" className={`flex flex-col gap-1.5 ${open ? "min-h-[11rem] flex-1" : ""}`}>
+      {(ready.length > 0 || open) && (
+        <button
+          type="button"
+          aria-expanded={!folded}
+          onClick={() => setUnfolded(folded)}
+          disabled={!asking || !!open}
+          title={asking ? t("Folded while a session asks; a click shows them") : undefined}
+          className="flex items-center gap-1.5 text-left text-[11px] font-semibold tracking-wider text-slate-500 uppercase enabled:hover:text-slate-300"
+        >
+          {asking && !open && <Fold className="size-3.5" />}
+          {t("Ready to start")}
+          {ready.length > 0 && <span className="font-normal tracking-normal normal-case">{ready.length}</span>}
+          {folded && ready.some(isNew) && <span className="rounded-full bg-ai/20 px-1.5 text-[10px] font-medium tracking-normal text-ai normal-case">{t("new")}</span>}
+        </button>
+      )}
 
       {open && (
         <OpenPrompt
           key={open}
           name={open}
           fresh={fresh === open}
+          started={!!prompts?.find((p) => p.name === open)?.started}
           onClose={() => {
             setFresh(null);
             onOpen(null);
@@ -90,49 +153,158 @@ export function PreparedPrompts({ open, onOpen, age }: { open: string | null; on
         />
       )}
 
-      {shown.map((p) => (
-        <PromptRow key={p.name} prompt={p} age={age(p.modified)} onOpen={() => onOpen(p.name)} onTrash={() => trash(p.name)} />
-      ))}
-      {(more > 0 || (all && others.length > SHOWN)) && (
-        <button type="button" onClick={() => setAll(!all)} className="self-start rounded px-1.5 text-[12px] text-slate-500 hover:bg-raised hover:text-slate-200">
-          {all ? t("Fewer") : t("… all {n}", { n: others.length })}
+      {!folded && (
+        <ul className="flex flex-col gap-1.5">
+          {ready.map((p) => (
+            <ReadyCard
+              key={p.name}
+              prompt={p}
+              age={age(p.modified)}
+              isNew={isNew(p)}
+              starter={starter}
+              onSeen={() => see(p)}
+              onOpen={() => (see(p), onOpen(p.name))}
+              onFail={fail}
+              onDone={reload}
+            />
+          ))}
+        </ul>
+      )}
+      {/* Always at the end, where the next one would stand */}
+      {!folded && (
+        <button
+          type="button"
+          onClick={create}
+          title={t("Prepare a prompt over time: Enter is a new line here, nothing is sent. Start a session with it, or drag it onto one, when it is ready.")}
+          className="flex h-7 items-center gap-1.5 self-start rounded-md px-1.5 text-[12px] text-slate-500 hover:bg-raised hover:text-slate-200"
+        >
+          <Plus className="size-3.5" /> {t("Prepare a prompt")}
         </button>
       )}
-      {/* Always at the end of the list, where the next one would stand; no "+" in a heading of its own */}
-      <button
-        type="button"
-        onClick={create}
-        title={t("Prepare a prompt over time: Enter is a new line here, nothing is sent. Copy it into the session when it is ready.")}
-        className="flex items-center gap-1.5 self-start rounded px-1.5 py-0.5 text-[12px] text-slate-500 hover:bg-raised hover:text-slate-200"
-      >
-        <Plus className="size-3.5" /> {t("Prepare a prompt")}
-      </button>
-      {(problem ?? error) && <p className="text-[12px] text-problem">{problem ?? error}</p>}
+      {(problem ?? error) && <p className="selectable text-[12px] text-problem">{problem ?? error}</p>}
     </div>
   );
 }
 
-/** One prepared prompt in the list: a click opens it, the tools appear on hover. */
-function PromptRow({ prompt: p, age, onOpen, onTrash }: { prompt: PreparedPrompt; age: string; onOpen: () => void; onTrash: () => void }) {
+/** One prepared prompt as a session that does not run yet: dashed, draggable onto a session. */
+function ReadyCard({ prompt: p, age, isNew, starter, onSeen, onOpen, onFail, onDone }: { prompt: PreparedPrompt; age: string; isNew: boolean; starter: Starter; onSeen: () => void; onOpen: () => void; onFail: (e: unknown) => void; onDone: () => void }) {
+  const marks = useSessionMarks();
+  const by = marks.of(p.by ?? null);
+  const field = usePopover<HTMLDivElement>();
+  const [text, setText] = useState<string | undefined>(undefined);
+  const [dragging, setDragging] = useState(false);
+  const { offered, switched, busy } = starter;
+  const start = async (account: Account | null, body?: string, readOnly?: boolean) => {
+    try {
+      onSeen();
+      const tmux = await starter.start(account, body ?? (await promptRead(p.name)), readOnly);
+      field.setOpen(false);
+      if (tmux) await promptStarted(p.name, { tmux });
+      onDone();
+    } catch (e) {
+      onFail(e);
+    }
+  };
+  const openField = () => {
+    if (field.open) return field.setOpen(false);
+    void promptRead(p.name)
+      .then((body) => {
+        setText(body);
+        field.setOpen(true);
+      })
+      .catch(onFail);
+  };
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(e) => e.key === "Enter" && onOpen()}
-      className="group flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded px-1.5 text-[12px] text-slate-300 hover:bg-raised/70 hover:text-slate-100"
+    <li
+      draggable
+      onDragStart={(e: DragEvent) => {
+        e.dataTransfer.setData(PROMPT_DRAG, p.name);
+        e.dataTransfer.effectAllowed = "copy";
+        setDragging(true);
+        onSeen();
+      }}
+      onDragEnd={() => setDragging(false)}
+      title={t("Drag it onto a session to give it to that one")}
+      className={`group/ready relative rounded-md border border-dashed border-slate-500/60 px-2.5 py-2 hover:bg-raised/40 ${dragging ? "opacity-50" : ""}`}
     >
-      {/* The sign of a draft: the rows read as prompts, not as attached files */}
-      <FileText className="size-3.5 shrink-0 text-slate-500" />
-      <span className="min-w-0 flex-1 truncate">{p.name}</span>
-      <HoverTools>
+      <div className="flex min-w-0 items-center gap-2">
+        {by ? (
+          <SessionBadge mark={by} />
+        ) : (
+          <span title={t("Written by you")} className="grid size-5 shrink-0 place-items-center rounded border border-line text-slate-500">
+            <User className="size-3" />
+          </span>
+        )}
+        <button type="button" onClick={onOpen} title={t("Open it in the editor")} className="action-text min-w-0 truncate text-left font-medium text-slate-100">
+          {p.name}
+        </button>
+        {isNew && <span className="shrink-0 rounded-full bg-ai/20 px-1.5 text-[10px] font-medium text-ai">{t("new")}</span>}
+        <span className="ml-auto shrink-0 text-[11px] text-slate-500">{age}</span>
+      </div>
+      {p.preview && <p className="mt-1 line-clamp-3 text-[12px] whitespace-pre-line text-slate-400">{plain(p.preview)}</p>}
+      <div ref={field.ref} className="relative mt-1.5 flex h-7 items-center gap-1.5">
+        {starter.can && (
+          <span className="flex h-7 min-w-0 items-center rounded-md border border-line">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void start(offered)}
+              title={offered ? t("Start a new session with this prompt, with {account}", { account: offered.name }) : t("Start a new session with this prompt")}
+              className="flex h-full min-w-0 items-center gap-1.5 rounded-l-md px-2 text-[12px] font-medium text-slate-200 hover:bg-raised disabled:opacity-60"
+            >
+              {busy ? <Loader className="size-3.5 shrink-0 animate-spin" /> : <Play className="size-3.5 shrink-0" />}
+              <span className="shrink-0">{t("Start it")}</span>
+              {offered && (
+                <span className={`flex min-w-0 items-center gap-1 font-normal ${switched ? "text-changed" : "text-slate-400"}`}>
+                  <AccountMark account={offered} size={12} />
+                  <span className="truncate">{offered.name}</span>
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={field.open}
+              title={t("Choose the account, only reading; the text can still change")}
+              onClick={openField}
+              className="flex h-full items-center rounded-r-md border-l border-line px-1.5 text-slate-500 hover:bg-raised hover:text-slate-100"
+            >
+              <ChevronDown className="size-3" />
+            </button>
+          </span>
+        )}
+        <span className="flex-1" />
+        <HoverTools show="group-hover/ready:flex">
+          <Tool icon={ClipboardCopy} label={t("Copy")} says={t("Copy the text to paste it into a session")} onClick={() => void promptRead(p.name).then(copy).then(onSeen)} />
+          <Tool icon={Pencil} label={t("Edit")} onClick={onOpen} />
+          <ToolGap />
+          <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={() => void promptTrash(p.name).then(onDone, onFail)} />
+        </HoverTools>
+        {/* At the foot of the column the field opens upwards */}
+        {field.open && <StartField starter={starter} initialText={text} below={false} onStart={(a, body, r) => void start(a, body, r)} onClose={() => field.setOpen(false)} />}
+      </div>
+    </li>
+  );
+}
+
+/** A prompt that went to a session, under "Earlier": as what, and the way back to "Ready to start". */
+export function StartedPrompt({ prompt: p, as, age, onOpen, onDone }: { prompt: PreparedPrompt; as: string; age: string; onOpen: () => void; onDone: () => void }) {
+  return (
+    <li className="group/started flex h-7 min-w-0 items-center gap-2 rounded-md px-2.5 text-[12px] hover:bg-raised/40">
+      <Play className="size-3.5 shrink-0 text-slate-500" />
+      <button type="button" onClick={onOpen} title={t("Open it in the editor")} className="action-text min-w-0 truncate text-left text-slate-300">
+        {p.name}
+      </button>
+      <span className="min-w-0 truncate text-[11px] text-slate-500">{as}</span>
+      <span className="flex-1" />
+      <HoverTools show="group-hover/started:flex">
+        <Tool icon={Play} label={t("Ready to start again")} says={t("Back to the prompts ready to start")} onClick={() => void promptStarted(p.name, null).then(onDone)} />
         <Tool icon={Pencil} label={t("Edit")} onClick={onOpen} />
-        <Tool icon={ClipboardCopy} label={t("Copy")} says={t("Copy the text to paste it into a session")} onClick={() => void promptRead(p.name).then(copy)} />
         <ToolGap />
-        <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={onTrash} />
+        <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={() => void promptTrash(p.name).then(onDone)} />
       </HoverTools>
-      <span className="shrink-0 text-[11px] text-slate-500 group-hover:hidden">{age}</span>
-    </div>
+      <span className="shrink-0 text-[11px] text-slate-500 group-hover/started:hidden">{age}</span>
+    </li>
   );
 }
 
@@ -143,7 +315,7 @@ type SaveState = "saved" | "pending" | "saving" | "failed";
  * typing stops and when it closes; a change made elsewhere (one's own editor) comes in while nothing
  * typed here waits to be saved.
  */
-function OpenPrompt({ name, fresh, onClose, onRenamed, onTrashed }: { name: string; fresh: boolean; onClose: () => void; onRenamed: (name: string) => void; onTrashed: () => void }) {
+function OpenPrompt({ name, fresh, started, onClose, onRenamed, onTrashed }: { name: string; fresh: boolean; started: boolean; onClose: () => void; onRenamed: (name: string) => void; onTrashed: () => void }) {
   const [text, setText] = useState<string | null>(null);
   const [tokens, setTokens] = useState(0);
   const [state, setState] = useState<SaveState>("saved");
@@ -270,6 +442,7 @@ function OpenPrompt({ name, fresh, onClose, onRenamed, onTrashed }: { name: stri
             });
           }}
         />
+        {started && <Tool icon={Play} label={t("Ready to start again")} says={t("Back to the prompts ready to start")} onClick={() => void promptStarted(name, null)} />}
         <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={trash} />
         <Tool icon={X} label={t("Close")} says={t("Saved already; it stays in the list")} onClick={onClose} />
       </div>
@@ -281,4 +454,9 @@ function OpenPrompt({ name, fresh, onClose, onRenamed, onTrashed }: { name: stri
       {problem && <p className="px-2 pb-1 text-[12px] text-problem">{problem}</p>}
     </div>
   );
+}
+
+/** Tokens, short: `850`, `1.2k`, `12k`. */
+function formatTokens(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n);
 }

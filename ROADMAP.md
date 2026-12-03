@@ -46,7 +46,7 @@ Ergebnis: Kommentare aus Diff, Dirq und „Nachfragen“ landen als `@ai` in der
 
 Status: erledigt
 
-Ergebnis: Links eine schmale Leiste mit den angehefteten Projekten (Zeichen, kurzer Name), darunter vorübergehend meldende; Rechtsklick auf eine freie Stelle zeigt alle Projekte gruppiert, das Logo klappt die ganze Liste aus; die Startseite sieht aus wie diese Liste, mit „Projekt öffnen …“ (Prüfung im Testlauf 4).
+Ergebnis: Links eine schmale Leiste mit den angehefteten Projekten (Zeichen, kurzer Name), darunter vorübergehend meldende; Rechtsklick auf eine freie Stelle zeigt alle Projekte gruppiert, das Logo klappt die ganze Liste aus; die Startseite sieht aus wie diese Liste, mit „Projekt öffnen …“ (Prüfung im Testlauf 3).
 
 ## E7: Zweite Meinung als Werkzeug
 
@@ -73,6 +73,7 @@ Ziel: Was nach dem Umbau auffällt, ist bewertet und geplant.
 
 Voraussetzung: E1–E8
 
+- [ ] T42 Testlauf 3: E5, E6, E8 und Feinschliff vom 2026-12-03
 - [ ] T38 Praxistest im Alltag über alle Etappen
 - [ ] T39 Kandidaten der Feinjustierung durchgehen
 - [ ] T40 `KONZEPT.md`, Karte in `AGENTS.md`, Hilfetexte und Führung (`WindowHelp`) nachziehen

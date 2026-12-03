@@ -225,8 +225,6 @@ pub struct AssistantState {
     sessions: Vec<Session>,
     /// The project's handovers, oldest first (docs/ARBEITSMODI.md 3)
     handovers: Vec<crate::handovers::Handover>,
-    /// The project's session pairs, oldest first, closed ones too (docs/ARBEITSMODI.md 4)
-    pairs: Vec<crate::pairs::Pair>,
     /// Colour, short name and title of every session remembered for the project, also those no
     /// longer listed: their snapshots stay
     identities: Vec<IdentityInfo>,
@@ -294,8 +292,6 @@ struct Inner {
     roles: HashMap<String, Expected>,
     /// The project's handovers (docs/ARBEITSMODI.md 3), kept in CodeDeck's state folder
     handovers: Vec<crate::handovers::Handover>,
-    /// The project's session pairs (docs/ARBEITSMODI.md 4), kept there too
-    pairs: Vec<crate::pairs::Pair>,
     /// The tools' logs were read once: until then, what runs here is not known yet
     loaded: bool,
     sessions: HashMap<String, Session>,
@@ -506,7 +502,6 @@ impl Bridge {
             ruled: inner.ruled.clone(),
             found: inner.found.view(),
             handovers: inner.handovers.clone(),
-            pairs: inner.pairs.clone(),
         }
     }
 
@@ -682,49 +677,6 @@ impl Bridge {
             crate::handovers::save(&root, &inner.handovers);
         }
         self.tell(app, ASSISTANT_CHANGED, self.state());
-    }
-
-    /// A pair formed (docs/ARBEITSMODI.md 4); the windows hear of it. `Err` when one of its sessions
-    /// is in another pair already.
-    pub fn add_pair(&self, app: &AppHandle, pair: crate::pairs::Pair) -> Result<(), String> {
-        {
-            let mut inner = self.inner.locked();
-            let root = self.current.get().root.clone();
-            inner.use_project(&root);
-            if pair.members.iter().any(|m| crate::pairs::of(&inner.pairs, &m.id).is_some()) {
-                return Err("that session works in a pair already".into());
-            }
-            inner.pairs.push(pair);
-            crate::pairs::save(&root, &inner.pairs);
-        }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
-        Ok(())
-    }
-
-    /// Forgets a pair that never came to be (its partner did not start).
-    pub fn drop_pair(&self, app: &AppHandle, id: &str) {
-        {
-            let mut inner = self.inner.locked();
-            let root = self.current.get().root.clone();
-            inner.use_project(&root);
-            inner.pairs.retain(|p| p.id != id);
-            crate::pairs::save(&root, &inner.pairs);
-        }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
-    }
-
-    /// A pair changes by the user's hand: renamed, or dissolved.
-    pub fn change_pair(&self, app: &AppHandle, id: &str, change: impl FnOnce(&mut crate::pairs::Pair)) -> Result<(), String> {
-        {
-            let mut inner = self.inner.locked();
-            let root = self.current.get().root.clone();
-            inner.use_project(&root);
-            let pair = inner.pairs.iter_mut().find(|p| p.id == id).ok_or("that pair is not known (any more)")?;
-            change(pair);
-            crate::pairs::save(&root, &inner.pairs);
-        }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
-        Ok(())
     }
 
     /// The request file of a handover, project-relative.
@@ -1088,7 +1040,6 @@ impl Inner {
         if self.project.as_deref() != Some(root) {
             self.identities = identity::load(root);
             self.handovers = crate::handovers::load(root, now_ms());
-            self.pairs = crate::pairs::load(root, now_ms());
             self.found = findings::load(root);
             self.project = Some(root.to_path_buf());
             let open = open_turns_file().map(|f| load_open(&f, root, now_ms())).unwrap_or_default();
@@ -1376,14 +1327,6 @@ impl Inner {
         }
         if let Some(place) = &e.place {
             session.place = Some(moved_to(session.place.take(), place));
-        }
-        // Started as a pair's member under the id CodeDeck gave it: from now on it is known by its own
-        if let Some(launched) = e.place.as_ref().and_then(|p| p.launched.as_deref()) {
-            if crate::pairs::adopt(&mut self.pairs, launched, &e.session) {
-                if let Some(root) = self.project.clone() {
-                    crate::pairs::save(&root, &self.pairs);
-                }
-            }
         }
         let session = self.sessions.get_mut(&e.session).expect("just looked up");
         // Started in a role: it takes it on when it first reports, under whatever id it chose
@@ -1938,31 +1881,6 @@ mod tests {
         // Another pane is another tmux session: its name is not known yet
         let moved = step(r#"{"who":"a1","did":"done","in":"/p"}"#, Place { tmux: Some(Tmux { pane: "%9".into(), session: None }), ..first }, 30);
         assert_eq!(moved.tmux.unwrap().session, None);
-    }
-
-    #[test]
-    fn a_pair_member_started_by_codedeck_is_found_under_its_own_id_and_after_continuing() {
-        use crate::pairs::{self, Member, Mode, Pair};
-        let root = Path::new("/p");
-        let mut inner = Inner::default();
-        let member = |id: &str, role: &str| Member { id: id.into(), role: Some(role.into()), since: 1 };
-        inner.pairs = vec![Pair::new("pair-1".into(), Mode::Review, vec![member("coder", "coder"), member("given-1", "reviewer")], None, 1).unwrap()];
-        let hear = |inner: &mut Inner, raw: &str, launched: &str, now: u64| {
-            let mut event = Fake.translate(&serde_json::from_str(raw).unwrap()).unwrap();
-            event.place = Some(Place { launched: Some(launched.into()), ..Default::default() });
-            inner.take_in(&event, &Fake, root, Vec::new, now);
-        };
-        // The tool chose an id of its own; CodeDeck's is only in the session's environment
-        hear(&mut inner, r#"{"who":"codex-9","did":"started","in":"/p"}"#, "given-1", 10);
-        assert_eq!(inner.pairs[0].members[1].id, "codex-9");
-        assert_eq!(pairs::of(&inner.pairs, "codex-9").map(|p| p.id.as_str()), Some("pair-1"));
-        // It ends, and is continued later: a continued session keeps its id, its pair is there
-        hear(&mut inner, r#"{"who":"codex-9","did":"left","in":"/p"}"#, "given-1", 20);
-        hear(&mut inner, r#"{"who":"codex-9","did":"started","in":"/p"}"#, "codex-9", 30);
-        assert_eq!(pairs::of(&inner.pairs, "codex-9").map(|p| p.members.len()), Some(2));
-        // The coder, reporting under the id it was started with, changes nothing
-        hear(&mut inner, r#"{"who":"coder","did":"asked","in":"/p","text":"Go"}"#, "coder", 40);
-        assert_eq!(inner.pairs[0].members.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["coder", "codex-9"]);
     }
 
     #[test]

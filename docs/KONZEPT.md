@@ -632,7 +632,7 @@ Ohne offenes Projektfenster zeigt CodeDeck nur die Liste, als Startseite am link
 Projekt öffnet von dort maximiert. Eine eigene Übersicht aller Projekte gibt es nicht mehr: Tray-Symbol und
 `Strg+Alt+L` holen das zuletzt benutzte Projektfenster nach vorn (oder weg, wenn es vorn ist). Der Trail gehört zu den
 Dateien und steht links neben ihnen; der Dateibaum ist anfangs zugeklappt. Unter der Kopfleiste der
-Sitzungsspalte steht in einer Zeile links *Neue Session*, rechts der Verbrauch der KI (der Konten, mit denen hier Sessions laufen, und des Kontos für die nächste; ohne solche alle). Ein Klick startet sofort mit dem
+Sitzungsspalte steht in einer Zeile *Neue Session*; der Verbrauch der KI steht mittig in der Fußleiste der Spalte, kurz je Konto (Farbe, Name, das vollste Limit in der Farbe seines Stands), ein Klick öffnet Activity. Die Dateiliste hat dieselben zwei Leisten: in der Werkzeugleiste links Neu, mittig Git als eine gerahmte Gruppe (Branch mit seinen Zahlen öffnet die Git-Aktionen, daneben das Protokoll aller Git-Befehle, das über die ganze Breite von oben herabklappt), rechts alles auf-/zuklappen; in der Fußleiste Schnelleinstellungen, Suche, Dateimanager und Terminal für den Hauptordner. Ein Klick auf *Neue Session* startet sofort mit dem
 angezeigten Konto (dem zuletzt gewählten; ist es zu 90 % verbraucht, schlägt der Knopf ein anderes vor); ▾ öffnet das
 Startfeld mit Konto (Verbrauch, nicht verbunden, aufgebraucht bis …), erstem Prompt (vorbereitet oder frei) und
 „nur lesend“, wo das Werkzeug es kann. Das gewählte Konto merkt sich das Projekt. Ein Hauptkonto je Projekt gibt es nicht: Sessions
@@ -665,6 +665,16 @@ verschiedener Konten laufen nebeneinander, jede Karte nennt ihr Konto und ihr Mo
   Paar fragen nicht nach dem Ziel. Was an eine laufende Session geht,
   fügt man selbst ein: Dialog und Kopf sagen es jedes Mal, bis es geschehen ist. *Paar auflösen* im Menü des Kopfs;
   ohne Paar bleibt alles wie zuvor.
+- **Bereit zum Start** (2026-12-03): vorbereitete Prompts sind Sessions, die noch nicht laufen. Die Spalte liest
+  sich als Zeitachse: was läuft, darunter was als Nächstes kommt, zugeklappt *Earlier*. Jeder Prompt aus
+  `.scratch/prompts/` ist eine gestrichelte Karte wie „Wird gestartet…“: Name, der Anfang des Textes, wer ihn
+  schrieb (du hier, oder eine Session, die ihn nach den Startregeln dort ablegte, mit ihrem Schild) und „neu“, bis
+  man ihn ansieht. Drei Wege: *Starten* (neue Session mit dem Prompt, ▾ für Konto und „nur lesend“), auf eine
+  laufende Session ziehen (der Text geht in die Zwischenablage, ihr Terminal bzw. die Desktop-App geht auf: CodeDeck
+  tippt nichts in einen Chat) oder kopieren. Was an eine Session ging, steht danach unter *Earlier* („gestartet als
+  …“) und lässt sich wieder bereitstellen; vermerkt in `.scratch/prompts/.started.json`. Prompts laufen ab wie
+  Entwürfe im Scratch-Ordner, ein gestarteter gezählt vom Start. Solange eine Session fragt, klappen die Karten zu
+  einer Zeile zusammen. Ein Prompt öffnet sich zum Bearbeiten an Ort und Stelle.
 - **Bedienung einer Karte** (Nutzer, 2026-11-30, gilt auch für „Wartet auf dich“ und die Sessions der Startseite):
   ein Ort, eine Wirkung. Das Zeichen der Session geht zu ihr (Desktop-App, sonst Terminal; Mittelklick: Terminal),
   der Titel benennt sie direkt an Ort und Stelle um, der Pfeil klappt auf; sonst tut ein Klick nichts, Text lässt sich markieren. Alles
@@ -761,16 +771,11 @@ weil man ihm die Dateien einzeln nennt und es selbst committet.
    Einzelheiten klappen auf, stehen im Tooltip oder im schwebenden Panel. Lange Texte dürfen keine
    Übersicht sprengen.
 4. **Größen gehören dem Benutzer.** Dateiliste und Sitzungsspalte lassen sich in der Breite ziehen
-   (Doppelklick: zurück zur Standardbreite). Die Dateiliste lässt sich außerdem zuklappen, mit
-   `Strg+B` oder dem Knopf in ihrer Kopfzeile (Entscheidung 2026-11-19, ersetzt die vom
-   2026-11-17). Zugeklappt bleibt eine schmale Leiste, nicht nichts: das Baum-Symbol, das die Liste
-   wieder aufklappt (mit Punkt, wenn kürzlich etwas geändert wurde), darunter Git mit seinen Zahlen und das
-   Git-Log. Zugeklappt hat die Liste keine Fußzeile und keine Linie zum Trail: beide lesen sich als eine Leiste
-   am rechten Rand, der Trail reicht bis unten (2026-11-28). Offen reicht die Statusleiste der Dateien unter
-   dem Trail durch bis zu seinem linken Rand. Die Projektliste klappt in Fenstern unter 1500 px Breite von
-   selbst zu; was man dort auf- oder zuklappt, gilt, bis das Fenster wieder breit ist. Zuklappen verbirgt also nur
-   den Baum, nie das Projekt oder ein Menü. Wer eine Datei im Baum zeigen will, klappt ihn damit auf.
-   Die Sitzungsspalte klappt nicht zu: Sie ist das Radar, und wer fragt, soll immer zu sehen sein. Die
+   (Doppelklick: zurück zur Standardbreite). Zuklappen lässt sich keine der beiden Spalten mehr
+   (2026-12-03, ersetzt die Entscheidung vom 2026-11-19): Die Projektleiste ist schmal genug, und die
+   Dateiliste trägt Git und die Suche. Alle Spalten haben dieselben Leisten in derselben Höhe: oben den
+   Kopf (h-11), darunter eine Werkzeugleiste, unten eine Fußleiste (beide `BAR_HEIGHT`).
+   Die Sitzungsspalte ist das Radar, und wer fragt, soll immer zu sehen sein. Die
    Trennlinien bleiben haarfein und zeigen sich erst beim Überfahren, damit sie keine Unruhe ins Bild
    bringen. Der Trail öffnet sich nach links über das Deck (reicht der Platz links
    nicht, ragt er nach rechts). Der Inhalt passt sich fließend an; Aufteilung und Zugeklapptes werden je

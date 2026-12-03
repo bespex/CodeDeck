@@ -181,7 +181,6 @@ export function Shortcuts() {
         </div>
       </>,
     ]),
-    [`${t("Ctrl")}+B`, t("Fold or show the file list")],
     [`${t("Ctrl")}+W`, t("Close project (its window; the last one leaves the start page)")],
     [`${t("Ctrl")}+Tab`, t("Back to the project shown before")],
     [`${t("Ctrl")}+G`, t("Git actions of the project's repository: commit, pull, push, fetch")],

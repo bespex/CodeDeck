@@ -65,10 +65,3 @@ export function Tool(props: {
   );
 }
 
-/**
- * Where a row shows at rest that something is on (attached): the place stays, so nothing moves when
- * the box appears and the same icon is its last tool. `hide` names the hover that hides it.
- */
-export function AtRest({ show, hide = "group-hover:invisible group-has-[:focus-visible]:invisible", children }: { show: boolean; hide?: string; children: ReactNode }) {
-  return <span className={`grid w-5 shrink-0 place-items-center ${hide}`}>{show && children}</span>;
-}

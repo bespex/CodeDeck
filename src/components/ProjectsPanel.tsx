@@ -4,6 +4,7 @@ import type { AssistantState, ProjectInfo } from "../backend";
 import OverviewApp, { type InWindow } from "./OverviewApp";
 import { ProjectBar } from "./ProjectBar";
 import { AppMenu } from "./HeaderBar";
+import { BAR_HEIGHT } from "./StatusBar";
 import { Tooltip, ToolTipBody } from "./Tooltip";
 import { t } from "../i18n";
 
@@ -26,7 +27,7 @@ export function ProjectsPanel({ project, assistant, onOpen, managing, onManage }
   // Choosing a project closes the list it was chosen in
   const inWindow: InWindow = { current: project?.path ?? null, onOpen: (path, newWindow, view) => (onManage(false), onOpen(path, newWindow, view)) };
   return (
-    <aside data-tour="projects" className="zone-files relative flex min-h-0 min-w-0 flex-col items-center border-r border-line bg-panel">
+    <aside data-tour="projects" className="zone-bar relative flex min-h-0 min-w-0 flex-col items-center border-r border-line bg-panel">
       <Tooltip area className="block w-full shrink-0" content={<ToolTipBody says={t("Your projects at hand")} hint={t("A click on the logo shows all projects")} />}>
         <header className="zone-tabs flex h-11 w-full items-center justify-center border-b border-line bg-panel">
           <button type="button" aria-label={t("Manage projects…")} aria-pressed={managing} onClick={() => onManage(!managing)} className="rounded-md p-0.5 hover:bg-raised">
@@ -35,7 +36,7 @@ export function ProjectsPanel({ project, assistant, onOpen, managing, onManage }
         </header>
       </Tooltip>
       {/* `relative`: the menu hangs under its button and moves inside the window by itself */}
-      <div className="flex w-full flex-col items-center border-b border-line/60 py-1.5">
+      <div className={`flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center border-b border-line`}>
         <div className="relative">
           <AppMenu assistant={assistant} />
         </div>

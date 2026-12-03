@@ -5,7 +5,7 @@
 // `.scratch/handovers/`; the reviewer's first prompt names it. Not as attachments: those wait for the
 // session the user meant them for.
 
-import { giveHandover, gitSnapshots, openSession, pairStart, sessionPrompts, startHandover, type Handover, type HandoverRequest, type RepoStatus, type Session, type Snapshot } from "./backend";
+import { giveHandover, gitSnapshots, openSession, sessionPrompts, startHandover, type Handover, type HandoverRequest, type RepoStatus, type Session, type Snapshot } from "./backend";
 import { changeRef, changesText, EMPTY_TREE, short, type ChangeRef, type ChangeScope } from "./changes";
 import { t } from "./i18n";
 import { turnsOf, type Turn } from "./turns";
@@ -290,22 +290,7 @@ export async function startReview(project: string, account: string, source: Revi
   return startHandover(project, account, reviewRequest(source, request, got, scope));
 }
 
-/**
- * Starts a review pair (docs/ARBEITSMODI.md 4): the reviewer in `account` beside the coder, at once with
- * the first request. The pair's id.
- */
-export async function startPairReview(project: string, account: string, coder: Session, request: string, got: Gathered, scope: ReviewScope): Promise<string> {
-  const handover = reviewRequest({ kind: "session", session: coder }, request, got, scope);
-  return pairStart(project, "review", { id: coder.id, role: "coder" }, { account, role: "reviewer", readOnly: true, title: handover.title ?? handover.subject }, null, handover);
-}
-
-/** Starts a review pair without a first request: the reviewer waits for one. The pair's id. */
-export async function startPartner(project: string, account: string, coder: Session): Promise<string> {
-  const title = t("Review: {who}", { who: coder.title ?? coder.short });
-  return pairStart(project, "review", { id: coder.id, role: "coder" }, { account, role: "reviewer", readOnly: true, title }, null, null);
-}
-
-/** The handover for a new reviewer, as `startReview` and `startPairReview` give it. */
+/** The handover for a new reviewer, as `startReview` gives it. */
 function reviewRequest(source: ReviewSource, request: string, got: Gathered, scope: ReviewScope): HandoverRequest {
   // What it is about, with how much of it: "prüft Maillet" said too little (practice test 2026-11-29)
   const subject =
@@ -429,16 +414,15 @@ export function recheckTemplate(coder: Session, lastResult: string, focus: Focus
  * there onto the clipboard, and the reviewer's terminal opens (CodeDeck never types into a session).
  * The handover waits until the reviewer's prompt names the file.
  */
-export async function recheck(project: string, reviewer: Session, coder: Session, request: string, got: Gathered, within: { pair: string; first: boolean } | null = null): Promise<void> {
+export async function recheck(project: string, reviewer: Session, coder: Session, request: string, got: Gathered): Promise<void> {
   const subject = coder.title ?? coder.short;
-  const first = within?.first ?? false;
-  const file = reviewFile(first ? subject : `${subject}-recheck`);
+  const file = reviewFile(`${subject}-recheck`);
   const text = requestText(request, got.refs, got.reports);
   const prompt = wholePrompt(text);
   // At once, while the click still counts: later the window may not write to the clipboard
   const copied = navigator.clipboard.writeText(pasteText(prompt, file));
   await giveHandover(project, reviewer.id, {
-    kind: first ? "review" : "recheck",
+    kind: "recheck",
     role: "reviewer",
     readOnly: true,
     subject,
@@ -448,7 +432,6 @@ export async function recheck(project: string, reviewer: Session, coder: Session
     prompt,
     text,
     file,
-    pair: within?.pair ?? null,
   });
   await copied;
   // Where it can be reached: its desktop app first, else its terminal (as a double click on its card)

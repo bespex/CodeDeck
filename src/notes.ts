@@ -1,6 +1,5 @@
 // Comments on single lines of a diff, attached to the next prompt as one part (see `attachments.ts`).
 
-import { createContext } from "react";
 import { attachFor } from "./backend";
 import { plural } from "./git";
 import { createPart, lastState } from "./attachments";
@@ -35,9 +34,6 @@ export const notes = createPart<Note>(NOTES_KEY, {
   label: (list) => plural(list.length, "line comment"),
 });
 
-/** The session whose changes a diff shows, if it is one turn's: comments there are meant for it. */
-export const NoteSessionContext = createContext<string | null>(null);
-
 /**
  * @param session who the comment is preferably for: with nothing attached and no session chosen yet,
  * the attachments are aimed at it, if it can take them. The user can change that in "Next prompt".
@@ -63,5 +59,3 @@ export function addNote(path: string, line: number, code: string, text: string, 
 
 export const removeNote = (id: number | string) => notes.remove([String(id)]);
 
-/** The id under which a comment written in Dirq is kept. */
-export const dirqNoteId = (id: string) => `dirq:${id}`;

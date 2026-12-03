@@ -1,4 +1,5 @@
 import { AccountMark } from "./ProjectMark";
+import { SessionsFoot } from "./StatusBar";
 import { HintsDone } from "./views/Way";
 import { accountLook, useAccounts } from "../accounts";
 import { useRef, useState, type ReactNode } from "react";
@@ -27,11 +28,11 @@ import {
 } from "lucide-react";
 import { HookPanel } from "./AssistantStatus";
 import { Tooltip, ToolTipBody } from "./Tooltip";
-import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Entry, type Handover, type HarnessInfo, type Pair, type ProjectInfo, type RepoStatus, type Session } from "../backend";
+import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Entry, type Handover, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
 import { ReviewButton } from "./ReviewPicker";
 import { RoleChip, roleWorking } from "./RoleChip";
 import { DialogueBadge, HandoverLine, ReviewOutcome } from "./ReviewOutcome";
-import { RelayButton } from "./PlanOutcome";
+import { RelayButton } from "./RelayButton";
 import { sessionReference } from "../reference";
 import { handoversTo } from "../review";
 import { useProjectAccount, useProjectLook } from "../projectLook";
@@ -52,7 +53,9 @@ import { plural } from "../git";
 import { LOCALE } from "../i18n";
 import { blockedUntil, resetAt } from "../usage";
 import { known, t } from "../i18n";
-import { PreparedPrompts } from "./PreparedPrompts";
+import { givePrompt, PROMPT_DRAG, ReadyToStart, StartedPrompt } from "./PreparedPrompts";
+import { usePreparedPrompts } from "../prompts";
+import type { PreparedPrompt } from "../backend";
 import { usePerProject } from "../projectMemory";
 
 interface Props {
@@ -82,29 +85,25 @@ export function SessionsPanel(props: Props) {
   // Closed, the Next prompt area is as high as what it holds and the session list above gives way:
   // capped at 40% as a whole, it cut its own text short, since the prepared prompts below it never
   // shrink (user, 2026-11-23). What is attached has its own cap and scrolls
-  const rows = openPrompt ? "grid-rows-[auto_auto_minmax(0,1fr)_minmax(0,1.5fr)]" : "grid-rows-[auto_auto_minmax(0,1fr)_auto]";
+  // Read once here: the cards below the sessions, and those that went to a session under "Earlier"
+  const prepared = usePreparedPrompts();
+  const rows = openPrompt ? "grid-rows-[auto_auto_minmax(0,1fr)_minmax(0,1.5fr)_auto]" : "grid-rows-[auto_auto_minmax(0,1fr)_auto_auto]";
   return (
     <aside data-tour="sessions" className={`zone-side grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] ${rows} border-r border-line bg-panel`}>
       <HeaderBar project={props.project} />
       <SidebarSummary git={props.git} assistant={props.assistant} project={props.project} />
-      <Sessions state={props.assistant} repos={props.git.repos} onShowFile={props.onShowFile} />
-      <Prompts openPrompt={openPrompt} onOpenPrompt={setOpenPrompt} />
+      <Sessions state={props.assistant} repos={props.git.repos} onShowFile={props.onShowFile} started={(prepared.prompts ?? []).filter((p) => p.started)} onOpenPrompt={setOpenPrompt} onPromptsChanged={prepared.reload} />
+      <Prompts openPrompt={openPrompt} onOpenPrompt={setOpenPrompt} prepared={prepared} project={props.project} assistant={props.assistant} />
+      <SessionsFoot assistant={props.assistant} />
     </aside>
   );
 }
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 
-/**
- * What a session that answered a handover offers, by what it answered (docs/ARBEITSMODI.md 3): a
- * planner's specification, or the findings of a review, a plan check or an acceptance; and for a
- * builder that built something, "Let it be accepted".
- */
-function Outcome({ session: s, review, project, onError }: { session: Session; review: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[] }; project: string; onError: (e: unknown) => void }) {
+/** What a reviewer offers once it answered: its findings (planning and building went with D29). */
+function Outcome({ session: s, review, project, onError }: { session: Session; review: { sessions: Session[]; handovers: Handover[] }; project: string; onError: (e: unknown) => void }) {
   const answered = handoversTo(s, review.handovers).find((h) => h.stage !== "given" && h.stage !== "pasting");
-  const common = { sessions: review.sessions, handovers: review.handovers, harnesses: review.harnesses, project, onError };
-  // Planning, building and accepting are gone with the pairs (D29); a review's findings stay
-  void common;
   return (answered && answered.kind !== "build" && answered.kind !== "return") || s.role === "reviewer" ? (
     <ReviewOutcome session={s} sessions={review.sessions} handovers={review.handovers} project={project} onError={onError} />
   ) : null;
@@ -232,7 +231,7 @@ function headline(s: Session): { text: string; from: "step" | "prompt" | "messag
   return s.prompt ? prompt : { text: t("Nothing written"), from: "result" };
 }
 
-function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: RepoStatus[]; onShowFile: (path: string) => void }) {
+function Sessions({ state, repos, onShowFile, started, onOpenPrompt, onPromptsChanged }: { state: AssistantState; repos: RepoStatus[]; onShowFile: (path: string) => void; started: PreparedPrompt[]; onOpenPrompt: (name: string) => void; onPromptsChanged: () => void }) {
   const look = useProjectLook(undefined);
   const mine = useProjectAccount(state, look);
   const hooks = useConnections();
@@ -245,8 +244,6 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
   // One list in the order the sessions started: with one to three of them a card that changes its
   // place each time it asks or finishes costs more than it shows (user, 2026-11-20; replaces the
   // group "Needs you" of D27). What waits for you says so on its own card
-  // Open pairs stand as one block each (docs/ARBEITSMODI.md 4): their sessions leave the lists below
-  // Pairs are gone from the surface (D29): their sessions stand in the list like any other
   const earlier = state.sessions.filter((s) => isEarlier(s));
   // Folded until opened: earlier sessions are rarely what one is here for (user, 2026-12-03)
   const [showEarlier, setShowEarlier] = useState<boolean | null>(null);
@@ -264,7 +261,7 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
   const waiting = useWaiting(state);
   const waits = new Map(waiting.map((s) => [s.id, needsYou(s) ?? undefined]));
   const asking = waiting.filter((s) => needsYou(s) === "asks").length;
-  const item = (s: Session, earlier = false, paired = false, pairRole: string | null = null, compact = false) => {
+  const item = (s: Session, earlier = false) => {
     const tool = state.harnesses.find((h) => h.id === s.harness) ?? harness;
     const wait = waits.get(s.id);
     return (
@@ -273,9 +270,6 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
         session={s}
         wait={wait}
         earlier={earlier}
-        paired={paired}
-        pairRole={pairRole}
-        compact={compact}
         now={now}
         blockedUntil={blockedUntil(state.usage, s.account, now)}
         onShowFile={onShowFile}
@@ -283,9 +277,8 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
         toolShort={tool.shortName}
         projectPath={look?.path}
         projectTool={mine.harness.id}
-        aimed={false}
         starting={pending.some((p) => p.id === s.id)}
-        review={{ sessions: state.sessions, handovers: state.handovers, repos, harnesses: state.harnesses, usage: state.usage, pairs: state.pairs }}
+        review={{ sessions: state.sessions, handovers: state.handovers, repos, harnesses: state.harnesses, usage: state.usage }}
       />
     );
   };
@@ -314,7 +307,7 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
             ) : (
               <p className="px-3 pb-2 text-[12px] text-slate-500">{t("No AI session is at work here right now.")}</p>
             )}
-            {earlier.length > 0 && (
+            {earlier.length + started.length > 0 && (
               <>
                 <div className="flex items-center pr-2">
                   <button
@@ -325,13 +318,21 @@ function Sessions({ state, repos, onShowFile }: { state: AssistantState; repos: 
                   >
                     <Fold className="size-3.5" />
                     {t("Earlier")}
-                    <span className="font-normal tracking-normal normal-case">{earlier.length}</span>
+                    <span className="font-normal tracking-normal normal-case">{earlier.length + started.length}</span>
                   </button>
                   <TidyEarlier sessions={earlier} onDone={setTidied} />
                 </div>
                 {tidied && tidiedLine}
                 {/* The latest first: the one to continue is most often the one that ran last */}
                 {earlierOpen && <ul className="flex flex-col gap-1.5 px-2 pb-2">{[...earlier].sort((a, b) => b.last - a.last).map((s) => item(s, true))}</ul>}
+                {/* Prompts that went to a session, as what; the way back to "Ready to start" (user, 2026-12-03) */}
+                {earlierOpen && started.length > 0 && (
+                  <ul className="flex flex-col px-2 pb-2">
+                    {[...started].sort((a, b) => (b.started?.at ?? 0) - (a.started?.at ?? 0)).map((p) => (
+                      <StartedPrompt key={p.name} prompt={p} as={startedAs(p, state.sessions)} age={since(p.started?.at ?? p.modified, now)} onOpen={() => onOpenPrompt(p.name)} onDone={onPromptsChanged} />
+                    ))}
+                  </ul>
+                )}
               </>
             )}
             {/* When tidying took everything off, the bar goes, the word stays */}
@@ -413,34 +414,6 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
 
 /** Two lines per session: who and in which state, then the one thing that counts. The rest folds out. */
 /**
- * In the closed card: the attachments are meant for this session, or when it last got some. So
- * whether they arrived where they should needs no unfolding.
- */
-function Receipt({ session: s, aimed }: { session: Session; aimed: boolean }) {
-  if (aimed) {
-    return (
-      <span title={t("Your attachments go with its next prompt")} className="flex h-[18px] shrink-0 items-center gap-1 rounded border border-brand/50 px-1 leading-none text-brand-soft">
-        <Paperclip className="size-3 shrink-0" />
-        {t("next prompt")}
-      </span>
-    );
-  }
-  // The start rules are not attachments: what counts is what the user attached
-  const last = s.received.find((r) => r.labels.some((l) => l !== "Start rules"));
-  if (!last) return null;
-  return (
-    <span
-      title={t("Got your attachments at {time}: {what}", { time: time(last.at), what: last.labels.filter(Boolean).map(known).join(", ") })}
-      className="flex shrink-0 items-center gap-0.5 text-slate-400 tabular-nums"
-    >
-      {/* The time is in the tooltip: on the card the receipt says only that it arrived */}
-      <Paperclip className="size-3 shrink-0" />
-      <Check className="-ml-0.5 size-3 shrink-0 text-added" />
-    </span>
-  );
-}
-
-/**
  * One session, as a card: who and in which state; what counts now (the question and what it is
  * about, the turn's last words, the step it works on); then the way into it. `wait`: it waits for
  * you (asks, or finished a turn you have not seen) and stands out, raised; it keeps its place.
@@ -487,10 +460,10 @@ function TidyEarlier({ sessions, onDone }: { sessions: Session[]; onDone: (said:
   );
 }
 
-function SessionItem({ session: s, wait, earlier = false, paired = false, pairRole = null, compact = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, aimed, starting, review }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; paired?: boolean; pairRole?: string | null; compact?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; aimed: boolean; starting: boolean; review?: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[]; pairs: Pair[] } }) {
+function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, starting, review }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; starting: boolean; review?: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[] } }) {
   const [open, setOpen] = useState(false);
-  // Two lines until opened: under "Earlier", and the member of a pair that is not at it (the same card, folded)
-  const folded = (earlier || compact) && !open;
+  // Two lines until opened under "Earlier"
+  const folded = earlier && !open;
   const [renaming, setRenaming] = useState(false);
   const marks = useSessionMarks();
   const mark = markOf(s, marks.of(s.id));
@@ -534,6 +507,24 @@ function SessionItem({ session: s, wait, earlier = false, paired = false, pairRo
       .catch(fail)
       .finally(() => setTimeout(() => setResuming(false), 4000));
   };
+  // A prepared prompt dropped here: its text to the clipboard, its terminal (or desktop app) opens to
+  // paste it there; CodeDeck types nothing into a chat (user, 2026-12-03)
+  const [dropOver, setDropOver] = useState(false);
+  const [given, setGiven] = useState(false);
+  const takesPrompt = (e: React.DragEvent) => !!door && !canResume && s.status !== "ended" && !!projectPath && e.dataTransfer.types.includes(PROMPT_DRAG);
+  const dropPrompt = (e: React.DragEvent) => {
+    if (!takesPrompt(e)) return;
+    e.preventDefault();
+    setDropOver(false);
+    const name = e.dataTransfer.getData(PROMPT_DRAG);
+    setFailed(null);
+    givePrompt(name, s.id, () => openSession(projectPath!, s.id, terminalDoor ? "terminal" : "auto"))
+      .then(() => {
+        setGiven(true);
+        setTimeout(() => setGiven(false), 8000);
+      })
+      .catch(fail);
+  };
   // One place, one effect (user, 2026-11-30): its sign goes to it, its title renames it, the chevron folds it;
   // elsewhere a click does nothing, so text can be marked and copied. No double click
   const canGo = !!door && !canResume && s.status !== "ended";
@@ -576,12 +567,20 @@ function SessionItem({ session: s, wait, earlier = false, paired = false, pairRo
       // On the list: what belongs to this session stands out on the trail and in the file list
       onMouseEnter={() => marks.hover(s.id)}
       onContextMenu={openMenu}
+      onDragOver={(e) => {
+        if (!takesPrompt(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        setDropOver(true);
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropOver(false)}
+      onDrop={dropPrompt}
       // `data-event`: a theme can make the reason stand out in its colour (docs/STYLING.md, `events`)
       data-event={wait === "asks" ? "waiting" : wait}
-      className={`group/session @container/card rounded-md ${
+      className={`group/session @container/card rounded-md ${dropOver ? "ring-2 ring-ai ring-inset" : ""} ${
         wait
           ? `event-row wait-card bg-raised ${wait === "asks" ? "wait-card-asks" : ""} ${waitsSince(s) > OPENED_AT ? "attention-new" : ""}`
-          : open || paired
+          : open
             ? "bg-raised/60"
             : "hover:bg-raised/40"
       }`}
@@ -629,13 +628,12 @@ function SessionItem({ session: s, wait, earlier = false, paired = false, pairRo
             </button>
             {/* The role as a chip beside the state, where one looks for what it does (user, 2026-11-29:
                 beside the mark it was too present, as a quiet word too faint) */}
-            {/* In a pair both sides wear their role, the coder too (user, 2026-11-30) */}
-            {(s.role ?? pairRole) && <RoleChip role={(s.role ?? pairRole)!} className="ml-auto" />}
+            {s.role && <RoleChip role={s.role} className="ml-auto" />}
             <span
               title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
               // A finished turn you saw is no event any more: quiet, as the pill
               data-event={blocked ? "blocked" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
-              className={`event-chip ${s.role ?? pairRole ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap ${PILL[status.tone]}`}
+              className={`event-chip ${s.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap ${PILL[status.tone]}`}
             >
               <StatusDot status={s.status} />
               {s.status === "working" && s.role ? roleWorking(s.role) : status.words}
@@ -655,10 +653,10 @@ function SessionItem({ session: s, wait, earlier = false, paired = false, pairRo
           {/* What counts now, in full width: the question and what it is about; the turn's last words; the step.
               Under "Earlier" a card is two lines until it is opened: ten old sessions must not fill the column */}
           {/* What it does for a handover, and where that stands (docs/ARBEITSMODI.md 5) */}
-          {review && !paired && !folded && <HandoverLine session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} />}
+          {review && !folded && <HandoverLine session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} />}
           {/* Where its review stands is a state, not an action: up here, not among the buttons below
               (user, 2026-11-30: the foot grew too wide) */}
-          {s.role !== "reviewer" && !paired && review && projectPath && !folded && (
+          {s.role !== "reviewer" && review && projectPath && !folded && (
             <span className="-ml-1 flex">
               <DialogueBadge session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} words />
             </span>
@@ -727,9 +725,8 @@ function SessionItem({ session: s, wait, earlier = false, paired = false, pairRo
             {/* Where its review dialogue stands, if anyone reviewed its work */}
             {/* A reviewer's own turn is reviewed by nobody: its findings go back instead */}
             {/* At every finished turn, not only one CodeDeck saw files in: a turn may write with the shell alone */}
-            {s.status === "idle" && s.turnDone != null && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && !paired && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
+            {s.status === "idle" && s.turnDone != null && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
             {/* No receipt of attachments any more (D29) */}
-            {aimed && <Receipt session={s} aimed={aimed} />}
             <span className="flex-1" />
             <HoverTools show="group-hover/session:flex group-has-[:focus-visible]/session:flex" open={!!menu.element}>
               {s.doors.length > 0 && (
@@ -827,6 +824,11 @@ function SessionItem({ session: s, wait, earlier = false, paired = false, pairRo
         </span>
       </div>
       {failed && <p className="selectable px-3 pb-1.5 pl-[54px] text-[11px] text-problem">{failed}</p>}
+      {given && (
+        <p role="status" className="px-3 pb-1.5 pl-[54px] text-[11px] text-ai">
+          {door === "desktop" ? t("The prompt is in the clipboard: paste it into the chat of the desktop app.") : t("The prompt is in the clipboard: paste it into its terminal.")}
+        </p>
+      )}
       {menu.element}
       {open && (
         <div className="pr-3 pb-2 pl-[54px] text-[12px]">
@@ -1039,13 +1041,34 @@ function TitleField({ session: s, onDone }: { session: Session; onDone: () => vo
  * Prepared prompts, at the bottom of the column. The Next prompt with its attachments is gone (D29):
  * what goes with a prompt is a reference the user pastes into the chat.
  */
-function Prompts({ openPrompt, onOpenPrompt }: { openPrompt: string | null; onOpenPrompt: (name: string | null) => void }) {
+function Prompts({ openPrompt, onOpenPrompt, prepared, project, assistant }: { openPrompt: string | null; onOpenPrompt: (name: string | null) => void; prepared: ReturnType<typeof usePreparedPrompts>; project: ProjectInfo | null; assistant: AssistantState }) {
   const now = useNow();
+  // While a session asks, the cards fold into one line: who asks comes first
+  const asking = useWaiting(assistant).some((s) => needsYou(s) === "asks");
   return (
     <section data-tour="prompts" className="flex min-h-0 flex-col">
-      <div className={`flex flex-col px-3 pt-2 pb-2.5 ${openPrompt ? "min-h-0 flex-1" : "shrink-0"}`}>
-        <PreparedPrompts open={openPrompt} onOpen={onOpenPrompt} age={(ms) => since(ms, now)} />
+      <div className={`flex flex-col px-2 pt-2 pb-2.5 ${openPrompt ? "min-h-0 flex-1" : "shrink-0"}`}>
+        <ReadyToStart
+          prompts={prepared.prompts}
+          error={prepared.error}
+          reload={prepared.reload}
+          open={openPrompt}
+          onOpen={onOpenPrompt}
+          age={(ms: number) => since(ms, now)}
+          project={project}
+          assistant={assistant}
+          asking={asking}
+        />
       </div>
     </section>
   );
+}
+
+/** As what a prompt went to a session: the session's title, else where it started. */
+function startedAs(p: PreparedPrompt, sessions: Session[]): string {
+  const s = p.started;
+  const to = s && sessions.find((x) => x.id === s.session || (!!s.tmux && x.place?.tmux?.session === s.tmux));
+  if (to) return t("started as {title}", { title: titleOf(to) });
+  if (s?.session) return t("given to a session");
+  return s?.tmux ? t("started in tmux {name}", { name: s.tmux }) : "";
 }

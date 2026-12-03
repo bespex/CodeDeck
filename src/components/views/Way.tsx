@@ -20,7 +20,7 @@ import {
   type Snapshot,
 } from "../../backend";
 import { shortId, useSessionMarks } from "../../assistant";
-import { reviewKey, useReviewed } from "../../reviewed";
+import { useReviewed } from "../../reviewed";
 import { ChangeScopeContext, EMPTY_TREE, short, type ChangeScope } from "../../changes";
 import { commandLine, commitSteps, fetchSteps, plural, pullSteps, pushSteps, remoteOf, rewordSteps, type GitView, type Steps } from "../../git";
 import { parsePatch, type FileDiff } from "../../diff";
@@ -1102,8 +1102,3 @@ function MessageEditor(props: { commit: Commit; repo: RepoStatus; commits: Commi
   );
 }
 
-/** Viewed files of a patch, for a comparison's line. */
-export function useViewedOf(repo: RepoStatus, files: FileDiff[]): number {
-  const reviewed = useReviewed();
-  return files.filter((f) => reviewed(reviewKey(repo.path, f.path, f))).length;
-}

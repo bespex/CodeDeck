@@ -2,13 +2,17 @@
 //! them too early (in the tool, Enter sends). One Markdown file each in `.scratch/prompts/`, managed by
 //! CodeDeck alone: the Workbench's scratch tile leaves the folder out, the session column lists it below the sessions.
 //! The file name is the prompt's name, so a prompt can also be opened in one's own editor.
-//! Handing a prompt to a session is copy and paste for now (docs/UMSETZUNG.md, "Prompts vorbereiten").
+//! In the session column they are "Ready to start" (user, 2026-12-03): sessions that do not run yet. A prompt
+//! started (a new session with it) or given to a running one is remembered in `.started.json` beside them,
+//! with when and as what; it then stands under "Earlier" and can be made ready again. Handing it to a
+//! running session is copy and paste: CodeDeck types nothing into a chat.
 
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use gio::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 use crate::project::Project;
 
@@ -17,6 +21,24 @@ pub const DIR: &str = ".scratch/prompts";
 const EXT: &str = "md";
 /// Longest name kept: a prompt is named, not described.
 const NAME_CHARS: usize = 80;
+/// What a card shows of the text before it is opened.
+const PREVIEW_CHARS: usize = 240;
+/// Beside the prompts: which were started, when and as what.
+const STARTED: &str = ".started.json";
+
+/// A prompt that went to a session: a new one CodeDeck started in tmux, or a running one it was given to.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Started {
+    /// Unix milliseconds
+    pub at: u64,
+    /// The tmux session a new session started in
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tmux: Option<String>,
+    /// The session it was given to
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +50,59 @@ pub struct Prompt {
     size: u64,
     /// Unix milliseconds of the last change
     modified: u64,
+    /// The beginning of the text, for the card
+    preview: String,
+    /// The session that wrote it, when one did since CodeDeck runs (filled in by the command)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    started: Option<Started>,
+}
+
+impl Prompt {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+}
+
+fn started_file(project: &Project) -> PathBuf {
+    folder(project).join(STARTED)
+}
+
+fn started_of(project: &Project) -> BTreeMap<String, Started> {
+    std::fs::read_to_string(started_file(project)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+fn store_started(project: &Project, map: &BTreeMap<String, Started>) -> Result<(), String> {
+    let path = started_file(project);
+    if map.is_empty() {
+        return match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{STARTED}: {e}")),
+            _ => Ok(()),
+        };
+    }
+    std::fs::create_dir_all(folder(project)).map_err(|e| format!("{DIR}: {e}"))?;
+    let text = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("{STARTED}: {e}"))
+}
+
+/// Remembers that a prompt went to a session; `None` makes it ready again.
+pub fn set_started(project: &Project, name: &str, started: Option<Started>) -> Result<(), String> {
+    let name = checked(name)?;
+    let mut map = started_of(project);
+    match started {
+        Some(s) => map.insert(name, s),
+        None => map.remove(&name),
+    };
+    store_started(project, &map)
+}
+
+fn preview_of(text: &str) -> String {
+    let mut out: String = text.trim_start().chars().take(PREVIEW_CHARS).collect();
+    if text.trim_start().chars().count() > PREVIEW_CHARS {
+        out.push('…');
+    }
+    out
 }
 
 fn folder(project: &Project) -> PathBuf {
@@ -43,6 +118,7 @@ pub fn list(project: &Project) -> (Vec<Prompt>, Option<PathBuf>) {
         let above = dir.ancestors().skip(1).take_while(|d| d.starts_with(&project.root)).find(|d| d.is_dir());
         return (Vec::new(), above.map(PathBuf::from));
     };
+    let started = started_of(project);
     let mut found: Vec<Prompt> = entries
         .flatten()
         .filter_map(|entry| {
@@ -54,7 +130,9 @@ pub fn list(project: &Project) -> (Vec<Prompt>, Option<PathBuf>) {
             }
             let name = path.file_stem()?.to_str()?.to_string();
             let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
-            Some(Prompt { path: format!("{DIR}/{name}.{EXT}"), name, size: meta.len(), modified })
+            let preview = std::fs::read_to_string(&path).map(|text| preview_of(&text)).unwrap_or_default();
+            let started = started.get(&name).cloned();
+            Some(Prompt { path: format!("{DIR}/{name}.{EXT}"), name, size: meta.len(), modified, preview, by: None, started })
         })
         .collect();
     found.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
@@ -124,13 +202,37 @@ pub fn rename(project: &Project, from: &str, to: &str) -> Result<String, String>
         return Err(format!("{to}: there is a prompt of that name"));
     }
     std::fs::rename(&source, &target).map_err(|e| format!("{from} → {to}: {e}"))?;
+    // Started or not goes along with the name
+    let mut map = started_of(project);
+    if let Some(s) = map.remove(&checked(from)?) {
+        map.insert(to.clone(), s);
+        store_started(project, &map)?;
+    }
     Ok(to)
 }
 
 /// Moves a prompt to the trash, where it can still be brought back.
 pub fn trash(project: &Project, name: &str) -> Result<(), String> {
     let path = file(project, name)?;
-    gio::File::for_path(&path).trash(None::<&gio::Cancellable>).map_err(|e| format!("{name}: {e}"))
+    gio::File::for_path(&path).trash(None::<&gio::Cancellable>).map_err(|e| format!("{name}: {e}"))?;
+    let mut map = started_of(project);
+    if map.remove(&checked(name)?).is_some() {
+        store_started(project, &map)?;
+    }
+    Ok(())
+}
+
+/// The prompts whose time is over, by the days of drafts in the scratch folder's expiry: a started one
+/// counted from its start, a ready one from its last change. Pure, for the tests.
+pub fn due(prompts: &[Prompt], now: u64, days: u64) -> Vec<String> {
+    let span = days * 24 * 3600_000;
+    prompts.iter().filter(|p| now.saturating_sub(p.started.as_ref().map_or(p.modified, |s| s.at.max(p.modified))) > span).map(|p| p.name.clone()).collect()
+}
+
+/// Moves the prompts whose time is over to the trash (with the scratch folder's expiry); their names.
+pub fn expire(project: &Project, now: u64, days: u64) -> Vec<String> {
+    let (found, _) = list(project);
+    due(&found, now, days).into_iter().filter(|name| trash(project, name).map_err(|e| eprintln!("codedeck: prompt expiry: {e}")).is_ok()).collect()
 }
 
 /// The folder is CodeDeck's own: the scratch folder's list leaves it out.
@@ -185,6 +287,30 @@ mod tests {
         }
         assert!(read(&p, "../../etc/passwd").is_err());
         assert_eq!(checked(&"x".repeat(200)).unwrap().len(), NAME_CHARS);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remembers_started_follows_renames_and_expires() {
+        let (p, root) = project();
+        create(&p, "Plan").unwrap();
+        write(&p, "Plan", &format!("  {}", "w".repeat(300))).unwrap();
+        let listed = &list(&p).0[0];
+        assert!(listed.preview.starts_with('w') && listed.preview.ends_with('…'));
+        assert!(listed.started.is_none());
+        set_started(&p, "Plan", Some(Started { at: 5, tmux: Some("codedeck-1".into()), session: None })).unwrap();
+        assert_eq!(list(&p).0[0].started.as_ref().map(|s| s.at), Some(5));
+        // The state file is no prompt
+        assert_eq!(list(&p).0.len(), 1);
+        assert_eq!(rename(&p, "Plan", "Plan 2").unwrap(), "Plan 2");
+        assert_eq!(list(&p).0[0].started.as_ref().and_then(|s| s.tmux.clone()).as_deref(), Some("codedeck-1"));
+        set_started(&p, "Plan 2", None).unwrap();
+        assert!(list(&p).0[0].started.is_none() && !root.join(DIR).join(STARTED).exists());
+
+        const DAY: u64 = 24 * 3600_000;
+        let prompt = |name: &str, modified: u64, started: Option<u64>| Prompt { name: name.into(), path: String::new(), size: 0, modified, preview: String::new(), by: None, started: started.map(|at| Started { at, ..Default::default() }) };
+        let all = [prompt("old", 0, None), prompt("fresh", 9 * DAY, None), prompt("started late", 0, Some(9 * DAY)), prompt("started early", 0, Some(DAY))];
+        assert_eq!(due(&all, 10 * DAY, 7), ["old", "started early"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -137,11 +137,6 @@ export function onReveal(callback: (path: string) => void): () => void {
 
 const kindShowers = new Set<(kind: ScratchKind | null) => void>();
 
-/** The file list shows the scratch files of one kind, newest first (from the scratch line, U8.5). */
-export function showScratchKind(kind: ScratchKind | null) {
-  kindShowers.forEach((s) => s(kind));
-}
-
 export function onScratchKind(callback: (kind: ScratchKind | null) => void): () => void {
   kindShowers.add(callback);
   return () => void kindShowers.delete(callback);

@@ -62,8 +62,6 @@ export function scratchKind(path: string): ScratchKind {
   return KIND_BY_EXT[ext] ?? "other";
 }
 
-export const isImage = (path: string) => scratchKind(path) === "image" && !/(^|\/)[^/]*(backup|\.git)(\/|$)/i.test(path);
-
 /** Days per kind when nobody chose others; the same as `EXPIRY_DAYS` in `scratch.rs`. 0: never. */
 export const EXPIRY_DAYS: Record<ScratchKind, number> = { draft: 30, image: 7, script: 7, data: 7, backup: 7, other: 14 };
 
@@ -97,13 +95,6 @@ export function useExpiry(): [Expiry, (next: Expiry) => void] {
   return [value, (next) => void setMachineSetting("scratchExpiry", next)];
 }
 
-const DAY_MS = 24 * 3600_000;
-
-/** When a scratch file expires by the rules (ms), or null when its kind never does or expiry is off. */
-export function expiresAt(path: string, modified: number, rules: Expiry): number | null {
-  const days = rules.days[scratchKind(path)];
-  return rules.on && days > 0 ? modified + days * DAY_MS : null;
-}
 
 /** Kept from expiry: the path itself or a folder above it is marked kept. */
 export const isKept = (path: string, kept: string[]) => kept.some((k) => path === k || path.startsWith(`${k}/`));
@@ -111,27 +102,3 @@ export const isKept = (path: string, kept: string[]) => kept.some((k) => path ==
 /** What is kept from expiry in the project shown, and a way to keep or let go (one source for the Workbench). */
 export const KeptContext = createContext<{ kept: string[]; keep: (path: string, on: boolean) => void }>({ kept: [], keep: () => {} });
 
-/**
- * The unit a scratch file goes with; the same as `unit_of` in `scratch.rs`. A backup folder (a copy of
- * a repository, a folder named like a backup) is one thing, shown, counted and expired as a whole.
- */
-export function unitOf(path: string): string {
-  const parts = path.split("/");
-  for (let i = 0; i < parts.length - 1; i++) {
-    const lower = parts[i].toLowerCase();
-    if (lower.includes("backup") || lower.endsWith(".git")) return parts.slice(0, i + 1).join("/");
-  }
-  return path;
-}
-
-/** The folder right below the scratch folder that a file lies in, or null for a file at its top. */
-export function topFolderOf(path: string): string | null {
-  const parts = path.split("/");
-  return parts.length > 2 ? parts.slice(0, 2).join("/") : null;
-}
-
-/**
- * A backup (a copied repository, a folder named like a backup): not shown in the Workbench, only
- * tidied up and expired (user, 2026-11-27: "ignore them in what is shown, not when tidying").
- */
-export const isBackup = (f: { path: string; files?: number }) => f.files !== undefined || unitOf(f.path) !== f.path;

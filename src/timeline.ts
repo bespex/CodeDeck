@@ -15,15 +15,6 @@ export interface Day {
   offset: number;
 }
 
-export function dayOf(now: number, offset = 0): Day {
-  const d = new Date(now);
-  return {
-    from: new Date(d.getFullYear(), d.getMonth(), d.getDate() - offset).getTime(),
-    to: new Date(d.getFullYear(), d.getMonth(), d.getDate() - offset + 1).getTime(),
-    offset,
-  };
-}
-
 /**
  * What the journal holds for a day (or, without one, the last 24 hours); read again whenever a
  * session reports.

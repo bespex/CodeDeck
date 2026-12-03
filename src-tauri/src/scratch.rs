@@ -504,7 +504,11 @@ pub fn expire(project: &Project, protected: &[String], now: u64) -> Result<Vec<S
     let protected: std::collections::HashSet<String> = protected.iter().cloned().collect();
     let gone = due(&files, now, &days, &kept, &mentioned, &protected);
     // One that cannot be moved stays; the others go all the same
-    let mut moved = Vec::new();
+    let mut moved: Vec<String> = Vec::new();
+    // Prepared prompts expire as drafts do, a started one counted from its start (user, 2026-12-03)
+    if let Some(&draft_days) = days.get("draft") {
+        moved.extend(crate::prompts::expire(project, now, draft_days).into_iter().map(|name| format!("{}/{name}.md", crate::prompts::DIR)));
+    }
     for path in gone {
         match trash(project, std::slice::from_ref(&path)) {
             Ok(()) => moved.push(path),

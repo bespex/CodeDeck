@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import {
   Braces,
   ChevronDown,
@@ -20,10 +20,8 @@ import {
   Search,
   Settings2,
   FolderTree,
-  PanelLeftClose,
   AppWindow,
   Copy,
-  Ellipsis,
   EyeOff,
   FileDiff,
   FilePlus,
@@ -31,7 +29,6 @@ import {
   Pin,
   PinOff,
   Pencil,
-  Settings,
   SlidersHorizontal,
   SquareTerminal,
   Trash2,
@@ -39,7 +36,7 @@ import {
   Filter,
   ScanSearch,
 } from "lucide-react";
-import { onFsChanged, openPath, openSettings, openTerminalIn, pathCreate, pathMove, pathRename, pathStats, pathTrash, projectFiles, readDir, showInFileManager, tokensFor, type Entry, type ProjectInfo, type RepoStatus } from "../backend";
+import { onFsChanged, openPath, openTerminalIn, pathCreate, pathMove, pathRename, pathStats, pathTrash, projectFiles, readDir, showInFileManager, tokensFor, type Entry, type ProjectInfo, type RepoStatus } from "../backend";
 import { hiddenBy, isPinned, onReveal, onScratchKind, PINNED_SHOWN, standsOut, under, useFileMarks, useFileSettings, type FileSettings } from "../fileView";
 import { GUIDE_ROLES, useGuides } from "../guides";
 import { askReview } from "../review";
@@ -66,8 +63,7 @@ import { openAs } from "../apps";
 import { useSessionMarks } from "../assistant";
 import { RepoTooltip } from "./RepoTooltip";
 import { type OpenProject } from "./ProjectHeader";
-import { BranchButton, GitStatusBar } from "./StatusBar";
-import { FilesRail } from "./FilesRail";
+import { BAR_HEIGHT, FilesFoot, GitGroup } from "./StatusBar";
 import { usePerProject } from "../projectMemory";
 import { movePins } from "../files";
 import { inScratch, moveIntoProject, scratchKind, SCRATCH_DRAG, type ScratchKind } from "../scratch";
@@ -137,9 +133,6 @@ interface Props {
   onRepoActions: (repo: string, at: HTMLElement, above: boolean) => void;
   /** Files an assistant wrote, with the time (ms) of its latest write */
   touched: Map<string, number>;
-  /** Folded to its rail (`FilesRail`); the tree keeps its state meanwhile */
-  folded: boolean;
-  onFold: (folded?: boolean) => void;
 }
 
 /** Listings by directory path. Only directories that were opened are in here. */
@@ -250,11 +243,9 @@ export function FilesPanel(props: Props) {
   const [allFiles, setAllFiles] = useState<string[] | null>(null);
 
   // "Show in tree" from anywhere: the list opens, the folders on the way too, the entry lights up
-  const fold = props.onFold;
   useEffect(
     () =>
       onReveal((path) => {
-        fold(false);
         const parts = path.split("/");
         const dirs = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"));
         setOpen((current) => new Set([...current, ...dirs]));
@@ -263,18 +254,17 @@ export function FilesPanel(props: Props) {
         setTimeout(() => document.querySelector(`[data-tree-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 350);
         setTimeout(() => setFlash((f) => (f === path ? null : f)), 2600);
       }),
-    [load, fold, setOpen],
+    [load, setOpen],
   );
 
   useEffect(
     () =>
       onScratchKind((kind) => {
-        fold(false);
         setQuery("");
         setChips([]);
         setKindFilter(kind);
       }),
-    [fold, setQuery, setChips],
+    [setQuery, setChips],
   );
 
   const needle = query.trim().toLowerCase();
@@ -514,93 +504,27 @@ export function FilesPanel(props: Props) {
   };
   const [rootDrop, setRootDrop] = useState(false);
 
-  if (props.folded)
-    return (
-      <FilesRail
-        git={props.git}
-        recent={recentPaths.length}
-        onToggleLog={props.onToggleLog}
-        logOpen={props.logOpen}
-        onRepoActions={props.onRepoActions}
-        onOpen={() => props.onFold(false)}
-      />
-    );
-
   return (
-    <aside data-tour="files" className="zone-files flex min-h-0 min-w-0 flex-col border-l border-line bg-panel">
+    <aside data-tour="files" className="zone-files flex min-h-0 min-w-0 flex-col border-r border-line bg-panel">
       {/* As high as the headers beside it. The project and the menus are in the project list at the left */}
       <header className="zone-tabs @container/files-head flex h-11 shrink-0 items-center gap-2 border-b border-line bg-panel pr-1.5 pl-3">
         <FolderTree className="size-4 text-slate-500" />
-        <span className="shrink-0 text-[12px] font-semibold tracking-wider text-slate-400 uppercase">{t("Files")}</span>
-        {/* The branch in the middle between the title and the fold button */}
-        <span className="flex min-w-0 flex-1 justify-center">
-          <BranchButton git={props.git} onRepoActions={props.onRepoActions} />
-        </span>
-        <FileQuickSettings settings={fileSettings} onChange={changeFileSettings} />
-        <button
-          type="button"
-          aria-label={t("Fold the file list")}
-          title={`${t("Fold the file list")} (${t("Ctrl")}+B)`}
-          onClick={() => props.onFold(true)}
-          className="rounded-md p-1.5 text-slate-400 hover:bg-raised hover:text-slate-100"
-        >
-          <PanelLeftClose className="size-4" />
-        </button>
+        <span className="shrink-0 font-medium text-slate-300">{t("Files")}</span>
       </header>
 
-      <div className="px-2 pt-2">
-        <div className="flex items-center gap-1">
-        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-base px-2 py-1.5 focus-within:border-ai">
-          <Search className="size-3.5 text-slate-500" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setQuery("");
-              // Down into the found list, to go on with the keys
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                (document.querySelector("[data-file-rows]") as HTMLElement | null)?.focus();
-              }
-            }}
-            placeholder={t("Search the project")}
-            className="w-full bg-transparent text-slate-200 outline-none placeholder:text-slate-600"
-          />
-          {query && (
-            <button type="button" aria-label={t("Clear the search")} onClick={() => setQuery("")} className="text-slate-500 hover:text-slate-200">
-              ×
-            </button>
-          )}
-          <FilterButton chips={filters} onChange={setChips} />
-        </label>
-          <button
-            type="button"
-            aria-label={t("More for the project's top folder")}
-            title={t("More for the project's top folder")}
-            onClick={(e) => {
-              // Opens below the button, like a menu of the header; the menu keeps itself inside the window
-              const r = e.currentTarget.getBoundingClientRect();
-              const at = { preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.bottom + 4 } as unknown as MouseEvent;
-              contextMenu.open(at, topTitle, topItems());
-            }}
-            className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-raised hover:text-slate-100"
-          >
-            <Ellipsis className="size-4" />
-          </button>
-        </div>
-        <ActiveFilters chips={filters} onChange={setChips} />
-        {kindFilter && (
-          <div className="mt-1.5 flex">
-            <button
-              type="button"
-              onClick={() => setKindFilter(null)}
-              title={t("Back to the tree")}
-              className="flex items-center gap-1 rounded-full border border-ai/60 bg-ai/15 px-2 py-0.5 text-[11px] text-slate-100 hover:bg-ai/25"
-            >
-              {t("Scratch folder: {kind}", { kind: t(KIND_LABEL[kindFilter]) })} <span className="text-slate-400">×</span>
-            </button>
-          </div>
-        )}
+      {/* A toolbar under the header, as the sessions column has one (user, 2026-12-03): new at the left,
+          git in the middle (branch with its actions, and the log of its commands), folding the tree at
+          the right. The search, the file manager and the terminal are at the foot */}
+      <div className={`@container/files-bar flex ${BAR_HEIGHT} shrink-0 items-center gap-1 border-b border-line px-1.5`}>
+        <span className="flex flex-1 items-center gap-0.5">
+          <BarTool icon={FilePlus} label={t("New file…")} onClick={() => createAtTop(false)} />
+          <BarTool icon={FolderPlus} label={t("New folder…")} onClick={() => createAtTop(true)} />
+        </span>
+        <GitGroup git={props.git} onRepoActions={props.onRepoActions} logOpen={props.logOpen} onToggleLog={props.onToggleLog} />
+        <span className="flex flex-1 items-center justify-end gap-0.5">
+          <BarTool icon={ChevronsUpDown} label={t("Expand all")} onClick={() => void expandAll().catch(failed)} />
+          <BarTool icon={ChevronsDownUp} label={t("Collapse all")} onClick={() => setOpen(new Set())} />
+        </span>
       </div>
 
       {!listMode && !error && <PinnedGroup tree={tree} load={load} loaded={loaded.current} />}
@@ -673,7 +597,58 @@ export function FilesPanel(props: Props) {
         onClear={props.onClearSelection}
       />
 
-      <GitStatusBar recent={recentPaths.length} git={props.git} logOpen={props.logOpen} onToggleLog={props.onToggleLog} />
+      {(filters.length > 0 || kindFilter) && (
+        <div className="border-t border-line px-2 pb-1.5">
+          <ActiveFilters chips={filters} onChange={setChips} />
+          {kindFilter && (
+            <div className="mt-1.5 flex">
+              <button
+                type="button"
+                onClick={() => setKindFilter(null)}
+                title={t("Back to the tree")}
+                className="flex items-center gap-1 rounded-full border border-ai/60 bg-ai/15 px-2 py-0.5 text-[11px] text-slate-100 hover:bg-ai/25"
+              >
+                {t("Scratch folder: {kind}", { kind: t(KIND_LABEL[kindFilter]) })} <span className="text-slate-400">×</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {/* At the foot (user, 2026-12-03): the file list's quick settings, the search in the middle, the top
+          folder in the file manager and the terminal */}
+      <FilesFoot
+        left={<FileQuickSettings settings={fileSettings} onChange={changeFileSettings} />}
+        right={
+          <>
+            <BarTool icon={FolderSearch} label={`${t("Show in file manager")} (${t("top folder")})`} onClick={() => void openPath("").catch(failed)} />
+            <BarTool icon={SquareTerminal} label={`${t("Open in terminal")} (${t("top folder")})`} onClick={() => void openTerminalIn("").catch(failed)} />
+          </>
+        }
+      >
+        <label className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-base px-2 focus-within:border-ai">
+          <Search className="size-3.5 text-slate-500" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setQuery("");
+              // Down into the found list, to go on with the keys
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                (document.querySelector("[data-file-rows]") as HTMLElement | null)?.focus();
+              }
+            }}
+            placeholder={t("Search the project")}
+            className="w-full bg-transparent text-slate-200 outline-none placeholder:text-slate-600"
+          />
+          {query && (
+            <button type="button" aria-label={t("Clear the search")} onClick={() => setQuery("")} className="text-slate-500 hover:text-slate-200">
+              ×
+            </button>
+          )}
+          <FilterButton chips={filters} onChange={setChips} />
+        </label>
+      </FilesFoot>
     </aside>
   );
 }
@@ -1242,7 +1217,7 @@ function FilterButton({ chips, onChange }: { chips: Chip[]; onChange: (chips: Ch
         {chips.length > 0 && <span className="text-[11px] tabular-nums">{chips.length}</span>}
       </button>
       {box.open && (
-        <div role="dialog" className="surface-overlay absolute top-full right-0 z-30 mt-2 w-[300px] rounded-lg p-2.5 text-[12px]">
+        <div role="dialog" className="surface-overlay absolute right-0 bottom-full z-30 mb-2 w-[300px] rounded-lg p-2.5 text-[12px]">
           <div className="grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-2">
             {groups.map(([group, list]) => (
               <Fragment key={group}>
@@ -1265,7 +1240,7 @@ function FilterButton({ chips, onChange }: { chips: Chip[]; onChange: (chips: Ch
   );
 }
 
-/** Only the filters chosen, as chips under the search; nothing when there are none. */
+/** Only the filters chosen, as chips above the search; nothing when there are none. */
 function ActiveFilters({ chips, onChange }: { chips: Chip[]; onChange: (chips: Chip[]) => void }) {
   const label = useFilterLabels();
   if (chips.length === 0) return null;
@@ -1400,6 +1375,15 @@ function FolderCard({ entry, tree, inside, hidden, pinned }: { entry: Entry; tre
   );
 }
 
+/** One button of the toolbar under the header: the icon, its name in the tooltip. */
+function BarTool({ icon: Icon, label, onClick }: { icon: typeof Search; label: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="rounded-md p-1.5 text-slate-400 hover:bg-raised hover:text-slate-100">
+      <Icon className="size-4" />
+    </button>
+  );
+}
+
 /**
  * The file list's own quick settings: how hidden things show, whether git's ignored counts as
  * hidden, whether the sessions' dots stay, whether @ai hints are marked; the rest in the settings.
@@ -1425,7 +1409,7 @@ function FileQuickSettings({ settings, onChange }: { settings: FileSettings; onC
         <SlidersHorizontal className="size-4" />
       </button>
       {menu.open && (
-        <Panel width="w-[280px]">
+        <Panel width="w-[320px]" up>
           <Heading>{t("Show in the file list")}</Heading>
           <div className="flex items-center gap-2 px-3 py-1 text-slate-200">
             <span className="flex-1">{t("Hidden things")}</span>
@@ -1437,19 +1421,8 @@ function FileQuickSettings({ settings, onChange }: { settings: FileSettings; onC
           {check(t("Hide what git ignores"), settings.gitIgnored, () => onChange({ gitIgnored: !settings.gitIgnored }))}
           {check(t("Keep the dots of the sessions until the commit"), settings.keepDots, () => onChange({ keepDots: !settings.keepDots }))}
           {check(t("Mark files with @ai hints"), settings.hints, () => onChange({ hints: !settings.hints }))}
-          <div className="mt-1 border-t border-overlay-line p-1">
-            <button
-              type="button"
-              onClick={() => {
-                menu.setOpen(false);
-                void openSettings("files");
-              }}
-              className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left font-medium text-slate-50 hover:bg-overlay-hover"
-            >
-              <Settings className="size-4 text-slate-400" />
-              {t("Settings…")}
-            </button>
-          </div>
+          {/* No way to the settings here: the project bar has it (user, 2026-12-03) */}
+          <div className="h-1.5" />
         </Panel>
       )}
     </div>

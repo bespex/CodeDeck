@@ -57,14 +57,11 @@ export default function App() {
   // The whole project list, unfolded over the window from the project bar (E8)
   const [managing, setManaging] = useState(false);
   const layout = useLayout(project?.path);
-  const { fold } = layout;
   // For the key handler, which is set up once: the project shown and the way to show another
   const currentPath = useRef<string | null>(null);
   currentPath.current = project?.path ?? null;
   const openRef = useRef<(path: string, newWindow: boolean) => Promise<unknown>>(async () => {});
-  // Ctrl+Shift+G shows and hides the git commands from anywhere, Ctrl+Shift+L folds the project list,
-  // Ctrl+B the file list
-  // (in the window only, as the sidebar in VS Code)
+  // Ctrl+Shift+G shows and hides the git commands from anywhere, Ctrl+Shift+L the whole project list
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === "Tab") {
@@ -78,12 +75,9 @@ export default function App() {
         // Close project: the window goes with it (docs/UMSETZUNG.md "Projektliste im Fenster statt Übersicht")
         e.preventDefault();
         void closeWindow();
-      } else if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
-        e.preventDefault();
-        fold();
       } else if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "g") {
         // The git actions of the project's repository, as a click on git's button in the file column
-        // (branch in its header, or the folded rail) does; again closes them (user, 2026-11-21)
+        // (the branch in its toolbar) does; again closes them (user, 2026-11-21)
         e.preventDefault();
         document.querySelector<HTMLElement>("[data-git-actions]")?.click();
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") {
@@ -107,7 +101,7 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
       stopView();
     };
-  }, [fold]);
+  }, []);
   const actionsRepo = actions && git.repos.find((r) => r.path === actions.repo);
   const openActions = (repo: string, element: HTMLElement, above: boolean) =>
     setActions((current) =>
@@ -165,9 +159,7 @@ export default function App() {
   if (!live) (window as unknown as { openProject?: typeof open }).openProject = open;
 
   const unpin = (id: string) => files.remove([id]);
-  // Showing a file in the tree needs the tree: a folded list opens first
   const showFile = (path: string) => {
-    fold(false);
     setSelected(path);
     revealInTree(path);
   };
@@ -207,8 +199,6 @@ export default function App() {
           assistant={assistant}
           onRepoActions={openActions}
           touched={touchedFiles(assistant)}
-          folded={layout.folded}
-          onFold={fold}
         />
         <Splitter side="files" onResize={layout.resize} />
         <Deck key={`deck:${project?.path}`} git={git} selected={selected} assistant={assistant} snapshots={snapshots} reloadSnapshots={reloadSnapshots} />

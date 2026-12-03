@@ -22,9 +22,9 @@ import { useProjectLook } from "../projectLook";
 
 /** Three views for the three questions that come up when working with an assistant; `who` is its name. */
 const views: { id: ViewId; label: string; question: (who: string) => string; story: () => { says: string; hint: string } }[] = [
-  { id: "activity", label: "Activity", question: () => t("What did the sessions do, and what did it cost?"), story: () => ({ says: t("Looking back on the last 24 hours, 48 hours or 7 days. On top the usage of your accounts and what is left. Below every request you sent, across all AI sessions, with what came of it, and the timeline of when each session worked and waited. At the bottom how you worked with the AI: how much, how long, and where work waited for you."), hint: t("A request whose turn is not committed yet opens under Changes. Zoom the timeline with Ctrl and the mouse wheel.") }) },
   { id: "changes", label: "Changes", question: (who) => t("What did {who} change?", { who }), story: () => ({ says: t("The way of your work from not committed to the remote: the files of each AI session since the last commit, then the commits not pushed yet, then the remote with the earlier commits and snapshots below it."), hint: t("Mark files as viewed once you have looked at them, commit and push right where they act, or open an earlier snapshot to go back to it.") }) },
-  { id: "workbench", label: "Workbench", question: () => t("What else came up that is not part of the project yet?"), story: () => ({ says: t("On top the plan from your planning files (ROADMAP and TODO). Below it what you asked of the AI and is not done yet, and what came up since you last looked. At the bottom the stores: what sessions put outside the project and the scratch folder with their drafts."), hint: t("Copy a step of the plan as a reference for the chat. Drag a new file onto a folder of the file list to keep it. An @ai comment disappears once the assistant has done what it asks.") }) },
+  { id: "workbench", label: "Workbench", question: () => t("What is planned, what was drafted?"), story: () => ({ says: t("On top the plan from your planning files (ROADMAP and TODO), the tasks of the current stage in their order. Below it the drafts of your AI sessions in the scratch folder, one entry per folder, with what made them. At the bottom, quietly, handovers and reviews, loose files and files left outside the project."), hint: t("Drag the tasks of the plan into a new order. Pin a draft to keep it, or move it into the project.") }) },
+  { id: "activity", label: "Activity", question: () => t("What did the sessions do, and what did it cost?"), story: () => ({ says: t("Looking back on the last 24 hours, 48 hours or 7 days. On top the usage of your accounts and what is left. Below every request you sent, across all AI sessions, with what came of it, and the timeline of when each session worked and waited. At the bottom how you worked with the AI: how much, how long, and where work waited for you."), hint: t("A request whose turn is not committed yet opens under Changes. Zoom the timeline with Ctrl and the mouse wheel.") }) },
 ];
 
 interface Props {
@@ -47,7 +47,6 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
   const commits = useHistory(git.repos);
   const projectPath = useProjectLook(undefined)?.path;
   const marks = useMarkers();
-  const openMarkers = marks.markers?.length ?? 0;
   const news = useNews();
   // What the Workbench shows besides the scratch folder, for "new" (the scratch folder reports itself)
   useEffect(() => {
@@ -103,14 +102,14 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
         }
       >
       <nav data-tour="deck-tabs"
-        className="zone-tabs flex h-11 shrink-0 items-center gap-1 border-b border-line bg-panel px-2"
+        className="zone-tabs flex h-11 shrink-0 items-center gap-3 border-b border-line bg-panel px-2"
         role="tablist"
         aria-label={t("Deck views")}
       >
         {views.map(({ id, label, story }) => {
           const active = id === view;
-          // Workbench: the hints still open and the files left elsewhere not fetched yet
-          const workbench = openMarkers + assistant.found.outside.filter((f) => !f.fetched).length;
+          // Workbench: the files left outside the project, not fetched yet (since E5 @ai stands at the files)
+          const workbench = assistant.found.outside.filter((f) => !f.fetched).length;
           const badge =
             id === "changes" && changed > 0
               ? changed
@@ -124,7 +123,6 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
             if (tab === "workbench") {
               const outside = assistant.found.outside.filter((f) => !f.fetched).length;
               const parts = [
-                openMarkers > 0 ? plural(openMarkers, "open @ai hint") : null,
                 outside > 0 ? plural(outside, "file outside the project not fetched yet", "files outside the project not fetched yet") : null,
               ].filter((x): x is string => !!x);
               if (parts.length) lines.push(t("The number: {what}.", { what: parts.join(", ") }));
@@ -144,7 +142,7 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
               role="tab"
               aria-selected={active}
               onClick={() => setView(id)}
-              className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ai ${
+              className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-3 font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ai ${
                 active
                   ? "bg-raised text-slate-50 shadow-[inset_0_-2px_0_var(--color-brand)]"
                   : "text-slate-400 hover:bg-raised/70 hover:text-slate-100"

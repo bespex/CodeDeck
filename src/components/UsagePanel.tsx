@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { Gauge } from "lucide-react";
+import { useState } from "react";
+import { openView } from "../view";
 import { setUsageConnection, type AssistantState, type Connection } from "../backend";
 import { projectHarness, useConnections } from "../assistant";
 import { accountLook, useAccounts as useNamedAccounts } from "../accounts";
@@ -132,7 +131,7 @@ function Connect({ account, onDone }: { account: Connection; onDone: (c: Connect
 }
 
 /**
- * The usage of every account, in detail: the same in Activity and in the pop-up of the status bar.
+ * The usage of every account, in detail, in Activity.
  * Says what is missing instead of guessing: not connected, or no figures yet (the tool states them
  * with a running session, after its first answer). `onlySetUp` (Activity) lists just the accounts
  * that report, side by side when there is room; while there is none it falls back to the full list,
@@ -221,79 +220,44 @@ export function UsageCards({ assistant, onlySetUp = false, accounts: used }: { a
 }
 
 /**
- * The usage of the project's account as one small icon in the line under the session column's header,
- * coloured like the branch (bright, amber when the pace would use a limit up before it starts over, red
- * at the limit; grey while it is not set up or has no figures). A click opens the details of this
- * account only (user, 2026-11-24: the bars moved into the pop-up), the same as in Activity.
+ * The usage of every account that reports, in a few words in the middle of the session column's foot
+ * (user, 2026-12-03): per account its colour, its name and the fullest of its limits, coloured by how it
+ * stands; no bars, no pop-up. The figures of each limit are in the tooltip, the details a click away in
+ * Activity.
  */
-export function UsageChip({ assistant, accounts: used }: { assistant: AssistantState; accounts?: string[] }) {
+export function UsageSummary({ assistant }: { assistant: AssistantState }) {
   const all = useAccounts(assistant);
-  // The accounts at work here (user, 2026-11-30: one account alone said too little since sessions of several
-  // accounts run side by side); none of them known: all
-  const mine = all.filter((c) => used?.includes(c.dir));
-  const accounts = mine.length ? mine : all;
+  const named = useNamedAccounts();
   const now = useNow();
-  // Where the button is, while the details are open: they hang on the page itself, so they may reach
-  // beyond the session column (over the deck) instead of being cut off at its edge
-  const [at, setAt] = useState<DOMRect | null>(null);
-  const open = at !== null;
-  const box = useRef<HTMLDivElement>(null);
-  const pop = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const inside = (e: MouseEvent) => [box.current, pop.current].some((el) => el?.contains(e.target as Node));
-    const close = (e: MouseEvent) => !inside(e) && setAt(null);
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setAt(null);
-    const shut = () => setAt(null);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", key);
-    window.addEventListener("resize", shut);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", key);
-      window.removeEventListener("resize", shut);
-    };
-  }, [open]);
-  if (accounts.length === 0) return null;
-
-  const limits = accounts.flatMap((c) => (c.usage ? limitsOf(assistant.usage.find((u) => u.account === c.dir), now) : []));
-  const standing = worst(limits);
-  const words = !accounts.some((c) => c.usage)
-    ? t("usage: set up")
-    : limits.length === 0
-      ? t("usage: no figures yet")
-      : limits.map((l) => `${l.label}: ${Math.round(l.window.used)} %`).join(" · ");
-
+  if (all.length === 0) return null;
+  const reporting = all.filter((c) => c.usage);
+  const rows = reporting.map((c) => {
+    const limits = limitsOf(assistant.usage.find((u) => u.account === c.dir), now);
+    const top = limits.reduce<Limit | null>((m, l) => (!m || l.window.used > m.window.used ? l : m), null);
+    return { c, look: accountLook(named, c.dir), limits, top, standing: worst(limits) };
+  });
+  const tip = rows.length
+    ? rows.map(({ look, limits }) => `${look.name}: ${limits.length ? limits.map((l) => `${l.label} ${Math.round(l.window.used)} %`).join(" · ") : t("no figures yet")}`).join("\n")
+    : t("usage: set up");
   return (
-    <div ref={box} className="relative shrink-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={t("AI usage")}
-        title={`${t("AI usage")}: ${words}`}
-        onClick={() => setAt(open ? null : (box.current?.getBoundingClientRect() ?? null))}
-        className={`flex items-center rounded-md p-1.5 hover:bg-raised ${open ? "bg-raised" : ""} ${limits.length ? STANDING_TEXT[standing] : "text-slate-500"}`}
-      >
-        <Gauge className="size-4" />
-      </button>
-      {/* Below the line, on the page itself: the column clips what is wider than it (the details are
-          400 px, the column less), and WebKitGTK cuts a fixed element off inside a clipping container */}
-      {at &&
-        createPortal(
-          <div
-            ref={pop}
-            style={{
-              left: Math.max(8, Math.min(at.left, window.innerWidth - 400 - 8)),
-              top: at.bottom + 4,
-              maxHeight: Math.max(160, Math.min(window.innerHeight * 0.7, window.innerHeight - at.bottom - 12)),
-            }}
-            className="surface-overlay fixed z-40 flex w-[400px] max-w-[calc(100vw-1rem)] flex-col gap-2 overflow-y-auto rounded-lg p-3 text-[12px] whitespace-normal text-slate-300"
-          >
-            <UsageCards assistant={assistant} accounts={used} />
-            <span className="text-[11px] text-slate-500">{t("The same as under Activity. The white marker shows how much of the time is over: a bar beyond it means it is used faster than the time passes.")}</span>
-          </div>,
-          document.body,
-        )}
-    </div>
+    <button
+      type="button"
+      aria-label={t("AI usage")}
+      title={`${t("AI usage")}\n${tip}\n${t("Click: details in Activity")}`}
+      onClick={() => openView("activity")}
+      className="flex h-7 min-w-0 items-center gap-3 overflow-hidden rounded-md px-2 text-[12px] whitespace-nowrap hover:bg-raised"
+    >
+      {rows.length === 0 ? (
+        <span className="text-slate-500">{t("usage: set up")}</span>
+      ) : (
+        rows.map(({ c, look, top, standing }) => (
+          <span key={`${c.harness} ${c.dir}`} className="flex min-w-0 items-center gap-1.5">
+            <span className="size-2 shrink-0 rounded-[2px]" style={{ background: look.color }} />
+            <span className="min-w-0 truncate text-slate-400">{look.name}</span>
+            <span className={`shrink-0 tabular-nums ${top ? STANDING_TEXT[standing] : "text-slate-500"}`}>{top ? `${Math.round(top.window.used)} %` : "–"}</span>
+          </span>
+        ))
+      )}
+    </button>
   );
 }

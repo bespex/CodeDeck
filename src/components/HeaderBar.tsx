@@ -137,7 +137,8 @@ export function QuickSettings({ onColor = false, below = false }: { onColor?: bo
       </button>
       {menu.open && (
         <Panel up={below}>
-          <Heading>{t("Quick settings")}</Heading>
+          {/* No heading of its own: the button says what it is (user, 2026-12-03) */}
+          <div className="h-1.5" />
           <div className="flex items-center gap-2 px-3 py-1 text-slate-200">
             <span className="flex-1">{t("Do not disturb")}</span>
             <QuietChoice />

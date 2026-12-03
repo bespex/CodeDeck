@@ -290,10 +290,13 @@ body::after {
 /*
  * Zones: each region of the window gets its own tone, by giving the panel colour a new value inside it;
  * everything in the region that uses `bg-panel` or `bg-raised` follows without knowing.
- * Files are the project, the tabs the deck, the right column the assistant, the bar below you.
+ * The sessions column is the assistant (the AI's tone), the headers one row (area 2), the project bar and
+ * the feet of the columns the frame of the app (the accent's tone). The file list stays in the plain
+ * panel colour (user, 2026-12-03): most themes take area 1 from "info", as blue as the AI, so the two
+ * columns side by side looked alike; plain beside tinted tells them apart in light and dark themes.
  */
 .theme-zones .zone-files {
-  --color-panel: var(--sx-area-1-bg);
+  --color-panel: var(--sx-panel);
 }
 .theme-zones .zone-tabs {
   --color-panel: var(--sx-area-2-bg);
