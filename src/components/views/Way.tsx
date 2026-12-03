@@ -599,6 +599,19 @@ function CommitRow(props: WayProps & { entry: TrailCommit; repoCommits: Commit[]
   const open = point.kind === "commit" && point.repo === repo.path && point.hash === c.hash;
   const marked = point.kind === "compare" && point.repo === repo.path && (point.from === c.hash || point.to === c.hash);
   const [editing, setEditing] = useState(false);
+  const dirq = useDirq();
+  const [dirqFailed, setDirqFailed] = useState<string | null>(null);
+  // The row has no patch of its own: read it on the click, so a closed commit can go to Dirq too
+  const toDirq = async () => {
+    try {
+      const patch = await gitCommitDiff(repo.path, c.hash);
+      const { scope, meta } = commitScope(repo, c);
+      await openInDirq(patch, parsePatch(patch.text), meta, scope);
+      setDirqFailed(null);
+    } catch (e) {
+      setDirqFailed(String(e));
+    }
+  };
   const select = (e: React.MouseEvent) => (e.ctrlKey ? props.onCompare(repo.path, c.hash) : props.onSelect(open ? { kind: "now" } : { kind: "commit", repo: repo.path, hash: c.hash }));
   return (
     <>
@@ -611,7 +624,15 @@ function CommitRow(props: WayProps & { entry: TrailCommit; repoCommits: Commit[]
         title={t("Click: open · Ctrl+click: compare with the point shown")}
         className={`group relative -mx-1.5 flex h-7 cursor-pointer items-center gap-2 rounded-md px-1.5 outline-none hover:bg-raised/40 focus-visible:bg-raised/60 ${open || marked ? "bg-raised/60 shadow-[inset_2px_0_var(--color-brand)]" : ""}`}
       >
-        <code className="w-14 shrink-0 font-mono text-[11px] text-slate-500">{c.short}</code>
+        <code
+          className={`w-14 shrink-0 font-mono text-[11px] text-slate-500 ${dirq ? "cursor-default" : ""}`}
+          title={dirq ? t("Double-click: its changes in Dirq") : undefined}
+          // With Dirq the hash is Dirq's alone: its clicks do not open the commit, so a double click does not either
+          onClick={dirq ? (e) => e.stopPropagation() : undefined}
+          onDoubleClick={dirq ? () => void toDirq() : undefined}
+        >
+          {c.short}
+        </code>
         <span className="min-w-0 truncate text-slate-100">{c.subject}</span>
         <span className="ml-auto flex shrink-0 items-center gap-2 text-[11.5px] text-slate-500 tabular-nums">
           {c.assistant && <span className="text-ai">{c.assistant}</span>}
@@ -631,6 +652,7 @@ function CommitRow(props: WayProps & { entry: TrailCommit; repoCommits: Commit[]
                 }}
               />
             )}
+            {dirq && <Tool icon={Columns2} label={t("Its changes in Dirq")} says={dirqFailed ?? t("Old and new side by side")} onClick={() => void toDirq()} />}
             <Tool icon={GitCompareArrows} label={t("Compare")} says={t("With the point shown; without one, this one is shown and the next “Compare” compares with it")} hint={t("Also: Ctrl+click")} onClick={() => props.onCompare(repo.path, c.hash)} />
           </HoverTools>
         </span>
@@ -640,6 +662,14 @@ function CommitRow(props: WayProps & { entry: TrailCommit; repoCommits: Commit[]
   );
 }
 
+/** What a commit is as a scope and for Dirq; the same for its row and its opened detail. */
+function commitScope(repo: RepoStatus, c: Commit): { scope: ChangeScope; meta: DirqMeta } {
+  return {
+    scope: { repo, range: ["show", short(c.hash)], label: `Commit ${c.short} "${c.subject}"${inRepo(repo)}`, shown: `${t("Commit")} ${c.short} "${c.subject}"${inRepoShown(repo)}`, worktree: false },
+    meta: { subject: c.subject, author: c.author, at: c.at, body: c.body, hash: c.hash, id: `commit ${c.hash}` },
+  };
+}
+
 /** An opened commit: its message, then its files. */
 function CommitDetail(props: WayProps & { entry: TrailCommit; repoCommits: Commit[]; editing: boolean; onEditing: (on: boolean) => void }) {
   const { repo } = props;
@@ -647,8 +677,7 @@ function CommitDetail(props: WayProps & { entry: TrailCommit; repoCommits: Commi
   const { patch, error } = usePatch(() => gitCommitDiff(repo.path, c.hash), `${repo.path}:${c.hash}`);
   const files = useMemo(() => (patch ? parsePatch(patch.text) : []), [patch]);
   const diffs = useMemo(() => new Map(files.map((f) => [f.path, f])), [files]);
-  const scope: ChangeScope = { repo, range: ["show", short(c.hash)], label: `Commit ${c.short} "${c.subject}"${inRepo(repo)}`, shown: `${t("Commit")} ${c.short} "${c.subject}"${inRepoShown(repo)}`, worktree: false };
-  const meta: DirqMeta = { subject: c.subject, author: c.author, at: c.at, body: c.body, hash: c.hash, id: `commit ${c.hash}` };
+  const { scope, meta } = commitScope(repo, c);
   return (
     <ScopeProvider scope={scope} patch={patch} files={files} meta={meta}>
       <Opened>
