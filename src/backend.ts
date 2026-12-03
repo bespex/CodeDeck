@@ -2526,6 +2526,8 @@ export interface OverviewProject {
   visible: boolean;
   /** On today's list */
   daily: boolean;
+  /** In the project bar of every window (E8); the others are in its dropdown */
+  pinned?: boolean;
   /** The AI configuration its sessions should run with (a configuration folder) */
   account: string | null;
   /** Its mark as chosen; `null`: the first letter on its colour */
@@ -2554,8 +2556,12 @@ export interface ProjectMarkSpec {
 }
 
 /** Changes one setting of one of my projects. */
-export function setProject(path: string, field: "daily" | "account" | "mark", value: unknown): Promise<void> {
+export function setProject(path: string, field: "daily" | "pinned" | "account" | "mark", value: unknown): Promise<void> {
   if (live) return invoke("set_project", { path, field, value });
+  if (field === "pinned") {
+    mockPinned = value ? [...mockPinned.filter((p) => p !== path), path] : mockPinned.filter((p) => p !== path);
+    mockOverviewListeners.forEach((f) => f());
+  }
   return Promise.resolve();
 }
 
@@ -2617,13 +2623,32 @@ const mockOverview = (): Omit<OverviewProject, "recent">[] => [
     mark: { kind: "emoji", value: "🧠" },
   },
   { label: null, name: "billing-ui", path: "/home/me/projects/acme/billing-ui", color: "#c3cf6c", state: null, summary: null, front: false, listed: true, visible: false, daily: false, account: null, mark: null },
+  // Not pinned: qiew has a finished turn nobody looked at yet (it shows for a while in the bar), tasqlet is quiet
+  {
+    label: "w3",
+    name: "qiew",
+    path: "/home/me/projects/qiew",
+    color: "#b98fc9",
+    state: { ...mockAssistant, sessions: mockAssistant.sessions.slice(0, 1).map((s) => ({ ...s, id: "q1", title: "Marq comments", status: "idle" as const, turnDone: Date.now() - 120_000 })), attachments: [] },
+    summary: null,
+    front: false,
+    listed: true,
+    visible: false,
+    daily: false,
+    account: null,
+    mark: null,
+  },
+  { label: null, name: "tasqlet", path: "/home/me/projects/tasqlet", color: "#7a9a6a", state: null, summary: null, front: false, listed: true, visible: false, daily: false, account: null, mark: null },
 ];
+
+/** Pinned projects of the preview; `?pins=none` starts as before the bar, without any */
+let mockPinned: string[] = new URLSearchParams(window.location.search).get("pins") === "none" ? [] : ["/home/me/projects/acme/acme-orbit-api", "/home/me/projects/ai-driven-development", "/home/me/projects/acme/billing-ui"];
 
 export function overviewState(): Promise<OverviewProject[]> {
   if (live) return invoke("overview_state");
   // `?projects=none`: the first start, an empty list
   if (new URLSearchParams(window.location.search).get("projects") === "none") return Promise.resolve([]);
-  const all = mockOverview().map((p) => ({ ...p, recent: mockRecent.indexOf(p.path) >= 0 ? mockRecent.indexOf(p.path) : null }));
+  const all = mockOverview().map((p) => ({ ...p, pinned: mockPinned.includes(p.path), recent: mockRecent.indexOf(p.path) >= 0 ? mockRecent.indexOf(p.path) : null }));
   // The preview keeps a dragged or sorted order as the backend would
   const rank = (p: OverviewProject) => (mockOrder.indexOf(p.path) + 1 || Infinity) + (p.listed ? 0 : 1e6);
   return Promise.resolve(mockOrder.length ? [...all].sort((a, b) => rank(a) - rank(b)) : all);

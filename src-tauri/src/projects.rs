@@ -22,6 +22,8 @@ pub struct Listed {
     pub account: Option<String>,
     /// Its mark: `{ kind: "icon" | "emoji" | "letter", value?, color? }` (docs/UEBERSICHT.md)
     pub mark: Option<serde_json::Value>,
+    /// In the project bar of every window (E8, docs/ENTSCHLACKEN.md 2); the others are in its dropdown
+    pub pinned: bool,
 }
 
 fn file() -> Option<PathBuf> {
@@ -106,7 +108,7 @@ fn add_in(file: &Path, root: &Path) -> bool {
     save(file, &list).is_ok()
 }
 
-/// Changes one field of a project on the list: `daily` (bool), `account` (string or null),
+/// Changes one field of a project on the list: `daily`, `pinned` (bool), `account` (string or null),
 /// `mark` (object or null).
 pub fn set(root: &Path, field: &str, value: serde_json::Value) -> Result<(), String> {
     set_in(&file().ok_or("no config directory")?, root, field, value)
@@ -117,6 +119,7 @@ fn set_in(file: &Path, root: &Path, field: &str, value: serde_json::Value) -> Re
     let project = list.iter_mut().find(|p| p.path == root).ok_or("not one of my projects")?;
     match field {
         "daily" => project.daily = value.as_bool().unwrap_or(false),
+        "pinned" => project.pinned = value.as_bool().unwrap_or(false),
         "account" => project.account = value.as_str().map(String::from),
         "mark" => project.mark = (!value.is_null()).then_some(value),
         _ => return Err(format!("{field}: no such field")),
@@ -228,7 +231,7 @@ mod tests {
         set_in(&file, &b, "account", serde_json::json!("/h/.claude-private")).unwrap();
         assert!(set_in(&file, &PathBuf::from("/p/x"), "daily", serde_json::json!(true)).is_err());
         remove_in(&file, &a).unwrap();
-        assert_eq!(load(&file), [Listed { path: b, daily: true, account: Some("/h/.claude-private".into()), mark: None }]);
+        assert_eq!(load(&file), [Listed { path: b, daily: true, account: Some("/h/.claude-private".into()), mark: None, pinned: false }]);
         // An older file without the new fields still reads
         std::fs::write(&file, r#"[{"path":"/p/c"}]"#).unwrap();
         assert_eq!(load(&file)[0].path, PathBuf::from("/p/c"));

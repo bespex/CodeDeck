@@ -44,17 +44,9 @@ Ergebnis: Kommentare aus Diff, Dirq und „Nachfragen“ landen als `@ai` in der
 
 ## E8: Projektleiste und Startseite
 
-Status: offen
+Status: erledigt
 
-Ziel: Links stehen die angehefteten Projekte mit Namen, alle anderen im Dropdown; ein Projekt, das sich meldet, erscheint vorübergehend; ohne Projekt zeigt das Fenster eine schlanke Startseite.
-
-Voraussetzung: E3
-
-- [ ] T35 Leiste mit Zeichen und kurzem Namen
-- [ ] T36 Vorübergehende Zeichen in der Leiste
-- [ ] T37 Startseite ohne Projekt
-
-Prüfung (Testlauf 4): Eine Session in einem nicht angehefteten Projekt wird fertig, sein Zeichen erscheint und verschwindet nach dem Ansehen; ohne Projekt beginnt der Tag auf der Startseite.
+Ergebnis: Links eine schmale Leiste mit den angehefteten Projekten (Zeichen, kurzer Name), darunter vorübergehend meldende; Rechtsklick auf eine freie Stelle zeigt alle Projekte gruppiert, das Logo klappt die ganze Liste aus; die Startseite sieht aus wie diese Liste, mit „Projekt öffnen …“ (Prüfung im Testlauf 4).
 
 ## E7: Zweite Meinung als Werkzeug
 

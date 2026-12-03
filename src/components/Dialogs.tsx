@@ -186,7 +186,7 @@ export function Shortcuts() {
     [`${t("Ctrl")}+Tab`, t("Back to the project shown before")],
     [`${t("Ctrl")}+G`, t("Git actions of the project's repository: commit, pull, push, fetch")],
     [t("Ctrl+Shift+G"), t("Git commands CodeDeck ran")],
-    [t("Ctrl+Shift+L"), t("Fold or show the project list")],
+    [t("Ctrl+Shift+L"), t("Show or hide the whole project list")],
     [t("Ctrl+click"), t("On a project or folder: open it in a new window. On a commit or snapshot in Changes: compare with the point shown")],
     [t("Middle click"), t("On a file: edit it. On a project: open it in a new window")],
     [t("Ctrl+Enter"), t("Commit, or save a line comment")],

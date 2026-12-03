@@ -18,7 +18,7 @@ import { Dialogs } from "./components/Dialogs";
 import { openDialog } from "./dialogs";
 import { revealInTree } from "./fileView";
 import { projectSwitched } from "./windowIcon";
-import { useLayout, useProjectsFolded } from "./layout";
+import { useLayout } from "./layout";
 import { ProjectsPanel } from "./components/ProjectsPanel";
 import { recentOf, useOverview } from "./components/OverviewApp";
 import { Splitter } from "./components/Splitter";
@@ -54,8 +54,9 @@ export default function App() {
   const [actions, setActions] = useState<{ repo: string; anchor: Anchor } | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   // Widths of file list and right column, as the user left them in this project
-  const [projectsFolded, foldProjects] = useProjectsFolded();
-  const layout = useLayout(project?.path, projectsFolded);
+  // The whole project list, unfolded over the window from the project bar (E8)
+  const [managing, setManaging] = useState(false);
+  const layout = useLayout(project?.path);
   const { fold } = layout;
   // For the key handler, which is set up once: the project shown and the way to show another
   const currentPath = useRef<string | null>(null);
@@ -89,9 +90,9 @@ export default function App() {
         e.preventDefault();
         setLogOpen((o) => !o);
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "l") {
-        // The project list folds and opens (it took the place of the overview window)
+        // The whole project list unfolds over the window and folds again (E8)
         e.preventDefault();
-        foldProjects();
+        setManaging((m) => !m);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -106,7 +107,7 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
       stopView();
     };
-  }, [fold, foldProjects]);
+  }, [fold]);
   const actionsRepo = actions && git.repos.find((r) => r.path === actions.repo);
   const openActions = (repo: string, element: HTMLElement, above: boolean) =>
     setActions((current) =>
@@ -176,7 +177,7 @@ export default function App() {
     <UncommittedContext.Provider value={uncommitted}>
     <div className="flex h-full flex-col">
       <div data-columns className="grid min-h-0 flex-1" style={{ gridTemplateColumns: layout.columns }}>
-        <ProjectsPanel project={project} assistant={assistant} onOpen={(path, newWindow, view) => void open(path, newWindow, view)} folded={projectsFolded} onFold={foldProjects} />
+        <ProjectsPanel project={project} assistant={assistant} onOpen={(path, newWindow, view) => void open(path, newWindow, view)} managing={managing} onManage={setManaging} />
         {/* Made anew for each project, as the deck and the file list: its parts read the project's account
             once (usage, the sessions' tool) and would otherwise keep the old project's */}
         <SessionsPanel

@@ -1117,9 +1117,13 @@ fn sort_projects(by: String, app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Changes one setting of one of my projects: `daily`, `account` or `mark`.
+/// Changes one setting of one of my projects: `daily`, `pinned`, `account` or `mark`. Pinning a project
+/// whose window is open but that is not on the list puts it on the list first.
 #[tauri::command]
 fn set_project(path: String, field: String, value: serde_json::Value, app: AppHandle) -> Result<(), String> {
+    if field == "pinned" && value == serde_json::json!(true) {
+        projects::add(Path::new(&path));
+    }
     projects::set(Path::new(&path), &field, value)?;
     windows::overview_changed(&app);
     // Its window draws its mark into the title bar icon

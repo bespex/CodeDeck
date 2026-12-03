@@ -215,6 +215,8 @@ pub struct OverviewProject {
     pub visible: bool,
     /// On today's list
     pub daily: bool,
+    /// In the project bar (E8)
+    pub pinned: bool,
     /// The AI configuration its sessions should run with
     pub account: Option<String>,
     /// Its mark, as chosen; `null`: the first letter on its colour
@@ -244,6 +246,7 @@ pub fn overview_state(app: &AppHandle) -> Vec<OverviewProject> {
             front: win.is_some_and(|w| last.as_deref() == Some(w.label.as_str())),
             listed: listed.is_some(),
             daily: listed.is_some_and(|l| l.daily),
+            pinned: listed.is_some_and(|l| l.pinned),
             account: listed.and_then(|l| l.account.clone()),
             mark: listed.and_then(|l| l.mark.clone()).unwrap_or(serde_json::Value::Null),
             visible: win.and_then(|w| app.get_webview_window(&w.label)).is_some_and(|w| w.is_visible().unwrap_or(false)),

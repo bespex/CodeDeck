@@ -546,6 +546,13 @@ Daraus folgt:
 
 ## 4.2 Startseite: alle Projekte auf einmal
 
+Stand seit E8: Im Projektfenster steht links die **Projektleiste** mit den angehefteten Projekten (Zeichen, kurzer
+Name; eine Zahl: dort fragt eine Sitzung, ein Punkt: fertig). Darunter stehen vorübergehend nicht angeheftete Projekte,
+die sich melden, bis du sie angesehen hast, und das gezeigte Projekt. Ein Rechtsklick auf eine freie Stelle der Leiste
+zeigt alle Projekte in ihren Gruppen (suchen, öffnen, anheften), das Logo klappt die ganze Liste aus (Gruppen,
+Reihenfolge, Menü je Projekt, Heute-Liste, hinzufügen). Ohne Projektfenster zeigt die Startseite dieselbe Liste mit
+„Wartet auf dich“ und „Projekt öffnen …“. Was folgt, ist das ältere Zielbild.
+
 Über der Projektansicht liegt eine Startseite. Sie zeigt je Sitzung eine Kachel: Zustand der Sitzung,
 Konto, Branch mit Stand, Zustand der tmux-Sitzung, dazu die Sprungziele *Open* (Projektansicht),
 *Desktop* und *tmux*. Darüber steht, was über alle Projekte hinweg auf dich wartet.

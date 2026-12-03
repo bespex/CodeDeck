@@ -73,7 +73,7 @@ export const iconButton = (on: boolean, onColor = false) =>
 /** A menu hanging at the right end of the bar. */
 /** A menu under its button, right-aligned with it. Where that would leave the window (a button near
  *  the left edge, e.g. in the project bar top left), it moves right just as far as needed. */
-export function Panel({ children, width = "w-[300px]" }: { children: ReactNode; width?: string }) {
+export function Panel({ children, width = "w-[300px]", up = false }: { children: ReactNode; width?: string; up?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
   useLayoutEffect(() => {
@@ -85,7 +85,7 @@ export function Panel({ children, width = "w-[300px]" }: { children: ReactNode; 
     setShift(left < 4 ? 4 - left : 0);
   }, []);
   return (
-    <div ref={box} role="menu" style={shift ? { transform: `translateX(${shift}px)` } : undefined} className={`surface-overlay absolute top-full right-1.5 z-30 mt-1 overflow-hidden rounded-lg text-[13px] ${width}`}>
+    <div ref={box} role="menu" style={shift ? { transform: `translateX(${shift}px)` } : undefined} className={`surface-overlay absolute z-30 overflow-hidden rounded-lg text-[13px] ${up ? "bottom-full left-0 mb-1" : "top-full right-1.5 mt-1"} ${width}`}>
       {children}
     </div>
   );
@@ -116,7 +116,8 @@ const Key = ({ children }: { children: string }) => <kbd className="text-[11px] 
  * What one switches in the course of a day, without a dialog; all takes effect at once and is kept
  * for this machine. A dot on the button tells that "do not disturb" is on.
  */
-export function QuickSettings({ onColor = false }: { onColor?: boolean }) {
+/** @param below the bottom of the project bar (E8): opens upwards, only the icon, no ▾ */
+export function QuickSettings({ onColor = false, below = false }: { onColor?: boolean; below?: boolean }) {
   const menu = usePopover<HTMLDivElement>();
   const [settings] = useAttentionSettings();
   const unusual = isQuiet(settings);
@@ -131,11 +132,11 @@ export function QuickSettings({ onColor = false }: { onColor?: boolean }) {
         className={iconButton(menu.open, onColor)}
       >
         <SlidersHorizontal className="size-4" />
-        <ChevronDown className={`size-3 ${onColor ? "opacity-70" : "text-slate-500"}`} />
+        {!below && <ChevronDown className={`size-3 ${onColor ? "opacity-70" : "text-slate-500"}`} />}
         {unusual && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-changed" />}
       </button>
       {menu.open && (
-        <Panel>
+        <Panel up={below}>
           <Heading>{t("Quick settings")}</Heading>
           <div className="flex items-center gap-2 px-3 py-1 text-slate-200">
             <span className="flex-1">{t("Do not disturb")}</span>

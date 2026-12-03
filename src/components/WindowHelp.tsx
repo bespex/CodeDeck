@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Anchor, ArrowLeft, ArrowRight, Bell, ChevronDown, CircleCheck, Ellipsis, Globe, Keyboard, Map as MapIcon, Menu, MousePointerClick, Pin, Plus, Reply, SlidersHorizontal } from "lucide-react";
+import { Anchor, ArrowLeft, ArrowRight, Bell, ChevronDown, CircleCheck, Globe, Keyboard, Map as MapIcon, Menu, MousePointerClick, Pin, Plus, Reply, SlidersHorizontal } from "lucide-react";
 import { machineSettings, setMachineSetting, windowHelp, type AssistantState } from "../backend";
 import { closeDialog, openDialog } from "../dialogs";
 import { t } from "../i18n";
@@ -54,13 +54,13 @@ const STEPS: Step[] = [
     area: () => rectOf("projects"),
     title: () => t("Your projects"),
     question: () => t("Where am I, and is something going on elsewhere?"),
-    says: () => t("Here you see the *list of all your projects*. It also shows what is happening in the other projects: whether an AI session there asks you something, is working or has finished.\n\nA click on a project shows it in this window; *Ctrl+Tab* takes you back to the previous one."),
+    says: () => t("Here are the projects you *pinned*, each with its mark and a short name. A number on a mark: an AI session there asks you something; a dot: it has finished.\n\nA project you did not pin shows *for a while below the line* when one of its sessions reports, until you looked at it. A click shows a project in this window; *Ctrl+Tab* takes you back to the previous one."),
     points: () => [
-      [logo, t("The CodeDeck logo folds the list and opens it again")],
+      [logo, t("The CodeDeck logo unfolds the whole project list: groups, order, a project's menu, adding projects")],
       [icon(Menu), t("The CodeDeck menu: welcome, this tour, keyboard shortcuts, manual, close project")],
       [icon(SlidersHorizontal), t("Quick settings: do not disturb, notifications, all settings")],
-      [icon(Ellipsis), t("With ⋯ beside “Projects” you add projects and sort them")],
-      [icon(Keyboard), <>{key(t("Ctrl+Shift+L"))} {t("folds the column and opens it again")}</>],
+      [icon(ChevronDown), t("▾ lists every project: search, open, pin to the bar")],
+      [icon(Keyboard), <>{key(t("Ctrl+Shift+L"))} {t("unfolds the whole project list and folds it again")}</>],
     ],
   },
   {

@@ -109,7 +109,7 @@ Plan war:
   `handovers.rs` (Erkennung bleibt), `lib.rs` `start_reviewer`. Danach `pairs.rs`, Planer/Umsetzer-Rollen,
   `ResultDialog` aufräumen.
 
-### E8 Projektleiste und Startseite
+### E8 Projektleiste und Startseite (gebaut 2026-12-03)
 
 - `ProjectsPanel.tsx`, `ProjectsRail` und Startseite in `OverviewApp.tsx`, `projects.rs` (angeheftet statt der letzten
   drei), `attention.ts` (meldende Projekte), `groups.ts` (im Dropdown „Projekte verwalten …“).

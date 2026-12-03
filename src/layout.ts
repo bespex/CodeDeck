@@ -11,50 +11,10 @@ export const LIMITS: Record<Side, { min: number; max: number }> = {
 export const DECK_MIN = 420;
 /** The folded file list: a rail as wide as the header is high (docs/KONZEPT.md 4.7 rule 4) */
 export const RAIL = 44;
-/** The project list at the left (user, 2026-11-19: 300 px are enough), folded a rail of marks; the
- *  start page has the same width (`OVERVIEW_WIDTH` in src-tauri/src/windows.rs) */
+/** The project bar at the left (E8): marks with a short name; the start page keeps the old width of the
+ *  list (`OVERVIEW_WIDTH` in src-tauri/src/windows.rs) */
+export const BAR = 64;
 export const PROJECTS = 300;
-const PROJECTS_FOLDED = "codedeck.projectsFolded";
-
-/** Whether the project list is folded: one choice for this machine, not per project, as the list is
- *  what one moves between projects with. */
-/** Below this window width the project list folds to its rail by itself: the deck, the stage, would
- *  get the smallest part otherwise (user, 2026-11-28: at 1366 px it had about 620). */
-export const NARROW_WINDOW = 1500;
-
-/**
- * Whether the project list is folded. The choice is kept per machine for wide windows; in a narrow one
- * the list starts folded, and what one does there holds until the window is wide again, without
- * touching the stored choice.
- */
-export function useProjectsFolded(): [boolean, (folded?: boolean) => void] {
-  const [stored, setStored] = useState(() => localStorage.getItem(PROJECTS_FOLDED) === "1");
-  const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_WINDOW);
-  const [here, setHere] = useState<boolean | null>(null);
-  useEffect(() => {
-    const check = () => {
-      const now = window.innerWidth < NARROW_WINDOW;
-      setNarrow((was) => {
-        // Wide again: the stored choice holds, and a later narrow window starts folded again
-        if (was !== now) setHere(null);
-        return now;
-      });
-    };
-    window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
-  }, []);
-  const folded = narrow ? (here ?? true) : stored;
-  const fold = useCallback(
-    (next?: boolean) => {
-      const value = next ?? !folded;
-      if (narrow) return setHere(value);
-      localStorage.setItem(PROJECTS_FOLDED, value ? "1" : "0");
-      setStored(value);
-    },
-    [folded, narrow],
-  );
-  return [folded, fold];
-}
 
 const clamp = (side: Side, width: number) => Math.round(Math.min(LIMITS[side].max, Math.max(LIMITS[side].min, width)));
 
@@ -62,7 +22,7 @@ const clamp = (side: Side, width: number) => Math.round(Math.min(LIMITS[side].ma
  * The column widths of this project's window. They are loaded when the project changes and stored
  * per project, so the division survives a restart and every project keeps its own.
  */
-export function useLayout(project: string | undefined, projectsFolded: boolean) {
+export function useLayout(project: string | undefined) {
   const [layout, setState] = useState<Layout>({});
   // The callbacks below stay the same across renders (a key handler holds them); they read the project here
   const current = useRef(project);
@@ -118,7 +78,7 @@ export function useLayout(project: string | undefined, projectsFolded: boolean) 
   // From left to right: projects, sessions, file list, deck with the trail at its right
   // (docs/ENTSCHLACKEN.md 1). `right` is the session list's width; the name stays, as stored layouts
   // use it. The project list has a fixed width and no line to drag
-  const projects = `${projectsFolded ? RAIL : PROJECTS}px`;
+  const projects = `${BAR}px`;
   const columns = `${projects} ${track("right", "minmax(300px,25%)")} 0px ${files} 0px minmax(${DECK_MIN}px,1fr)`;
   return { columns, resize, folded, fold };
 }
