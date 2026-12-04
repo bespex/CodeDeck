@@ -229,7 +229,7 @@ export function commitSteps(repo: RepoStatus, message: string): Steps {
  * leaves staged changes out). An older one gets an `amend!` commit with the new message, which
  * a rebase then folds into it; local changes are stashed meanwhile and put back.
  *
- * @param commits the repository's commits, newest first, as on the trail
+ * @param commits the repository's commits, newest first, as in Changes
  * @param head the commit checked out: only that one can simply be amended
  * @returns the steps, or why it cannot be done
  */

@@ -524,7 +524,7 @@ function FilesAndFolders() {
 
 /**
  * Expiry of scratch files (U8.5): whether old ones go to the trash by themselves, and after how many
- * days per kind (0: never). Kept, attached, unseen files and those named in a guide file stay.
+ * days per kind (0: never). Kept and unseen files and those named in a guide file stay.
  */
 function ScratchExpiry() {
   const [rules, change] = useExpiry();

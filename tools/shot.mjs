@@ -32,7 +32,8 @@ const profile = mkdtempSync(join(tmpdir(), "codedeck-shot-"));
 const chrome = spawn(
   "/usr/bin/chromium",
   ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "about:blank"],
-  { stdio: "ignore" },
+  // A group of its own: /usr/bin/chromium is a wrapper script, and the browser it starts must end too
+  { stdio: "ignore", detached: true },
 );
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 await sleep(1500);
@@ -103,7 +104,14 @@ for (const step of steps.length ? steps : ["snap:page"]) {
 
 ws.close();
 // Chromium still writes to its profile while closing: remove it only once it is gone
-await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
+await new Promise((r) => {
+  chrome.once("exit", r);
+  try {
+    process.kill(-chrome.pid);
+  } catch {
+    chrome.kill();
+  }
+});
 // Its helper processes may write a moment longer: try a few times, never fail over it
 for (let i = 0; i < 10; i++) {
   try {

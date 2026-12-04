@@ -25,7 +25,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::common::{detail_of, iso_ms, shell_outputs};
-use super::{AccountKind, Attach, Capabilities, Connection, Context, Event, EventKind, Harness, Launch, Launched, Place, SessionInfo, Tmux};
+use super::{AccountKind, Capabilities, Connection, Context, Event, EventKind, Harness, Launch, Launched, Place, SessionInfo, Tmux};
 use crate::usage::{Usage, Window};
 
 pub struct Codex;
@@ -104,7 +104,6 @@ impl Harness for Codex {
         Capabilities {
             live_status: true,
             before_write: true,
-            attach: Attach::WithNextPrompt,
             // What the `SessionStart` hook prints is added to the session's context (tried)
             start_rules: true,
             past_sessions: true,

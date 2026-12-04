@@ -5,9 +5,9 @@ Claude Code dafür zusammenarbeiten (Teil 2). Teil 3 nennt die Lücken des heuti
 beschreibt das abgestimmte Zielbild. Wie es umgesetzt wird, steht in `ROADMAP.md` und `docs/UMSETZUNG.md`; das hier ist das Warum
 und das Wie im Großen.
 
-Teil 1 und 2 beschreiben CodeDeck, wie es heute gebaut ist. Wo Teil 4 davon abweicht (Werkstatt,
-Reiter, Sitzungen starten), gilt Teil 4 als Ziel. Anschauen lässt sich das Zielbild im Click-Dummy
-unter `design/click-dummy/`.
+Teil 1 bis 3 beschreiben CodeDeck, wie es bis November 2026 gebaut war, mit Trail, Reiter „Next prompt“ und
+Anhängen; sie bleiben als Herleitung stehen. Seit dem Umbau „entschlacken“ (Dezember 2026, `docs/ENTSCHLACKEN.md`)
+gibt es den Trail und die Anhänge nicht mehr: Was heute gilt, beschreibt Teil 4 (vor allem 4.2 bis 4.6).
 
 Zwei Grundsätze gelten für alles, was CodeDeck tut, und an ihnen wird jede Funktion gemessen:
 
@@ -384,8 +384,9 @@ vor:
   Jede Sitzung trägt eine eigene Farbe und einen Kurznamen (A, B, C …), überall gleich: als Schild in
   der Liste, am Snapshot auf dem Trail, im Kopf eines Sicherungspunkts, am Punkt im Dateibaum. Fährst du
   über eine Sitzung in der Liste, treten ihre Snapshots und Dateien hervor, der Rest tritt zurück. Die
-  Liste steht in der Reihenfolge, in der die Sitzungen kamen (neueste oben), und springt nicht. Über
-  den Stift gibst du einer Sitzung einen eigenen Titel und Kurznamen; beides bleibt je Projekt erhalten.
+  Liste steht in der Reihenfolge, in der die Sitzungen kamen (neueste oben), und springt nicht. Einen
+  eigenen Titel gibst du einer Sitzung mit einem Klick auf ihren Titel, Farbe und Kurznamen mit einem Rechtsklick
+  auf ihr Schild, wo immer es steht („Zurücksetzen“ gibt ihr die eigenen zurück); alles bleibt je Projekt erhalten.
 - **Mehrere Claude-Konfigurationen** (z. B. `~/.claude` und ein privates `~/.claude-private`):
   Eine Sitzung meldet sich nur über die Konfiguration, mit der sie läuft. Deshalb listet *Connect*
   jede Konfiguration einzeln.
@@ -549,9 +550,10 @@ Daraus folgt:
 Stand seit E8: Im Projektfenster steht links die **Projektleiste** mit den angehefteten Projekten (Zeichen, kurzer
 Name; eine Zahl: dort fragt eine Sitzung, ein Punkt: fertig). Darunter stehen vorübergehend nicht angeheftete Projekte,
 die sich melden, bis du sie angesehen hast, und das gezeigte Projekt. Ein Rechtsklick auf eine freie Stelle der Leiste
-zeigt alle Projekte in ihren Gruppen (suchen, öffnen, anheften), das Logo klappt die ganze Liste aus (Gruppen,
-Reihenfolge, Menü je Projekt, Heute-Liste, hinzufügen). Ohne Projektfenster zeigt die Startseite dieselbe Liste mit
-„Wartet auf dich“ und „Projekt öffnen …“. Was folgt, ist das ältere Zielbild.
+zeigt alle Projekte in ihren Gruppen (suchen, öffnen, anheften). Das Logo öffnet die **Projektverwaltung**
+(`Strg+Umschalt+P`): Gruppenkarten mit allen Projekten, Suche, Filter, rechts Zusammenfassung oder Details des
+gewählten Projekts. Ohne Projektfenster ist dieselbe Projektverwaltung die Startseite. Was folgt, ist das ältere
+Zielbild.
 
 Über der Projektansicht liegt eine Startseite. Sie zeigt je Sitzung eine Kachel: Zustand der Sitzung,
 Konto, Branch mit Stand, Zustand der tmux-Sitzung, dazu die Sprungziele *Open* (Projektansicht),
@@ -567,124 +569,55 @@ Konto, Branch mit Stand, Zustand der tmux-Sitzung, dazu die Sprungziele *Open* (
   vorhandenen Konfigurationen und fragt nur nach Name und Farbe. Angemeldet wird im Werkzeug selbst;
   CodeDeck speichert keine Passwörter oder Schlüssel.
 
-## 4.3 Projektansicht: vier Reiter für vier Fragen
+## 4.3 Projektansicht: Spalten und drei Reiter
 
-Das Deck in der Mitte hat vier Reiter. Jeder beantwortet eine Frage, die sich bei der Arbeit mit der
-KI stellt, und die Frage steht in der Reiterleiste.
+Stand nach dem Umbau „entschlacken“ (E1–E9, Konzept `docs/ENTSCHLACKEN.md`). Die Spalten von links: **Projektleiste**,
+**Sessions**, **Dateien**, **Deck**. Sie lesen sich vom Allgemeinen zum Einzelnen; nichts klappt zu, die Breiten merkt
+sich jedes Projekt. Leitsatz: CodeDeck zeigt, der Chat steuert; CodeDeck liefert Referenzen zum Einfügen, keine eigenen
+Abläufe, und tippt nie in eine Session.
+
+Das Deck hat drei Reiter, die Frage des offenen steht in der Reiterleiste:
 
 | Reiter | Frage | Inhalt |
 |---|---|---|
-| **Activity** | Was haben die Sessions getan, und was hat es gekostet? | Rückblick auf 24 Std, 48 Std oder 7 Tage: Verbrauch und was übrig ist, alle Anfragen aller Sessions mit Bericht, Dauer, Dateien und Wartezeit (darüber die Zeitleiste), wie man mit der KI gearbeitet hat |
-| **Changes** | Was hat Claude geändert? | Auswahl je Runde, Kurzbericht, Testergebnis, Diff; Zeile kommentieren, Datei abhaken, zurückgehen, committen |
-| **Workbench** | Was ist sonst entstanden, das noch nicht zum Projekt gehört? | siehe 4.4 |
-| **Next prompt** | Was hänge ich an meinen nächsten Prompt? | Anhänge, der genaue Text, was man anhängen kann, `@ai`-Hinweise; getrennt davon die Startregeln |
+| **Änderungen** | Was ist seit dem letzten Push passiert? | je Repository ein Weg mit drei Stationen (unten) |
+| **Werkbank** | Was steht an, was ist entstanden? | Plan und Entwürfe, siehe 4.4 |
+| **Aktivität** | Was haben die Sessions getan, und was hat es gekostet? | Rückblick auf 2 Std bis 7 Tage: Verbrauch, „Deine Anfragen“ mit der Zeitleiste, „Wie du mit der KI gearbeitet hast“; alles aus dem Journal |
 
-Ein Projekt öffnet in Changes (D14 im Plan; wird geprüft, sobald Activity mehr zeigt). Die vier Reiter
-gibt es seit Schritt 1.3; Activity blickt seit U11 zurück (Werkbank nach vorn: was steht an, was ist neu): Verbrauch, „Deine Anfragen“ mit der Zeitleiste der Sessions, „Wie du mit der KI gearbeitet hast“; alles aus dem Journal. Die Sicherheit der Arbeit (nicht gepusht, Snapshots) steht im Kopf jedes Repositorys unter Changes, geschriebene Dokumente stehen an ihrer Anfrage und, solange ungesehen, unter Neu in der Werkbank. Die Glocke in der Reiterleiste öffnet „Notices and tips“.
+Über den Reitern steht in jeder Ansicht **Als Nächstes**: die laufende Etappe der `ROADMAP.md` mit Fortschritt › die
+nächste Aufgabe; ein Klick zeigt sie im Plan. Die Glocke in der Reiterleiste öffnet „Hinweise und Tipps“: die letzten
+Ereignisse, Tipps zur offenen Ansicht und was jedes KI-Werkzeug mit CodeDeck kann. Ein Projekt öffnet in Änderungen.
 
-**Changes je Runde** (seit Schritt 1.5): Über den Diffs steht die Auswahl „Turn 1 · Turn 2 · All
-uncommitted“ mit den Runden seit dem letzten Commit. Eine Runde zeigt, was du gefragt hast, Claudes
-Abschlussnachricht (die ersten drei Zeilen im Wortlaut, das Ganze formatiert über „Read in Marq“;
-CodeDeck fasst nichts selbst zusammen) und den Diff zwischen ihren
-beiden Snapshots; das ist dasselbe wie Strg+Klick auf zwei Punkte im Trail. In „All uncommitted“ trägt
-jede Datei das Schild der Sitzung, deren Runde sie zuletzt geändert hat, sonst „You“. Jede Datei
-lässt sich abhaken („looked at“); der Haken verschwindet, sobald sich die Datei wieder ändert. An
-jeder Zeile eines Diffs lässt sich ein Kommentar schreiben, der mit Datei, Zeile und Zeilentext
-an „Next prompt“ angehängt wird.
+**Änderungen als Weg:** je Repository drei Stationen, verbunden durch eine Linie links (sie ersetzt den früheren Trail).
+*Nicht committet* gruppiert die Dateien nach der Session, die sie seit dem Commit schrieb (eine Datei zweier Sessions
+steht bei beiden, ohne Session „ohne Session“), mit *Commit* im Kopf; liegt etwas im Git-Index, sagt die Commit-Zeile es
+in Klartext, committet wird immer alles. *Committet, nicht gepusht* mit *Push* im Kopf; ein Commit klappt auf, seine
+Nachricht lässt sich ändern, solange er nicht gepusht ist. Die Remote-Station mit Fetch und Pull hat darunter
+*Frühere Stände*: Commits und Snapshots nach Tagen, ein Sitzungsfilter, ein Punkt öffnet sich im Weg, „Auf diesen Stand
+…“ geht zurück; zwei Punkte (Strg+Klick oder „Vergleichen“) zeigen oben den Vergleich. Eine Datei klappt ihren Diff auf
+(mit Dirq öffnet ein Doppelklick ihn dort und setzt angesehen); ein Kommentar an einer Zeile wird als `@ai`-Kommentar
+über die Zeile in die Datei geschrieben. Der Kreis rechts an jeder Datei ist „angesehen“ und leert sich, sobald sich die
+Datei wieder ändert. **Schau dir das an** (U10) prüft die Diffs nach festen Regeln (`src/flags/`, `docs/PRUEFREGELN.md`)
+und zeigt das Ergebnis als Chip ⚑ an der Session und als ⚑ an der Datei; aufgeklappt mit Ansehen, Nachfragen (ein
+`@ai`-Kommentar an der Stelle) und „Passt so“. Runden erscheinen nicht im Weg (zu kleinteilig); an der Session gibt es
+„Bericht in Marq“ mit Fragen und Schlussworten ihrer Runden.
 
-**Schau dir das an** (U10, 2026-11-27): Über den Diffs jeder Auswahl (nicht Committetes über alle
-Repositories, Runde, Commit, Snapshot, Vergleich) steht eine Karte mit dem, was an den Änderungen
-riskant oder überraschend ist, in drei Gruppen: *Bitte prüfen* (Schlüsselverdacht, Tests ab- oder
-ausgeschaltet, Prüfungen unterdrückt, Gelöschtes, Abschnitt entfernt, Entscheidung oder Zahl geändert,
-als erledigt markiert, in die Ideen oder die Anweisungen geschrieben, neu geschrieben, groß), *Wirkt
-über die Datei hinaus* (Abhängigkeit, Build und CI, ausführbar, Abschnitt umbenannt, Link ins Leere)
-und *Vor dem Commit aufräumen* (Debug-Ausgabe, TODO, Platzhalter, auskommentierter Code, unterdrückte
-Warnung). CodeDeck versteht keinen Code: Es prüft den Diff nach festen Regeln (`src/flags/`, Aufbau in `docs/PRUEFREGELN.md`), ohne
-Sprachkenntnis für jede Datei, mit kleinen Tabellen für Markdown, Rust, JS/TS, Java und Kotlin; für
-andere Sprachen sagt die Fußzeile der Karte ehrlich, dass nur die allgemeinen Prüfungen liefen; „Was wird geprüft?“ klappt alle Regeln in der Karte auf. Je Eintrag: Stelle
-zeigen, bei der KI nachfragen (ein Zeilenkommentar mit vorgeschlagener Frage, auf Englisch, für den
-nächsten Prompt), „Passt so“ (ausgeblendet). Angesehene und nachgefragte bleiben blass stehen.
+**Dateien:** der Baum mit der Gruppe *Angeheftet* oben, Suche über das ganze Projekt, Filter hinter dem Trichter (Was,
+Von, Markiert, Auch) als flache Liste. Jede Zeile trägt die Zeichen der Sessions seit dem Commit, `@ai offen/alle`, ⚑
+und ganz rechts den Kreis für angesehen; Werkzeuge erscheinen beim Überfahren. Unter dem Baum der **Steckbrief** der
+gewählten Datei (Verlauf mit „Stand davor“, Befunde, Vorschau für Bilder, „Referenz kopieren“ bzw. „Referenz mit
+Kommentaren“). Oben die Werkzeugleiste mit dem Branch und seinen Git-Aktionen und dem Protokoll aller Git-Befehle.
 
-Darunter die Änderungen als Karten (U10.3, 2026-11-28): Ein Repository im Hauptordner steht direkt da
-(„Änderungen“, ohne Namen, nichts zum Zuklappen), mehrere als zuklappbare Karten. Der Kopf sagt, was man
-vor dem Commit wissen will: welche Sessions geschrieben haben, wie viele Hinweise offen sind, wie viele
-Zeilen, wie viel angesehen ist, oder „bereit“. Darunter die Sicherheit (nicht gepusht, Snapshots), die
-Zähler je Art als Filter in einer Zeile, der Baum mit einem Punkt an Dateien mit Hinweis und einem
-Haken für Angesehenes, am Ende der Commit mit dem, was noch offen ist. Repositories ohne Änderungen
-stehen in einer Zeile darunter.
-
-Tests sind kein eigener Ort: Das Ergebnis gehört zur Runde und steht in Changes. Die frühere
-Docs-Ansicht geht auf: Hinweise sind etwas, das man anhängt (Next prompt), geschriebene Dokumente sind
-Ergebnisse ihrer Anfrage (Activity) und, solange ungesehen, neu (Workbench).
-
-Die Spalten von links nach rechts (Entscheidung 2026-11-19, vorher Dateien links, Sitzungen rechts):
-Projekte, Sitzungen, Deck, Trail, Dateien. Sie lesen sich vom Allgemeinen zum Einzelnen: welches
-Projekt, welche Sitzung, was sie getan hat, die Dateien zum Nachschlagen; alles, was auf dich wartet,
-steht links an einem Ort. Die Projektliste (300 px) zeigt oben das Projekt dieses Fensters in seiner
-Farbe mit den Menüs, darunter drei Teile, jeder in der Form seiner Aufgabe (2026-11-28): „Wartet auf dich“
-(KI-Sessions anderer Projekte) als gerahmte Karten wie in der Sessionspalte, die einzigen Rahmen der Spalte;
-„Zuletzt“ als Reihe von Kacheln (Zeichen und Kurzname) mit den zuletzt gezeigten Projekten auf festen Plätzen,
-`Strg+Tab` springt zum vorigen zurück; „Alle Projekte“ als schlichte Liste ohne Flächen, Gruppen nur als leise
-Zwischenzeile, nicht eingerückt (ein Ordner, keine Ebene). Das gezeigte Projekt ist markiert wie der gewählte
-Reiter (Fläche und Strich in Orange). Ein Klick zeigt ein Projekt hier, Strg+Klick in einem neuen Fenster; ein Klick auf das Projektzeichen klappt
-sie auf eine Leiste mit den Zeichen zu (siehe `docs/UMSETZUNG.md` „Projektliste im Fenster statt Übersicht“).
-Ohne offenes Projektfenster zeigt CodeDeck nur die Liste, als Startseite am linken Bildschirmrand; ein
-Projekt öffnet von dort maximiert. Eine eigene Übersicht aller Projekte gibt es nicht mehr: Tray-Symbol und
-`Strg+Alt+L` holen das zuletzt benutzte Projektfenster nach vorn (oder weg, wenn es vorn ist). Der Trail gehört zu den
-Dateien und steht links neben ihnen; der Dateibaum ist anfangs zugeklappt. Unter der Kopfleiste der
-Sitzungsspalte steht in einer Zeile *Neue Session*; der Verbrauch der KI steht mittig in der Fußleiste der Spalte, kurz je Konto (Farbe, Name, das vollste Limit in der Farbe seines Stands), ein Klick öffnet Activity. Die Dateiliste hat dieselben zwei Leisten: in der Werkzeugleiste links Neu, mittig Git als eine gerahmte Gruppe (Branch mit seinen Zahlen öffnet die Git-Aktionen, daneben das Protokoll aller Git-Befehle, das über die ganze Breite von oben herabklappt), rechts alles auf-/zuklappen; in der Fußleiste Schnelleinstellungen, Suche, Dateimanager und Terminal für den Hauptordner. Ein Klick auf *Neue Session* startet sofort mit dem
-angezeigten Konto (dem zuletzt gewählten; ist es zu 90 % verbraucht, schlägt der Knopf ein anderes vor); ▾ öffnet das
-Startfeld mit Konto (Verbrauch, nicht verbunden, aufgebraucht bis …), erstem Prompt (vorbereitet oder frei) und
-„nur lesend“, wo das Werkzeug es kann. Das gewählte Konto merkt sich das Projekt. Ein Hauptkonto je Projekt gibt es nicht: Sessions
-verschiedener Konten laufen nebeneinander, jede Karte nennt ihr Konto und ihr Modell (U13.0). Die Sitzungsspalte hat drei Bereiche:
-
-- **Needs you:** alles, was auf dich wartet, mit der Handlung direkt daran. Farbig nur, wenn etwas
-  wartet. Eine Sitzung steht dort, wenn sie etwas fragt oder ihre Runde beendet hat; eine beendete
-  Runde lässt sich weglegen und verschwindet nach einer halben Stunde von selbst.
-- **Sessions:** je Sitzung zwei Zeilen: Titel mit Zustand, darunter das eine, was gerade zählt (beim
-  Arbeiten der aktuelle Schritt, beim Warten die Frage, danach das Ergebnis); darunter eine leise Zeile mit
-  Konto und Modell („⬢ Work · Opus 5.5“). Das Modell ist das der letzten Antwort laut Protokoll; gewechselt wird
-  in der Session (`/model`), CodeDeck zeigt es nach der nächsten Antwort. Plan, Dateien, Kontext
-  und Steuerung klappen auf. Beendete, nur aus dem Log bekannte und seit Stunden untätige Sitzungen
-  liegen eingeklappt unter *Earlier*; *Remove from list* nimmt eine Sitzung heraus, bis sie sich
-  wieder meldet. *Tidy up* in der Leiste *Earlier* tut das für alle, die nachweislich nicht mehr
-  laufen (beendet, Prozess weg oder nur aus dem Log bekannt und vom Werkzeug nicht als laufend
-  genannt, dieselbe Einschätzung wie bei *Continue*) und keine tmux-Pane mehr haben (oder deren Prozess und Pane
-  inzwischen einer neueren Unterhaltung gehören, nach `/clear`); was läuft oder sich nicht
-  feststellen lässt, bleibt. Gelöscht wird nichts.
-- **Paare** (U13.2, `docs/ARBEITSMODI.md` 4): *Partner …* im Menü einer Karte macht aus ihr und einer zweiten
-  Session ein Paar (heute der Modus Prüfen; die Arbeitsweise des Modus liest und bestätigt man beim ersten Mal).
-  Der Partner ist ein neuer Prüfer in einem gewählten Konto, nach einer fertigen Runde gleich mit dem ersten
-  Prüfauftrag, oder eine laufende Session. Das Paar steht als ein gerahmter, in der KI-Farbe getönter Block in der
-  Liste. Oben der Kopf: Name (die Aufgabe, änderbar), der Modus in Worten („Vier Augen: einer baut, einer prüft“); die Schritte *Bauen › Prüfen › Befunde › Abarbeiten*
-  mit dem aktuellen hervorgehoben und der Runde (R1, R2 …); ein Satz, wer dran ist („Der Prüfer prüft“ leise,
-  „Du bist dran: Befunde ansehen und an den Coder geben“ orange) mit dem **einen** Knopf (*Prüfen lassen*, *Befunde ansehen*,
-  *Erneut prüfen lassen*). Darunter Coder und Prüfer, beide mit Rollenschild; aufgeklappt ist nur die Session,
-  die gerade arbeitet oder deren Ergebnis auf dich wartet, die andere ist dieselbe Karte zugeklappt (außer sie fragt etwas);
-  zwischen beiden, was zuletzt in welche Richtung ging („↓ Prüfauftrag an den Prüfer · angekommen“). Übergaben im
-  Paar fragen nicht nach dem Ziel. Was an eine laufende Session geht,
-  fügt man selbst ein: Dialog und Kopf sagen es jedes Mal, bis es geschehen ist. *Paar auflösen* im Menü des Kopfs;
-  ohne Paar bleibt alles wie zuvor.
-- **Bereit zum Start** (2026-12-03): vorbereitete Prompts sind Sessions, die noch nicht laufen. Die Spalte liest
-  sich als Zeitachse: was läuft, darunter was als Nächstes kommt, zugeklappt *Earlier*. Jeder Prompt aus
-  `.scratch/prompts/` ist eine gestrichelte Karte wie „Wird gestartet…“: Name, der Anfang des Textes, wer ihn
-  schrieb (du hier, oder eine Session, die ihn nach den Startregeln dort ablegte, mit ihrem Schild) und „neu“, bis
-  man ihn ansieht. Drei Wege: *Starten* (neue Session mit dem Prompt, ▾ für Konto und „nur lesend“), auf eine
-  laufende Session ziehen (der Text geht in die Zwischenablage, ihr Terminal bzw. die Desktop-App geht auf: CodeDeck
-  tippt nichts in einen Chat) oder kopieren. Was an eine Session ging, steht danach unter *Earlier* („gestartet als
-  …“) und lässt sich wieder bereitstellen; vermerkt in `.scratch/prompts/.started.json`. Prompts laufen ab wie
-  Entwürfe im Scratch-Ordner, ein gestarteter gezählt vom Start. Solange eine Session fragt, klappen die Karten zu
-  einer Zeile zusammen. Ein Prompt öffnet sich zum Bearbeiten an Ort und Stelle.
-- **Bedienung einer Karte** (Nutzer, 2026-11-30, gilt auch für „Wartet auf dich“ und die Sessions der Startseite):
-  ein Ort, eine Wirkung. Das Zeichen der Session geht zu ihr (Desktop-App, sonst Terminal; Mittelklick: Terminal),
-  der Titel benennt sie direkt an Ort und Stelle um, der Pfeil klappt auf; sonst tut ein Klick nichts, Text lässt sich markieren. Alles
-  Anklickbare zeigt es beim Überfahren. Eine beendete Session setzt nur der Knopf *Fortsetzen* fort. Einen
-  Doppelklick gibt es nicht mehr. In der Projektliste zeigt das Projektzeichen bzw. die Zeile das Projekt.
-- **Next prompt:** die Kurzform des gleichnamigen Reiters, immer sichtbar: alle Anhänge, für wen, Empfangsbestätigung.
-
-Ein schwebendes Panel **Notices and tips** (Glocke in der Reiterleiste) sammelt, was sonst Fläche
-kosten würde: die letzten Ereignisse, zwei Tipps passend zur offenen Ansicht, und zum Nachschlagen,
-was jedes KI-Werkzeug mit CodeDeck kann.
+**Sessions:** oben *Neue Session* (ein Klick startet mit dem zuletzt gewählten Konto; ▾ öffnet das Startfeld mit
+Konto, erstem Prompt und „nur lesend“). Darunter die Sessions in Startreihenfolge: eine, die fragt oder fertig ist,
+steht als erhabene Karte mit Frage bzw. Schlussworten und der Handlung daran; sonst zwei Zeilen (Titel mit Zustand, das
+eine, was gerade zählt) und eine leise Zeile mit Konto, Modell und Zeit. Ein Hauptkonto je Projekt gibt es nicht. Das
+Zeichen der Session geht zu ihr (Desktop-App, sonst Terminal; Mittelklick: Terminal), ein Rechtsklick darauf stellt
+Farbe und Kurzname ein; der Titel benennt sie um; ein Doppelklick tut nichts. Beendete, nur aus dem Log bekannte und
+seit Stunden untätige Sessions liegen zugeklappt unter *Früher* (Fortsetzen, Entfernen, Aufräumen). Darunter
+**Bereit zum Start**: vorbereitete Prompts aus `.scratch/prompts/` als gestrichelte Karten (Starten, auf eine laufende
+Session ziehen: der Text geht in die Zwischenablage und ihr Terminal auf, Kopieren). Der Verbrauch aller Konten steht
+kurz in der Fußleiste, ein Klick öffnet Aktivität. Paare, Modi und der Nächste Prompt sind entfallen (2026-12-03).
 
 ## 4.4 Workbench: was noch nicht zum Projekt gehört
 
@@ -720,22 +653,24 @@ dem Commit), Übergaben an der Sitzungskarte, neue Dateien mit „neu“ am Entw
 
 ## 4.5 Regeln, die jede Sitzung beim Start bekommt
 
-CodeDeck gibt jeder verbundenen Sitzung beim Start wenige kurze, feste Regeln mit: Temporäres gehört
-nach `.scratch/` (seit Schritt 2.1) und wird dort gelöscht, sobald es nicht mehr gebraucht wird (seit U8.5), und eine veröffentlichte Seite wird mit Link genannt (seit 1.6). Technisch gibt der Hook „Sitzung
-beginnt“ den Text aus, sofern ein CodeDeck-Fenster das Projekt offen hat; eine fortgesetzte Sitzung
-(`resume`) bekommt ihn nicht erneut, eine geleerte oder verdichtete (`clear`, `compact`) schon. Die Regeln sind immer an, es gibt
-keinen Schalter, und sie stehen wörtlich im Reiter Next prompt, getrennt von den Anhängen. Damit bleibt der Grundsatz gewahrt: Claude bekommt nichts, was du nicht siehst.
-`CLAUDE.md` wird dafür nicht angefasst, sie gehört dem Projekt.
+CodeDeck gibt jeder verbundenen Sitzung beim Start wenige kurze, feste Regeln mit (`src-tauri/src/rules.rs`):
+Entwürfe und Wegwerfdateien gehören nach `.scratch/`, je Entwurf ein Ordner, und werden gelöscht, sobald sie nicht mehr
+gebraucht werden; ein `@ai`-Kommentar ist eine Anweisung und wird nach dem Erledigen gelöscht; eine veröffentlichte
+Seite wird mit Link genannt; Prompts für spätere Sessions kommen nach `.scratch/prompts/`. Technisch gibt der Hook
+„Sitzung beginnt“ den Text aus, sofern CodeDeck läuft; eine fortgesetzte Sitzung (`resume`) bekommt ihn nicht erneut,
+eine geleerte oder verdichtete (`clear`, `compact`) schon. Die Regeln sind immer an und stehen wörtlich unter
+Einstellungen → Coding-Agents („Was jede Session beim Start bekommt“). Damit bleibt der Grundsatz gewahrt: die KI
+bekommt nichts, was du nicht siehst. `CLAUDE.md` und `AGENTS.md` werden dafür nicht angefasst, sie gehören dem Projekt.
 
 ## 4.6 Andere KI-Werkzeuge
 
-Unterstützt wird heute nur Claude Code, aber alles Claude-Spezifische liegt hinter einer Schnittstelle
-(Architektur in `docs/KI-ANBINDUNG.md`). Ein Konto ist deshalb allgemein „Werkzeug +
-Startweise“, und die Oberfläche fragt nach Fähigkeiten statt nach dem Werkzeug: Kann es vor dem
-Schreiben Bescheid geben? Nimmt es Text zum nächsten Prompt an? Vorgemerkt zum späteren Einbinden und
-Testen sind **Codex CLI** (ähnlich gebaut, prüft den Schnitt) und **opencode** (Konto ist ein Anbieter
-mit Schlüssel, Einbindung über Erweiterungen statt Hooks). Aider passt als Beobachtungsfall schlecht,
-weil man ihm die Dateien einzeln nennt und es selbst committet.
+Unterstützt werden Claude Code und Codex CLI; alles Werkzeugspezifische liegt hinter einer Schnittstelle (Trait
+`Harness`, Architektur in `docs/KI-ANBINDUNG.md`, neuer Adapter: 2.8). Ein Konto ist deshalb allgemein „Werkzeug +
+Startweise“, und die Oberfläche fragt nach Fähigkeiten statt nach dem Werkzeug (kann es vor dem Schreiben Bescheid
+geben, einen Bericht ohne Fenster schreiben, im Hintergrund laufen?). Zwei Werkzeuge nebeneinander machen die
+**Zweite Meinung** sinnvoll: ein Konto des anderen Werkzeugs prüft nur lesend, was eine Session geändert hat.
+Vorgemerkt ist **opencode** (Konto ist ein Anbieter mit Schlüssel, Einbindung über Erweiterungen statt Hooks). Aider
+passt als Beobachtungsfall schlecht, weil man ihm die Dateien einzeln nennt und es selbst committet.
 
 ## 4.7 Gestaltungsregeln
 
@@ -777,16 +712,16 @@ weil man ihm die Dateien einzeln nennt und es selbst committet.
    Kopf (h-11), darunter eine Werkzeugleiste, unten eine Fußleiste (beide `BAR_HEIGHT`).
    Die Sitzungsspalte ist das Radar, und wer fragt, soll immer zu sehen sein. Die
    Trennlinien bleiben haarfein und zeigen sich erst beim Überfahren, damit sie keine Unruhe ins Bild
-   bringen. Der Trail öffnet sich nach links über das Deck (reicht der Platz links
-   nicht, ragt er nach rechts). Der Inhalt passt sich fließend an; Aufteilung und Zugeklapptes werden je
-   Projekt gemerkt, beim Aufklappen kommt die zuletzt gezogene Breite zurück.
+   bringen. Der Inhalt passt sich fließend an; die Breiten werden je Projekt gemerkt.
 5. **Schwebend statt eingebaut**, wenn etwas selten gebraucht wird: Konten, Hinweise und Tipps
    liegen in Seitenleisten, die ein kleiner Knopf öffnet.
 
 ## 4.8 Ersteinrichtung und Tutorial
 
-Beides ist schlank: eine Seite zum Einrichten, fünf Schritte zum Verstehen, alles überspringbar und
-später aus *Notices and tips* wieder aufrufbar.
+Beides ist schlank: eine Seite zum Einrichten, eine Führung durch das Fenster, alles überspringbar und später
+aus dem CodeDeck-Menü wieder aufrufbar. Stand Dezember 2026: Die Führung (`WindowHelp.tsx`) geht die Bereiche von
+links nach rechts durch (Projektleiste, Sessions, Dateien, Als Nächstes, Änderungen, Werkbank, Aktivität, Menüs); das
+ausführliche Tutorial steht im Handbuch auf der Webseite. Was folgt, ist die erste Planung.
 
 **Ersteinrichtung.** CodeDeck sieht selbst nach und zeigt das Ergebnis, statt zu fragen:
 

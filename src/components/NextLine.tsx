@@ -45,9 +45,17 @@ export function NextLine({ project }: { project: string | undefined }) {
       { icon: Quote, label: t("Copy reference"), run: reference },
     ]);
   return (
-    <div onContextMenu={openMenu} className={`group @container/next flex ${BAR_HEIGHT} shrink-0 items-center gap-2 border-b border-line bg-panel px-2 text-[12px]`}>
-      <span className="shrink-0 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">{t("Next up")}</span>
-      {/* The stage: its name, and how far it is as segments, one per task; its tasks in the tooltip */}
+    // Stands out from the bars beside it (user, 2026-12-04: too inconspicuous) in the plan's colour, as a
+    // wash that fades out to the right: no line of its own, the window has enough of those
+    <div
+      data-tour="next"
+      onContextMenu={openMenu}
+      className={`group @container/next flex ${BAR_HEIGHT} shrink-0 items-center gap-2 next-wash border-b border-line px-2 text-[12px]`}
+    >
+      <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold tracking-wider text-brand-soft uppercase">
+        <CircleDot className="size-3.5" />
+        {t("Next up")}
+      </span>
       <Tooltip content={<StageTip steps={stage.steps} next={next} name={stageName} done={done} />} className="flex max-w-[40%] min-w-0 shrink" delay={300}>
         <button type="button" onClick={() => showInPlan(null)} className="action-text flex min-w-0 items-center gap-2 text-slate-400">
           <span className="min-w-0 truncate">{stage.title}</span>
@@ -70,7 +78,7 @@ export function NextLine({ project }: { project: string | undefined }) {
         type="button"
         onClick={() => showInPlan(stepKey(file, next.line))}
         title={[next.id, t("Click: show it in the plan · right click: more")].filter(Boolean).join(" · ")}
-        className="action-text min-w-0 truncate text-left font-medium text-slate-100"
+        className="action-text min-w-0 truncate text-left text-[13px] font-medium text-slate-50"
       >
         {next.text}
       </button>

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use crate::usage::{FIVE_HOURS, Usage, WEEK, Window};
 use super::common::{detail_of, iso_ms, shell_outputs};
-use super::{Attach, Background, Capabilities, Connection, Context, Event, EventKind, Harness, Parked, Place, SessionInfo, Tmux};
+use super::{Background, Capabilities, Connection, Context, Event, EventKind, Harness, Parked, Place, SessionInfo, Tmux};
 
 pub struct Claude;
 
@@ -76,7 +76,6 @@ impl Harness for Claude {
         Capabilities {
             live_status: true,
             before_write: true,
-            attach: Attach::WithNextPrompt,
             // What the `SessionStart` hook prints is added to the session's context
             start_rules: true,
             past_sessions: true,

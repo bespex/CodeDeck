@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::{Attach, Capabilities, Connection, Event, EventKind, Harness, SessionInfo};
+use super::{Capabilities, Connection, Event, EventKind, Harness, SessionInfo};
 
 pub struct Fake;
 
@@ -27,7 +27,6 @@ impl Harness for Fake {
         Capabilities {
             live_status: true,
             before_write: true,
-            attach: Attach::Clipboard,
             start_rules: true,
             past_sessions: true,
             usage: false,

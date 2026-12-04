@@ -30,7 +30,7 @@ const keyOf = (repo: string, from: string, session: string | null) => `${repo}:$
 
 /**
  * The turns that count for the uncommitted changes: those since the commit checked out, oldest
- * first. Earlier ones are part of a commit by now and are found on the trail.
+ * first. Earlier ones are part of a commit by now and are found under Earlier states in Changes.
  */
 export function turnsOf(repos: RepoStatus[], snapshots: Snapshot[], sessions: Session[]): Turn[] {
   const head = new Map(repos.map((r) => [r.path, r.head]));

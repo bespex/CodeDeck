@@ -1,18 +1,18 @@
 // What CodeDeck hears from coding assistants: the sessions in the project, whether their tools
-// are connected, and the task waiting for the next prompt. No tool is named here or in the
+// are connected. No tool is named here or in the
 // components: names and what is offered come from `HarnessInfo` and its capabilities.
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { assistantState, harnessConnections, onAssistantChanged, onConnectionsChanged, type AssistantState, type Connection, type HarnessInfo } from "./backend";
 
-const EMPTY: AssistantState = { canStart: false, heard: false, usage: [], harnesses: [], harness: "", sessions: [], identities: [], attachments: [], preview: null, delivered: null, target: null, any: false, held: false, targetLost: null, ruled: null, found: { outside: [], pages: [] }, handovers: [] };
+const EMPTY: AssistantState = { canStart: false, heard: false, usage: [], harnesses: [], harness: "", sessions: [], identities: [], ruled: null, found: { outside: [], pages: [] }, handovers: [] };
 
 /** Stands in until the backend told which tools there are: no name, nothing on offer. */
 const UNKNOWN: HarnessInfo = {
   id: "",
   name: "The assistant",
   shortName: "Assistant",
-  capabilities: { liveStatus: false, beforeWrite: false, attach: "none", startRules: false, pastSessions: false, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false },
+  capabilities: { liveStatus: false, beforeWrite: false, startRules: false, pastSessions: false, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false },
 };
 
 /** The tool texts and offers in the window go by: the project's (`AssistantState.harness`, the one
@@ -106,6 +106,10 @@ export const shortId = (id: string) => id.replace(/-/g, "").slice(-8);
 
 /** What tells a session apart wherever it shows up. */
 export interface SessionMark {
+  /** The session's id where its sign may be changed (a right click on it, T5) */
+  id?: string;
+  /** The user chose its colour or short name */
+  styled?: boolean;
   /** A CSS colour */
   color: string;
   short: string;
@@ -160,21 +164,23 @@ export interface SessionMarks {
   /** While set, what belongs to this session stands out and the rest steps back */
   hovered: string | null;
   hover: (id: string | null) => void;
+  /** Whether a session's sign can be changed here: only in a project window, for its own sessions */
+  editable: boolean;
 }
 
-const NO_MARKS: SessionMarks = { of: () => null, writer: () => null, hovered: null, hover: () => {} };
+const NO_MARKS: SessionMarks = { of: () => null, writer: () => null, hovered: null, hover: () => {}, editable: false };
 export const SessionMarksContext = createContext<SessionMarks>(NO_MARKS);
 export const useSessionMarks = () => useContext(SessionMarksContext);
 
 export function sessionMarks(state: AssistantState, hovered: string | null, hover: (id: string | null) => void, elsewhereIn: (cwd: string) => Elsewhere | null = () => null): SessionMarks {
   const marks = new Map<string, SessionMark>(
-    state.identities.map((i) => [i.id, { color: `var(--color-session-${i.color})`, short: i.short, title: i.title }]),
+    state.identities.map((i) => [i.id, { id: i.id, styled: i.styled, color: `var(--color-session-${i.color})`, short: i.short, title: i.title }]),
   );
   // Only sessions still listed know their folder
   for (const s of state.sessions) {
     const elsewhere = elsewhereIn(s.home ?? s.cwd);
     if (!elsewhere) continue;
-    const m = marks.get(s.id) ?? { color: `var(--color-session-${s.color})`, short: s.short, title: s.title };
+    const m = marks.get(s.id) ?? { id: s.id, color: `var(--color-session-${s.color})`, short: s.short, title: s.title };
     marks.set(s.id, { ...m, elsewhere });
   }
   const writers = new Map<string, { session: string; at: number }>();
@@ -189,5 +195,5 @@ export function sessionMarks(state: AssistantState, hovered: string | null, hove
     const inside = [...writers].filter(([file]) => file.startsWith(`${path}/`)).map(([, w]) => w);
     return (inside.find((w) => w.session === hovered) ?? inside.sort((a, b) => b.at - a.at)[0])?.session ?? null;
   };
-  return { of: (id) => (id ? (marks.get(id) ?? null) : null), writer, hovered, hover };
+  return { of: (id) => (id ? (marks.get(id) ?? null) : null), writer, hovered, hover, editable: true };
 }

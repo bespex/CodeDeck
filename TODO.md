@@ -1,39 +1,31 @@
 # TODO
 
-<!-- Nächste Kennungen: T47, I10. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T60, I10. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
   - Im Dummy gezeigt; berührt D5 (`docs/ENTSCHEIDUNGEN.md`).
-- [ ] T2 Praxistest „Ort der Sitzung“
-  - aus MVP 3, 2026-11-30 hierher verschoben
-  - tmux-Name und „von überall erreichbar“ an der Karte, Remote Control aus, Sitzung ohne tmux (`docs/praxistest-3-vorarbeit.md` Teil 1).
-- [ ] T3 Praxistest „Sitzungen im Hintergrund“
-  - früher U4, Stand 2026-11-29 nicht im Alltag geprüft
-  - `/background` in einer Sitzung; alte als beendet mit Verweis, neue „im Hintergrund“; „Terminal“ öffnet das Anhängen; Frage am Rundenende erscheint als „fragt“; nach Neustart von CodeDeck wieder da.
-- [ ] T4 Praxistest Wayland
-  - früher U5, G3/S7
-  - auf einem Wayland-Rechner, als eigener Testplan, zuletzt.
-- [ ] T41 Fertig-Meldung länger auf dem Desktop stehen lassen
-  - Nutzer, 2026-12-03: 10 Sekunden gewünscht.
-  - Cinnamon bestimmt die Dauer selbst (`org.cinnamon.desktop.notifications notification-duration`, gilt für alle Programme) und übergeht den Wunsch der App; nur „kritische“ Meldungen laufen dort anders.
 
 ## Aufgaben
-- [ ] T5 Zeichen einer Session per Rechtsklick einstellen
-  - Nutzer, 2026-11-30
-  - Rechtsklick auf das Zeichen (Buchstabe) öffnet ein eigenes kleines Menü: Farbe aus den Session-Farben wählen (braucht einen neuen Befehl im Backend, heute vergibt `identity.rs` die Farbe nur automatisch), Kurzname ändern (`rename_session` kann das schon), „Zurücksetzen“ auf automatische Farbe und Buchstabe. Kein Icon statt Buchstabe: das Zeichen trägt auch die Ecke „läuft in einem anderen Projekt“ und ist in der Projektliste klein. Gilt überall, wo `GoBadge`/`SessionBadge` steht.
 - [ ] T6 Binärdateien in älteren Änderungen ansehen
   - Nutzer, 2026-11-26
   - Für „Nicht committet“ gebaut (`ChangeRow.tsx`: ein Klick öffnet die Datei auf der Platte). Offen für Commits, Snapshots und den Vergleich im Weg (`Way.tsx`): den Stand aus Git holen (`git show <rev>:<pfad>` über `Git::run`) und als temporäre Datei mit gleicher Endung im Viewer öffnen; neuer Befehl mit Mock in `backend.ts`; Knopf „vorher“, wenn es einen alten Stand gibt; gelöschte Binärdateien zeigen so den alten Stand. Dabei klären, ob der Knopf „Dirq“ Binärdateien aus dem Patch weglässt.
-- [ ] T7 Prüfung „jeder `invoke` hat einen registrierten Befehl“
-  - früher U8.8
-  - Als Skript neben `cargo test` und `tsc` (heute nur einmal von Hand; die Rust-Seite prüft `registration::every_command_is_registered`).
-- [ ] T38 Praxistest im Alltag über alle Etappen
+- [~] T38 Praxistest im Alltag über alle Etappen
+  - Sammelbogen: `docs/praxistest-entschlacken-5.md`; Abschnitt 10 ist der frühere Praxistest „Ort der Sitzung“ (T2, Nutzer 2026-12-04: jetzt).
   - Danach Durchgang mit dem Nutzer: Begriffe, Abstände, Farben (Orange nur für „du bist dran“), was fehlt, was zu viel ist.
-- [ ] T39 Kandidaten der Feinjustierung durchgehen
-  - Hinweis „committet, neue Session?“; Tests je Runde aus den Befehlen der Session (früher MVP 4.3).
-  - Kennnummer je Kommentar (I1, nur nach Freigabe); große Dateien aufteilen (früher U13.8); toten Code der Anhänge entfernen.
-- [ ] T40 `KONZEPT.md`, Karte in `AGENTS.md`, Hilfetexte und Führung (`WindowHelp`) nachziehen
+- [ ] T47 Feinarbeiten aus Praxistest und Kandidaten umsetzen
+  - Fertig, wenn: die Funde aus dem Praxistest (T38) vom Nutzer bewertet, freigegeben und abgearbeitet sind.
+  - Aus T39 (2026-12-04): vor 0.6.0 T5 und T7 (erledigt), toter Code der Anhänge in T50; nach 0.6.0 Hinweis „committet, neue Session?“, Tests je Runde, große Dateien aufteilen; I1 bleibt Idee.
+- [ ] T4 Praxistest Wayland
+  - früher U5, G3/S7; Nutzer (2026-12-04): bald Nutzer mit Wayland, Test auf diesem Rechner möglich.
+  - Eigener Testplan: Willkommen mit Warnkasten, `codedeck --toggle` als Kürzel im Desktop, Wege in eine Session (kein Fenster nach vorn, eigenes Terminal), Markierung in der Taskleiste, Meldungen, Tray, Autostart, Platzierung der Fenster.
+- [ ] T59 Handbuch-Anhang „Wayland und X11“ fertigstellen
+  - `bespex.github.io`, `manual/de/anhang/wayland.md` (heute Entwurf), mit dem Kürzel je Desktop (Cinnamon, GNOME, KDE); Ergebnisse aus T4.
+- [ ] T56 Release Notes 0.6.0 schreiben
+  - `release-notes/0.6.0.md` im Format der bisherigen (New, Changed), über alles seit 0.4.19; 0.5.0 erscheint nicht einzeln (Nutzer, 2026-12-04: zwei Umbaustufen, 0.5 ohne Release).
+- [ ] T57 Version 0.6.0 taggen und veröffentlichen
+  - Version in `package.json`, `src-tauri/tauri.conf.json`, `Cargo.toml`; Tag `v0.6.0` startet `.github/workflows/release.yml`; AUR über `../aur`.
+- [ ] T58 Markenbild `brand/board.png` auf den neuen Stand bringen
 
 ## Ideen
 <!-- Entwürfe. Nicht ohne ausdrückliche Freigabe umsetzen. Sortiert nach Kosten/Nutzen, das günstigste zuerst (2026-11-30). -->

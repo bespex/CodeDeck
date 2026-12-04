@@ -32,9 +32,20 @@ pub struct Identity {
     /// The role it was started in (`reviewer`, docs/ARBEITSMODI.md 7); kept when it continues
     #[serde(default)]
     pub role: Option<String>,
+    /// The colour and short name it was given, kept once the user chose others (T5), so that
+    /// "Reset" can give them back; `None` while it wears its own
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given: Option<Given>,
     /// Unix milliseconds: first and last heard of
     pub first: u64,
     pub seen: u64,
+}
+
+/// The colour and short name a session got by itself.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Given {
+    pub color: u8,
+    pub short: String,
 }
 
 impl Identity {
@@ -92,7 +103,7 @@ impl Identities {
                 break;
             }
         }
-        let identity = Identity { color, short, name: None, title: None, hidden: false, role: None, first: now, seen: now };
+        let identity = Identity { color, short, name: None, title: None, hidden: false, role: None, given: None, first: now, seen: now };
         self.sessions.insert(id.to_string(), identity.clone());
         self.dirty = true;
         identity
@@ -135,10 +146,40 @@ impl Identities {
     pub fn rename(&mut self, id: &str, name: Option<&str>, short: Option<&str>) -> Option<&Identity> {
         let i = self.sessions.get_mut(id)?;
         i.name = name.map(str::trim).filter(|n| !n.is_empty()).map(String::from);
-        if let Some(short) = short.map(str::trim).filter(|s| !s.is_empty()) {
-            i.short = short.chars().take(SHORT_MAX).collect();
+        self.dirty = true;
+        // Through `restyle`, so that a new short name keeps the one it had by itself for "Reset"
+        self.restyle(id, None, short)
+    }
+
+    /// The user's colour and short name for the session (`None`: as it is); what it had by
+    /// itself is kept for `reset_style`.
+    pub fn restyle(&mut self, id: &str, color: Option<u8>, short: Option<&str>) -> Option<&Identity> {
+        let i = self.sessions.get_mut(id)?;
+        let short: Option<String> = short.map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(SHORT_MAX).collect());
+        let color = color.map(|c| c % COLORS);
+        if color.is_none_or(|c| c == i.color) && short.as_ref().is_none_or(|s| *s == i.short) {
+            return Some(i);
+        }
+        if i.given.is_none() {
+            i.given = Some(Given { color: i.color, short: i.short.clone() });
+        }
+        if let Some(c) = color {
+            i.color = c;
+        }
+        if let Some(s) = short {
+            i.short = s;
         }
         self.dirty = true;
+        Some(i)
+    }
+
+    /// Gives the session back the colour and short name it had by itself.
+    pub fn reset_style(&mut self, id: &str) -> Option<&Identity> {
+        let i = self.sessions.get_mut(id)?;
+        if let Some(given) = i.given.take() {
+            (i.color, i.short) = (given.color, given.short);
+            self.dirty = true;
+        }
         Some(i)
     }
 }
@@ -224,6 +265,23 @@ mod tests {
         let i = ids.get("s1").unwrap();
         assert_eq!((i.shown_title().as_deref(), i.short.as_str()), (Some("Rate limiter fix"), "limi"));
         assert!(ids.rename("unknown", None, None).is_none());
+    }
+
+    #[test]
+    fn takes_the_users_colour_and_short_name_and_gives_its_own_back() {
+        let mut ids = Identities::default();
+        let a = ids.of("s1", 10, &[]);
+        ids.restyle("s1", Some(4), Some(" Docs! ")).unwrap();
+        let i = ids.get("s1").unwrap();
+        assert_eq!((i.color, i.short.as_str()), (4, "Docs"));
+        // A second change keeps what it had by itself, not the first change
+        ids.restyle("s1", Some(2), None).unwrap();
+        assert_eq!(ids.get("s1").unwrap().given, Some(Given { color: a.color, short: a.short.clone() }));
+        let i = ids.reset_style("s1").unwrap();
+        assert_eq!((i.color, i.short.as_str(), i.given.is_none()), (a.color, a.short.as_str(), true));
+        // Nothing changed: nothing kept
+        ids.restyle("s1", Some(a.color), Some(&a.short)).unwrap();
+        assert!(ids.get("s1").unwrap().given.is_none());
     }
 
     #[test]

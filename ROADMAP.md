@@ -1,6 +1,6 @@
 # ROADMAP: CodeDeck entschlacken
 
-Ziel: CodeDeck zeigt, was der Chat nicht zeigt (Sessions, Dateien, Änderungen, Entwürfe, Plan), und gibt Referenzen statt eigener Abläufe, mit drei Reitern und ruhigen Ansichten.
+Ziel: CodeDeck zeigt, was der Chat nicht zeigt (Sessions, Dateien, Änderungen, Entwürfe, Plan), und gibt Referenzen statt eigener Abläufe, mit drei Reitern und ruhigen Ansichten; veröffentlicht als 0.6.0 mit passender Hilfe und Webseite.
 
 Stand: 2026-12-04
 
@@ -64,15 +64,75 @@ Ergebnis: Eine zweite KI prüft über einen kleinen Dialog, als Bericht ohne Fen
 
 Status: offen
 
-Ziel: Was nach dem Umbau auffällt, ist bewertet und geplant.
+Ziel: Was nach dem Umbau im Alltag auffällt, ist bewertet und umgesetzt.
 
-Voraussetzung: E1–E8
+Voraussetzung: E1–E8, E10, E7
 
-- [ ] T38 Praxistest im Alltag über alle Etappen
-- [ ] T39 Kandidaten der Feinjustierung durchgehen
-- [ ] T40 `KONZEPT.md`, Karte in `AGENTS.md`, Hilfetexte und Führung (`WindowHelp`) nachziehen
+- [~] T38 Praxistest im Alltag über alle Etappen
+- [x] T39 Kandidaten der Feinjustierung durchgehen
+- [x] T7 Prüfung „jeder `invoke` hat einen registrierten Befehl“
+- [x] T5 Zeichen einer Session per Rechtsklick einstellen
+- [ ] T47 Feinarbeiten aus Praxistest und Kandidaten umsetzen
 
-Prüfung: Neue Liste der Feinarbeiten, vom Nutzer freigegeben.
+Prüfung: Die Liste der Feinarbeiten ist vom Nutzer freigegeben und abgearbeitet.
+
+## E11: Texte in der App
+
+Status: erledigt
+
+Ziel: Jeder Text in CodeDeck beschreibt die Oberfläche, wie sie nach dem Umbau ist.
+
+Voraussetzung: E9
+
+- [x] T48 Führung und Willkommensseite nachziehen
+- [x] T49 Tipps der Glocke, Tooltips und Leerzustände nachziehen
+- [x] T50 Reste weggefallener Teile aus Texten und Code entfernen
+- [x] T51 Übersetzungen prüfen
+
+Prüfung: Führung und Willkommen einmal durchgeklickt (Deutsch und Englisch), `window.missingTranslations()` leer, kein Text nennt Trail, Anhängen, Nächster Prompt oder Paare.
+
+## E12: Doku
+
+Status: erledigt
+
+Ziel: Konzept, Karte und README beschreiben den neuen Stand.
+
+Voraussetzung: E11
+
+- [x] T40 `KONZEPT.md`, Karte in `AGENTS.md` und README nachziehen
+
+Prüfung: `KONZEPT.md` Teil 4 und README nennen nur, was es gibt; jede Datei der Karte existiert.
+
+## E13: Webseite
+
+Status: in Arbeit
+
+Ziel: Produktseite und veröffentlichtes Handbuch zeigen CodeDeck 0.6.
+
+Voraussetzung: E11
+
+- [x] T52 Produktseite von CodeDeck erneuern
+- [x] T53 Bilder für Produktseite und Handbuch neu aufnehmen
+- [x] T54 Einleitung und Tutorial des Handbuchs auf Deutsch nachziehen
+- [x] T55 Einleitung und Tutorial des Handbuchs auf Englisch nachziehen
+- [ ] T59 Handbuch-Anhang „Wayland und X11“ fertigstellen
+
+Prüfung: Webseite lokal gebaut und vom Nutzer abgenommen; kein veröffentlichter Text nennt Weggefallenes.
+
+## E14: Release 0.6.0
+
+Status: offen
+
+Ziel: CodeDeck 0.6.0 ist als .deb, AppImage und im AUR zu haben.
+
+Voraussetzung: E12, E13
+
+- [ ] T4 Praxistest Wayland
+- [ ] T56 Release Notes 0.6.0 schreiben
+- [ ] T57 Version 0.6.0 taggen und veröffentlichen
+- [ ] T58 Markenbild `brand/board.png` auf den neuen Stand bringen
+
+Prüfung: Wayland-Test bestanden; Release auf GitHub mit beiden Paketen, AppImage-Updater findet 0.6.0, AUR-Paket gebaut, Webseite verweist auf 0.6.0.
 
 ## Später
 
@@ -82,4 +142,5 @@ Prüfung: Neue Liste der Feinarbeiten, vom Nutzer freigegeben.
 - Leitdateien pflegen, soweit nach E2 und E6 noch nötig (früher U9: Schnell festhalten, sensible Inhalte vor dem Commit prüfen).
 - 3.3b Neustart überstehen (`docs/SITZUNGEN.md` A13, B9, B10, B12).
 - „Schau dir das an“: Alltagstauglichkeit beim echten Programmieren, eigene Prüfregeln, weitere Sprachen.
+- Nach 0.6.0 (Nutzer, 2026-12-04): Hinweis „committet, neue Session?“, Tests je Runde (früher MVP 4.3), große Dateien aufteilen (`backend.ts`, `bridge.rs`, `lib.rs`, `FilesPanel.tsx`).
 - Karte / Blast Radius (P9); opencode-Adapter über ein Plugin (mit Probe G4).

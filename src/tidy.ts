@@ -1,8 +1,8 @@
 // Tidying up the scratch folder (docs/DATEISPALTE.md, part A): which files can probably go, which
 // to look at first, which stay. Only a proposal: the user ticks what goes, and it goes to the trash,
 // never deleted for good. Age alone (the old "older than 7 days") misses what CodeDeck knows besides:
-// who wrote a file and whether that session is over, whether the user saw it, whether it is
-// attached, what kind of file it is and whether it lies in the project already.
+// who wrote a file and whether that session is over, whether the user saw it, what kind of file it
+// is and whether it lies in the project already.
 
 import type { Session, WorkFile } from "./backend";
 
@@ -25,8 +25,6 @@ export interface TidyFacts {
   session: (id: string) => Session | undefined;
   /** Not seen yet by the user (the "new" mark of the Workbench) */
   unseen: (file: WorkFile) => boolean;
-  /** Project-relative paths attached to the next prompt */
-  attached: Set<string>;
 }
 
 const DAY = 24 * 3600_000;
@@ -42,7 +40,6 @@ export function tidyOf(file: WorkFile, facts: TidyFacts): TidyItem {
   const writer = facts.writer(file.path);
   const session = writer ? facts.session(writer) : undefined;
   const ended = session?.status === "ended" && file.modified <= session.last;
-  if (facts.attached.has(file.path)) return { file, group: "keep", reason: "attached to your next prompt" };
   if (session && (session.status === "working" || session.status === "waiting")) return { file, group: "keep", reason: "its AI session is at work" };
   // Not seen stayed for good: a file nobody opened lay there for ever. Once old it is offered, unticked
   if (facts.unseen(file)) return old ? { file, group: "check", reason: "never looked at, unchanged for more than 7 days" } : { file, group: "keep", reason: "not seen yet" };

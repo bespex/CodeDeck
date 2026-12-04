@@ -12,7 +12,6 @@ import {
   Ellipsis,
   Monitor,
   GitCompareArrows,
-  Paperclip,
   Eraser,
   Quote,
   Pencil,
@@ -28,7 +27,7 @@ import {
 } from "lucide-react";
 import { HookPanel } from "./AssistantStatus";
 import { Tooltip, ToolTipBody } from "./Tooltip";
-import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Entry, type Handover, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
+import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Handover, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
 import { ReviewButton } from "./ReviewPicker";
 import { RoleChip, roleWorking } from "./RoleChip";
 import { DialogueBadge, HandoverLine, ReviewOutcome } from "./ReviewOutcome";
@@ -47,12 +46,11 @@ import { SidebarSummary } from "./SidebarSummary";
 import type { GitView } from "../git";
 import type { OpenProject } from "./ProjectHeader";
 import { needsYou, OPENED_AT, putAside, useNow, useWaiting, waitKey, waitsSince } from "../attention";
-import type { Pin } from "../files";
 import { showTurnOf } from "../turns";
 import { plural } from "../git";
 import { LOCALE } from "../i18n";
 import { blockedUntil, resetAt } from "../usage";
-import { known, t } from "../i18n";
+import { t } from "../i18n";
 import { givePrompt, PROMPT_DRAG, ReadyToStart, StartedPrompt } from "./PreparedPrompts";
 import { usePreparedPrompts } from "../prompts";
 import type { PreparedPrompt } from "../backend";
@@ -60,10 +58,6 @@ import { usePerProject } from "../projectMemory";
 
 interface Props {
   assistant: AssistantState;
-  pins: Pin[];
-  onPin: (entry: Entry) => void;
-  onUnpin: (id: string) => void;
-  onClear: () => void;
   /** Shows a file the assistant wrote: selects it in the file list and the deck */
   onShowFile: (path: string) => void;
   project: ProjectInfo | null;
@@ -73,10 +67,9 @@ interface Props {
 }
 
 /**
- * The right column, in two areas: the sessions working in the project (those that wait for you
- * first, as their own group, coloured only while something does) and what goes out with your
- * next prompt. Below the header a
- * short summary of what file list, trail and views show; it also feeds the project's row in the
+ * The sessions column, in two areas: the sessions working in the project (those that wait for you
+ * first, as their own group, coloured only while something does) and the prepared prompts. Below the header a
+ * short summary of what file list and views show; it also feeds the project's row in the
  * overview of all projects (docs/UEBERSICHT.md).
  */
 export function SessionsPanel(props: Props) {
@@ -107,7 +100,7 @@ function Outcome({ session: s, review, project, onError }: { session: Session; r
 
 const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortId(s.id) });
 const markOf = (s: Session, known: SessionMark | null): SessionMark =>
-  known ?? { color: `var(--color-session-${s.color})`, short: s.short, title: s.title };
+  known ?? { id: s.id, color: `var(--color-session-${s.color})`, short: s.short, title: s.title };
 
 /** The heading of an area: small capitals, as quiet as the area itself. */
 function AreaHeader({ title, count, hint, asks, children }: { title: string; count?: number; hint?: string; asks?: boolean; children?: ReactNode }) {
@@ -560,7 +553,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
     ]);
   return (
     <li
-      // On the list: what belongs to this session stands out on the trail and in the file list
+      // On the list: what belongs to this session stands out in the file list
       onMouseEnter={() => marks.hover(s.id)}
       onContextMenu={openMenu}
       onDragOver={(e) => {
@@ -722,7 +715,6 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
             {/* A reviewer's own turn is reviewed by nobody: its findings go back instead */}
             {/* At every finished turn, not only one CodeDeck saw files in: a turn may write with the shell alone */}
             {s.status === "idle" && s.turnDone != null && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
-            {/* No receipt of attachments any more (D29) */}
             <span className="flex-1" />
             {/* On the card's top edge, a small toolbar over its frame: in the row of buttons it was cut
                 off or covered "Turn" and "Second opinion" (test run 4; user, 2026-12-04). Placed by
@@ -852,20 +844,6 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               ))}
             </ul>
           )}
-          {s.received.length > 0 && (
-            <div className="mt-1.5">
-              <div className="text-[11px] text-slate-500">{t("Got from CodeDeck")}</div>
-              <ul className="flex flex-col">
-                {s.received.map((r, i) => (
-                  <li key={i} className="flex gap-2 px-1 py-0.5 text-[11px] text-slate-400">
-                    <span className="shrink-0 text-slate-500 tabular-nums">{time(r.at)}</span>
-                    <Paperclip className="mt-0.5 size-3 shrink-0 text-slate-500" />
-                    <span className="min-w-0">{r.labels.filter(Boolean).map(known).join(", ") || t("attachments")}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
           {/* What one looks up, one fact a line: nothing breaks word by word in a narrow column. Set apart by
               a faint dotted line, quieter than the hairlines between the sessions */}
           <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 border-t border-dotted border-line/60 pt-1.5 text-[11px]">
@@ -905,7 +883,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
 }
 
 /** Another session this one belongs to (sent to the background, or split off from), by its badge and
- *  title; the mouse on it shows what is that session's on the trail and in the file list. */
+ *  title; the mouse on it shows what is that session's in the file list. */
 function Related({ id, words }: { id: string; words: string }) {
   const marks = useSessionMarks();
   const mark = marks.of(id);
@@ -1036,12 +1014,11 @@ function TitleField({ session: s, onDone }: { session: Session; onDone: () => vo
   );
 }
 
-/* ── Next prompt: what is attached to it, only when asked ──────────────────── */
+/* ── Prepared prompts ─────────────────────────────────────────────────────── */
 
-/** The context window the token meter measures against. */
 /**
- * Prepared prompts, at the bottom of the column. The Next prompt with its attachments is gone (D29):
- * what goes with a prompt is a reference the user pastes into the chat.
+ * Prepared prompts, at the bottom of the column. What goes with a prompt is a reference the user
+ * pastes into the chat (D29).
  */
 function Prompts({ openPrompt, onOpenPrompt, prepared, project, assistant }: { openPrompt: string | null; onOpenPrompt: (name: string | null) => void; prepared: ReturnType<typeof usePreparedPrompts>; project: ProjectInfo | null; assistant: AssistantState }) {
   const now = useNow();

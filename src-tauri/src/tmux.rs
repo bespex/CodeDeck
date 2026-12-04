@@ -26,8 +26,8 @@ pub struct StartWith<'a> {
     pub read_only: bool,
     pub model: Option<&'a str>,
     pub prompt: Option<&'a str>,
-    /// The id to give a new session, chosen beforehand (e.g. to aim attachments at it before it
-    /// starts); `None`: a fresh one
+    /// The id to give a new session, chosen beforehand (e.g. to know it by before it first
+    /// reports); `None`: a fresh one
     pub id: Option<&'a str>,
     /// The title CodeDeck gives it from its handover (`@codedeck-subject`): its card says what it is
     /// for from the start, and it keeps that name when it reports

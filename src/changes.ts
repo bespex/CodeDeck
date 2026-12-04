@@ -1,12 +1,10 @@
-// Changes attached to the next prompt: a turn, a commit, a snapshot, a comparison, or one file of
-// them. Attached as a reference, not as the diff: the git command that shows it, so the prompt stays
-// small and the assistant reads what it needs (like files: paths, not contents). Snapshots are refs
-// in the same repository, so the commands work where the assistant runs.
+// Changes named for the assistant (a second opinion, a relay): a turn, a commit, a snapshot, a
+// comparison, or one file of them. Named as a reference, not as the diff: the git command that shows
+// it, so the text stays small and the assistant reads what it needs. Snapshots are refs in the same
+// repository, so the commands work where the assistant runs.
 
 import { createContext, useContext } from "react";
 import type { RepoStatus } from "./backend";
-import { createPart } from "./attachments";
-import { plural } from "./git";
 import { toProject } from "./history";
 
 /** Which change a diff shows: its repository, what git shows it with, and its name. */
@@ -16,7 +14,7 @@ export interface ChangeScope {
   range: string[];
   /** For the assistant, in English like everything it gets, e.g. `Turn 2 (Rate limiter)` */
   label: string;
-  /** The same in the language of the interface, for the list of attachments */
+  /** The same in the language of the interface */
   shown: string;
   /**
    * It reaches up to the files on disk. CodeDeck shows new files there that git does not know yet
@@ -26,7 +24,7 @@ export interface ChangeScope {
 }
 
 export interface ChangeRef {
-  /** The command, or the new file: the same change attached twice is one */
+  /** The command, or the new file: the same change named twice is one */
   id: string;
   /** For the assistant (English) */
   label: string;
@@ -38,9 +36,6 @@ export interface ChangeRef {
   path?: string;
   worktree: boolean;
 }
-
-/** The part of the attachments that changes make. */
-export const CHANGES_KEY = "changes";
 
 /** Hashes are shortened; git takes any unique prefix. */
 export const short = (hash: string) => hash.slice(0, 12);
@@ -86,13 +81,6 @@ export function changesText(list: ChangeRef[]): string {
   return ["Look at these changes. Each names one, with the git command that shows it (run it in the project root):", "", ...lines, ...untracked].join("\n");
 }
 
-/** The changes attached, kept like every attachment (see `attachments.ts`). */
-export const changes = createPart<ChangeRef>(CHANGES_KEY, {
-  id: (c) => c.id,
-  text: changesText,
-  label: (list) => plural(list.length, "change"),
-});
-
-/** The change the diffs below show, for attaching it or one of its files; `null` where there is none. */
+/** The change the diffs below show; `null` where there is none. */
 export const ChangeScopeContext = createContext<ChangeScope | null>(null);
 export const useChangeScope = () => useContext(ChangeScopeContext);

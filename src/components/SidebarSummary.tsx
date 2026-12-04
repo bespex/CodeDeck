@@ -35,7 +35,7 @@ function useNewScratch(): number {
 
 /**
  * The line under the session column's header: the project's AI account, new session, usage (the branch is at
- * the head of the file list, turns and snapshots on the trail). Unseen, it reports the project's summary to the
+ * the head of the file list, turns and snapshots). Unseen, it reports the project's summary to the
  * overview and the project list (docs/UEBERSICHT.md) and counts the scratch folder for "new".
  */
 export function SidebarSummary({ git, assistant, project }: { git: GitView; assistant: AssistantState; project: ProjectInfo | null }) {
@@ -48,9 +48,8 @@ export function SidebarSummary({ git, assistant, project }: { git: GitView; assi
   const gitWords = root
     ? [root.branch ?? t("detached"), aheadBehind(root), uncommitted > 0 ? plural(uncommitted, "uncommitted file") : t("all committed")].filter(Boolean).join(" · ")
     : t("No git repository");
-  const next = assistant.attachments.length;
   useEffect(() => {
-    void reportSummary({ git: gitWords, gitFailed: !!failed, uncommitted, next, news: fresh });
-  }, [gitWords, failed, uncommitted, next, fresh]);
+    void reportSummary({ git: gitWords, gitFailed: !!failed, uncommitted, news: fresh });
+  }, [gitWords, failed, uncommitted, fresh]);
   return <AssistantLine project={project} assistant={assistant} />;
 }

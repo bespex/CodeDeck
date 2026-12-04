@@ -275,6 +275,16 @@ body::after {
   /* Light from above, whatever colour the panel has in its region */
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--cd-light-from, var(--color-slate-50)) var(--cd-light, 3%), transparent), transparent 70%);
 }
+/* "Next up" in the plan's colour, fading out to the right (user, 2026-12-04); its own class, as the light
+   from above on `.bg-panel` would replace the wash. With effects on it gets that light too */
+.next-wash {
+  --cd-wash: linear-gradient(90deg, color-mix(in srgb, var(--color-brand-soft) 10%, transparent), transparent 75%);
+  background-color: var(--color-panel);
+  background-image: var(--cd-wash);
+}
+.theme-gradient .next-wash {
+  background-image: var(--cd-wash), linear-gradient(180deg, color-mix(in srgb, var(--cd-light-from, var(--color-slate-50)) var(--cd-light, 3%), transparent), transparent 70%);
+}
 .theme-gradient .area-ai,
 .theme-gradient .area-you,
 .theme-gradient .area-wait {

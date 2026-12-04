@@ -4,7 +4,7 @@
 //! every project on my list, with a window or without (docs/UEBERSICHT.md). From them it knows the
 //! sessions working in
 //! its project, what they are doing and which files they touched, takes a snapshot before a
-//! session's first write in a turn, and can hand a task to the next prompt. No tool is named
+//! session's first write in a turn, and gives a fresh session the start rules. No tool is named
 //! here: what a session can do is in its [`Capabilities`].
 
 use crate::Locked;
@@ -25,7 +25,7 @@ use crate::rules;
 use crate::snapshot::Origin;
 use crate::{Current, GIT_RAN};
 
-/// Event sent when sessions or the attachments changed; payload [`AssistantState`].
+/// Event sent when the sessions changed; payload [`AssistantState`].
 pub const ASSISTANT_CHANGED: &str = "assistant_changed";
 /// Event sent after a snapshot was taken; no payload.
 pub const SNAPSHOT_TAKEN: &str = "snapshot_taken";
@@ -100,8 +100,6 @@ pub struct Session {
     turn: Vec<TurnStart>,
     /// Files it wrote, project-relative, newest first
     touched: Vec<Touch>,
-    /// What it got from CodeDeck, the newest first: attachments with a prompt, rules at its start
-    received: Vec<Received>,
     /// Where it runs, as its latest message said; `None` for a session known from its log only
     place: Option<Place>,
     /// Its process still runs; `None` when that is not known (a session known from its log only).
@@ -115,18 +113,6 @@ pub struct Session {
     #[serde(flatten)]
     ways: crate::doors::Ways,
 }
-
-/// Something a session got from CodeDeck.
-#[derive(Serialize, Clone, Debug, PartialEq)]
-pub struct Received {
-    /// Unix milliseconds
-    at: u64,
-    /// What it was, as the parts were called
-    labels: Vec<String>,
-}
-
-/// Deliveries remembered per session.
-const RECEIVED_KEPT: usize = 10;
 
 impl Session {
     /// Started in a folder above `root`: its home is outside the project and holds it.
@@ -156,10 +142,6 @@ impl Session {
         crate::doors::ways(&facts, crate::platform::get())
     }
 
-    fn got(&mut self, at: u64, labels: Vec<String>) {
-        self.received.insert(0, Received { at, labels });
-        self.received.truncate(RECEIVED_KEPT);
-    }
 }
 
 /// The snapshot a turn began at in one repository.
@@ -195,23 +177,6 @@ pub struct Touch {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct Attachment {
-    /// Which part it is, e.g. `files`, `notes`, `changes`, `markers`; each can be set and removed on its own
-    key: String,
-    /// The text the assistant gets with the next prompt
-    text: String,
-    /// What it is, in a few words, for the interface
-    label: String,
-    /// The interface's count of its changes to this part: tells it which of its items went out
-    /// when one is added while a prompt is being sent
-    rev: u64,
-}
-
-/// A part as the interface sets it: text, label, revision.
-pub type Part = (String, String, u64);
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
 pub struct AssistantState {
     /// ▶ can start a session of this project here: its tool starts sessions, and tmux is there
     can_start: bool,
@@ -230,22 +195,6 @@ pub struct AssistantState {
     /// Colour, short name and title of every session remembered for the project, also those no
     /// longer listed: their snapshots stay
     identities: Vec<IdentityInfo>,
-    /// What waits for the next prompt, in the order it was attached
-    attachments: Vec<Attachment>,
-    /// Exactly the text the next prompt gets with it, built here and nowhere else
-    preview: Option<String>,
-    /// The attachments that went out last, until the next one is queued
-    delivered: Option<Delivery>,
-    /// The session the attachments are meant for; `None`: see `any` and `held`
-    target: Option<String>,
-    /// Chosen on purpose: whichever session prompts first in the project gets them
-    any: bool,
-    /// Attachments wait and reach no one: nothing is chosen and more than one session could
-    /// take them. The interface asks who gets them
-    held: bool,
-    /// The session the attachments were meant for until it ended or left the list; nothing is
-    /// chosen now, and the interface says so
-    target_lost: Option<String>,
     /// The session that got the start rules last
     ruled: Option<Ruled>,
     /// Files the project's sessions left outside it, pages they published (2.2)
@@ -260,31 +209,14 @@ pub struct Ruled {
     at: u64,
 }
 
-/// Attachments a session took with its prompt.
-#[derive(Serialize, Clone)]
-pub struct Delivery {
-    session: String,
-    /// Unix milliseconds
-    at: u64,
-    /// What it was made of, as the parts were called
-    labels: Vec<String>,
-    /// Which parts went out, at which revision
-    parts: Vec<Sent>,
-}
-
-/// One part that went out with a prompt.
-#[derive(Serialize, Clone, Debug, PartialEq)]
-pub struct Sent {
-    key: String,
-    rev: u64,
-}
-
 #[derive(Serialize, Clone)]
 pub struct IdentityInfo {
     id: String,
     color: u8,
     short: String,
     title: Option<String>,
+    /// The user chose its colour or short name (T5): it can be reset
+    styled: bool,
 }
 
 #[derive(Default)]
@@ -299,12 +231,6 @@ struct Inner {
     sessions: HashMap<String, Session>,
     /// Per session: the repositories (top-level paths) with a snapshot in the current turn
     turn: HashMap<String, HashSet<PathBuf>>,
-    attachments: Vec<Attachment>,
-    delivered: Option<Delivery>,
-    target: Option<String>,
-    /// Whichever session prompts first gets the attachments, chosen on purpose
-    any: bool,
-    target_lost: Option<String>,
     ruled: Option<Ruled>,
     /// Sessions whose log was read since their turn ended
     looked_up: HashSet<String>,
@@ -494,13 +420,6 @@ impl Bridge {
             harnesses,
             sessions,
             identities: inner.identity_list(),
-            attachments: inner.attachments.clone(),
-            preview: joined(&inner.attachments),
-            delivered: inner.delivered.clone(),
-            target: inner.target.clone(),
-            any: inner.any,
-            held: !inner.attachments.is_empty() && inner.target.is_none() && !inner.any && inner.receivers().len() > 1,
-            target_lost: inner.target_lost.clone(),
             ruled: inner.ruled.clone(),
             found: inner.found.view(),
             handovers: inner.handovers.clone(),
@@ -558,36 +477,6 @@ impl Bridge {
         });
     }
 
-    /// One part of the text for the assistant with the next prompt in this project; `None`
-    /// takes that part back. All parts go together with the next prompt.
-    pub fn attach(&self, app: &AppHandle, key: String, part: Option<Part>) {
-        {
-            let mut inner = self.inner.locked();
-            // Something new is queued: the receipt of the last attachments has done its job
-            if part.is_some() {
-                inner.delivered = None;
-            }
-            set_part(&mut inner.attachments, key, part);
-            // Nothing left to deliver: nothing to aim at either
-            if inner.attachments.is_empty() {
-                inner.unaim();
-            }
-        }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
-    }
-
-    /// The session the attachments are meant for; with `None`, `any` says whether whichever
-    /// prompts first gets them, or nothing is chosen.
-    pub fn set_target(&self, app: &AppHandle, session: Option<String>, any: bool) {
-        {
-            let mut inner = self.inner.locked();
-            inner.any = any && session.is_none();
-            inner.target = session;
-            inner.target_lost = None;
-        }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
-    }
-
     /// Tells the windows the sessions again: what the computer offers changed, so do their doors.
     pub fn notify(&self, app: &AppHandle) {
         self.tell(app, ASSISTANT_CHANGED, self.state());
@@ -599,6 +488,17 @@ impl Bridge {
             let mut inner = self.inner.locked();
             inner.use_project(&self.current.get().root);
             inner.rename(id, title, short);
+            inner.save_identities();
+        }
+        self.tell(app, ASSISTANT_CHANGED, self.state());
+    }
+
+    /// The user's colour and short name for a session (T5); `reset` gives it back its own.
+    pub fn restyle(&self, app: &AppHandle, id: &str, color: Option<u8>, short: Option<&str>, reset: bool) {
+        {
+            let mut inner = self.inner.locked();
+            inner.use_project(&self.current.get().root);
+            inner.restyle(id, color, short, reset);
             inner.save_identities();
         }
         self.tell(app, ASSISTANT_CHANGED, self.state());
@@ -1151,7 +1051,7 @@ impl Inner {
         let mut list: Vec<IdentityInfo> = self
             .identities
             .all()
-            .map(|(id, i)| IdentityInfo { id: id.clone(), color: i.color, short: i.short.clone(), title: i.shown_title() })
+            .map(|(id, i)| IdentityInfo { id: id.clone(), color: i.color, short: i.short.clone(), title: i.shown_title(), styled: i.given.is_some() })
             .collect();
         list.sort_by(|a, b| a.id.cmp(&b.id));
         list
@@ -1239,42 +1139,6 @@ impl Inner {
         self.turn.remove(id);
         self.looked_up.remove(id);
         self.identities.hide(id, true);
-        self.lose_target(id);
-    }
-
-    /// The session is gone: nothing is chosen now. With one session left that one gets the
-    /// attachments; with more they wait until the user says who (not the first to prompt).
-    fn lose_target(&mut self, id: &str) {
-        if self.target.as_deref() == Some(id) {
-            self.target = None;
-            self.target_lost = Some(id.to_string());
-        }
-    }
-
-    /// Nothing aimed at any more: after the attachments went out, or when none are left.
-    fn unaim(&mut self) {
-        (self.target, self.any, self.target_lost) = (None, false, None);
-    }
-
-    /// Sessions that could take the attachments: running, and their tool adds them to the prompt.
-    fn receivers(&self) -> Vec<&str> {
-        self.sessions
-            .values()
-            .filter(|s| s.status != "ended" && s.capabilities.attach == harness::Attach::WithNextPrompt)
-            .filter(|s| s.place.as_ref().and_then(crate::place::alive) != Some(false))
-            .map(|s| s.id.as_str())
-            .collect()
-    }
-
-    /// Whether this session's prompt takes the attachments: the one chosen, anyone when chosen
-    /// so, and without a choice only when it is the one session that could. With more, which
-    /// one prompts first would be chance.
-    fn meant_for(&self, id: &str) -> bool {
-        match &self.target {
-            // Aimed at a session before it started: it reports under that id, or carries it
-            Some(t) => t == id || self.sessions.get(id).and_then(|s| s.place.as_ref()).and_then(|p| p.launched.as_deref()) == Some(t.as_str()),
-            None => self.any || self.receivers().iter().all(|r| *r == id),
-        }
     }
 
     /// The user's title and short name for a listed session.
@@ -1284,6 +1148,15 @@ impl Inner {
         session.short = identity.short.clone();
         session.renamed = identity.name.is_some();
         session.title = identity.name.clone().or_else(|| session.log_title.clone());
+    }
+
+    /// The user's colour and short name for a session, listed or kept only for its snapshots.
+    fn restyle(&mut self, id: &str, color: Option<u8>, short: Option<&str>, reset: bool) {
+        let identity = if reset { self.identities.reset_style(id) } else { self.identities.restyle(id, color, short) };
+        let Some(identity) = identity.cloned() else { return };
+        if let Some(session) = self.sessions.get_mut(id) {
+            (session.color, session.short) = (identity.color, identity.short);
+        }
     }
 
     /// Takes in one event of a session of `harness`; `None` when it does not concern the
@@ -1400,9 +1273,6 @@ impl Inner {
                 session.message = None;
             }
         }
-        if e.kind == EventKind::SessionEnded {
-            self.lose_target(&e.session);
-        }
         // Files left outside the project: written ones, and what a shell command names as its output
         let outside: Vec<PathBuf> = match e.kind {
             EventKind::AfterWrite => file.iter().cloned().collect(),
@@ -1436,11 +1306,6 @@ impl Inner {
                 None => rules::START_RULES.to_string(),
             });
             self.ruled = Some(Ruled { session: e.session.clone(), at: now });
-            if let Some(s) = self.sessions.get_mut(&e.session) {
-                let mut labels = vec!["Start rules".to_string()];
-                labels.extend(role.map(|_| "Role brief".to_string()));
-                s.got(now, labels);
-            }
         }
         // A handover taken on (its prompt names the file), or answered (the turn of its session ended)
         let launched = e.place.as_ref().and_then(|p| p.launched.clone());
@@ -1452,23 +1317,6 @@ impl Inner {
         if moved {
             if let Some(root) = self.project.clone() {
                 crate::handovers::save(&root, &self.handovers);
-            }
-        }
-        if e.kind == EventKind::PromptSubmitted {
-            // Only a tool that adds the text to the prompt takes it, and only the session it is
-            // meant for; otherwise it keeps waiting
-            let meant = self.meant_for(&e.session);
-            if capabilities.attach == harness::Attach::WithNextPrompt && meant {
-                let labels: Vec<String> = self.attachments.iter().map(|h| h.label.clone()).collect();
-                let parts: Vec<Sent> = self.attachments.iter().map(|h| Sent { key: h.key.clone(), rev: h.rev }).collect();
-                if let Some(text) = take_parts(&mut self.attachments) {
-                    context = Some(text);
-                    self.unaim();
-                    if let Some(s) = self.sessions.get_mut(&e.session) {
-                        s.got(now, labels.clone());
-                    }
-                    self.delivered = Some(Delivery { session: e.session.clone(), at: now, labels, parts });
-                }
             }
         }
         let mut snapshot_repos = Vec::new();
@@ -1599,7 +1447,6 @@ fn new_session(id: &str, harness: &dyn Harness) -> Session {
         moved_to: None,
         turn: Vec::new(),
         touched: Vec::new(),
-        received: Vec::new(),
         place: None,
         alive: None,
         above: false,
@@ -1633,29 +1480,7 @@ fn trim(inner: &mut Inner) {
         inner.sessions.remove(&oldest);
         inner.turn.remove(&oldest);
         inner.looked_up.remove(&oldest);
-        inner.lose_target(&oldest);
     }
-}
-
-/// Sets, replaces or (with `None`) removes one part of the attachments.
-fn set_part(list: &mut Vec<Attachment>, key: String, part: Option<Part>) {
-    match (list.iter_mut().find(|h| h.key == key), part) {
-        (Some(h), Some((text, label, rev))) => (h.text, h.label, h.rev) = (text, label, rev),
-        (None, Some((text, label, rev))) => list.push(Attachment { key, text, label, rev }),
-        (_, None) => list.retain(|h| h.key != key),
-    }
-}
-
-/// All parts as one text for the prompt, in the order they were attached.
-fn joined(list: &[Attachment]) -> Option<String> {
-    (!list.is_empty()).then(|| list.iter().map(|h| h.text.as_str()).collect::<Vec<_>>().join("\n\n"))
-}
-
-/// The text for the prompt; empties the list.
-fn take_parts(list: &mut Vec<Attachment>) -> Option<String> {
-    let text = joined(list);
-    list.clear();
-    text
 }
 
 /// The repository a file belongs to: the innermost one around it.
@@ -1726,7 +1551,6 @@ pub fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harness::Attach as Way;
     use crate::harness::fake::Fake;
 
     /// The core without any real tool: sessions come from the test adapter's logs and from its
@@ -1829,20 +1653,17 @@ mod tests {
     }
 
     #[test]
-    fn a_session_started_as_reviewer_takes_its_role_brief_and_what_was_aimed_at_it() {
+    fn a_session_started_as_reviewer_takes_its_role_brief() {
         let root = Path::new("/p");
         let mut inner = Inner::default();
-        // Started by CodeDeck as reviewer under "given-1", with the attachments aimed at it
+        // Started by CodeDeck as reviewer under "given-1"
         inner.roles.insert("given-1".into(), Expected { role: rules::REVIEWER.into(), title: Some("Review: Config".into()) });
-        inner.target = Some("given-1".into());
         let mut event = Fake.translate(&serde_json::from_str(r#"{"who":"tool-7","did":"started","in":"/p"}"#).unwrap()).unwrap();
         event.place = Some(Place { launched: Some("given-1".into()), ..Default::default() });
         let context = inner.take_in(&event, &Prompting, root, Vec::new, 50).unwrap().context.unwrap();
         assert!(context.starts_with(rules::START_RULES) && context.ends_with(rules::REVIEWER_RULES));
         assert_eq!(inner.sessions["tool-7"].role.as_deref(), Some(rules::REVIEWER));
         assert_eq!(inner.identities.get("tool-7").and_then(|i| i.role.clone()).as_deref(), Some(rules::REVIEWER));
-        // The attachments are its, under the id it chose itself
-        assert!(inner.meant_for("tool-7") && !inner.meant_for("other"));
         // A session without a role gets the rules alone
         let plain = Fake.translate(&serde_json::from_str(r#"{"who":"b2","did":"started","in":"/p"}"#).unwrap()).unwrap();
         assert_eq!(inner.take_in(&plain, &Prompting, root, Vec::new, 60).unwrap().context.as_deref(), Some(rules::START_RULES));
@@ -1951,15 +1772,13 @@ mod tests {
         // Its account from the folder its log is in, and its model: shown on its card under "Earlier"
         assert_eq!((old.account.as_deref(), old.model.as_deref()), (Some("/fake/account"), Some("fake-1")));
         assert!(!old.capabilities.live_status && !old.capabilities.before_write && old.capabilities.past_sessions);
-        assert_eq!(old.capabilities.attach, Way::None);
         assert!(!inner.heard);
 
         // Elsewhere: not this project's session
         assert!(step(&mut inner, r#"{"who":"x9","did":"asked","in":"/elsewhere","text":"hi"}"#, 5).is_none());
 
-        set_part(&mut inner.attachments, "focus".into(), Some(("look here".into(), "1 item".into(), 1)));
         let asked = step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Tidy   the\nsub module"}"#, 10).unwrap();
-        // This tool cannot take text with a prompt: the attachments keep waiting
+        // Nothing goes with a prompt (D29): CodeDeck gives references to paste instead
         assert!(asked.context.is_none());
 
         let first = step(&mut inner, r#"{"who":"a1","did":"will-write","in":"/p","path":"/p/sub/a.rs","with":"patch"}"#, 20).unwrap();
@@ -1989,7 +1808,7 @@ mod tests {
         assert_eq!(a1.capabilities, Fake.capabilities());
         let old = &inner.sessions["old"];
         assert!(old.capabilities.live_status && old.status == "working" && old.title.as_deref() == Some("Earlier work"));
-        assert!(inner.heard && inner.attachments.len() == 1 && inner.sessions.len() == 2);
+        assert!(inner.heard && inner.sessions.len() == 2);
     }
 
     /// A shell command saves the repository the session works in, not every one in the project;
@@ -2053,7 +1872,7 @@ mod tests {
         assert!(next.open_turns().is_empty(), "nothing left to keep once the turn is over");
     }
 
-    /// The fake tool, but one that takes text with a prompt.
+    /// The fake tool under an id of its own, answering with what it is handed.
     struct Prompting;
     impl Harness for Prompting {
         fn id(&self) -> &'static str {
@@ -2066,7 +1885,7 @@ mod tests {
             Fake.short_name()
         }
         fn declared(&self) -> Capabilities {
-            Capabilities { attach: Way::WithNextPrompt, ..Fake.capabilities() }
+            Fake.capabilities()
         }
         fn connections(&self) -> Vec<harness::Connection> {
             Vec::new()
@@ -2088,25 +1907,17 @@ mod tests {
         }
     }
 
-    /// What the right column lives on: the step a session is at, when its turn ended, and
-    /// which session took the attachments.
+    /// What the session column lives on: the step a session is at, and when its turn ended.
     #[test]
-    fn tells_the_step_the_end_of_a_turn_and_the_delivery() {
+    fn tells_the_step_and_the_end_of_a_turn() {
         let root = Path::new("/p");
         let mut inner = Inner::default();
         let step = |inner: &mut Inner, raw: &str, now: u64| {
             let event = Fake.translate(&serde_json::from_str(raw).unwrap()).unwrap();
             inner.take_in(&event, &Prompting, root, Vec::new, now).unwrap()
         };
-        set_part(&mut inner.attachments, "markers".into(), Some(("do this".into(), "2 comments".into(), 1)));
-        set_part(&mut inner.attachments, "focus".into(), Some(("look here".into(), "1 item".into(), 1)));
-
         let asked = step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Go on"}"#, 10);
-        assert_eq!(asked.context.as_deref(), Some("do this\n\nlook here"));
-        let delivered = inner.delivered.clone().unwrap();
-        assert_eq!(delivered.parts.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(), ["markers", "focus"]);
-        assert_eq!((delivered.session.as_str(), delivered.at, delivered.labels), ("a1", 10, vec!["2 comments".to_string(), "1 item".to_string()]));
-        assert!(inner.attachments.is_empty() && inner.sessions["a1"].received.len() == 1);
+        assert!(asked.context.is_none());
 
         step(&mut inner, r#"{"who":"a1","did":"will-write","in":"/p","path":"/p/docs/api.md","with":"patch"}"#, 20);
         assert_eq!((inner.sessions["a1"].step.as_deref(), inner.sessions["a1"].turn_done), (Some("patch docs/api.md"), None));
@@ -2129,10 +1940,9 @@ mod tests {
         inner.sessions.remove("old");
         inner.take_log(&Prompting, Fake.past_sessions(root).remove(0), root);
         assert!(inner.sessions.contains_key("old"));
-        // The next prompt: a new turn, nothing to deliver, the receipt stays
+        // The next prompt: a new turn
         let next = step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"More"}"#, 110);
-        assert!(next.context.is_none() && inner.sessions["a1"].turn_done.is_none() && inner.sessions["a1"].received.len() == 1);
-        assert!(inner.delivered.is_some());
+        assert!(next.context.is_none() && inner.sessions["a1"].turn_done.is_none());
     }
 
     /// Colour and letter are given once, the list keeps its order whoever works, and the
@@ -2202,73 +2012,6 @@ mod tests {
         assert_eq!(step(&mut inner, r#"{"who":"b2","did":"started","in":"/p"}"#, &Silent), None);
     }
 
-    /// Attachments meant for one session wait for that one; when it ends, the one left gets them.
-    #[test]
-    fn hands_over_to_the_session_it_is_meant_for() {
-        let root = Path::new("/p");
-        let mut inner = Inner::default();
-        let step = |inner: &mut Inner, raw: &str| {
-            let event = Fake.translate(&serde_json::from_str(raw).unwrap()).unwrap();
-            inner.take_in(&event, &Prompting, root, Vec::new, 5).unwrap().context
-        };
-        step(&mut inner, r#"{"who":"a1","did":"started","in":"/p"}"#);
-        step(&mut inner, r#"{"who":"b2","did":"started","in":"/p"}"#);
-        set_part(&mut inner.attachments, "notes".into(), Some(("look at line 3".into(), "1 line comment".into(), 1)));
-        inner.target = Some("b2".into());
-        assert_eq!(step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Go"}"#), None);
-        assert_eq!(step(&mut inner, r#"{"who":"b2","did":"asked","in":"/p","text":"Go"}"#).as_deref(), Some("look at line 3"));
-        assert!(inner.target.is_none() && inner.delivered.as_ref().is_some_and(|d| d.session == "b2"));
-        // Each session remembers what it got: b2 the rules, then the comment; a1 only the rules
-        let got = |id: &str| inner.sessions[id].received.iter().map(|r| r.labels.join(", ")).collect::<Vec<_>>();
-        assert_eq!(got("b2"), ["1 line comment", "Start rules"]);
-        assert_eq!(got("a1"), ["Start rules"]);
-
-        set_part(&mut inner.attachments, "notes".into(), Some(("again".into(), "1 line comment".into(), 1)));
-        inner.target = Some("b2".into());
-        step(&mut inner, r#"{"who":"b2","did":"left","in":"/p"}"#);
-        assert_eq!((inner.target.as_deref(), inner.target_lost.as_deref()), (None, Some("b2")));
-        // a1 is the only one left that could take it
-        assert_eq!(step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Go"}"#).as_deref(), Some("again"));
-        assert!(inner.target_lost.is_none());
-
-        // Taken off the list: the same
-        set_part(&mut inner.attachments, "notes".into(), Some(("third".into(), "1 line comment".into(), 1)));
-        inner.target = Some("a1".into());
-        inner.forget("a1");
-        assert_eq!((inner.target.as_deref(), inner.target_lost.as_deref()), (None, Some("a1")));
-    }
-
-    /// Without a choice the attachments go out only where that is no chance: with one session
-    /// that could take them. With two they wait, until one is chosen or "any session" is.
-    #[test]
-    fn waits_when_several_could_take_it() {
-        let root = Path::new("/p");
-        let mut inner = Inner::default();
-        let step = |inner: &mut Inner, raw: &str| {
-            let event = Fake.translate(&serde_json::from_str(raw).unwrap()).unwrap();
-            inner.take_in(&event, &Prompting, root, Vec::new, 5).unwrap().context
-        };
-        step(&mut inner, r#"{"who":"a1","did":"started","in":"/p"}"#);
-        set_part(&mut inner.attachments, "notes".into(), Some(("one".into(), "1 line comment".into(), 1)));
-        assert_eq!(step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Go"}"#).as_deref(), Some("one"));
-
-        step(&mut inner, r#"{"who":"b2","did":"started","in":"/p"}"#);
-        set_part(&mut inner.attachments, "notes".into(), Some(("two".into(), "1 line comment".into(), 1)));
-        assert_eq!(step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Go"}"#), None);
-        assert_eq!(step(&mut inner, r#"{"who":"b2","did":"asked","in":"/p","text":"Go"}"#), None);
-        assert_eq!(inner.attachments.len(), 1);
-
-        // "Any session", chosen on purpose: the first to prompt; afterwards nothing is chosen again
-        inner.any = true;
-        assert_eq!(step(&mut inner, r#"{"who":"b2","did":"asked","in":"/p","text":"Go"}"#).as_deref(), Some("two"));
-        assert!(!inner.any && inner.target.is_none());
-
-        // An ended session does not count: the one left gets it
-        step(&mut inner, r#"{"who":"b2","did":"left","in":"/p"}"#);
-        set_part(&mut inner.attachments, "notes".into(), Some(("three".into(), "1 line comment".into(), 1)));
-        assert_eq!(step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Go"}"#).as_deref(), Some("three"));
-    }
-
     #[test]
     fn a_session_from_above_never_waits_one_from_below_does() {
         // The project /p/sub hears both: one started in /p above it, one in its own subfolder
@@ -2288,20 +2031,6 @@ mod tests {
         assert!(!below.from_above(root) && below.waits_in(root) == Some(true));
         // Its own folder is not above it
         assert!(!below.from_above(Path::new("/p/sub/x")));
-    }
-
-    #[test]
-    fn attachments_go_together_once() {
-        let mut list = Vec::new();
-        let part = |t: &str| Some((t.to_string(), "label".to_string(), 1));
-        set_part(&mut list, "markers".into(), part("comments"));
-        set_part(&mut list, "focus".into(), part("old focus"));
-        set_part(&mut list, "focus".into(), part("focus"));
-        assert_eq!(take_parts(&mut list).as_deref(), Some("comments\n\nfocus"));
-        assert!(take_parts(&mut list).is_none());
-        set_part(&mut list, "focus".into(), part("focus"));
-        set_part(&mut list, "focus".into(), None);
-        assert!(list.is_empty());
     }
 
     #[test]

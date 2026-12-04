@@ -62,7 +62,7 @@ export function useLayout(project: string | undefined) {
   // Always open: the user moves mostly between the session list and the files beside it
   // (docs/ENTSCHLACKEN.md 1); folding it went (user, 2026-12-03)
   const files = track("files", "minmax(240px,22%)");
-  // From left to right: projects, sessions, file list, deck with the trail at its right
+  // From left to right: projects, sessions, file list, deck
   // (docs/ENTSCHLACKEN.md 1). `right` is the session list's width; the name stays, as stored layouts
   // use it. The project list has a fixed width and no line to drag
   const projects = `${BAR}px`;

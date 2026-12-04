@@ -8,8 +8,8 @@
 //! the program's path: a development build and the installed one do not open in each other.
 //!
 //! Dirq sends comments on lines here (Qiew `docs/ANNOTATE.md`, 4): only when CodeDeck started it
-//! with `--annotate` and `CODEDECK_SOCKET` for a patch of the working tree. They become line
-//! comments of the next prompt in the window of the project the patch belongs to.
+//! with `--annotate` and `CODEDECK_SOCKET` for a patch of the working tree. The window of the
+//! project the patch belongs to writes them into the files as `@ai` comments.
 
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;

@@ -1,6 +1,6 @@
 // The interface in English or German. Texts stay in English in the code, where they are read; the
 // English text is also the key into the German dictionary (`i18n.de.ts`), so a text not translated
-// yet simply shows in English. What the assistant gets (start rules, attachments) and what is kept in
+// yet simply shows in English. What the assistant gets (start rules, handovers, references) and what is kept in
 // git (snapshot names) is not translated: it is not interface.
 //
 //   t("Delete {n} older than {days} days", { n: 2, days: 7 })   a text with values

@@ -8,7 +8,7 @@ import { turnShown, useWantedTurn } from "../../turns";
 import { short, type ChangeScope } from "../../changes";
 import { plural, type GitView } from "../../git";
 import { parsePatch } from "../../diff";
-import type { Point, TrailCommit } from "../../history";
+import type { Point, HistoryCommit } from "../../history";
 import { NoRepository } from "../GitInit";
 import { useUncommitted } from "../../uncommitted";
 import { LOCALE, snapshotLabel, t } from "../../i18n";
@@ -19,7 +19,7 @@ interface Props {
   git: GitView;
   /** What is open on the way: nothing, a commit, a snapshot, or a comparison of two points */
   point: Point;
-  commits: TrailCommit[];
+  commits: HistoryCommit[];
   snapshots: Snapshot[];
   /** Only this session's snapshots among the earlier states */
   sessionFilter: string | null;
@@ -109,7 +109,7 @@ export function ChangesView(props: Props) {
 }
 
 /** Two points of one repository: what changed from the older to the newer one, above the way. */
-function Compare(props: { repo: RepoStatus; point: { from: string; to: string }; commits: TrailCommit[]; snapshots: Snapshot[]; several: boolean; selected: string | null; onClose: () => void }) {
+function Compare(props: { repo: RepoStatus; point: { from: string; to: string }; commits: HistoryCommit[]; snapshots: Snapshot[]; several: boolean; selected: string | null; onClose: () => void }) {
   const { repo, point } = props;
   const describe = (hash: string) => {
     const c = props.commits.find((x) => x.repo === repo.path && x.commit.hash === hash)?.commit;

@@ -187,7 +187,7 @@ export function AppMenu({ assistant, onColor = false }: { assistant: AssistantSt
   const copy = async () => {
     const count = (status: string) => assistant.sessions.filter((s) => s.status === status).length;
     const sessions = `Sessions: ${assistant.sessions.length} (working ${count("working")}, waiting ${count("waiting")}, idle ${count("idle")}, ended ${count("ended")}), heard: ${assistant.heard}`;
-    const found = `Found: ${assistant.found.outside.length} left elsewhere, ${assistant.found.pages.length} pages; attachments: ${assistant.attachments.length}`;
+    const found = `Found: ${assistant.found.outside.length} left elsewhere, ${assistant.found.pages.length} pages`;
     const switched = `Last project switch: ${lastSwitch === null ? "none yet" : `${lastSwitch} ms`}`;
     await copyDiagnostics([sessions, found, switched]);
     setCopied(true);
@@ -208,6 +208,8 @@ export function AppMenu({ assistant, onColor = false }: { assistant: AssistantSt
           {/* Order and names: user, 2026-11-21; git's commands stay at the status bar and Ctrl+Shift+G */}
           <div className="p-1">
             <Item icon={<Info className="size-4" />} label={t("About CodeDeck")} onClick={run(() => openDialog({ kind: "about" }))} />
+            {/* Here too, not only in the quick settings: this is where one looks for it (user, 2026-12-04), as on the start page */}
+            <Item icon={<Settings className="size-4" />} label={t("Settings…")} onClick={run(() => void openSettings())} />
           </div>
           <div className="border-t border-overlay-line p-1">
             <Item icon={<Hand className="size-4" />} label={t("Welcome and computer check")} onClick={run(() => void openWelcome())} />

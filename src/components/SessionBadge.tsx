@@ -1,5 +1,12 @@
-import type { SessionMark } from "../assistant";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
+import { RotateCcw } from "lucide-react";
+import { useSessionMarks, type SessionMark } from "../assistant";
+import { restyleSession } from "../backend";
 import { t } from "../i18n";
+
+/** As many as `identity::COLORS` in the backend and `--color-session-<n>` in index.css. */
+const COLORS = 6;
 
 /**
  * A session's short name in its colour: the same small sign wherever the session shows up. A session
@@ -12,8 +19,18 @@ export function SessionBadge({ mark, className = "", large = false, titled = tru
   const other = mark.elsewhere;
   const title = other ? [mark.title, otherLine(other.where, other.name)].filter(Boolean).join(" · ") : (mark.title ?? undefined);
   const size = large ? "size-3" : "size-2.5";
+  const marks = useSessionMarks();
+  const [editing, setEditing] = useState<{ x: number; y: number } | null>(null);
+  // Only for this project's own sessions, in a project window: the sign of a session elsewhere is kept by its project
+  const editable = marks.editable && !!mark.id && !other;
+  const edit = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setEditing({ x: e.clientX, y: e.clientY });
+  };
   return (
     <span
+      onContextMenu={editable ? edit : undefined}
       title={titled ? title : undefined}
       // `--badge`: its colour for a ring around it (`GoBadge`), so that the ring wears the session's colour
       style={{ ["--badge" as string]: mark.color, color: mark.color, background: `color-mix(in srgb, ${mark.color} 18%, transparent)`, borderColor: `color-mix(in srgb, ${mark.color} 45%, transparent)` }}
@@ -26,7 +43,112 @@ export function SessionBadge({ mark, className = "", large = false, titled = tru
         ) : (
           <span aria-hidden style={{ borderColor: other.color }} className={`absolute -top-1 -right-1 rounded-full border-2 bg-base ${size}`} />
         ))}
+      {editing && mark.id && createPortal(<SignEditor mark={mark} id={mark.id} at={editing} onClose={() => setEditing(null)} />, document.body)}
     </span>
+  );
+}
+
+/** The index of a session colour in `var(--color-session-<n>)`; `null` for any other colour. */
+const colorIndex = (color: string) => {
+  const m = /--color-session-(\d+)/.exec(color);
+  return m ? Number(m[1]) : null;
+};
+
+/**
+ * A session's sign of one's own choosing (T5, user 2026-11-30): its colour from the session colours, a short
+ * name, or back to what it had by itself. Opens at the right mouse button on the sign, wherever it stands.
+ */
+function SignEditor({ mark, id, at, onClose }: { mark: SessionMark; id: string; at: { x: number; y: number }; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [short, setShort] = useState(mark.short);
+  const [place, setPlace] = useState({ left: at.x, top: at.y });
+  const current = colorIndex(mark.color);
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  // Inside the window, as a context menu would be
+  useLayoutEffect(() => {
+    const r = box.current?.getBoundingClientRect();
+    if (!r) return;
+    setPlace({ left: Math.max(4, Math.min(at.x, window.innerWidth - r.width - 4)), top: Math.max(4, Math.min(at.y, window.innerHeight - r.height - 4)) });
+  }, [at]);
+
+  useEffect(() => {
+    const outside = (e: Event) => !box.current?.contains(e.target as Node) && close.current();
+    const blur = () => close.current();
+    window.addEventListener("mousedown", outside, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("mousedown", outside, true);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
+
+  const saveShort = () => {
+    const value = short.trim();
+    if (value && value !== mark.short) void restyleSession(id, null, value);
+  };
+
+  return (
+    <div
+      ref={box}
+      role="dialog"
+      aria-label={t("Sign of the session")}
+      style={place}
+      // Not on to the card or row below
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => (e.preventDefault(), e.stopPropagation())}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") onClose();
+      }}
+      className="surface-overlay fixed z-50 flex w-56 flex-col gap-2.5 rounded-lg p-3 text-[12px]"
+    >
+      <div className="truncate text-[11px] text-slate-500">{mark.title ?? t("Sign of the session")}</div>
+      <div className="flex items-center justify-between gap-1.5">
+        {Array.from({ length: COLORS }, (_, i) => {
+          const color = `var(--color-session-${i})`;
+          return (
+            <button
+              key={i}
+              type="button"
+              aria-label={t("Colour {n}", { n: i + 1 })}
+              aria-pressed={i === current}
+              onClick={() => void restyleSession(id, i, null)}
+              style={{ color, background: `color-mix(in srgb, ${color} 18%, transparent)`, borderColor: `color-mix(in srgb, ${color} ${i === current ? 100 : 45}%, transparent)` }}
+              className={`flex size-7 cursor-pointer items-center justify-center rounded-md border text-[12px] font-semibold outline-none hover:brightness-125 focus-visible:ring-2 focus-visible:ring-ai ${i === current ? "border-2" : ""}`}
+            >
+              {mark.short}
+            </button>
+          );
+        })}
+      </div>
+      <label className="flex items-center gap-2 text-slate-400">
+        <span className="shrink-0">{t("Short name")}</span>
+        <input
+          autoFocus
+          value={short}
+          maxLength={4}
+          onChange={(e) => setShort(e.target.value)}
+          onBlur={saveShort}
+          onKeyDown={(e) => e.key === "Enter" && (saveShort(), onClose())}
+          className="w-full min-w-0 rounded-md border border-line bg-base px-2 py-1 font-semibold text-slate-200 outline-none focus:border-ai"
+        />
+      </label>
+      <button
+        type="button"
+        disabled={!mark.styled}
+        title={mark.styled ? undefined : t("It wears the colour and name it got by itself")}
+        onClick={() => (void restyleSession(id, null, null, true), onClose())}
+        className="action-text inline-flex items-center gap-1.5 self-start text-slate-300 disabled:cursor-default disabled:text-slate-600"
+      >
+        <RotateCcw className="size-3.5" />
+        {t("Reset")}
+      </button>
+    </div>
   );
 }
 

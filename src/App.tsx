@@ -3,10 +3,8 @@ import { FilesPanel } from "./components/FilesPanel";
 import { GitLog } from "./components/GitLog";
 import { Deck } from "./components/Deck";
 import { SessionsPanel } from "./components/SessionsPanel";
-import { overviewState, closeWindow, live, onOpenView, openProject, openSettings, openWindow, projectInfo, type Entry, type ProjectInfo } from "./backend";
+import { overviewState, closeWindow, live, onOpenView, openProject, openSettings, openWindow, projectInfo, type ProjectInfo } from "./backend";
 import { currentView, openView, type ViewId } from "./view";
-import { files, pinFromEntry } from "./files";
-import { switchAttachments, useAttachments } from "./attachments";
 import { useDirqComments } from "./dirqComments";
 import { recall, remember, showProject, switchTook } from "./projectMemory";
 import { useGit } from "./git";
@@ -28,7 +26,6 @@ import { OpinionsContext, useOpinionsReader } from "./opinions";
 
 export default function App() {
   const [project, setProject] = useState<ProjectInfo | null>(null);
-  const pins = files.use();
   const [selected, setSelected] = useState<string | null>(null);
   const git = useGit(project?.path);
   // What was seen in the Workbench is kept per project
@@ -47,8 +44,6 @@ export default function App() {
   // Snapshots and what is uncommitted: read once here for the file list, its card and the deck
   const { snapshots, reload: reloadSnapshots } = useSnapshots(git.repos);
   const uncommitted = useUncommittedReader(project?.path, git.repos, snapshots, assistant.sessions);
-  // Attachments follow what the backend says (receipts, whether the tool takes them)
-  useAttachments();
   // Comments written in Dirq go into the files as `@ai`, like those written at a diff here (E6)
   useDirqComments();
   // Git actions of one repository, hanging at the element that opened them
@@ -132,12 +127,8 @@ export default function App() {
     }
   }, [git.loaded, project?.path]);
 
-  const pin = async (entry: Entry) => {
-    if (files.has(entry.path)) return;
-    files.add([await pinFromEntry(entry)]);
-  };
   // Here: the panels start fresh via `key`, but what the window showed of the old project stays with
-  // it and comes back with it (attachments, selection, view, open folders, the deck's point)
+  // it and comes back with it (selection, view, open folders, the deck's point)
   const open = async (path: string, newWindow: boolean, view?: string) => {
     if (newWindow) return openWindow(path);
     // The project shown already: only the view the list asked for
@@ -149,7 +140,6 @@ export default function App() {
     const next = await openProject(path);
     projectSwitched();
     showProject(next.path);
-    switchAttachments(old, next.path);
     setSelected(recall<string | null>(next.path, "selected") ?? null);
     openView((view as ViewId | undefined) ?? recall<ViewId>(next.path, "view") ?? "changes");
     setActions(null);
@@ -159,7 +149,6 @@ export default function App() {
   // The preview has no project menu yet: a way to switch for checking with tools/shot.mjs
   if (!live) (window as unknown as { openProject?: typeof open }).openProject = open;
 
-  const unpin = (id: string) => files.remove([id]);
   const showFile = (path: string) => {
     setSelected(path);
     revealInTree(path);
@@ -178,10 +167,6 @@ export default function App() {
         <SessionsPanel
           key={`sessions:${project?.path}`}
           assistant={assistant}
-          pins={pins}
-          onPin={pin}
-          onUnpin={unpin}
-          onClear={files.clear}
           onShowFile={showFile}
           git={git}
           project={project}

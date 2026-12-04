@@ -26,10 +26,13 @@ export function ProjectsPanel({ project, assistant, onOpen, managing, onManage }
   const inWindow: InWindow = { current: project?.path ?? null, onOpen: (path, newWindow, view) => (onManage(false), onOpen(path, newWindow, view)) };
   return (
     <aside data-tour="projects" className="zone-bar relative flex min-h-0 min-w-0 flex-col items-center border-r border-line bg-panel">
-      <Tooltip area className="block w-full shrink-0" content={<ToolTipBody says={t("Your projects at hand")} hint={t("A click on the logo shows all projects")} />}>
+      <Tooltip area className="block w-full shrink-0" content={<ToolTipBody says={t("Your projects at hand")} hint={t("A click on the logo opens the project management")} />}>
         <header className="zone-tabs flex h-11 w-full items-center justify-center border-b border-line bg-panel">
-          <button type="button" aria-label={t("Manage projects…")} aria-pressed={managing} onClick={() => onManage(!managing)} className="rounded-md p-0.5 hover:bg-raised">
-            <img src="/codedeck.svg" alt="" className="size-6" />
+          <button type="button" aria-label={t("Manage projects…")} aria-pressed={managing} onClick={() => onManage(!managing)}
+            // It opens something, so it answers the mouse like every other button: a raised ground, and the logo a little larger
+            className={`group/logo rounded-md p-1 transition-colors hover:bg-raised focus-visible:bg-raised ${managing ? "bg-raised" : ""}`}
+          >
+            <img src="/codedeck.svg" alt="" className="size-6 transition-transform duration-150 group-hover/logo:scale-110" />
           </button>
         </header>
       </Tooltip>

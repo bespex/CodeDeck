@@ -116,8 +116,14 @@ Plan war:
 
 ### E9 Feinjustierung
 
-- Durchgang mit dem Nutzer, dann neue Liste. Doku: `KONZEPT.md` Teil 4, Karte in `AGENTS.md`, `WindowHelp.tsx`,
-  Willkommensseite, Hilfetexte in der Glocke.
+- Praxistest im Alltag mit dem Sammelbogen `docs/praxistest-entschlacken-5.md`, Durchgang mit dem Nutzer, dann neue
+  Liste (T47).
+
+### E11–E14 Texte, Doku, Webseite, Release 0.6.0 (Plan 2026-12-04)
+
+- Reihenfolge laut Nutzer: erst Feinjustierung, dann Texte und Webseite, dann das Release. Version 0.6.0, weil der
+  Umbau in zwei Stufen kam (0.5 ohne eigenes Release). Vom Handbuch nur das Veröffentlichte (Einleitung, Tutorial,
+  Deutsch und Englisch); Entwürfe bleiben `draft: true`.
 
 ## Stand (2026-11-18)
 

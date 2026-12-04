@@ -1,4 +1,4 @@
-// The trail's data (commits of all repositories, merged into one timeline), running git actions
+// The commits of all repositories, merged into one timeline (the way in Changes), running git actions
 // with their visible output, and the file actions of the Changes view.
 
 import { useEffect, useRef, useState } from "react";
@@ -23,9 +23,9 @@ export type Point =
   | { kind: "compare"; repo: string; from: string; to: string };
 
 /** At most this many commits are read. */
-const TRAIL_LIMIT = 150;
+const HISTORY_LIMIT = 150;
 
-export interface TrailCommit {
+export interface HistoryCommit {
   /** Project-relative path of the repository */
   repo: string;
   repoName: string;
@@ -36,8 +36,8 @@ export interface TrailCommit {
  * All commits of all repositories, newest first. Read again only when a repository's checked
  * out commit or its distance to the upstream changes, not on every status round.
  */
-export function useHistory(repos: RepoStatus[]): TrailCommit[] {
-  const [commits, setCommits] = useState<TrailCommit[]>([]);
+export function useHistory(repos: RepoStatus[]): HistoryCommit[] {
+  const [commits, setCommits] = useState<HistoryCommit[]>([]);
   const key = repos.map((r) => `${r.path}:${r.head}:${r.ahead}:${r.behind}`).join("|");
 
   useEffect(() => {
@@ -55,7 +55,7 @@ export function useHistory(repos: RepoStatus[]): TrailCommit[] {
             log.commits.map((commit) => ({ repo: log.path, repoName: names.get(log.path) ?? log.path, commit })),
           )
           .sort((a, b) => b.commit.at - a.commit.at)
-          .slice(0, TRAIL_LIMIT);
+          .slice(0, HISTORY_LIMIT);
         setCommits(merged);
       })
       .catch(() => {});

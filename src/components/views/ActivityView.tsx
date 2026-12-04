@@ -494,7 +494,7 @@ const SWATCH_GAP = <span className="inline-block h-px w-5 bg-line" />;
 
 /**
  * The terms of the timeline and how they hang together, with the signs it uses; opened by the "?"
- * in the heading. The same words and signs as the trail, where a turn's snapshots show as ⚓ and ⚑.
+ * in the heading. The same words and signs as Earlier states in Changes.
  */
 function TimelineHelp() {
   const sign = (swatch: React.ReactNode, name: string, text: string) => (

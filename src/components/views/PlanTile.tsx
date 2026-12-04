@@ -3,9 +3,7 @@ import { ArrowUpToLine, CircleCheck, CircleDashed, CircleDot, GripVertical, Laye
 import { useCopy } from "../GitLog";
 import { planReference } from "../../reference";
 import { openFile, roadmapReorder, type Plan, type PlanEntry, type PlanStage, type PlanState } from "../../backend";
-import { currentStage, planItems, planKey, stageWord, stepItem, stepKey, useWantedStep, type PlanItem } from "../../plan";
-import { useAttachEnabled } from "../../attachments";
-import { useConnections } from "../../assistant";
+import { currentStage, stageWord, stepKey, useWantedStep } from "../../plan";
 import { plural, t } from "../../i18n";
 import { Tooltip } from "../Tooltip";
 import { HoverTools, Tool } from "../RowTools";
@@ -28,10 +26,6 @@ type Open = "stages" | "tasks" | "ideas" | null;
  */
 export function PlanTile({ plan }: { plan: Plan | null }) {
   const [open, setOpen] = useState<Open>(null);
-  const attached = planItems.use();
-  const enabled = useAttachEnabled();
-  const { connected } = useConnections();
-  const canAttach = enabled && connected;
   if (!plan || (!plan.roadmap && !plan.tasks)) return null;
 
   const { roadmap, tasks } = plan;
@@ -39,7 +33,6 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
   const current = currentStage(plan);
   const others = (roadmap?.stages ?? []).filter((s) => s.state === "active" && s !== current?.stage);
   const toggle = (which: Open) => setOpen(open === which ? null : which);
-  const isAttached = (item: PlanItem) => attached.some((a) => planKey(a) === planKey(item));
   const openTasks = (tasks?.questions.length ?? 0) + (tasks?.tasks.length ?? 0);
 
   return (
@@ -64,7 +57,7 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
       ) : roadmap ? (
         <p className="mt-2 text-[13px] text-slate-400">{roadmap.stages.length ? t("Every stage of the roadmap is done.") : t("The roadmap has no stages yet.")}</p>
       ) : (
-        <LooseCards plan={plan} attached={isAttached} canAttach={canAttach} />
+        <LooseCards plan={plan} />
       )}
 
       <div className={`${roadmap ? "mt-3" : "mt-2"} flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-slate-500`}>
@@ -94,13 +87,13 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
           {tasks.questions.length > 0 && <Heading>{t("Open points")}</Heading>}
           <ul>
             {tasks.questions.map((e) => (
-              <EntryRow key={e.line} entry={e} path={tasks.path} icon={<CircleDashed className="size-3.5 text-slate-500" />} item={{ kind: "question", path: tasks.path, line: e.line, text: e.text, id: e.id }} attached={isAttached} canAttach={canAttach} />
+              <EntryRow key={e.line} entry={e} path={tasks.path} icon={<CircleDashed className="size-3.5 text-slate-500" />} item={{ path: tasks.path, text: e.text, id: e.id }} />
             ))}
           </ul>
           {tasks.tasks.length > 0 && <Heading>{t("Planned tasks")}</Heading>}
           <ul>
             {tasks.tasks.map((e) => (
-              <EntryRow key={e.line} entry={e} path={tasks.path} icon={STATE_ICON[e.state]} item={{ kind: "task", path: tasks.path, line: e.line, text: e.text, id: e.id }} attached={isAttached} canAttach={canAttach} />
+              <EntryRow key={e.line} entry={e} path={tasks.path} icon={STATE_ICON[e.state]} item={{ path: tasks.path, text: e.text, id: e.id }} />
             ))}
           </ul>
         </div>
@@ -135,7 +128,7 @@ export function PlanTile({ plan }: { plan: Plan | null }) {
           <Heading>{t("Ideas: drafts, nothing is built without your approval")}</Heading>
           <ul>
             {ideas.ideas.map((e) => (
-              <EntryRow key={e.line} entry={e} path={ideas.path} icon={<Lightbulb className="size-3.5 text-slate-500" />} item={{ kind: "task", path: ideas.path, line: e.line, text: e.text, id: e.id }} attached={isAttached} canAttach={false} />
+              <EntryRow key={e.line} entry={e} path={ideas.path} icon={<Lightbulb className="size-3.5 text-slate-500" />} item={{ path: ideas.path, text: e.text, id: e.id }} />
             ))}
           </ul>
         </div>
@@ -153,7 +146,7 @@ const CARDS = 3;
  * is room. Cards, not a line of dots and a "next": these entries do not build on each other as the
  * steps of a stage do (user, 2026-11-27).
  */
-function LooseCards({ plan, attached, canAttach }: { plan: Plan; attached: (i: PlanItem) => boolean; canAttach: boolean }) {
+function LooseCards({ plan }: { plan: Plan }) {
   const { tasks } = plan;
   type Card = { entry: PlanEntry; path: string; kind: "task" | "question" | "idea" };
   const open: Card[] = tasks ? [...tasks.tasks.map((entry) => ({ entry, path: tasks.path, kind: "task" as const })), ...tasks.questions.map((entry) => ({ entry, path: tasks.path, kind: "question" as const }))] : [];
@@ -170,7 +163,7 @@ function LooseCards({ plan, attached, canAttach }: { plan: Plan; attached: (i: P
       <ul className="divide-y divide-line/50">
         {cards.slice(0, CARDS).map(({ entry, path, kind }) => {
           const K = Icon[kind];
-          const item: PlanItem | null = kind === "idea" ? null : { kind, path, line: entry.line, text: entry.text, id: entry.id };
+          const item: PlanRef | null = kind === "idea" ? null : { path, text: entry.text, id: entry.id };
           return (
             <li key={`${kind}${entry.line}`} className="group flex min-h-8 min-w-0 items-start gap-2 py-1.5">
               <Tooltip content={<span>{word[kind]}</span>} className="flex shrink-0 pt-0.5">
@@ -179,7 +172,7 @@ function LooseCards({ plan, attached, canAttach }: { plan: Plan; attached: (i: P
               <button type="button" onClick={() => void openFile(path, "view", entry.line)} title={`${path}:${entry.line}`} className="action-text min-w-0 flex-1 text-left">
                 <span className="line-clamp-2 text-[13px] leading-snug text-slate-200">{entry.text}</span>
               </button>
-              {item && <Clip item={item} attached={attached} canAttach={canAttach} />}
+              {item && <Clip item={item} />}
             </li>
           );
         })}
@@ -200,8 +193,18 @@ function Heading({ children }: { children: ReactNode }) {
   return <h4 className="mt-1.5 mb-0.5 text-[11px] font-medium text-slate-500">{children}</h4>;
 }
 
+/** What a reference to an entry of the plan names: its file, text, id and, for a step, its stage. */
+interface PlanRef {
+  path: string;
+  text: string;
+  /** `T13` */
+  id?: string | null;
+  /** For a step: its stage, e.g. `M2 Limits per client` */
+  stage?: string;
+}
+
 /** Copies the entry as a reference for the chat (D29): on hover in a row, as text at the next step. */
-function Clip({ item, label }: { item: PlanItem; attached: (i: PlanItem) => boolean; canAttach: boolean; label?: string }) {
+function Clip({ item, label }: { item: PlanRef; label?: string }) {
   const [copied, copy] = useCopy();
   return (
     <button
@@ -250,7 +253,7 @@ function StepTip({ step, path }: { step: PlanEntry; path?: string }) {
   );
 }
 
-function EntryRow({ entry, path, icon, item, attached, canAttach }: { entry: PlanEntry; path: string; icon: ReactNode; item: PlanItem | null; attached: (i: PlanItem) => boolean; canAttach: boolean }) {
+function EntryRow({ entry, path, icon, item }: { entry: PlanEntry; path: string; icon: ReactNode; item: PlanRef | null }) {
   return (
     <li className="group flex min-h-7 items-start gap-2 py-0.5">
       <Tooltip content={<span>{stateWord(entry.state)}</span>} className="flex shrink-0 pt-0.5">
@@ -265,7 +268,7 @@ function EntryRow({ entry, path, icon, item, attached, canAttach }: { entry: Pla
           <span className="line-clamp-2">{entry.text}</span>
         </button>
       </Tooltip>
-      {item && <Clip item={item} attached={attached} canAttach={canAttach} />}
+      {item && <Clip item={item} />}
     </li>
   );
 }
@@ -383,7 +386,7 @@ function StepRow(props: {
 }) {
   const { step: s, path, stage } = props;
   const [copied, copy] = useCopy();
-  const item = stepItem(path, stage, s);
+  const stageName = [stage.id, stage.title].filter(Boolean).join(" ");
   const done = s.state === "done";
   return (
     <li
@@ -413,7 +416,7 @@ function StepRow(props: {
       <span className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2">
         <HoverTools>
           {props.onMakeNext && <Tool icon={ArrowUpToLine} label={t("Make it next")} says={t("Moves it before the other open tasks of the stage, in the roadmap")} onClick={props.onMakeNext} />}
-          <Tool icon={copied ? Check : Quote} label={copied ? t("Copied") : t("Copy reference")} says={t("Names the task and its stage, to paste into a chat")} onClick={() => copy(planReference(item.path, item.text, item.stage, item.id))} />
+          <Tool icon={copied ? Check : Quote} label={copied ? t("Copied") : t("Copy reference")} says={t("Names the task and its stage, to paste into a chat")} onClick={() => copy(planReference(s.path ?? path, s.text, stageName, s.id))} />
         </HoverTools>
       </span>
     </li>

@@ -27,7 +27,7 @@ pub struct Win {
     pub title_status: Mutex<String>,
     /// Whether a session asks, whether a turn is done: the dot on the window's icon
     pub waiting: Mutex<(usize, bool)>,
-    /// What the window reports about its project for the overview (git, next prompt, workbench)
+    /// What the window reports about its project for the overview (git, workbench)
     pub summary: Mutex<serde_json::Value>,
     /// The window draws its icon itself (the project's mark): no plain icon over it any more
     pub drawn_icon: Mutex<bool>,
@@ -204,7 +204,7 @@ pub struct OverviewProject {
     pub color: String,
     /// Its sessions and what waits; `None` without a window (until sessions are kept without one)
     pub state: Option<crate::bridge::AssistantState>,
-    /// What its window reported (git, next prompt, workbench); `null` until it did
+    /// What its window reported (git, workbench); `null` until it did
     pub summary: serde_json::Value,
     /// Its window has the focus or had it last
     pub front: bool,

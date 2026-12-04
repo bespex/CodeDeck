@@ -1,11 +1,10 @@
 // Expiry of scratch files (roadmap U8.5): once after a project window opened and then every hour,
 // the backend moves old scratch files to the trash by the rules of this machine (`scratch.rs`). The
-// window adds what only it knows must stay: what is attached to the next prompt, what the user has
-// not seen yet, and what a session still at work wrote. The journal tells it; the bell shows it.
+// window adds what only it knows must stay: what the user has not seen yet, and what a session still
+// at work wrote. The journal tells it; the bell shows it.
 
 import { useEffect, useRef } from "react";
 import { scratchExpire, scratchList, type AssistantState } from "./backend";
-import { files as attachedFiles } from "./files";
 import { newsOf, scratchKey } from "./news";
 import { useSessionMarks } from "./assistant";
 
@@ -23,7 +22,7 @@ export function useScratchExpiry(assistant: AssistantState) {
         const files = await scratchList();
         const { assistant, marks } = now.current;
         const busy = new Set(assistant.sessions.filter((s) => s.status !== "ended").map((s) => s.id));
-        const keep = new Set<string>(attachedFiles.items().map((p) => p.id));
+        const keep = new Set<string>();
         for (const f of files) {
           if (newsOf({ key: scratchKey(f.path), time: f.modified, changes: true }) !== null) keep.add(f.path);
           const writer = marks.writer(f.path);

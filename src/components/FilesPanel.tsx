@@ -67,9 +67,7 @@ import { RepoTooltip } from "./RepoTooltip";
 import { type OpenProject } from "./ProjectHeader";
 import { BAR_HEIGHT, FilesFoot, GitGroup } from "./StatusBar";
 import { usePerProject } from "../projectMemory";
-import { movePins } from "../files";
 import { inScratch, moveIntoProject, scratchKind, SCRATCH_DRAG, type ScratchKind } from "../scratch";
-import { moveNotes } from "../notes";
 import { plural, t } from "../i18n";
 import { commentsReference, fileReference, filesReference } from "../reference";
 
@@ -95,9 +93,6 @@ function moveInTree(paths: string[], dir: string, tree: TreeState) {
     })
     .catch((e) => tree.fail(String(e)));
 }
-
-/** MIME type used when dragging a file or folder onto the context area. */
-export const DRAG_TYPE = "application/x-codedeck-entry";
 
 /** How long a changed file keeps its dot. */
 const RECENT_MS = 2 * 60 * 1000;
@@ -379,11 +374,9 @@ export function FilesPanel(props: Props) {
     flash,
     fail: setProblem,
     reload: (dir: string) => void load(dir),
-    // Attached files and line comments follow here; the marks were moved by the backend
+    // The marks were moved by the backend: read them again
     followMoves: (moves) => {
       if (moves.length === 0) return;
-      movePins(moves);
-      moveNotes(moves);
       rereadMarks();
     },
     openDir: (dir: string) => {
@@ -800,9 +793,7 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
         aria-expanded={entry.isDir ? isOpen : undefined}
         draggable={!pin}
         onDragStart={(e) => {
-          // Onto the next prompt it is attached (copy), onto a folder of the tree it moves there; a
-          // row of several chosen takes them all along
-          e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(entry));
+          // Onto a folder of the tree it moves there; a row of several chosen takes them all along
           dragged = tree.chosen.size > 1 && tree.chosen.has(entry.path) ? [...tree.chosen] : [entry.path];
           e.dataTransfer.setData(TREE_DRAG, JSON.stringify(dragged));
           e.dataTransfer.effectAllowed = "copyMove";

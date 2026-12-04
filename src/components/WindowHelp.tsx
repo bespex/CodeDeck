@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Anchor, ArrowLeft, ArrowRight, Bell, ChevronDown, CircleCheck, Globe, Keyboard, Map as MapIcon, Menu, Pin, Plus, Reply, SlidersHorizontal } from "lucide-react";
+import { Anchor, ArrowLeft, ArrowRight, Bell, ChevronDown, CircleCheck, Filter, GitBranch, GripVertical, Keyboard, ListChecks, Map as MapIcon, Menu, MousePointerClick, PencilRuler, Pin, Plus, Reply, Search, SlidersHorizontal } from "lucide-react";
 import { machineSettings, setMachineSetting, windowHelp, type AssistantState } from "../backend";
 import { closeDialog, openDialog } from "../dialogs";
 import { t } from "../i18n";
@@ -7,7 +7,7 @@ import { currentView, openView, type ViewId } from "../view";
 
 /** A guided tour through the real project window (docs/KONZEPT.md 4.8 "Tutorial"): one part after
  *  the other is lit, the rest dimmed, and a card beside it says what the part is for. Parts are found
- *  by their `data-tour` mark; a part that is not there (no git: no trail) is left out. */
+ *  by their `data-tour` mark; a part that is not there (no roadmap: no "Next up") is left out. */
 
 interface Step {
   /** Where the light falls; `null`: no part, the card in the middle (start and end) */
@@ -42,13 +42,14 @@ const key = (k: string) => <kbd className="rounded border border-line bg-base px
 
 const logo = <img src="/codedeck.svg" alt="" className="size-3.5" />;
 
-/** The steps follow one round of work, from the project to the commit; where a step is about a tab
- *  of the deck, the deck shows that tab while the step is lit. */
+/** The steps go through the window as one reads it, from left to right: projects, sessions, files, then
+ *  the deck with its tabs (user, 2026-12-04); where a step is about a tab of the deck, the deck shows
+ *  that tab while the step is lit. */
 const STEPS: Step[] = [
   {
     area: null,
     title: () => t("A round with CodeDeck"),
-    says: () => t("CodeDeck runs beside your coding agent and keeps an eye on your *AI sessions*. You go on writing your prompts in the *chat* of each session.\n\nCodeDeck shows you what the sessions do, what they changed and how safe your work is, and copies references to files and sessions for you to paste into the chat.\n\nCome along on one *round of work*, from the first prompt to the commit."),
+    says: () => t("CodeDeck runs beside your coding agent and keeps an eye on your *AI sessions*. You go on writing your prompts in the *chat* of each session.\n\nCodeDeck shows you what the sessions do, what they changed and what is planned next, and copies references to files and sessions for you to paste into the chat.\n\nCome along through the window, *from left to right*."),
   },
   {
     area: () => rectOf("projects"),
@@ -56,10 +57,10 @@ const STEPS: Step[] = [
     question: () => t("Where am I, and is something going on elsewhere?"),
     says: () => t("Here are the projects you *pinned*, each with its mark and a short name. A number on a mark: an AI session there asks you something; a dot: it has finished.\n\nA project you did not pin shows *for a while below the line* when one of its sessions reports, until you looked at it. A click shows a project in this window; *Ctrl+Tab* takes you back to the previous one."),
     points: () => [
-      [logo, t("The CodeDeck logo unfolds the whole project list: groups, order, a project's menu, adding projects")],
-      [icon(Menu), t("The CodeDeck menu: welcome, this tour, keyboard shortcuts, manual, close project")],
+      [logo, t("The CodeDeck logo opens the project management: all projects in their groups, with their details; there you add, pin and remove projects")],
+      [icon(MousePointerClick), t("A right click on a free spot of the bar, or on the quick settings below it, lists every project: search, open, pin to the bar")],
+      [icon(Menu), t("The CodeDeck menu: settings, welcome, this tour, keyboard shortcuts, manual, close project")],
       [icon(SlidersHorizontal), t("Quick settings: do not disturb, notifications, all settings")],
-      [icon(ChevronDown), t("▾ lists every project: search, open, pin to the bar")],
       [icon(Keyboard), <>{key(t("Ctrl+Shift+P"))} {t("opens and closes the project management")}</>],
     ],
   },
@@ -72,28 +73,34 @@ const STEPS: Step[] = [
     },
     title: () => t("Start an AI session"),
     question: () => t("How do I get the AI working, and what is it doing?"),
-    says: () => t("Here you see all *AI sessions* of this project with their status, in the order they were started.\n\nYou start a session with the *plus button* below the project name, or as usual in your terminal. Either way it shows up here with its first step.\n\nEach session shows whether it is working, asks you something or has finished its turn, together with its question or what it said last. Sessions that have ended are under *“Earlier”*."),
+    says: () => t("Here you see all *AI sessions* of this project with their status, in the order they were started.\n\nYou start a session with *New session* at the top of this column, or as usual in your terminal. Either way it shows up here with its first step.\n\nEach session shows whether it is working, asks you something or has finished its turn, together with its question or what it said last. Sessions that have ended are under *“Earlier”*."),
     points: () => [
       [icon(Plus), t("starts an AI session with a new conversation")],
       [icon(ChevronDown), t("Beside the account's name you choose the account the AI sessions run with.")],
       [icon(Reply), t("When an AI session asks, “Answer” takes you to where it runs, the terminal or the desktop app. When a turn is done, “Turn” shows what it changed. “Continue” takes up an ended conversation again.")],
+      [icon(MousePointerClick), t("A right click on a session's sign gives it a colour and short name of your choice.")],
     ],
     extra: (assistant) => (assistant.sessions.length === 0 ? <SampleSession /> : null),
   },
   {
-    area: () => around("deck-tabs", "deck-view"),
-    view: "activity",
-    title: () => t("While it works: Activity"),
-    question: () => t("What have the sessions done?"),
-    says: () => t("The deck in the middle has *three tabs*, one for each question of a round.\n\nThe tab *Activity* looks back on the last hours or days. If your coding agent states it, you see its *usage* on top: how much of your account's allowance is used and what is left.\n\nBelow it *every request* you sent, across all AI sessions, with what came of it, and a *timeline* of when each session worked and waited for you."),
-    points: () => [[icon(Bell), t("The bell beside the tabs shows the latest events, tips for the open tab and what CodeDeck found on this computer.")]],
+    area: () => rectOf("files"),
+    title: () => t("All files of the project"),
+    question: () => t("Where is what, and how do I look at it?"),
+    says: () => t("Here is the *whole project*, every file and folder, not only what the AI touched. A file an AI session changed carries its sign; a circle shows whether you looked at the change, *@ai* how many comments for the AI are still open.\n\nThe *search* at the bottom finds files anywhere in the project by their name. The *funnel* beside it narrows the list down: what changed, which session wrote it, what is marked, and also ignored or hidden files.\n\nA *double click* opens a file in the viewer that suits it, such as Marq for Markdown; the right mouse button offers *Open with* your editor or another program, and renaming, moving and the trash. A selected file shows its *file card* below: history, last commits, preview."),
+    points: () => [
+      [icon(Search), t("Search the project: finds files by name, also in folders that are closed")],
+      [icon(Filter), t("The funnel: only changed files, those of one session, those with comments or flags, the guide files; the filters you chose stand as chips")],
+      [icon(Pin), t("Pin files and folders you need often: they stay above the tree.")],
+      [icon(GitBranch), t("In the middle of the toolbar: the branch with the git actions and the log of every git command CodeDeck ran")],
+      [icon(Keyboard), <>{key(`${t("Ctrl")}+G`)} {t("opens the git actions of the project's repository")}</>],
+    ],
   },
   {
     area: () => around("deck-tabs", "deck-view"),
     view: "changes",
     title: () => t("When a turn is done: Changes"),
     question: () => t("What did the AI change?"),
-    says: () => t("A *turn* is everything an AI session does on one of your prompts, until it has finished and waits for you again.\n\nHere you see the *way* of your work: first what is not committed yet, by the AI session that wrote it, then the commits not pushed yet, then the remote. Commit and Push stand right where they act."),
+    says: () => t("The deck on the right has *three tabs*, one for each question of a round. A *turn* is everything an AI session does on one of your prompts, until it has finished and waits for you again.\n\nThe tab *Changes* shows the *way* of your work: first what is not committed yet, by the AI session that wrote it, then the commits not pushed yet, then the remote.\n\nYou can also *commit and push by hand* right here, without a terminal."),
     extra: () => <WayStations />,
     points: () => [
       [icon(CircleCheck), t("With “Viewed” you mark a file you have looked at. If it changes again afterwards, CodeDeck tells you.")],
@@ -102,26 +109,35 @@ const STEPS: Step[] = [
     ],
   },
   {
+    area: () => rectOf("next"),
+    view: "changes",
+    title: () => t("Next up"),
+    question: () => t("What is planned next?"),
+    says: () => t("This line shows the *current stage* of the project's plan, how far it is, and the *next task*.\n\nThe plan stands in two files at the top of the project: *ROADMAP.md* lists the stages with their tasks in the order of work, *TODO.md* holds every task with its details, the open questions and the ideas. You and your AI sessions keep them up to date; CodeDeck reads them.\n\nA click on the task opens the *plan in the Workbench*."),
+    points: () => [
+      [icon(MapIcon), t("Point at the task: open it in ROADMAP.md or TODO.md, or copy a reference to paste into the chat")],
+      [icon(ListChecks), t("Point at the stage: all its tasks and which are done")],
+    ],
+  },
+  {
     area: () => around("deck-tabs", "deck-view"),
     view: "workbench",
     title: () => t("Plan and drafts: Workbench"),
     question: () => t("What is planned, what was drafted?"),
-    says: () => t("CodeDeck tells the AI to put drafts, test data and throwaway scripts into the *scratch folder .scratch/* of the project, each draft in a folder of its own.\n\nHere you see the project's *plan* on top and the *drafts* below, one entry per folder, with the viewer each file opens in. What you want to keep you move into the project."),
+    says: () => t("On top is the *plan*: the tasks of the current stage. *Drag* a task to give the stage a new order; CodeDeck writes it into ROADMAP.md.\n\nBelow are the *drafts*. CodeDeck tells the AI to put drafts, test data and throwaway scripts into the scratch folder *.scratch/* of the project, each draft in a folder of its own. Each draft is one entry, with the viewer its files open in. What you want to keep you move into the project."),
     points: () => [
-      [icon(Globe), t("Pages the AI sessions published stand with their draft; files they put elsewhere, such as in /tmp, are at the bottom.")],
+      [icon(GripVertical), t("Drag the tasks into a new order, or put one first with “Make it next”. Each task is copied as a reference with one click.")],
+      [icon(PencilRuler), t("A draft: a folder in .scratch/, its main files on top. Pages the AI sessions published stand with their draft.")],
       [icon(Pin), t("A pinned draft stays on top and is never tidied up.")],
-      [icon(MapIcon), t("Drag the tasks of the plan into a new order: CodeDeck writes it into the ROADMAP. Each task is copied as a reference with one click.")],
     ],
   },
   {
-    area: () => rectOf("files"),
-    title: () => t("Files and commit"),
-    question: () => t("Where is what, and how does the work get into git?"),
-    says: () => t("Here you see the project's *file tree*. Files an AI session changed carry its colour.\n\nIn the middle of the toolbar is the *branch* of the project with the number of uncommitted changes and of commits not pushed yet. A click on it opens the *git actions*: fetch, pull, commit and push; *Log* beside it shows every git command CodeDeck ran. Repositories in folders of the project have their branch at their folder.\n\nWith the commit the round of work ends."),
-    points: () => [
-      [icon(Keyboard), <>{key(`${t("Ctrl")}+G`)} {t("opens the git actions of the project's repository")}</>],
-      [icon(Keyboard), <>{key(`${t("Ctrl")}+${t("Shift")}+G`)} {t("shows the log of the git commands")}</>],
-    ],
+    area: () => around("deck-tabs", "deck-view"),
+    view: "activity",
+    title: () => t("Looking back: Activity"),
+    question: () => t("What have the sessions done?"),
+    says: () => t("The tab *Activity* looks back on the last hours or days. If your coding agent states it, you see its *usage* on top: how much of your account's allowance is used and what is left.\n\nBelow it *every request* you sent, across all AI sessions, with what came of it, and a *timeline* of when each session worked and waited for you."),
+    points: () => [[icon(Bell), t("The bell beside the tabs shows the latest events, tips for the open tab and what CodeDeck found on this computer.")]],
   },
   {
     area: null,
@@ -163,7 +179,7 @@ const GAP = 16;
 
 /** The tour over the window. */
 export function WindowHelp({ assistant }: { assistant: AssistantState }) {
-  // Whether a step's part is there is asked anew at each turn: the trail, for one, shows only once
+  // Whether a step's part is there is asked anew at each turn: some parts show only once their data is there
   // git has answered that the project has a repository
   const present = (s: Step) => !s.area || !!s.area();
   const [at, setAt] = useState(0);
@@ -321,7 +337,7 @@ function SampleSession() {
   );
 }
 
-/** The trail's three states as short pieces of line. */
+/** The way's three stations as short pieces of line. */
 function WayStations() {
   const piece = (line: string, dot: string, label: string) => (
     <span className="flex items-center gap-2.5 text-[12px]">

@@ -140,7 +140,7 @@ export function AssistantLine({ project, assistant }: { project: ProjectInfo | n
   const mine = useProjectAccount(assistant, look);
   // `relative`: the account's menu and the note of the start button hang under this line
   return (
-    <section aria-label={t("AI usage")} className={`relative flex ${BAR_HEIGHT} shrink-0 items-center gap-1 border-b border-line px-1.5 text-[12px] whitespace-nowrap text-slate-500`}>
+    <section aria-label={t("AI usage")} className={`relative flex ${BAR_HEIGHT} shrink-0 items-center justify-center gap-1 border-b border-line px-1.5 text-[12px] whitespace-nowrap text-slate-500`}>
       <NewSession project={project} assistant={assistant} />
       <NotConnected mine={mine} />
     </section>

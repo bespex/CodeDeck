@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeft, Check as CheckMark, Copy, Ellipsis, FolderGit2, FolderPlus, Info, LayoutList, Radio, RefreshCw, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, Check as CheckMark, Copy, FolderGit2, FolderPlus, Info, LayoutList, Radio, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { checkup, closeWindow, openUrl, setHarnessConnection, welcomeAtStart, welcomeDone, welcomeFit, type Check } from "../backend";
 import { useConnections } from "../assistant";
 import { useAccounts } from "../accounts";
@@ -180,16 +180,15 @@ export default function Welcome() {
 /** The second page: the project list, empty at the first start, explained in four cards: what it
  *  shows, what a project is, what "hearing its sessions" means, how projects get on it and open. */
 function ProjectsExplained() {
-  const menu = <Ellipsis className="inline size-4 rounded bg-raised p-0.5 align-text-bottom text-slate-200" />;
   const cards: { icon: ReactNode; title: string; lead: string; points: ReactNode[] }[] = [
     {
       icon: <LayoutList className="size-5" />,
-      title: t("The project list"),
-      lead: t("The project list is on the left side of every project window, and the start page shows the same list. At the first start it is empty. Later it shows:"),
+      title: t("The project management"),
+      lead: t("All your projects are in the project management: it is the start page, and in every project window the CodeDeck logo opens it (Ctrl+Shift+P). At the first start it is empty. Later it shows:"),
       points: [
-        <><b>{t("Needs you")}</b>: {t("AI sessions in other projects that ask you something or have finished their turn (only while there are any)")}</>,
-        <><b>{t("Recently")}</b>: {t("the projects you opened last, as tiles")}</>,
-        <><b>{t("All projects")}</b>, {t("grouped by the folders they are in")}</>,
+        <>{t("your projects as cards,")} <b>{t("grouped by the folders they are in")}</b></>,
+        <><b>{t("Needs you")}</b>: {t("projects with an AI session that asks you something or has finished its turn")}</>,
+        <><b>{t("Pinned")}</b>: {t("the projects that also stand in the narrow project bar on the left of every project window")}</>,
       ],
     },
     {
@@ -211,11 +210,11 @@ function ProjectsExplained() {
     {
       icon: <FolderPlus className="size-5" />,
       title: t("Adding and opening"),
-      lead: t("You add new projects to the list with the menu ⋯ beside “Projects”:"),
+      lead: t("You add new projects with “Add” at the top of the project management:"),
       points: [
-        <>{menu} <b>{t("Add a project…")}</b>: {t("adds one folder")}</>,
-        <>{menu} <b>{t("All projects in a folder…")}</b>: {t("adds every folder in it, e.g. all folders in ~/projects")}</>,
-        t("A click on a project switches the view to it."),
+        <><b>{t("Add a project…")}</b>: {t("adds one folder")}</>,
+        <><b>{t("All projects in a folder…")}</b>: {t("adds every folder in it, e.g. all folders in ~/projects")}</>,
+        t("A double click on a project opens it."),
       ],
     },
   ];
@@ -225,7 +224,7 @@ function ProjectsExplained() {
         <img src="/codedeck.svg" alt="" className="size-10" />
         <div className="flex flex-col">
           <h1 className="text-[17px] font-semibold text-slate-100">{t("Your projects")}</h1>
-          <p className="text-slate-400">{t("How you work with the project list.")}</p>
+          <p className="text-slate-400">{t("How you work with your projects.")}</p>
         </div>
       </header>
       <div className="grid grid-cols-2 gap-3">

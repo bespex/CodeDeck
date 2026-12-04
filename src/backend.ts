@@ -961,8 +961,6 @@ export interface Capabilities {
   liveStatus: boolean;
   /** It reports before it writes, so a snapshot can be taken first */
   beforeWrite: boolean;
-  /** How text gets into a session: added to the next prompt, only by copy and paste, or not at all */
-  attach: "withNextPrompt" | "clipboard" | "none";
   /** Text can be given to a session when it starts */
   startRules: boolean;
   /** Its logs tell of sessions CodeDeck did not hear from */
@@ -1061,8 +1059,6 @@ export interface Session {
   turn: { repo: string; hash: string }[];
   /** Files it wrote, project-relative, newest first */
   touched: { path: string; at: number }[];
-  /** What it got from CodeDeck, the newest first: attachments with a prompt, the rules at its start */
-  received: { at: number; labels: string[] }[];
   /** Where it runs, as its latest message said; missing for a session known from its log only */
   place?: Place | null;
   /** Its process still runs; `null`/missing when that is not known (known from its log only) */
@@ -1126,21 +1122,8 @@ export interface AssistantState {
   /** In the order they came in, the newest first: a session keeps its place */
   sessions: Session[];
   /** Colour, short name and title of every session remembered for the project, also those no longer listed */
-  identities: { id: string; color: number; short: string; title: string | null }[];
-  /** What is attached to the next prompt, in parts that can be removed one by one */
-  attachments: Attachment[];
-  /** Exactly the text the next prompt gets with it, as the backend builds it; `null` with nothing attached */
-  preview: string | null;
-  /** The attachments that went out last (which session took them, when, which parts at which revision), until the next is attached */
-  delivered: { session: string; at: number; labels: string[]; parts: { key: string; rev: number }[] } | null;
-  /** The session the attachments are meant for; `null`: see `any` and `held` */
-  target: string | null;
-  /** Chosen on purpose: whichever session in the project prompts first gets them */
-  any: boolean;
-  /** The attachments wait and reach no one: nothing is chosen and more than one session could take them */
-  held: boolean;
-  /** The session it was meant for until that one ended or left the list: nothing is chosen now */
-  targetLost: string | null;
+  /** `styled`: the user chose its colour or short name, which can be reset */
+  identities: { id: string; color: number; short: string; title: string | null; styled?: boolean }[];
   /** The session that got the start rules last, and when */
   ruled: { session: string; at: number } | null;
   /** What the project's sessions left outside it (2.2) */
@@ -1214,21 +1197,11 @@ export interface PublishedPage {
   at: number;
 }
 
-/** One part of what is attached to the next prompt. */
-export interface Attachment {
-  /** `files`, `changes`, `notes` (line comments) or `markers` (hints) */
-  key: string;
-  text: string;
-  label: string;
-  /** The window's count of its changes to the part, see `attachments.ts` */
-  rev: number;
-}
-
-const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, attach: "withNextPrompt", startRules: true, pastSessions: true, usage: true, desktopProfiles: true, launch: true, background: true, desktop: true, readOnly: true, report: true };
+const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, startRules: true, pastSessions: true, usage: true, desktopProfiles: true, launch: true, background: true, desktop: true, readOnly: true, report: true };
 
 /** A second tool for the preview (`?tool=minimal`, docs/SITZUNGEN-PRUEFUNG.md K7): no start, no desktop
  *  app, no live status. Nothing it cannot do may be offered; the project then runs with it. */
-const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, attach: "clipboard", startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false };
+const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false };
 /** Codex as its adapter declares it: no desktop app, nothing in the background. */
 const CODEX: Capabilities = { ...MOCK_CAPABILITIES, desktopProfiles: false, background: false, desktop: false };
 const withMinimal = new URLSearchParams(window.location.search).get("tool") === "minimal";
@@ -1316,10 +1289,6 @@ const mockAssistant: AssistantState = {
         { path: ".scratch/bench-results.csv", at: Date.now() - 24 * 60_000 },
         { path: ".scratch/bench_limiter.py", at: Date.now() - 25 * 60_000 },
       ],
-      received: [
-        { at: Date.now() - 12 * 60_000, labels: ["2 line comments", "1 change"] },
-        { at: Date.now() - 20 * 60_000, labels: ["Start rules"] },
-      ],
       place: { pid: 48211, since: 991_204, tmux: { pane: "%3", session: "orbit-api" }, launched: "b7k-mock", remote: "https://claude.ai/code/session_01MockB7Kq" },
     },
     {
@@ -1352,7 +1321,6 @@ const mockAssistant: AssistantState = {
       report: null,
       turn: [],
       touched: [{ path: "docs/api.md", at: Date.now() - 4 * 60_000 }],
-      received: [],
       place: { pid: 50377, since: 1_002_310, tmux: null, launched: null, remote: null },
     },
     {
@@ -1386,7 +1354,6 @@ const mockAssistant: AssistantState = {
       report: "Defaults now come from the environment, with the old values as fallback. README and the config tests are updated. Still open: the migration note for existing deployments.",
       turn: [],
       touched: [{ path: "src/config.rs", at: Date.now() - 7 * 60_000 }],
-      received: [],
     },
     {
       id: "d92a0b13-7c4e-4d5f-9a6b-0e1f2a3b4c5d",
@@ -1397,7 +1364,7 @@ const mockAssistant: AssistantState = {
       actions: [],
       noDoor: null,
       // Known from its log only: nothing that needs it to report
-      capabilities: { ...MOCK_CAPABILITIES, liveStatus: false, beforeWrite: false, attach: "none" },
+      capabilities: { ...MOCK_CAPABILITIES, liveStatus: false, beforeWrite: false },
       color: 3,
       short: "D",
       renamed: false,
@@ -1420,7 +1387,6 @@ const mockAssistant: AssistantState = {
       report: "The layout stands: src/ for the service, tests/ beside it, docs/ for the API. Next would be the first endpoint.",
       turn: [],
       touched: [],
-      received: [],
     },
     {
       // Sent to the background (no terminal): its turn ended with a question the tool recorded
@@ -1453,7 +1419,6 @@ const mockAssistant: AssistantState = {
       report: null,
       turn: [],
       touched: [{ path: "src/routes/orders.rs", at: Date.now() - 12 * 60_000 }],
-      received: [],
       place: { pid: 83595, since: 314_634, tmux: null, launched: null, remote: null, background: "e5b81c24" },
     },
     ...(withMinimal
@@ -1489,8 +1454,7 @@ const mockAssistant: AssistantState = {
             report: null,
             turn: [],
             touched: [],
-            received: [],
-            place: { pid: 91234, since: 1_100_000, tmux: { pane: "%7", session: "work" }, launched: "minimal-mock", remote: "https://example.org/session/f" },
+                  place: { pid: 91234, since: 1_100_000, tmux: { pane: "%7", session: "work" }, launched: "minimal-mock", remote: "https://example.org/session/f" },
             alive: true,
           },
         ]
@@ -1503,13 +1467,6 @@ const mockAssistant: AssistantState = {
     { id: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a", color: 1, short: "B", title: "Per-client rate limit for orders" },
     { id: "b07e11d4-6c3a-4f2e-8d90-1a2b3c4d5e6f", color: 0, short: "A", title: "Limiter documentation" },
   ],
-  attachments: [],
-  preview: null,
-  delivered: null,
-  target: null,
-  any: false,
-  held: false,
-  targetLost: null,
   ruled: { session: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a", at: Date.now() - 20 * 60_000 },
   handovers: [],
   found: {
@@ -1589,63 +1546,10 @@ export function onAssistantChanged(callback: (state: AssistantState) => void): (
   return () => mockAssistantListeners.delete(callback);
 }
 
-/** A receipt the mock holds back, to play the race of a prompt and an attachment (see `mockSendPrompt`). */
-let mockHeldReceipt: AssistantState | null = null;
-
-/** The mock's stand-in for the backend: the attachments joined as the backend joins them. */
+/** The mock's stand-in for the backend telling the windows of a change. */
 function mockChanged() {
-  // As in the backend, the receipt went out before anything that came after it
-  if (mockHeldReceipt) {
-    const held = mockHeldReceipt;
-    mockHeldReceipt = null;
-    mockAssistantListeners.forEach((cb) => cb(mockWithWays(held)));
-  }
-  const list = mockAssistant.attachments;
-  mockAssistant.preview = list.length ? list.map((a) => a.text).join("\n\n") : null;
-  if (list.length === 0) Object.assign(mockAssistant, { target: null, any: false, targetLost: null });
-  mockAssistant.held = mockHeld();
   mockAssistantListeners.forEach((cb) => cb(mockWithWays(mockAssistant)));
 }
-
-/** As the backend decides it: nothing chosen, and more than one running session could take the attachments. */
-function mockHeld(): boolean {
-  const a = mockAssistant;
-  const receivers = a.sessions.filter((s) => s.status !== "ended" && s.capabilities.attach === "withNextPrompt" && s.alive !== false);
-  return a.attachments.length > 0 && !a.target && !a.any && receivers.length > 1;
-}
-
-/** One part of the attachments to the next prompt; `null` removes that part. */
-export function attach(key: string, text: string | null, label?: string, rev = 0): Promise<void> {
-  if (live) return invoke("attach", { key, text, label: label ?? null, rev });
-  const list = mockAssistant.attachments;
-  const part = { key, text: text ?? "", label: label ?? "", rev };
-  // Replaced in place, as the backend does: the order stays the order of attaching
-  mockAssistant.attachments =
-    text === null ? list.filter((a) => a.key !== key) : list.some((a) => a.key === key) ? list.map((a) => (a.key === key ? part : a)) : [...list, part];
-  if (text !== null) mockAssistant.delivered = null;
-  mockChanged();
-  return Promise.resolve();
-}
-
-/**
- * In the preview only: a prompt is sent in the first session, which takes the attachments. `hold`:
- * the receipt reaches the window only with the next change, as when something is attached while
- * the prompt is being sent.
- */
-export function mockSendPrompt(hold = false) {
-  const s = mockAssistant.sessions.find((x) => x.id === mockAssistant.target) ?? mockAssistant.sessions[0];
-  const list = mockAssistant.attachments;
-  if (!list.length || mockAssistant.held) return;
-  const at = Date.now();
-  const labels = list.map((a) => a.label);
-  mockAssistant.delivered = { session: s.id, at, labels, parts: list.map((a) => ({ key: a.key, rev: a.rev })) };
-  mockAssistant.sessions = mockAssistant.sessions.map((x) => (x.id === s.id ? { ...x, received: [{ at, labels }, ...x.received] } : x));
-  mockAssistant.attachments = [];
-  mockAssistant.preview = null;
-  if (hold) mockHeldReceipt = { ...mockAssistant };
-  else mockChanged();
-}
-if (!live) (window as unknown as { mockSendPrompt: (hold?: boolean) => void }).mockSendPrompt = mockSendPrompt;
 
 /** Preview only: the working session asks for a permission, as if its tool said so. */
 function mockAsk() {
@@ -1655,17 +1559,6 @@ function mockAsk() {
   mockChanged();
 }
 if (!live) (window as unknown as { mockAsk: () => void }).mockAsk = mockAsk;
-
-/**
- * The session the attachments are meant for. Without one, `any` makes it whichever session in the
- * project prompts first; otherwise nothing is chosen (with several sessions they wait).
- */
-export function attachFor(session: string | null, any = false): Promise<void> {
-  if (live) return invoke("attach_for", { session, any });
-  Object.assign(mockAssistant, { target: session, any: any && !session, targetLost: null });
-  mockChanged();
-  return Promise.resolve();
-}
 
 /** The rules every session gets when it starts, word for word (the mock copies the backend's). */
 export function startRules(): Promise<string> {
@@ -1687,6 +1580,27 @@ export function renameSession(id: string, title: string | null, short: string | 
     s.id === id ? { ...s, title: name ?? mockToolTitles.get(id) ?? null, renamed: name !== null, short: short?.trim().slice(0, 4) || s.short } : s,
   );
   mockAssistant.identities = mockAssistant.sessions.map((s) => ({ id: s.id, color: s.color, short: s.short, title: s.title }));
+  mockAssistantListeners.forEach((cb) => cb(mockWithWays(mockAssistant)));
+  return Promise.resolve();
+}
+
+/** What a session had by itself before the user chose its sign, in the preview. */
+const mockGiven = new Map<string, { color: number; short: string }>();
+
+/** The user's colour (index of the session colours) and short name for a session's sign; `reset` gives it
+ *  back the ones it had by itself. */
+export function restyleSession(id: string, color: number | null, short: string | null, reset = false): Promise<void> {
+  if (live) return invoke("restyle_session", { id, color, short, reset });
+  const restyle = <I extends { id: string; color: number; short: string }>(i: I): I => {
+    if (i.id !== id) return i;
+    if (reset) return { ...i, ...mockGiven.get(id) };
+    const next = { ...i, color: color ?? i.color, short: short?.trim().slice(0, 4) || i.short };
+    if (!mockGiven.has(id)) mockGiven.set(id, { color: i.color, short: i.short });
+    return next;
+  };
+  mockAssistant.sessions = mockAssistant.sessions.map(restyle);
+  mockAssistant.identities = mockAssistant.identities.map((i) => ({ ...restyle(i), styled: i.id === id ? !reset : i.styled }));
+  if (reset) mockGiven.delete(id);
   mockAssistantListeners.forEach((cb) => cb(mockWithWays(mockAssistant)));
   return Promise.resolve();
 }
@@ -2408,8 +2322,6 @@ export interface ProjectSummary {
   gitFailed?: boolean;
   /** Files not committed yet */
   uncommitted?: number;
-  /** Parts attached to the next prompt */
-  next?: number;
   /** New in the Workbench since the last look */
   news?: number;
 }
@@ -2511,13 +2423,13 @@ export const panelView = ((v) => (v === "about" || v === "shortcuts" ? v : null)
 const mockOverview = (): Omit<OverviewProject, "recent">[] => [
   // The umbrella project of the "acme" group: it holds the others, and sees a session of billing-ui
   { label: "w0", name: "acme", path: "/home/me/projects/acme", color: "#4aa3a0", state: { ...mockAssistant, sessions: mockAssistant.sessions.slice(0, 1).map((s) => ({ ...s, cwd: "billing-ui" })) }, summary: null, front: false, listed: true, visible: true, account: null, mark: null },
-  { label: "w1", name: "acme-orbit-api", path: "/home/me/projects/acme/acme-orbit-api", color: "#7f95ff", state: mockAssistant, summary: { git: "3 uncommitted · ↑2", uncommitted: 3, next: mockAssistant.attachments.length, news: 0 }, plan: { stage: "M2 Limits per client", questions: 1, tasks: 2, ideas: 2 }, front: true, listed: true, visible: true, account: "/home/me/.claude", mark: { kind: "icon", value: "satellite" } },
+  { label: "w1", name: "acme-orbit-api", path: "/home/me/projects/acme/acme-orbit-api", color: "#7f95ff", state: mockAssistant, summary: { git: "3 uncommitted · ↑2", uncommitted: 3, news: 0 }, plan: { stage: "M2 Limits per client", questions: 1, tasks: 2, ideas: 2 }, front: true, listed: true, visible: true, account: "/home/me/.claude", mark: { kind: "icon", value: "satellite" } },
   {
     label: "w2",
     name: "ai-driven-development",
     path: "/home/me/projects/ai-driven-development",
     color: "#4fc9bd",
-    state: { ...mockAssistant, sessions: mockAssistant.sessions.slice(0, 1).map((s) => ({ ...s, id: "x1", title: "Kapitel 3 überarbeiten", status: "idle" as const, turnDone: Date.now() - 60_000 })), attachments: [] },
+    state: { ...mockAssistant, sessions: mockAssistant.sessions.slice(0, 1).map((s) => ({ ...s, id: "x1", title: "Kapitel 3 überarbeiten", status: "idle" as const, turnDone: Date.now() - 60_000 })) },
     summary: { git: "clean", news: 3 },
     plan: { stage: null, questions: 0, tasks: 3, ideas: 0 },
     front: false,
@@ -2533,7 +2445,7 @@ const mockOverview = (): Omit<OverviewProject, "recent">[] => [
     name: "qiew",
     path: "/home/me/projects/qiew",
     color: "#b98fc9",
-    state: { ...mockAssistant, sessions: mockAssistant.sessions.slice(0, 1).map((s) => ({ ...s, id: "q1", title: "Marq comments", status: "idle" as const, turnDone: Date.now() - 120_000 })), attachments: [] },
+    state: { ...mockAssistant, sessions: mockAssistant.sessions.slice(0, 1).map((s) => ({ ...s, id: "q1", title: "Marq comments", status: "idle" as const, turnDone: Date.now() - 120_000 })) },
     summary: null,
     front: false,
     listed: true,

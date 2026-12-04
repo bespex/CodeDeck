@@ -20,11 +20,11 @@ const tips = (view: ViewId, tool: string): string[] =>
     ],
     changes: [
       t("Copy a reference to a file or a session and paste it into the chat of {tool}.", { tool }),
-      t("Go back is safe: your current state is saved first, so you can go forward again."),
+      t("A comment on a line of a diff goes into the file as an @ai comment. Ask {tool} to take care of the comments in that file.", { tool }),
     ],
     workbench: [
       t("The scratch folder is ignored by Git. Drag a file onto a folder in the file list when it becomes a result."),
-      t("Pages online stay where they are. CodeDeck only keeps the link."),
+      t("Drag a task in the plan to change its place in ROADMAP.md; “Next up” above the tabs follows."),
     ],
   })[view];
 

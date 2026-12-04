@@ -222,7 +222,7 @@ export function StartField({ starter, initialText, below = true, onStart, onClos
           change it; not forbidden (freedom before procedure, docs/ARBEITSMODI.md 10.14) */}
       {chosen && !chosen.connected && (
         <p className="rounded-md border border-changed/40 px-2 py-1.5 text-[11px] text-slate-300">
-          {t("{account} does not report to CodeDeck: the session starts and runs in tmux, but here it shows no state, questions or changes, and gets no attachments.", { account: chosen.name })}{" "}
+          {t("{account} does not report to CodeDeck: the session starts and runs in tmux, but here it shows no state, questions or changes, and gets no start rules.", { account: chosen.name })}{" "}
           <button type="button" onClick={() => (onClose(), void openSettings("tools"))} className="action-text ml-1 rounded px-0.5 text-changed">
             {t("Connect…")}
           </button>

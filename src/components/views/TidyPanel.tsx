@@ -6,7 +6,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Eye, Trash2 } from "lucide-react";
 import { openFile, scratchTwins, type AssistantState, type WorkFile } from "../../backend";
 import { tidyPlan, type TidyGroup, type TidyItem } from "../../tidy";
-import { files as attachedFiles } from "../../files";
 import { useSessionMarks } from "../../assistant";
 import { scratchKey, useNews } from "../../news";
 import { SCRATCH_DIR } from "../../scratch";
@@ -26,7 +25,6 @@ const scratchItem = (f: WorkFile) => ({ key: scratchKey(f.path), time: f.modifie
 export function TidyPanel({ files, assistant, onCancel, onTrash }: { files: WorkFile[]; assistant: AssistantState; onCancel: () => void; onTrash: (paths: string[]) => void }) {
   const marks = useSessionMarks();
   const news = useNews();
-  const pins = attachedFiles.use();
   const [twins, setTwins] = useState<Map<string, string> | null>(null);
   useEffect(() => {
     let alive = true;
@@ -46,9 +44,8 @@ export function TidyPanel({ files, assistant, onCancel, onTrash }: { files: Work
       writer: (path) => marks.writer(path),
       session: (id) => assistant.sessions.find((x) => x.id === id),
       unseen: (f) => news.of(scratchItem(f)) !== null,
-      attached: new Set(pins.map((p) => p.id)),
     });
-  }, [files, twins, marks, assistant.sessions, news, pins]);
+  }, [files, twins, marks, assistant.sessions, news]);
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   useEffect(() => {
     if (plan && chosen === null) setChosen(new Set(plan.filter((i) => i.group === "away").map((i) => i.file.path)));
@@ -114,7 +111,7 @@ export function TidyPanel({ files, assistant, onCancel, onTrash }: { files: Work
       {group(t("Look first"), of("check"), false)}
       {keep.length > 0 && (
         <p className="mb-2 text-[12px] text-slate-500">
-          {t("{files} stay: new, attached, changed today or in use by an AI session.", { files: plural(keep.length, "file") })}
+          {t("{files} stay: new, changed today or in use by an AI session.", { files: plural(keep.length, "file") })}
         </p>
       )}
       {of("away").length + of("check").length === 0 && <p className="mb-2 text-[12px] text-slate-400">{t("Nothing to tidy up right now.")}</p>}

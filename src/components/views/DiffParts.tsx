@@ -1,11 +1,10 @@
 // Pieces of showing a change: the commands an action runs, Dirq, a file's diff with line comments.
 
 import { createContext, Fragment, useEffect, useState } from "react";
-import { MessageSquarePlus, X } from "lucide-react";
+import { MessageSquarePlus } from "lucide-react";
 import { hasDiffViewer, writeAiComment, type FileStatus, type RepoStatus } from "../../backend";
 import { commandLine, type Steps } from "../../git";
 import type { FileDiff } from "../../diff";
-import { notes as noteList, removeNote, type Note } from "../../notes";
 import { t } from "../../i18n";
 
 export function Commands({ steps }: { steps: Steps }) {
@@ -51,7 +50,6 @@ export const DirqContext = createContext<DirqTarget | null>(null);
  * @param notePath the file's project-relative path: with it, lines take an `@ai` comment written into the file
  */
 export function DiffBody({ file, missing, notePath }: { file: FileDiff | undefined; missing?: string; notePath?: string }) {
-  const notes = noteList.use();
   if (!file) {
     return (
       <p className="border-t border-line px-3 py-2 text-[12px] text-slate-500">
@@ -72,7 +70,7 @@ export function DiffBody({ file, missing, notePath }: { file: FileDiff | undefin
       <table className="w-full border-collapse">
         <tbody>
           {file.hunks.map((hunk, h) => (
-            <HunkRows key={h} hunk={hunk} notePath={notePath} notes={notePath ? notes.filter((n) => n.path === notePath) : []} />
+            <HunkRows key={h} hunk={hunk} notePath={notePath} />
           ))}
         </tbody>
       </table>
@@ -80,7 +78,7 @@ export function DiffBody({ file, missing, notePath }: { file: FileDiff | undefin
   );
 }
 
-function HunkRows({ hunk, notePath, notes }: { hunk: FileDiff["hunks"][number]; notePath?: string; notes: Note[] }) {
+function HunkRows({ hunk, notePath }: { hunk: FileDiff["hunks"][number]; notePath?: string }) {
   /** The line (new side) a comment is being written for */
   const [draft, setDraft] = useState<number | null>(null);
   return (
@@ -102,7 +100,6 @@ function HunkRows({ hunk, notePath, notes }: { hunk: FileDiff["hunks"][number]; 
         }
         // Only lines that are in the file now can be pointed at
         const at = line.kind === "del" ? undefined : line.new;
-        const said = at === undefined ? [] : notes.filter((n) => n.line === at);
         const canNote = notePath !== undefined && at !== undefined && draft !== at;
         return (
           <Fragment key={i}>
@@ -131,25 +128,6 @@ function HunkRows({ hunk, notePath, notes }: { hunk: FileDiff["hunks"][number]; 
                 {line.text}
               </td>
             </tr>
-            {said.map((note) => (
-              <tr key={`n${note.id}`}>
-                <td colSpan={3} className="area-you px-3 py-1.5 font-sans text-[12px] leading-[18px]">
-                  <div className="flex max-w-3xl items-start gap-2 border-l-2 border-brand pl-2">
-                    <p className="min-w-0 flex-1 whitespace-pre-wrap text-slate-100">{note.text}</p>
-                    <span className="shrink-0 text-[11px] text-brand-soft">{t("attached")}</span>
-                    <button
-                      type="button"
-                      aria-label={t("Remove this comment")}
-                      title={t("Remove this comment")}
-                      onClick={() => removeNote(note.id)}
-                      className="shrink-0 rounded p-0.5 text-slate-500 hover:bg-raised hover:text-slate-100"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
             {notePath !== undefined && at !== undefined && draft === at && (
               <tr>
                 <td colSpan={3} className="area-you px-3 py-2 font-sans text-[12px]">

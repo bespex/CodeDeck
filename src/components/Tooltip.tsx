@@ -82,7 +82,7 @@ export function Tooltip(props: {
     >
       {children}
       {/* On the page itself, not inside the element: WebKitGTK cuts a fixed element off at the
-          edge of a scrolling container around it (the trail), Chromium does not */}
+          edge of a scrolling container around it (a scrolling list), Chromium does not */}
       {at &&
         createPortal(
         <span

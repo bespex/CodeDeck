@@ -26,7 +26,7 @@ document.addEventListener("contextmenu", (e) => {
   if (!editable && !selection && !e.shiftKey) e.preventDefault();
 });
 
-/** The app, drawn anew in a new language: what lives outside the components (attachments) stays. */
+/** The app, drawn anew in a new language: what lives outside the components (module state) stays. */
 function Root() {
   const [current, setCurrent] = useState(lang);
   useEffect(() => onLang(() => setCurrent(lang)), []);

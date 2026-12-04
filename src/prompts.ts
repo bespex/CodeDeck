@@ -1,5 +1,5 @@
 // Prepared prompts (docs/UMSETZUNG.md, "Prompts vorbereiten"): named prompts written over time, one Markdown
-// file each in `.scratch/prompts/` (`prompts.rs`). Listed in the Next prompt area of the session column;
+// file each in `.scratch/prompts/` (`prompts.rs`). Listed at the bottom of the session column ("Ready to start");
 // one at a time is open in its editor there. Handing one over is copy and paste for now.
 
 import { useCallback, useEffect, useState } from "react";

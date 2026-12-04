@@ -39,7 +39,7 @@ export function Tool(props: {
   says?: ReactNode;
   /** How else to reach it, in its own quiet line */
   hint?: string;
-  /** On, e.g. attached: in the accent */
+  /** On, e.g. pinned: in the accent */
   active?: boolean;
   /** Destroys something: red on hover */
   danger?: boolean;

@@ -24,7 +24,7 @@ import { useReviewed } from "../../reviewed";
 import { ChangeScopeContext, EMPTY_TREE, short, type ChangeScope } from "../../changes";
 import { commandLine, commitSteps, fetchSteps, plural, pullSteps, pushSteps, remoteOf, rewordSteps, type GitView, type Steps } from "../../git";
 import { parsePatch, type FileDiff } from "../../diff";
-import { useGitRun, type Done, type Point, type TrailCommit } from "../../history";
+import { useGitRun, type Done, type Point, type HistoryCommit } from "../../history";
 import { useUncommitted, type FileWork } from "../../uncommitted";
 import { hintCountOf, useHintTally } from "../../markers";
 import type { Flag as FlagT } from "../../flags";
@@ -163,7 +163,7 @@ export interface WayProps {
   repo: RepoStatus;
   git: GitView;
   several: boolean;
-  commits: TrailCommit[];
+  commits: HistoryCommit[];
   snapshots: Snapshot[];
   point: Point;
   onSelect: (point: Point) => void;
@@ -605,7 +605,7 @@ function AheadStation(props: WayProps) {
 }
 
 /** One commit; a click opens it in place, Ctrl+click compares. */
-function CommitRow(props: WayProps & { entry: TrailCommit; repoCommits: Commit[] }) {
+function CommitRow(props: WayProps & { entry: HistoryCommit; repoCommits: Commit[] }) {
   const c = props.entry.commit;
   const { point, repo } = props;
   const open = point.kind === "commit" && point.repo === repo.path && point.hash === c.hash;
@@ -683,7 +683,7 @@ function commitScope(repo: RepoStatus, c: Commit): { scope: ChangeScope; meta: D
 }
 
 /** An opened commit: its message, then its files. */
-function CommitDetail(props: WayProps & { entry: TrailCommit; repoCommits: Commit[]; editing: boolean; onEditing: (on: boolean) => void }) {
+function CommitDetail(props: WayProps & { entry: HistoryCommit; repoCommits: Commit[]; editing: boolean; onEditing: (on: boolean) => void }) {
   const { repo } = props;
   const c = props.entry.commit;
   const { patch, error } = usePatch(() => gitCommitDiff(repo.path, c.hash), `${repo.path}:${c.hash}`);
@@ -801,7 +801,7 @@ function RemoteStation(props: WayProps) {
   );
 }
 
-type Item = { kind: "commit"; entry: TrailCommit; at: number } | { kind: "snapshot"; snapshot: Snapshot; at: number };
+type Item = { kind: "commit"; entry: HistoryCommit; at: number } | { kind: "snapshot"; snapshot: Snapshot; at: number };
 type Row = { kind: "item"; item: Item } | { kind: "fold"; run: Snapshot[] } | { kind: "day"; day: string };
 
 /** Runs of snapshots from this many on fold into one row until it is opened. */
@@ -810,7 +810,7 @@ const FOLD_FROM = 3;
 const EARLIER_SHOWN = 40;
 
 /** The earlier states: commits already on the remote and the snapshots, newest first, by day. */
-function Earlier(props: WayProps & { own: TrailCommit[]; shots: Snapshot[] }) {
+function Earlier(props: WayProps & { own: HistoryCommit[]; shots: Snapshot[] }) {
   const { repo, sessionFilter, point } = props;
   const marks = useSessionMarks();
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());

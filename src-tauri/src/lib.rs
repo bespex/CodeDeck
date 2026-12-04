@@ -953,22 +953,6 @@ fn assistant_state(window: WebviewWindow) -> Result<AssistantState, String> {
     Ok(windows::of(&window)?.bridge().state())
 }
 
-/// One part (`key`) of the attachments to the next prompt in this project; `None` removes that
-/// part. `rev` is the interface's count of its changes to the part, returned with the receipt.
-#[tauri::command]
-fn attach(key: String, text: Option<String>, label: Option<String>, rev: Option<u64>, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
-    windows::of(&window)?.bridge().attach(&app, key, text.map(|t| (t, label.unwrap_or_default(), rev.unwrap_or_default())));
-    Ok(())
-}
-
-/// The session the attachments are meant for. Without one, `any` makes it whichever session in
-/// the project prompts first; otherwise nothing is chosen.
-#[tauri::command]
-fn attach_for(session: Option<String>, any: Option<bool>, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
-    windows::of(&window)?.bridge().set_target(&app, session, any.unwrap_or(false));
-    Ok(())
-}
-
 /// The rules every session gets when it starts, word for word.
 #[tauri::command]
 fn start_rules() -> &'static str {
@@ -979,6 +963,14 @@ fn start_rules() -> &'static str {
 #[tauri::command]
 fn rename_session(id: String, title: Option<String>, short: Option<String>, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     windows::of(&window)?.bridge().rename(&app, &id, title.as_deref(), short.as_deref());
+    Ok(())
+}
+
+/// The user's colour (index into the session colours) and short name for a session's sign;
+/// `reset` gives it back the ones it had by itself (T5).
+#[tauri::command]
+fn restyle_session(id: String, color: Option<u8>, short: Option<String>, reset: bool, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    windows::of(&window)?.bridge().restyle(&app, &id, color, short.as_deref(), reset);
     Ok(())
 }
 
@@ -1056,7 +1048,7 @@ fn overview_state(app: AppHandle) -> Vec<windows::OverviewProject> {
     windows::overview_state(&app)
 }
 
-/// What a project window tells the overview about its project (git, next prompt, workbench).
+/// What a project window tells the overview about its project (git, workbench).
 #[tauri::command]
 fn report_summary(summary: serde_json::Value, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let win = windows::of(&window)?;
@@ -1346,8 +1338,7 @@ fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stag
 /// Starts a session that takes a handover (docs/ARBEITSMODI.md 3): in the account the user chose,
 /// in its role (with the role's brief after the start rules), only reading where asked and its tool
 /// can, titled after the handover, at once with its first prompt, which names the request's file in
-/// `.scratch/handovers/`. Not as attachments: those wait for the session the user meant them for;
-/// and a long text has no room in a tmux command. The handover's id.
+/// `.scratch/handovers/`: a long text has no room in a tmux command. The handover's id.
 #[tauri::command]
 async fn start_handover(project: String, account: String, request: HandoverRequest, app: AppHandle) -> Result<String, String> {
     if request.text.trim().is_empty() || !request.prompt.contains("{file}") {
@@ -1912,10 +1903,9 @@ pub fn run() {
             write_ai_comment,
             remove_ai_comment,
             assistant_state,
-            attach,
-            attach_for,
             start_rules,
             rename_session,
+            restyle_session,
             forget_session,
             tidy_sessions,
             session_seen,
@@ -2026,5 +2016,45 @@ mod registration {
             }
         }
         assert!(missing.is_empty(), "commands not in generate_handler!: {missing:?}");
+    }
+
+    /// The registered commands, as `generate_handler!` lists them.
+    fn registered() -> std::collections::BTreeSet<String> {
+        let src = include_str!("lib.rs");
+        let handler = &src[src.find("generate_handler![").expect("handler list")..];
+        let handler = &handler[..handler.find(']').unwrap()];
+        handler.trim_start_matches("generate_handler![").split(',').map(|n| n.trim().rsplit("::").next().unwrap_or("").to_string()).filter(|n| !n.is_empty()).collect()
+    }
+
+    /// The commands the frontend calls: every call goes through `invoke("name", …)` in backend.ts.
+    fn invoked() -> std::collections::BTreeSet<String> {
+        let src = include_str!("../../src/backend.ts");
+        let mut names = std::collections::BTreeSet::new();
+        let mut rest = src;
+        while let Some(at) = rest.find("invoke") {
+            rest = &rest[at + "invoke".len()..];
+            // Skip a type argument such as invoke<Foo>(…)
+            let call = rest.strip_prefix('<').and_then(|r| r.find(">(").map(|end| &r[end + 1..])).unwrap_or(rest);
+            if let Some(name) = call.strip_prefix("(\"").and_then(|r| r.split('"').next()) {
+                names.insert(name.to_string());
+            }
+        }
+        names
+    }
+
+    /// A misspelt or removed command fails only in the app: the preview answers from its mock (T7).
+    #[test]
+    fn every_invoke_has_a_command() {
+        let registered = registered();
+        let unknown: Vec<_> = invoked().into_iter().filter(|n| !registered.contains(n)).collect();
+        assert!(unknown.is_empty(), "invoked in backend.ts but not registered: {unknown:?}");
+    }
+
+    /// A command nobody calls is dead code that still answers (left behind by a removed feature).
+    #[test]
+    fn every_command_is_invoked() {
+        let invoked = invoked();
+        let unused: Vec<_> = registered().into_iter().filter(|n| !invoked.contains(n)).collect();
+        assert!(unused.is_empty(), "registered but never invoked from backend.ts: {unused:?}");
     }
 }
