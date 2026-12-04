@@ -36,6 +36,7 @@ impl Harness for Fake {
             background: false,
             desktop: false,
             read_only: false,
+            report: false,
         }
     }
 

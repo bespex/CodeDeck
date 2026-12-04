@@ -32,7 +32,14 @@ pub struct StartWith<'a> {
     /// The title CodeDeck gives it from its handover (`@codedeck-subject`): its card says what it is
     /// for from the start, and it keeps that name when it reports
     pub subject: Option<&'a str>,
+    /// As a report ([`Launch::report`]): it works without anyone at it and ends; its terminal is only
+    /// there to read along
+    pub report: bool,
 }
+
+/// What the terminal of a report says before the tool's own output: some tools print nothing until
+/// their answer is complete (Claude Code in `-p`), and a blank terminal looks broken.
+const REPORT_NOTE: &str = "CodeDeck: a second opinion, only reading. Its answer shows here at the end and on its card in CodeDeck; this window closes then.";
 
 /// Stands in the tool's command for its first prompt, read from a file by the shell (see `start`).
 const PROMPT_HERE: &str = "\u{1}codedeck-prompt\u{1}";
@@ -90,12 +97,14 @@ pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: 
         read_only: with.read_only,
         model: with.model,
         prompt: prompt_file.as_ref().map(|_| PROMPT_HERE),
+        report: with.report && with.prompt.is_some(),
     });
     let name = free_name(&format!("codedeck-{}", safe(&project)));
     // Through the user's login shell: started from the desktop, CodeDeck's own PATH may lack the
     // folder the tool is installed in
     let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
-    let line = format!("exec {}", launched.argv.iter().map(|a| arg(a, prompt_file.as_deref())).collect::<Vec<_>>().join(" "));
+    let tool_line = launched.argv.iter().map(|a| arg(a, prompt_file.as_deref())).collect::<Vec<_>>().join(" ");
+    let line = if with.report { format!("printf '%s\\n\\n' {}; exec {tool_line}", word(REPORT_NOTE)) } else { format!("exec {tool_line}") };
     let mut command = Command::new("tmux");
     command.args(["new-session", "-d", "-s", &name, "-c"]).arg(root).args(["-e", &format!("{LAUNCHED}={id}")]);
     for (key, value) in &launched.env {

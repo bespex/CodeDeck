@@ -272,6 +272,9 @@ pub struct Capabilities {
     pub desktop: bool,
     /// A session can be started so that it only reads ([`Launch::read_only`])
     pub read_only: bool,
+    /// A session can run as a report: without anyone at it, only reading, to its end, with its
+    /// answer as its last message ([`Launch::report`]; the second opinion "as a report")
+    pub report: bool,
 }
 
 impl Capabilities {
@@ -389,6 +392,9 @@ pub struct Launch<'a> {
     pub model: Option<&'a str>,
     /// The first prompt: the session begins working at once
     pub prompt: Option<&'a str>,
+    /// As a report ([`Capabilities::report`]): it works through the first prompt only reading, asks
+    /// nobody and ends; its answer is its last message. Only asked of a tool that can, with a prompt
+    pub report: bool,
 }
 
 /// What starts it: the program and its arguments, and environment variables to set.

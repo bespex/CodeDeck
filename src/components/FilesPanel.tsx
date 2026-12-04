@@ -35,11 +35,13 @@ import {
   LocateFixed,
   Filter,
   ScanSearch,
+  Forward,
 } from "lucide-react";
 import { onFsChanged, openPath, openTerminalIn, pathCreate, pathMove, pathRename, pathStats, pathTrash, projectFiles, readDir, showInFileManager, tokensFor, type Entry, type ProjectInfo, type RepoStatus } from "../backend";
 import { hiddenBy, isPinned, onReveal, onScratchKind, PINNED_SHOWN, standsOut, under, useFileMarks, useFileSettings, type FileSettings } from "../fileView";
 import { GUIDE_ROLES, useGuides } from "../guides";
 import { askReview } from "../review";
+import { askPassOn } from "./PassOnDialog";
 import type { GuideRole } from "../backend";
 import type { FileMarkKind, FileMarks } from "../backend";
 import { openHintsOf, useHintFiles } from "../markers";
@@ -1047,7 +1049,8 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
     ...(openHintsOf(path, entry.isDir).length > 0
       ? [{ icon: Quote, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, entry.isDir).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, entry.isDir, openHintsOf(path, entry.isDir))) }]
       : []),
-    { icon: ScanSearch, label: t("Have an AI review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
+    { icon: ScanSearch, label: t("Second opinion…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
+    ...(entry.isDir ? [] : [{ icon: Forward, label: t("Pass on to…"), hint: t("a new session"), run: () => askPassOn(path) }]),
   ];
   items.push(
     ...place.slice(0, at).map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
@@ -1096,7 +1099,7 @@ function manyMenu(paths: string[], tree: TreeState): MenuItem[] {
   const entries = paths.map((path): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), isDir: !!tree.listings[path], size: 0 }));
   return [
     { icon: Quote, label: t("Copy reference for the AI"), run: () => void navigator.clipboard.writeText(filesReference(entries)) },
-    { icon: ScanSearch, label: t("Have an AI review it…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
+    { icon: ScanSearch, label: t("Second opinion…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
     { icon: Pin, label: t("Pin"), run: () => paths.forEach((path) => tree.setMark("pinned", path, true)) },
     { icon: EyeOff, label: t("Hide"), run: () => paths.forEach((path) => tree.setMark("hidden", path, true)) },
     { icon: Copy, label: t("Copy the paths in the project"), divider: true, run: () => void navigator.clipboard.writeText(paths.join("\n")) },

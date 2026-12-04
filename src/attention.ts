@@ -27,7 +27,8 @@ import { t } from "./i18n";
 export function needsYou(s: Session): "asks" | "done" | null {
   if (!s.capabilities.liveStatus) return null;
   if (s.status === "waiting") return "asks";
-  return s.status === "idle" && s.turnDone != null ? "done" : null;
+  // A second opinion run as a report ends with its answer: that answer still waits for you
+  return s.turnDone != null && (s.status === "idle" || (s.status === "ended" && s.role === "reviewer" && !s.seen)) ? "done" : null;
 }
 
 /**

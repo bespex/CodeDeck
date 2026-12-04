@@ -3,7 +3,7 @@ import { ArrowUpToLine, CircleCheck, CircleDashed, CircleDot, GripVertical, Laye
 import { useCopy } from "../GitLog";
 import { planReference } from "../../reference";
 import { openFile, roadmapReorder, type Plan, type PlanEntry, type PlanStage, type PlanState } from "../../backend";
-import { currentStage, planItems, planKey, stageWord, stepItem, type PlanItem } from "../../plan";
+import { currentStage, planItems, planKey, stageWord, stepItem, stepKey, useWantedStep, type PlanItem } from "../../plan";
 import { useAttachEnabled } from "../../attachments";
 import { useConnections } from "../../assistant";
 import { plural, t } from "../../i18n";
@@ -279,6 +279,9 @@ const STEPS_HEIGHT = "max-h-[40vh]";
  * "Make it next" and the reference. Dragging a row puts the tasks in a new order: the one line list
  * of the stage in the roadmap is rewritten, nothing else (`roadmap_reorder`).
  */
+/** The last request from "Next up" that the plan answered. */
+let handledWant = 0;
+
 function StageSteps({ path, stage }: { path: string; stage: PlanStage }) {
   // The order dragged, until the roadmap is read again (the file watcher brings the new plan)
   const key = stage.steps.map((s) => s.id ?? s.text).join("\u0000");
@@ -295,6 +298,23 @@ function StageSteps({ path, stage }: { path: string; stage: PlanStage }) {
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("[data-next]")?.scrollIntoView({ block: "nearest" });
   }, [key]);
+  // Asked for from "Next up": the plan comes into sight, the step in it, and lights up once
+  const wanted = useWantedStep();
+  const [lit, setLit] = useState<string | null>(null);
+  useEffect(() => {
+    // Once per request: the Workbench may mount later again with the old one still there
+    if (!wanted || wanted.n <= handledWant) return;
+    handledWant = wanted.n;
+    // After the Workbench has drawn: it opens with this very click
+    const timer = window.setTimeout(() => {
+      box.current?.closest("[data-tour=plan]")?.scrollIntoView({ block: "nearest" });
+      if (!wanted.key) return;
+      box.current?.querySelector<HTMLElement>(`[data-step="${CSS.escape(wanted.key)}"]`)?.scrollIntoView({ block: "nearest" });
+      setLit(wanted.key);
+    }, 60);
+    const off = window.setTimeout(() => setLit(null), 2700);
+    return () => (window.clearTimeout(timer), window.clearTimeout(off));
+  }, [wanted]);
 
   const move = (from: number, to: number) => {
     if (from === to) return;
@@ -319,6 +339,7 @@ function StageSteps({ path, stage }: { path: string; stage: PlanStage }) {
             path={path}
             stage={stage}
             isNext={i === next}
+            lit={lit === stepKey(s.path ?? path, s.line)}
             canSort={canSort}
             dropBefore={over === i && dragged !== null && dragged !== i && dragged !== i - 1}
             onMakeNext={stage.ordered && s.state !== "done" && i !== next && next >= 0 ? () => move(i, next) : undefined}
@@ -351,6 +372,7 @@ function StepRow(props: {
   path: string;
   stage: PlanStage;
   isNext: boolean;
+  lit: boolean;
   canSort: boolean;
   dropBefore: boolean;
   onMakeNext?: () => void;
@@ -366,6 +388,7 @@ function StepRow(props: {
   return (
     <li
       data-next={props.isNext || undefined}
+      data-step={stepKey(s.path ?? path, s.line)}
       draggable={props.canSort}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = "move";
@@ -375,7 +398,7 @@ function StepRow(props: {
       onDragEnd={props.onDragEnd}
       onDragOver={props.onDragOver}
       onDrop={(e) => (e.preventDefault(), props.onDrop())}
-      className={`group relative flex h-7 min-w-0 items-center gap-2 rounded px-1 hover:bg-raised/50 ${props.dropBefore ? "shadow-[inset_0_2px_var(--color-brand-soft)]" : ""}`}
+      className={`group relative flex h-7 min-w-0 items-center gap-2 rounded px-1 hover:bg-raised/50 ${props.lit ? "plan-lit" : ""} ${props.dropBefore ? "shadow-[inset_0_2px_var(--color-brand-soft)]" : ""}`}
     >
       <span className={`flex w-3.5 shrink-0 justify-center text-slate-600 ${props.canSort ? "cursor-grab opacity-0 group-hover:opacity-100 active:cursor-grabbing" : "invisible"}`}>
         <GripVertical className="size-3.5" />

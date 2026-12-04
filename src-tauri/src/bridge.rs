@@ -143,6 +143,8 @@ impl Session {
         match (self.status, self.turn_done) {
             ("waiting", _) => Some(true),
             ("idle", Some(_)) if !self.seen => Some(false),
+            // A second opinion run as a report ends with its answer: that answer still waits for you
+            ("ended", Some(_)) if !self.seen && self.role.as_deref() == Some(crate::rules::REVIEWER) => Some(false),
             _ => None,
         }
     }

@@ -24,6 +24,7 @@ import { recentOf, useOverview } from "./components/OverviewApp";
 import { Splitter } from "./components/Splitter";
 import { useSnapshots } from "./history";
 import { UncommittedContext, useUncommittedReader } from "./uncommitted";
+import { OpinionsContext, useOpinionsReader } from "./opinions";
 
 export default function App() {
   const [project, setProject] = useState<ProjectInfo | null>(null);
@@ -163,10 +164,12 @@ export default function App() {
     setSelected(path);
     revealInTree(path);
   };
+  const opinions = useOpinionsReader(project?.path, assistant, git.repos);
 
   return (
     <SessionMarksContext.Provider value={marks}>
     <UncommittedContext.Provider value={uncommitted}>
+    <OpinionsContext.Provider value={opinions}>
     <div className="flex h-full flex-col">
       <div data-columns className="grid min-h-0 flex-1" style={{ gridTemplateColumns: layout.columns }}>
         <ProjectsPanel project={project} assistant={assistant} onOpen={(path, newWindow, view) => void open(path, newWindow, view)} managing={managing} onManage={setManaging} />
@@ -215,6 +218,7 @@ export default function App() {
         />
       )}
     </div>
+    </OpinionsContext.Provider>
     </UncommittedContext.Provider>
     </SessionMarksContext.Provider>
   );

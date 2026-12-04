@@ -16,6 +16,7 @@ import { plural, t } from "../i18n";
 import { Tooltip, ToolTipBody } from "./Tooltip";
 import { usePerProject } from "../projectMemory";
 import { ReviewHost } from "./ReviewPicker";
+import { PassOnHost } from "./PassOnDialog";
 import { NextLine } from "./NextLine";
 import { useProjectLook } from "../projectLook";
 
@@ -91,6 +92,7 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
     <main className="deck-stage relative flex min-h-0 min-w-0 flex-col bg-base">
       {/* "Review it" asked for where no sessions are at hand, e.g. the file list's menu */}
       {projectPath && <ReviewHost sessions={assistant.sessions} handovers={assistant.handovers} repos={git.repos} harnesses={assistant.harnesses} project={projectPath} />}
+      {projectPath && <PassOnHost project={projectPath} harnesses={assistant.harnesses} />}
       <Tooltip
         area
         className="block shrink-0"

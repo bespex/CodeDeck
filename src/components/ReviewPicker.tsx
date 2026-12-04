@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ScanSearch } from "lucide-react";
 import type { Account, Handover, HarnessInfo, RepoStatus, Session } from "../backend";
 import { useAccounts } from "../accounts";
-import { askedFor, dialogueOf, doneAsking, focusLabel, focusOf, focusStart, GAP, gather, keepPrefs, looksLikeDocuments, onReviewAsked, recheck, recheckTemplate, reviewAsked, reviewerOf, reviewPrefs, reviewTemplate, scopesOf, startReview, withFocus, type Focus, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource, type ReviewTask } from "../review";
+import { dialogueOf, doneAsking, gather, keepPrefs, looksLikeDocuments, onReviewAsked, opinionText, recheck, recheckText, reviewAsked, reviewerOf, reviewPrefs, scopesOf, startReview, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource } from "../review";
 import { t } from "../i18n";
 import { AccountMark } from "./ProjectMark";
 
@@ -29,7 +29,7 @@ export interface ReviewProps {
   onError: (e: unknown) => void;
 }
 
-/** "Review it": on the card of a finished turn, or in the head of a repository under Changes. */
+/** "Second opinion": on the card of a finished turn, or in the head of a repository under Changes. */
 export function ReviewButton(props: ReviewProps & { framed?: boolean }) {
   const [open, setOpen] = useState(false);
   // Reviewed before, and it worked on since: the next step of the dialogue is a second look
@@ -40,7 +40,7 @@ export function ReviewButton(props: ReviewProps & { framed?: boolean }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        title={t("Let another AI session review this work, only reading")}
+        title={t("Let another AI look at this work, only reading")}
         className={
           props.framed
             ? "flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-slate-300 hover:bg-raised hover:text-slate-100"
@@ -48,7 +48,7 @@ export function ReviewButton(props: ReviewProps & { framed?: boolean }) {
         }
       >
         <ScanSearch className="size-3.5 shrink-0" />
-        <span className={props.framed ? "" : "hidden @[17rem]/card:inline"}>{again ? t("Review again") : t("Review it")}</span>
+        <span className={props.framed ? "" : "hidden @[17rem]/card:inline"}>{again ? t("Second opinion again") : t("Second opinion")}</span>
       </button>
       {open && <ReviewDialog {...props} onClose={() => setOpen(false)} />}
     </span>
@@ -78,6 +78,9 @@ function Choice<T extends string>({ value, options, onChange, label }: { value: 
 
 const scopeLabel = (s: ReviewScope): string => ({ turn: t("its latest turn"), uncommitted: t("all uncommitted changes"), unpushed: t("all not pushed yet"), files: t("as they are now") })[s];
 
+/** How the second opinion runs: as a report without a window, or as a conversation in its terminal. */
+export type OpinionMode = "report" | "conversation";
+
 /**
  * Where a review asked for from anywhere opens (`askReview`, e.g. the file list's menu): once in the
  * project window, with what the dialog needs at hand.
@@ -89,9 +92,10 @@ export function ReviewHost(props: Omit<ReviewProps, "source" | "onError"> & { on
 }
 
 /**
- * What to review, which prompts the template quotes, what to look at closely, the request (offered
- * from these, with a gap `[…]` the user fills: what the work is for) and who reviews. Nothing starts
- * before "Review", and not while the gap is there.
+ * "Second opinion" (docs/ENTSCHLACKEN.md 7): who, what to look at (optional) and how; what is looked
+ * at follows from where the button is. No template to fill: the request is written from what
+ * CodeDeck knows (what the sessions were asked, what they said, the changes) and goes into a file in
+ * .scratch/handovers/ (user, 2026-12-04).
  */
 export function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, onError, onClose }: ReviewProps & { onClose: () => void }) {
   const accounts = useAccounts();
@@ -101,7 +105,7 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
     [accounts, harnesses, session?.harness, session?.account],
   );
   const prefs = useMemo(() => reviewPrefs(project), [project]);
-  // The reviewer that reviewed this session's work before and still runs: it knows its last review
+  // The reviewer that looked at this session's work before and still runs: it knows its last review
   const prior = useMemo(() => {
     const found = session ? reviewerOf(session.id, sessions, handovers) : null;
     return found && found.session.status !== "ended" ? found : null;
@@ -111,20 +115,15 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
   const remembered = choices.find((a) => a.dir === prefs.account && a.connected)?.dir;
   const chosen = account ?? remembered ?? choices.find((a) => a.connected)?.dir ?? null;
   const same = chosen === SAME && !!prior;
-  // Said "as before": the same reviewer looks again
-  const again = same;
   const scopes = scopesOf(source);
   const [scope, setScope] = useState<ReviewScope>(scopes[0]);
-  const [task, setTask] = useState<ReviewTask>("all");
-  // A document or concept is looked at for other things than code
-  const [kind, setKind] = useState<ReviewKind>(() => (source.kind === "files" && looksLikeDocuments(source.paths) ? "document" : "code"));
-  const [focus, setFocus] = useState<Focus[]>(() => prefs.focus?.[kind] ?? focusStart(kind));
-  const chooseKind = (k: ReviewKind) => {
-    const next = prefs.focus?.[k] ?? focusStart(k);
-    setKind(k);
-    setFocus(next);
-    if (prompt !== null) setPrompt(withFocus(prompt, next, t("Review with regard to:")));
-  };
+  const kind: ReviewKind = source.kind === "files" && looksLikeDocuments(source.paths) ? "document" : "code";
+  const [look, setLook] = useState("");
+  const reviewer = choices.find((a) => a.dir === chosen);
+  const tool = harnesses.find((h) => h.id === reviewer?.harness);
+  const canReport = !same && !!tool?.capabilities.report;
+  const [mode, setMode] = useState<OpinionMode>(prefs.mode ?? "report");
+  const as: OpinionMode = canReport ? mode : "conversation";
   const [got, setGot] = useState<Gathered | null>(null);
   useEffect(() => {
     let alive = true;
@@ -138,30 +137,20 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
     // Gathered once per scope: the sessions' state moves on while the dialog is open
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
-  const offered =
-    same && session && prior
-      ? recheckTemplate(session, prior.handover.result ?? prior.handover.file, focus)
-      : reviewTemplate(scope, source, focus, askedFor(got?.asked ?? [], task));
-  // Offered until the user writes in it; their words are never replaced
-  const [prompt, setPrompt] = useState<string | null>(null);
-  const text = prompt ?? offered;
-  const gap = text.includes(GAP);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
-  const reviewer = choices.find((a) => a.dir === chosen);
-  const tool = harnesses.find((h) => h.id === reviewer?.harness);
   const start = () => {
     if (!got || !chosen) return;
     setBusy(true);
-    if (!same) keepPrefs(project, chosen, kind, focus);
+    if (!same) keepPrefs(project, { account: chosen, mode });
     const going =
       same && prior && session
-        ? recheck(project, prior.session, session, text, got)
-        : startReview(project, chosen, source, text, got, scope);
+        ? recheck(project, prior.session, session, recheckText(session, prior.handover.result ?? prior.handover.file, look), got)
+        : startReview(project, chosen, source, opinionText(scope, source, kind, look, got.asked), got, scope, look, as === "report");
     void going
       .then(onClose)
       .catch((e) => {
@@ -169,162 +158,118 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
         onError(e);
       });
   };
-  // The chips also change the user's own text: only its focus section (`withFocus`)
-  const heading = again ? t("As before, with regard to:") : t("Review with regard to:");
-  const toggle = (f: Focus) => {
-    const next = focus.includes(f) ? focus.filter((x) => x !== f) : [...focus, f];
-    setFocus(next);
-    if (prompt !== null) setPrompt(withFocus(prompt, next, heading));
-  };
-  const row = "grid grid-cols-1 gap-1 sm:grid-cols-[6.5rem_minmax(0,1fr)] sm:items-start sm:gap-3";
-  const label = "pt-0.5 text-[12px] text-slate-500";
-  const title =
+  const subject =
     source.kind === "session"
-    ? t("Review the work of “{who}”", { who: source.session.title ?? source.session.short })
-    : source.kind === "repo"
-      ? t("Review the changes in {repo}", { repo: source.repo.name })
-      : t("Review {what}", { what: source.paths.length === 1 ? source.paths[0].path || "." : t("{n} files and folders", { n: source.paths.length }) });
+      ? (source.session.title ?? source.session.short)
+      : source.kind === "repo"
+        ? source.repo.name
+        : source.paths.length === 1
+          ? source.paths[0].path || "."
+          : t("{n} files and folders", { n: source.paths.length });
+  const title = t("Second opinion on {what}", { what: subject });
   const unpushed = source.kind === "repo" && !source.repo.upstream;
+  const files = got?.refs.length ? null : source.kind === "files" ? source.paths.map((p) => (p.dir ? `${p.path || "."}/` : p.path)).join(", ") : null;
+  const row = "grid grid-cols-1 gap-1 sm:grid-cols-[5.5rem_minmax(0,1fr)] sm:items-start sm:gap-3";
+  const label = "pt-1 text-[12px] text-slate-500";
+  const chip = (on: boolean) => `flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[12px] disabled:opacity-40 ${on ? "border-ai/60 bg-ai/15 text-slate-50" : "border-overlay-line text-slate-300 hover:bg-overlay-hover"}`;
   return (
     <Overlay>
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="surface-overlay flex max-h-full w-[600px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
-        <h2 className="text-[14px] font-semibold text-slate-100">{title}</h2>
-        {source.kind === "files" ? (
-          <>
-            <div className={row}>
-              <span className={label}>{t("What")}</span>
-              <span className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[12px] text-slate-200">
-                {source.paths.map((p) => (
-                  <span key={p.path}>{p.dir ? `${p.path || "."}/` : p.path}</span>
-                ))}
-              </span>
-            </div>
-            <div className={row}>
-              <span className={label}>{t("Kind")}</span>
-              <Choice
-                label={t("Kind")}
-                value={kind}
-                onChange={chooseKind}
-                options={[
-                  ["code", t("code")],
-                  ["document", t("document or concept")],
-                ]}
-              />
-            </div>
-          </>
-        ) : (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        <div role="dialog" aria-modal="true" aria-label={title} className="surface-overlay flex max-h-full w-[540px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
+          <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-100">
+            <ScanSearch className="size-4 text-ai" />
+            {title}
+          </h2>
           <div className={row}>
             <span className={label}>{t("What")}</span>
-            <span className="flex flex-col gap-1">
-              <Choice label={t("What")} value={scope} onChange={setScope} options={scopes.map((s) => [s, scopeLabel(s), s === "unpushed" && unpushed])} />
-              {unpushed && <span className="text-[11px] text-slate-500">{t("Not pushed: the repository has no upstream branch.")}</span>}
-            </span>
-          </div>
-        )}
-        {source.kind !== "files" && (
-        <div className={row}>
-          <span className={label}>{t("Prompts")}</span>
-          <span className="flex flex-col gap-1">
-            <Choice
-              label={t("Prompts")}
-              value={task}
-              onChange={setTask}
-              options={[
-                ["all", t("all since the last commit")],
-                ["last", t("only the last")],
-                ["none", t("none")],
-              ]}
-            />
-            <span className="text-[11px] text-slate-500">
-              {!got
-                ? t("Reading what the sessions were asked…")
-                : got.asked.length
-                  ? t("Quoted in the request from the logs of: {who}. A hint at what was asked; what the work is for, you say.", { who: got.asked.map((a) => a.who).join(", ") })
-                  : t("No session's prompts known for this work: say in the request what it is for.")}
-            </span>
-          </span>
-        </div>
-        )}
-        <div className={row}>
-          <span className={label}>{t("Look at")}</span>
-          <div className="flex flex-wrap gap-1">
-            {focusOf(kind).map((f) => (
-              <button
-                key={f}
-                type="button"
-                aria-pressed={focus.includes(f)}
-                onClick={() => toggle(f)}
-                className={`rounded-full border px-2 py-0.5 text-[12px] ${focus.includes(f) ? "border-ai/60 bg-ai/15 text-slate-50" : "border-overlay-line text-slate-300 hover:bg-overlay-hover"}`}
-              >
-                {focusLabel(f)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="flex flex-col gap-1">
-          <span className="flex items-baseline gap-2">
-            <span className={label}>{t("Review request")}</span>
-            <span className="text-[11px] text-slate-500">{t("In your words; replace {gap} with what the work is for.", { gap: GAP })}</span>
-            {prompt !== null && (
-              <button type="button" onClick={() => setPrompt(null)} className="action-text ml-auto text-[11px] text-slate-400">
-                {t("Offer it again")}
-              </button>
+            {scopes.length > 1 ? (
+              <span className="flex flex-col gap-1">
+                <Choice label={t("What")} value={scope} onChange={setScope} options={scopes.map((s) => [s, scopeLabel(s), s === "unpushed" && unpushed])} />
+                {unpushed && <span className="text-[11px] text-slate-500">{t("Not pushed: the repository has no upstream branch.")}</span>}
+              </span>
+            ) : (
+              <span className="pt-0.5 font-mono text-[12px] text-slate-200">{files ?? scopeLabel(scope)}</span>
             )}
-          </span>
-          <textarea
-            value={text}
-            onChange={(e) => setPrompt(e.target.value)}
-            rows={10}
-            className="w-full resize-y rounded-md border border-overlay-line bg-base px-2 py-1.5 text-[13px] text-slate-100 outline-none focus:border-slate-500"
-          />
-        </label>
-        <div className={row}>
-          <span className={label}>{t("Reviewer")}</span>
-          <span className="flex flex-col gap-1">
-            <select value={chosen ?? ""} onChange={(e) => setAccount(e.target.value)} aria-label={t("Reviewer")} className="max-w-full rounded-md border border-overlay-line bg-base px-1.5 py-0.5 text-slate-200">
+          </div>
+          <div className={row}>
+            <span className={label}>{t("Who")}</span>
+            <div role="radiogroup" aria-label={t("Who")} className="flex flex-wrap gap-1">
               {prior && (
-                <option value={SAME}>
-                  {t("the same session \u201c{who}\u201d (knows the last review)", { who: prior.session.title ?? prior.session.short })}
-                </option>
+                <button type="button" role="radio" aria-checked={same} onClick={() => setAccount(SAME)} title={t("It knows its last review; the request goes to it to paste")} className={chip(same)}>
+                  {t("the same as before")}
+                </button>
               )}
               {choices.map((a) => (
-                <option key={a.dir} value={a.dir} disabled={!a.connected}>
-                  {a.name} · {harnesses.find((h) => h.id === a.harness)?.shortName}
-                  {a.connected ? "" : ` (${t("not connected")})`}
-                </option>
+                <button
+                  key={a.dir}
+                  type="button"
+                  role="radio"
+                  aria-checked={chosen === a.dir}
+                  disabled={!a.connected}
+                  title={a.connected ? undefined : t("Not connected: connect it under Settings → Coding agents")}
+                  onClick={() => setAccount(a.dir)}
+                  className={chip(chosen === a.dir)}
+                >
+                  <AccountMark account={a} size={12} />
+                  {harnesses.find((h) => h.id === a.harness)?.shortName} · {a.name}
+                </button>
               ))}
-            </select>
-            {same && <span className="text-[11px] text-slate-500">{t("The instruction goes to the clipboard and the session opens, in its desktop app where it can be reached there, else in its terminal: paste it there and send it.")}</span>}
-            {!same && reviewer && (
-              <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                <AccountMark account={reviewer} size={12} />
-                {tool?.capabilities.readOnly ? t("Starts only reading.") : t("Its tool cannot start only reading: it is asked not to change anything.")}
+            </div>
+          </div>
+          <label className={row}>
+            <span className={label}>{t("Look at")}</span>
+            <input
+              value={look}
+              onChange={(e) => setLook(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !busy && got && chosen && start()}
+              placeholder={t("optional: what should it look at?")}
+              autoFocus
+              className="w-full rounded-md border border-overlay-line bg-base px-2 py-1 text-[13px] text-slate-100 outline-none placeholder:text-slate-600 focus:border-slate-500"
+            />
+          </label>
+          <div className={row}>
+            <span className={label}>{t("As")}</span>
+            <span className="flex flex-col gap-1">
+              <Choice
+                label={t("As")}
+                value={as}
+                onChange={setMode}
+                options={[
+                  ["report", t("Report"), !canReport],
+                  ["conversation", t("Conversation")],
+                ]}
+              />
+              <span className="text-[11px] text-slate-500">
+                {same
+                  ? t("The request goes to the clipboard and the session opens: paste it there and send it.")
+                  : as === "report"
+                    ? t("Runs without a window, only reading; “Read along” at its card shows its terminal. Its findings show at the files and on its card.")
+                    : t("Starts in its own terminal, only reading; you can ask back there.")}
               </span>
-            )}
-          </span>
-        </div>
-        <p className="text-[11px] text-slate-500">
-          {source.kind === "files"
-            ? t("The request and what to review go into a file in .scratch/handovers/ that its first prompt names; it reads the files as they are now.")
-            : t("The request, the changes and the sessions' closing words go into a file in .scratch/handovers/ that its first prompt names; your attachments stay for the session they are meant for.")}
-        </p>
-        <div className="flex items-center justify-end gap-2">
-          {gap && <span className="mr-auto text-[11px] text-changed">{t("Replace {gap} with your words first.", { gap: GAP })}</span>}
-          <button type="button" onClick={onClose} className="rounded-md border border-overlay-line px-3 py-1 text-[12px] hover:bg-overlay-hover">
-            {t("Cancel")}
-          </button>
-          <button
-            type="button"
-            disabled={busy || !chosen || !got || gap || !text.trim()}
-            onClick={start}
-            className="rounded-md bg-brand-fill px-3 py-1 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover disabled:opacity-40"
-          >
-            {t("Review")}
-          </button>
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-500">
+            {got
+              ? got.asked.length
+                ? t("The request names the changes and quotes what {who} were asked and said at the end; it goes into a file in .scratch/handovers/.", { who: got.asked.map((a) => a.who).join(", ") })
+                : t("The request names what to look at; it goes into a file in .scratch/handovers/.")
+              : t("Reading what the sessions were asked…")}
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <button type="button" onClick={onClose} className="rounded-md border border-overlay-line px-3 py-1 text-[12px] hover:bg-overlay-hover">
+              {t("Cancel")}
+            </button>
+            <button
+              type="button"
+              disabled={busy || !chosen || !got}
+              onClick={start}
+              className="rounded-md bg-brand-fill px-3 py-1 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover disabled:opacity-40"
+            >
+              {same ? t("Copy and open it") : t("Ask for it")}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
     </Overlay>
   );
 }

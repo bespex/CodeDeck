@@ -4,6 +4,8 @@
 // overview of the tree. Actions hang at the information they act on; the row of tools is the same as
 // on a file row; at most two labelled buttons, everything else in ⋯.
 
+import { useOpinions } from "../opinions";
+import { OpinionLines } from "./OpinionMark";
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Columns2, FileDiff as FileDiffIcon, Pin, Quote, Undo2, X } from "lucide-react";
 import { fileImage, gitFileLog, gitRestoreFile, type Change, type Commit, type RepoStatus } from "../backend";
@@ -120,6 +122,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Card({ path, git, pinned, onPin, onMore }: Props & { path: string }) {
+  const opinions = useOpinions();
   const facts = useFileFacts(path, false);
   const work = facts.work;
   const where = repoOf(git.repos, path);
@@ -206,6 +209,11 @@ function Card({ path, git, pinned, onPin, onMore }: Props & { path: string }) {
                 </button>
               ))}
             </span>
+          </Fact>
+        )}
+        {opinions.of(path).length > 0 && (
+          <Fact label={t("Second opinion")}>
+            <OpinionLines path={path} />
           </Fact>
         )}
         {facts.hintCount.total > 0 && (

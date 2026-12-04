@@ -236,7 +236,7 @@ function Sessions({ state, repos, onShowFile, started, onOpenPrompt, onPromptsCh
   const now = useNow();
   // Not the ones you are busy with: ended, never reported (known from the log only), or idle for hours
   const isEarlier = (s: Session) =>
-    s.status === "ended" || !s.capabilities.liveStatus || (s.status === "idle" && now - s.last > EARLIER_AFTER_MS);
+    (s.status === "ended" && needsYou(s) !== "done") || !s.capabilities.liveStatus || (s.status === "idle" && now - s.last > EARLIER_AFTER_MS);
   // One list in the order the sessions started: with one to three of them a card that changes its
   // place each time it asks or finishes costs more than it shows (user, 2026-11-20; replaces the
   // group "Needs you" of D27). What waits for you says so on its own card
@@ -573,7 +573,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
       onDrop={dropPrompt}
       // `data-event`: a theme can make the reason stand out in its colour (docs/STYLING.md, `events`)
       data-event={wait === "asks" ? "waiting" : wait}
-      className={`group/session @container/card rounded-md ${dropOver ? "ring-2 ring-ai ring-inset" : ""} ${
+      className={`group/session @container/card relative rounded-md ${dropOver ? "ring-2 ring-ai ring-inset" : ""} ${
         wait
           ? `event-row wait-card bg-raised ${wait === "asks" ? "wait-card-asks" : ""} ${waitsSince(s) > OPENED_AT ? "attention-new" : ""}`
           : open
@@ -713,7 +713,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               </button>
             )}
             {/* A reviewer whose turn ended: its findings, and the way back with them */}
-            {s.status === "idle" && s.turnDone != null && review && projectPath && <Outcome session={s} review={review} project={projectPath} onError={fail} />}
+            {s.turnDone != null && (s.status === "idle" || s.role === "reviewer") && review && projectPath && <Outcome session={s} review={review} project={projectPath} onError={fail} />}
             {/* The relay: its account runs out, or it may give the work back (docs/ARBEITSMODI.md 4) */}
             {review && projectPath && (
               <RelayButton session={s} repos={review.repos} usage={review.usage} sessions={review.sessions} handovers={review.handovers} harnesses={review.harnesses} project={projectPath} onError={fail} />
@@ -724,6 +724,10 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
             {s.status === "idle" && s.turnDone != null && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
             {/* No receipt of attachments any more (D29) */}
             <span className="flex-1" />
+            {/* On the card's top edge, a small toolbar over its frame: in the row of buttons it was cut
+                off or covered "Turn" and "Second opinion" (test run 4; user, 2026-12-04). Placed by
+                the card (positioned), so the row's overflow does not clip it */}
+            <span className="absolute -top-2.5 right-2 z-20 flex shadow-md">
             <HoverTools show="group-hover/session:flex group-has-[:focus-visible]/session:flex" open={!!menu.element}>
               {s.doors.length > 0 && (
                 <>
@@ -749,6 +753,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               {(s.doors.includes("desktop") || terminalDoor || canRestart || canStop || wait === "done") && <ToolGap />}
               <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={(e) => openMenu(e)} />
             </HoverTools>
+            </span>
             {canResume ? (
               <button
                 type="button"
@@ -789,16 +794,16 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 </span>
               )
             ) : (
-              // Going in is a double click; the tools on hover hold the same ways as buttons. So at rest only
-              // a marker says what the double click does (user, 2026-11-24: the button was unusable under
-              // the hover tools). While it asks, "Answer" stays a button: it is what the card waits for
+              // Going in is a double click or this button; the tools on hover sit on the card's top edge
+              // now, so the button stays in sight while the mouse is on the card (user, 2026-12-04).
+              // While it asks, "Answer" is the filled button: it is what the card waits for
               s.status === "waiting" ? (
                 <button
                   type="button"
                   onClick={(e) => (e.stopPropagation(), go("auto"))}
                   onDoubleClick={(e) => e.stopPropagation()}
                   title={door === "desktop" ? t("Open in the desktop app") : background ? t("Open it in a terminal; it keeps running in the background") : t("Open in a terminal")}
-                  className="flex h-[20px] shrink-0 items-center gap-0.5 rounded bg-changed px-1.5 leading-none font-medium text-[var(--sx-on-warn,var(--color-base))] group-hover/session:hidden group-has-[:focus-visible]/session:hidden hover:brightness-110"
+                  className="flex h-[20px] shrink-0 items-center gap-0.5 rounded bg-changed px-1.5 leading-none font-medium text-[var(--sx-on-warn,var(--color-base))] hover:brightness-110"
                 >
                   {t("Answer")}
                   <ArrowUpRight className="size-3 shrink-0" />
@@ -809,10 +814,11 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                   onClick={() => go("auto")}
                   title={door === "desktop" ? t("Open in the desktop app") : t("Open in a terminal")}
                   // The labelled way beside the sign: something to click, so it looks like it on hover
-                  className="flex h-[18px] shrink-0 items-center gap-1 rounded px-0.5 leading-none text-slate-500 group-hover/session:hidden group-has-[:focus-visible]/session:hidden hover:bg-overlay-hover hover:text-slate-200"
+                  className="flex h-[18px] shrink-0 items-center gap-1 rounded px-0.5 leading-none text-slate-500 hover:bg-overlay-hover hover:text-slate-200"
                 >
                   {door === "desktop" ? <Monitor className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
-                  <span className="hidden @[17rem]/card:inline">{door === "desktop" ? t("Desktop") : t("Terminal")}</span>
+                  {/* A second opinion as a report has nobody at its terminal: one only reads along there */}
+                  <span className="hidden @[17rem]/card:inline">{door === "desktop" ? t("Desktop") : review && s.status !== "ended" && handoversTo(s, review.handovers).some((h) => h.report) ? t("Read along") : t("Terminal")}</span>
                 </button>
               )
             )}

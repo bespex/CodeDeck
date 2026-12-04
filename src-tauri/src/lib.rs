@@ -1318,6 +1318,9 @@ struct HandoverRequest {
     text: String,
     /// The file's name, without folder and `.md`
     file: String,
+    /// The new session runs as a report, without a window ([`harness::Capabilities::report`])
+    #[serde(default)]
+    report: bool,
 }
 
 fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stage) -> handovers::Handover {
@@ -1336,6 +1339,7 @@ fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stag
         stage,
         returned_to: None,
         changed: now,
+        report: r.report,
     }
 }
 
@@ -1371,6 +1375,7 @@ async fn start_handover(project: String, account: String, request: HandoverReque
         id: Some(&id),
         model: None,
         subject: Some(&title),
+        report: request.report && capabilities.report,
     };
     tmux::start(&root, tool, Some(&account), None, &with)?;
     let handover = handover_of(&request, &relative, &id, handovers::Stage::Given);

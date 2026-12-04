@@ -478,6 +478,16 @@ body {
       0 0 18px color-mix(in srgb, var(--flash, var(--color-changed)) var(--cd-flash, 22%), transparent);
   }
 }
+/* A plan step asked for from "Next up": lit once in the accent, then quiet */
+@keyframes plan-lit {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--color-brand) 22%, transparent);
+  }
+}
+.plan-lit {
+  animation: plan-lit 2.6s ease-out;
+}
 .attention-new {
   animation:
     card-in 0.45s ease-out,

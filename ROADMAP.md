@@ -56,21 +56,9 @@ Ergebnis: Projekte pflegt man in einem Dialog mit Gruppenkarten (Strg+Umschalt+P
 
 ## E7: Zweite Meinung als Werkzeug
 
-Status: offen
+Status: erledigt
 
-Ziel: Eine zweite KI prüft über einen kleinen Dialog, als Bericht ohne Fenster oder als Gespräch; die Befunde stehen an den Dateien, der Rückweg ist eine Referenz.
-
-Voraussetzung: E4
-
-- [ ] T29 Probe: zweite Meinung ohne Fenster
-- [ ] T30 Dialog „Zweite Meinung“
-- [ ] T31 Bericht im Hintergrund
-- [ ] T32 „Befunde an …“
-- [ ] T33 „Weitergeben an …“ im Steckbrief
-- [ ] T34 Backend aufräumen: `pairs.rs`, Rollen Planer/Umsetzer, Ergebnis-Dialog
-- [ ] T43 Testlauf 4: E7
-
-Prüfung: Eine Zweite Meinung von Codex als Bericht zu einer Claude-Session, Befunde an den Dateien, zwei davon per Referenz an Claude; dieselbe Prüfung als Gespräch.
+Ergebnis: Eine zweite KI prüft über einen kleinen Dialog, als Bericht ohne Fenster (Mitlesen im Terminal) oder als Gespräch; die Befunde stehen an den Dateien und im Steckbrief, „Kopieren und … öffnen“ gibt die gewählten weiter, „Weitergeben an …“ startet eine Session mit einer Datei (Testlauf 4).
 
 ## E9: Feinjustierung
 

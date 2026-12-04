@@ -264,7 +264,7 @@ function NowStation(props: WayProps) {
           tools={
             <>
               <DirqAll label={t("All {n} in Dirq", { n: files.length })} />
-              <Tool icon={ScanSearch} label={t("Review it")} says={t("Let another AI session review this work, only reading")} onClick={() => askReview({ kind: "repo", repo })} />
+              <Tool icon={ScanSearch} label={t("Second opinion")} says={t("Let another AI look at this work, only reading")} onClick={() => askReview({ kind: "repo", repo })} />
             </>
           }
           action={
@@ -449,7 +449,7 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
               })
             }
           />
-          {live && <Tool icon={ScanSearch} label={t("Review it")} says={t("Let another AI session review this work, only reading")} onClick={() => askReview({ kind: "session", session: live })} />}
+          {live && <Tool icon={ScanSearch} label={t("Second opinion")} says={t("Let another AI look at this work, only reading")} onClick={() => askReview({ kind: "session", session: live })} />}
         </HoverTools>
       }
     >

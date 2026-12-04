@@ -87,6 +87,7 @@ impl Harness for Claude {
             background: false,
             desktop: false,
             read_only: true,
+            report: true,
         }
     }
 
@@ -248,6 +249,25 @@ impl Harness for Claude {
 /// The tools a session started only reading may not use: those that write files.
 const READ_ONLY_DENIED: &str = "Edit,Write,MultiEdit,NotebookEdit";
 
+/// What a report may use: reading files, and of the shell only git's reading commands. Nothing else
+/// is offered, and with `dontAsk` nothing else is asked for: nobody is there to answer.
+const REPORT_TOOLS: &str = "Read,Grep,Glob,Bash";
+const REPORT_ALLOWED: [&str; 8] = ["Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(git blame:*)"];
+
+/// `claude -p` as a report (probe 2026-12-04, docs/NOTIZEN.md): only reading, asks nobody, under the
+/// session id CodeDeck chose, and prints its answer at the end.
+fn report_argv(launch: &crate::harness::Launch) -> Vec<String> {
+    let mut argv: Vec<String> = ["claude", "-p", "--session-id", launch.id, "--permission-mode", "dontAsk", "--tools", REPORT_TOOLS, "--allowedTools"].iter().map(|a| a.to_string()).collect();
+    argv.extend(REPORT_ALLOWED.iter().map(|a| a.to_string()));
+    if let Some(model) = launch.model {
+        argv.extend(["--model".into(), model.into()]);
+    }
+    // `--allowedTools` takes any number of words: the prompt after `--`
+    argv.push("--".into());
+    argv.extend(launch.prompt.map(String::from));
+    argv
+}
+
 impl super::Launcher for Claude {
     /// `claude --session-id <id>` (or `--resume <id>`) with a name and Remote Control, so that the
     /// session is reachable from Claude Desktop, the browser and the phone at once (B2, B4). The
@@ -257,6 +277,10 @@ impl super::Launcher for Claude {
     /// before the other options, which end it: after it, a first prompt would count as one more
     /// tool. A first prompt goes last.
     fn launch(&self, launch: &crate::harness::Launch) -> crate::harness::Launched {
+        let env = launch.account.map(|dir| ("CLAUDE_CONFIG_DIR".to_string(), dir.to_string())).into_iter().collect();
+        if launch.report {
+            return crate::harness::Launched { argv: report_argv(launch), env, keeps_id: true };
+        }
         let mut argv: Vec<String> = ["claude", if launch.resume { "--resume" } else { "--session-id" }, launch.id].iter().map(|a| a.to_string()).collect();
         if launch.read_only {
             argv.extend(["--disallowedTools".into(), READ_ONLY_DENIED.into()]);
@@ -266,7 +290,6 @@ impl super::Launcher for Claude {
             argv.extend(["--model".into(), model.into()]);
         }
         argv.extend(launch.prompt.map(String::from));
-        let env = launch.account.map(|dir| ("CLAUDE_CONFIG_DIR".to_string(), dir.to_string())).into_iter().collect();
         crate::harness::Launched { argv, env, keeps_id: true }
     }
 
@@ -1017,6 +1040,17 @@ mod tests {
         assert_eq!(argv[9..], ["--model", "opus", "Review it"]);
         let plain = crate::harness::Launcher::launch(&Claude, &crate::harness::Launch { id: "s1", name: "p", ..Default::default() }).argv;
         assert_eq!(plain.len(), 7);
+    }
+
+    #[test]
+    fn runs_a_report_in_print_mode_only_reading_and_asking_nobody() {
+        let launch = crate::harness::Launch { id: "s1", name: "p", account: Some("/c"), report: true, prompt: Some("Review it"), ..Default::default() };
+        let got = crate::harness::Launcher::launch(&Claude, &launch);
+        assert_eq!(got.argv[..9], ["claude", "-p", "--session-id", "s1", "--permission-mode", "dontAsk", "--tools", REPORT_TOOLS, "--allowedTools"]);
+        // Of the shell only git's reading commands; the prompt after `--`, which ends that list
+        assert!(got.argv.contains(&"Bash(git diff:*)".to_string()) && !got.argv.iter().any(|a| a == "Edit" || a == "Bash"));
+        assert_eq!(got.argv[got.argv.len() - 2..], ["--", "Review it"]);
+        assert_eq!((got.keeps_id, got.env), (true, vec![("CLAUDE_CONFIG_DIR".to_string(), "/c".to_string())]));
     }
     #[test]
     fn knows_a_session_in_the_background_by_its_environment_and_its_process_file() {

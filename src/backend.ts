@@ -979,6 +979,8 @@ export interface Capabilities {
   desktop: boolean;
   /** A session can be started so that it only reads (a reviewer) */
   readOnly: boolean;
+  /** A session can run as a report: without a window, only reading, to its answer (the second opinion) */
+  report: boolean;
 }
 
 /** A way into a session: its desktop app, or a terminal (attached to tmux, joining it in the background, or its own window to the front) */
@@ -1181,6 +1183,8 @@ export interface Handover {
   stage: HandoverStage;
   returnedTo: string | null;
   changed: number;
+  /** Its session runs as a report, without a window */
+  report?: boolean;
 }
 
 /** Files left outside the project and pages published elsewhere, by the project's sessions. */
@@ -1220,11 +1224,11 @@ export interface Attachment {
   rev: number;
 }
 
-const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, attach: "withNextPrompt", startRules: true, pastSessions: true, usage: true, desktopProfiles: true, launch: true, background: true, desktop: true, readOnly: true };
+const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, attach: "withNextPrompt", startRules: true, pastSessions: true, usage: true, desktopProfiles: true, launch: true, background: true, desktop: true, readOnly: true, report: true };
 
 /** A second tool for the preview (`?tool=minimal`, docs/SITZUNGEN-PRUEFUNG.md K7): no start, no desktop
  *  app, no live status. Nothing it cannot do may be offered; the project then runs with it. */
-const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, attach: "clipboard", startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false };
+const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, attach: "clipboard", startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false };
 /** Codex as its adapter declares it: no desktop app, nothing in the background. */
 const CODEX: Capabilities = { ...MOCK_CAPABILITIES, desktopProfiles: false, background: false, desktop: false };
 const withMinimal = new URLSearchParams(window.location.search).get("tool") === "minimal";
@@ -1824,6 +1828,8 @@ export interface HandoverRequest {
   text: string;
   /** The file's name, without folder and `.md` */
   file: string;
+  /** The new session runs as a report, without a window */
+  report?: boolean;
 }
 
 let mockHandovers = 0;
@@ -1833,7 +1839,7 @@ export function startHandover(project: string, account: string, request: Handove
   if (live) return invoke("start_handover", { project, account, request });
   mockHandovers += 1;
   const now = Date.now();
-  mockAssistant.handovers = [...mockAssistant.handovers, { id: request.file, at: now, kind: request.kind, role: request.role, subject: request.subject, purpose: request.purpose, from: request.from, to: `mock-taker-${mockHandovers}`, file: `.scratch/handovers/${request.file}.md`, result: null, stage: "given", returnedTo: null, changed: now }];
+  mockAssistant.handovers = [...mockAssistant.handovers, { id: request.file, at: now, kind: request.kind, role: request.role, subject: request.subject, purpose: request.purpose, from: request.from, to: `mock-taker-${mockHandovers}`, file: `.scratch/handovers/${request.file}.md`, result: null, stage: "given", returnedTo: null, changed: now, report: request.report }];
   mockChanged();
   return Promise.resolve(request.file);
 }

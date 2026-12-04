@@ -115,6 +115,7 @@ impl Harness for Codex {
             background: false,
             desktop: false,
             read_only: true,
+            report: true,
         }
     }
 
@@ -268,6 +269,17 @@ impl super::Launcher for Codex {
     /// CodeDeck knows the session by `CODEDECK_SESSION` until it reports. The account is the folder
     /// (`CODEX_HOME`).
     fn launch(&self, launch: &Launch) -> Launched {
+        let env = launch.account.map(|dir| ("CODEX_HOME".to_string(), dir.to_string())).into_iter().collect();
+        // A report: `codex exec` in its read-only sandbox, through to its last message (probe
+        // 2026-12-04, docs/NOTIZEN.md). Its progress shows readable in the terminal; it chooses its id
+        if launch.report {
+            let mut argv: Vec<String> = ["codex", "exec", "-s", "read-only"].iter().map(|a| a.to_string()).collect();
+            if let Some(model) = launch.model {
+                argv.extend(["-m".into(), model.into()]);
+            }
+            argv.extend(launch.prompt.map(String::from));
+            return Launched { argv, env, keeps_id: false };
+        }
         let mut argv: Vec<String> = vec!["codex".into()];
         if launch.resume {
             argv.extend(["resume".into(), launch.id.into()]);
@@ -280,7 +292,6 @@ impl super::Launcher for Codex {
             argv.extend(["-m".into(), model.into()]);
         }
         argv.extend(launch.prompt.map(String::from));
-        let env = launch.account.map(|dir| ("CODEX_HOME".to_string(), dir.to_string())).into_iter().collect();
         // A continued conversation keeps its id; a new one gets an id from Codex
         Launched { argv, env, keeps_id: launch.resume }
     }
@@ -1003,6 +1014,9 @@ mod tests {
         // A reviewer: only reading, a model, and the first prompt last
         let review = crate::harness::Launcher::launch(&Codex, &Launch { read_only: true, model: Some("gpt-x"), prompt: Some("Review it"), ..Default::default() });
         assert_eq!(review.argv, ["codex", "-s", "read-only", "-m", "gpt-x", "Review it"]);
+        // A report: `exec` in the read-only sandbox, through to its answer
+        let report = crate::harness::Launcher::launch(&Codex, &Launch { report: true, account: Some("/h/.codex"), prompt: Some("Review it"), ..Default::default() });
+        assert_eq!((report.argv, report.keeps_id, report.env.len()), (vec!["codex", "exec", "-s", "read-only", "Review it"].into_iter().map(String::from).collect::<Vec<_>>(), false, 1));
         assert_eq!((again.argv[..3].join(" "), again.env.len(), again.keeps_id), ("codex resume 01a2".to_string(), 0, true));
     }
 

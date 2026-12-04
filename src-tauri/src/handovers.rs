@@ -66,6 +66,9 @@ pub struct Handover {
     pub returned_to: Option<String>,
     /// Unix milliseconds: when the stage last changed
     pub changed: u64,
+    /// The session that takes it runs as a report, without a window (the second opinion "as a report")
+    #[serde(default)]
+    pub report: bool,
 }
 
 /// Where the handovers of the project at `root` are kept.
@@ -141,6 +144,7 @@ mod tests {
             stage,
             returned_to: None,
             changed: 1,
+            report: false,
         }
     }
 

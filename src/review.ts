@@ -1,9 +1,8 @@
-// "Review it" (docs/UMSETZUNG.md U12.1, decisions in docs/ARBEITSMODI.md 10): the user says what a
-// reviewer should check, in their words; CodeDeck offers a template with what it knows (what the
-// sessions were asked, what to look at) and a gap `[…]` the user must fill: what the work is for,
-// which CodeDeck never knows for sure. The request and the changes go into a file in
-// `.scratch/handovers/`; the reviewer's first prompt names it. Not as attachments: those wait for the
-// session the user meant them for.
+// "Second opinion" (E7, docs/ENTSCHLACKEN.md 7; before: "Review it", docs/ARBEITSMODI.md 10): another
+// AI looks at the work, only reading, as a report without a window or as a conversation in its
+// terminal. The request is written from what CodeDeck knows (what the sessions were asked and said,
+// the changes) and what the user wants looked at; it goes into a file in `.scratch/handovers/` and is
+// the reviewer's first prompt.
 
 import { giveHandover, gitSnapshots, openSession, sessionPrompts, startHandover, type Handover, type HandoverRequest, type RepoStatus, type Session, type Snapshot } from "./backend";
 import { changeRef, changesText, EMPTY_TREE, short, type ChangeRef, type ChangeScope } from "./changes";
@@ -40,16 +39,8 @@ export type ReviewSource = { kind: "session"; session: Session } | { kind: "repo
 
 /** What to review: a session's latest turn, everything not committed, everything not pushed, or files as they are. */
 export type ReviewScope = "turn" | "uncommitted" | "unpushed" | "files";
-/** Which prompts the template quotes: all since the last commit, only the last, none. */
-export type ReviewTask = "all" | "last" | "none";
-
 export const scopesOf = (source: ReviewSource): ReviewScope[] =>
   source.kind === "session" ? ["turn", "uncommitted"] : source.kind === "repo" ? ["uncommitted", "unpushed"] : ["files"];
-
-/** What the reviewer may look at closely in code, and in a document or concept; each says in a few words what that means. */
-export const FOCUS = ["purpose", "bugs", "architecture", "readability", "ux", "translation", "tests", "security", "performance"] as const;
-export const FOCUS_DOC = ["purpose", "completeness", "contradictions", "clarity", "feasibility", "structure", "language"] as const;
-export type Focus = (typeof FOCUS)[number] | (typeof FOCUS_DOC)[number];
 
 /** Is it a document (a concept, a plan, notes) rather than code: by the files' endings. */
 const DOCUMENT = /\.(md|markdown|txt|adoc|asciidoc|rst|org|tex)$/i;
@@ -59,49 +50,6 @@ export function looksLikeDocuments(paths: ReviewPath[]): boolean {
 
 /** A review's focus offered for the kind of thing it reviews. */
 export type ReviewKind = "code" | "document";
-export const focusOf = (kind: ReviewKind): readonly Focus[] => (kind === "document" ? FOCUS_DOC : FOCUS);
-export const focusStart = (kind: ReviewKind): Focus[] => (kind === "document" ? ["purpose", "completeness", "contradictions"] : ["purpose", "bugs"]);
-
-export const focusLabel = (f: Focus): string =>
-  ({
-    purpose: t("Fits its purpose"),
-    bugs: t("Bugs & edge cases"),
-    architecture: t("Architecture"),
-    readability: t("Readability"),
-    ux: t("UI/UX"),
-    translation: t("Texts & translation"),
-    tests: t("Tests"),
-    security: t("Security"),
-    performance: t("Performance"),
-    completeness: t("Completeness"),
-    contradictions: t("Contradictions"),
-    clarity: t("Clarity"),
-    feasibility: t("Feasibility"),
-    structure: t("Structure"),
-    language: t("Language"),
-  })[f];
-
-const focusMeans = (f: Focus): string =>
-  ({
-    purpose: t("does it do what it is for (see above): gaps, deviations, things nobody asked for"),
-    bugs: t("logic errors, edge cases, error handling, existing behaviour that breaks"),
-    architecture: t("clear responsibilities and dependencies, good encapsulation, no duplication, fits the existing design"),
-    readability: t("names, comments, needless complexity, dead code"),
-    ux: t(
-      "is the interface intuitive, clear and comfortable: one sees what matters and what to do next, it behaves as one expects and like the rest of the app, it says what happens, works by keyboard and at any window size",
-    ),
-    translation: t("texts complete and translated, consistent terms, natural language"),
-    tests: t("is what matters tested, and do the tests check the right thing"),
-    security: t("input, paths, secrets and permissions"),
-    performance: t("needless work, large amounts of data, an interface that blocks"),
-    completeness: t("is everything there that is needed to decide and to build: cases, limits, open questions"),
-    contradictions: t("does it contradict itself, the rest of the project's documents or the code"),
-    clarity: t("can someone new follow it: terms explained, one thought per paragraph, examples where they help"),
-    feasibility: t("can it be built as described, with the means at hand, and what would be hard"),
-    structure: t("is it in an order that leads, are headings and parts where one looks for them"),
-    language: t("plain, precise, consistent terms, no filler"),
-  })[f];
-
 /** The gap in the template the user must fill. */
 export const GAP = "[…]";
 
@@ -111,45 +59,38 @@ export interface Asked {
   prompts: string[];
 }
 
-/** The request as offered, in the language of the interface. The user changes it at will and must fill the gap. */
-export function reviewTemplate(scope: ReviewScope, source: ReviewSource, focus: Focus[], asked: Asked[]): string {
+/**
+ * The request of a second opinion, in English like everything the reviewer gets from CodeDeck: what
+ * to review, what the user wants looked at (optional), the sessions' prompts word for word, and what
+ * to look at by default for code or a document.
+ */
+export function opinionText(scope: ReviewScope, source: ReviewSource, kind: ReviewKind, look: string, asked: Asked[]): string {
   const what =
     source.kind === "files"
-      ? filesNamed(source.paths)
+      ? source.paths.length === 1
+        ? `the ${source.paths[0].dir ? "folder" : "file"} \`${source.paths[0].path || "."}\``
+        : `these files and folders: ${source.paths.map((p) => `\`${p.dir ? `${p.path}/` : p.path}\``).join(", ")}`
       : scope === "turn" && source.kind === "session"
-      ? t("the latest turn of the session “{who}”", { who: source.session.title ?? source.session.short })
-      : scope === "unpushed"
-        ? t("all changes not pushed yet")
-        : t("all uncommitted changes");
-  const lines = [t("Review {what}.", { what }), "", `${t("What it is for:")} ${GAP}`];
+        ? `the latest turn of the session "${source.session.title ?? source.session.short}"`
+        : scope === "unpushed"
+          ? "all changes not pushed yet"
+          : "all uncommitted changes";
+  const lines = [`Review ${what}.`];
+  if (look.trim()) lines.push("", `Look especially at: ${look.trim()}`);
   for (const a of asked.filter((x) => x.prompts.length)) {
-    lines.push("", t("The session “{who}” was asked:", { who: a.who }), ...a.prompts.flatMap((p, i) => [...(i ? [">"] : []), ...quote(p)]));
+    lines.push("", `The session "${a.who}" was asked (what the work is for):`, ...a.prompts.flatMap((p, i) => [...(i ? [">"] : []), ...quote(p)]));
   }
-  // "Look closely at" read as "also": the review went over everything (practice test 2026-11-29)
-  return withFocus(lines.join("\n"), focus, t("Review with regard to:"));
+  const by = kind === "document" ? "Is it complete, free of contradictions with itself, the other documents and the code, and clear to someone new?" : "Does it do what it is for, and are there bugs, unhandled edge cases or behaviour that breaks?";
+  lines.push("", `Besides: ${by}`);
+  return lines.join("\n");
 }
 
-/** Files and folders, named for the request in the language of the interface. */
-function filesNamed(paths: ReviewPath[]): string {
-  if (paths.length === 1) return paths[0].dir ? t("the folder “{path}”", { path: paths[0].path || "." }) : t("the file “{path}”", { path: paths[0].path });
-  return t("these files and folders: {list}", { list: paths.map((p) => (p.dir ? `${p.path}/` : p.path)).join(", ") });
-}
-
-/**
- * The request with its focus section as the chips say: the heading and its `- ` lines replaced in
- * place, so that the user's own changes elsewhere stay (practice test 2026-11-30: once the text was
- * edited the chips did nothing); appended when the user removed it; gone without chips.
- */
-export function withFocus(text: string, focus: Focus[], heading: string): string {
-  const block = focus.length ? [heading, ...focus.map((f) => `- ${focusLabel(f)}: ${focusMeans(f)}`)].join("\n") : "";
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => l.trim() === heading);
-  if (start < 0) return block ? `${text.trimEnd()}\n\n${block}` : text;
-  let end = start + 1;
-  while (end < lines.length && lines[end].trimStart().startsWith("- ")) end += 1;
-  const before = lines.slice(0, start).join("\n").trimEnd();
-  const after = lines.slice(end).join("\n").trim();
-  return [before, block, after].filter(Boolean).join("\n\n");
+/** The request for a second look by the same reviewer. */
+export function recheckText(coder: Session, lastResult: string, look: string): string {
+  const who = coder.title ?? coder.short;
+  const lines = [`Review what the session "${who}" did since your last review (${lastResult}): which of your findings are still open, and is the new work sound?`];
+  if (look.trim()) lines.push("", `Look especially at: ${look.trim()}`);
+  return lines.join("\n");
 }
 
 /** Turns of one session that ended together (one per repository it wrote in): its latest turn. */
@@ -240,10 +181,6 @@ export async function gather(project: string, source: ReviewSource, scope: Revie
   return { refs, asked, reports: said };
 }
 
-/** The prompts the template quotes, as chosen. */
-export const askedFor = (asked: Asked[], task: ReviewTask): Asked[] =>
-  task === "none" ? [] : task === "last" ? asked.map((a) => ({ ...a, prompts: a.prompts.slice(-1) })) : asked;
-
 /** Where a handover's file lies, as the backend names it (`.scratch/handovers/<file>.md`, a plain name). */
 export function handoverPath(file: string): string {
   const stem = file.replace(/[^A-Za-z0-9-]/g, "-").toLowerCase().replace(/^-+|-+$/g, "");
@@ -268,8 +205,10 @@ export function reviewFile(who: string, at = new Date()): string {
 }
 
 /** The file's text: the user's request first, then what to review (the changes, or files as they are) and the closing words (English, as all the reviewer gets from CodeDeck). */
-export function requestText(request: string, refs: ChangeRef[], said: Report[], paths: ReviewPath[] = []): string {
+export function requestText(request: string, refs: ChangeRef[], said: Report[], paths: ReviewPath[] = [], report = false): string {
   const parts = ["# Review request", "", request.trim()];
+  // Nobody is at a report to answer a question: it would end there without findings
+  if (report) parts.push("", "You run as a report, without anyone at the terminal: ask nothing, give your whole answer at once.");
   if (refs.length) parts.push("", "## The changes", "", changesText(refs));
   if (paths.length)
     parts.push("", "## What to review", "", "These, as they are now in the project (a folder with everything in it):", "", ...paths.map((p) => `- \`${p.dir ? `${p.path || "."}/` : p.path}\``));
@@ -277,21 +216,13 @@ export function requestText(request: string, refs: ChangeRef[], said: Report[], 
   return parts.join("\n") + "\n";
 }
 
-/** The line of the request that says what the work is for, as the user filled it in (for the card). */
-export function purposeOf(request: string): string | null {
-  const head = t("What it is for:");
-  const line = request.split("\n").find((l) => l.trim().startsWith(head));
-  const said = line?.trim().slice(head.length).trim();
-  return said && !said.includes(GAP) ? said : null;
-}
-
 /** Starts the reviewer in `account` with the request: a handover (docs/ARBEITSMODI.md 3). Its id. */
-export async function startReview(project: string, account: string, source: ReviewSource, request: string, got: Gathered, scope: ReviewScope): Promise<string> {
-  return startHandover(project, account, reviewRequest(source, request, got, scope));
+export async function startReview(project: string, account: string, source: ReviewSource, request: string, got: Gathered, scope: ReviewScope, look = "", report = false): Promise<string> {
+  return startHandover(project, account, reviewRequest(source, request, got, scope, look, report));
 }
 
 /** The handover for a new reviewer, as `startReview` gives it. */
-function reviewRequest(source: ReviewSource, request: string, got: Gathered, scope: ReviewScope): HandoverRequest {
+function reviewRequest(source: ReviewSource, request: string, got: Gathered, scope: ReviewScope, look: string, report: boolean): HandoverRequest {
   // What it is about, with how much of it: "prüft Maillet" said too little (practice test 2026-11-29)
   const subject =
     source.kind === "session"
@@ -306,15 +237,17 @@ function reviewRequest(source: ReviewSource, request: string, got: Gathered, sco
           ? source.paths[0].path || "."
           : t("{n} files and folders", { n: source.paths.length });
   const paths = source.kind === "files" ? source.paths : [];
-  const text = requestText(request, got.refs, got.reports, paths);
+  const text = requestText(request, got.refs, got.reports, paths, report);
   return {
     kind: "review",
+    report,
     role: "reviewer",
     readOnly: true,
     subject,
     // The subject alone: the role chip says it is a review (user, 2026-11-29: "prüf…" three times)
     title: subject,
-    purpose: purposeOf(request),
+    // What the user wanted looked at: the card says what it is for
+    purpose: look.trim() || null,
     from: source.kind === "session" ? source.session.id : null,
     // The request itself as its first prompt, not a pointer to its file (user, 2026-11-30)
     prompt: wholePrompt(text),
@@ -350,10 +283,10 @@ export function onReviewAsked(listener: () => void): () => void {
 
 /* ── The review dialogue (docs/ARBEITSMODI.md 10.11) ─────────────────────── */
 
-/** What the dialog keeps per project: who reviews, and what to look at, per kind. */
+/** What the dialog keeps per project: who gives the second opinion, and how. */
 export interface ReviewPrefs {
   account?: string;
-  focus?: Partial<Record<ReviewKind, Focus[]>>;
+  mode?: "report" | "conversation";
 }
 
 const prefsKey = (project: string) => `codedeck.review.prefs:${project}`;
@@ -366,10 +299,9 @@ export function reviewPrefs(project: string): ReviewPrefs {
   }
 }
 
-export function keepPrefs(project: string, account: string, kind: ReviewKind, focus: Focus[]) {
-  const old = reviewPrefs(project);
+export function keepPrefs(project: string, prefs: ReviewPrefs) {
   try {
-    localStorage.setItem(prefsKey(project), JSON.stringify({ account, focus: { ...old.focus, [kind]: focus } }));
+    localStorage.setItem(prefsKey(project), JSON.stringify(prefs));
   } catch {
     // Without storage the dialog offers its defaults next time
   }
@@ -395,20 +327,6 @@ export function reviewerOf(coder: string, sessions: Session[], handovers: Handov
   return null;
 }
 
-/** The request for a second look by the same reviewer, in the language of the interface. */
-export function recheckTemplate(coder: Session, lastResult: string, focus: Focus[], stale = false): string {
-  const who = coder.title ?? coder.short;
-  const lines = [
-    stale
-      ? // Its findings never went back: the session worked on without them (practice test 2026-11-30)
-        t("Review what the session “{who}” did since your last review ({file}): which of your findings are still open, and is the new work sound?", { who, file: lastResult })
-      : t("Review the new turn of the session “{who}”: are the findings of your last review ({file}) dealt with, and did something else break on the way?", { who, file: lastResult }),
-    "",
-    `${t("Review this time with regard to:")} ${GAP}`,
-  ];
-  return withFocus(lines.join("\n"), focus, t("As before, with regard to:"));
-}
-
 /**
  * Hands a new request to a reviewer that runs already: the request goes into a file, what to paste
  * there onto the clipboard, and the reviewer's terminal opens (CodeDeck never types into a session).
@@ -417,6 +335,7 @@ export function recheckTemplate(coder: Session, lastResult: string, focus: Focus
 export async function recheck(project: string, reviewer: Session, coder: Session, request: string, got: Gathered): Promise<void> {
   const subject = coder.title ?? coder.short;
   const file = reviewFile(`${subject}-recheck`);
+  // The request is in English, as all the reviewer gets
   const text = requestText(request, got.refs, got.reports);
   const prompt = wholePrompt(text);
   // At once, while the click still counts: later the window may not write to the clipboard
@@ -427,7 +346,7 @@ export async function recheck(project: string, reviewer: Session, coder: Session
     readOnly: true,
     subject,
     title: null,
-    purpose: purposeOf(request),
+    purpose: null,
     from: coder.id,
     prompt,
     text,

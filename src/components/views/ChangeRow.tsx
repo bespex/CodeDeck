@@ -20,6 +20,7 @@ import { FileTools, FlagMark, HintMark } from "../FileLine";
 import { openHintsOf, type HintCount } from "../../markers";
 import { Tool, ToolGap } from "../RowTools";
 import { pathItems, useContextMenu, type MenuItem } from "../ContextMenu";
+import { OpinionMark } from "../OpinionMark";
 import { DiffBody, DirqContext, LineCounts, dirqKnown, inUntrackedDir } from "./DiffParts";
 import { plural, t } from "../../i18n";
 import { Circle, CircleCheck } from "lucide-react";
@@ -161,6 +162,7 @@ export function ChangeRow(props: {
             )}
             {/* Only sometimes there: left of the counts, so the right edge stays calm */}
             <FlagMark flags={props.flags ?? []} />
+            <OpinionMark path={path} />
             <HintMark count={props.hints ?? { open: 0, total: 0 }} />
             <span className="min-w-[64px] text-right">
               {binary ? (

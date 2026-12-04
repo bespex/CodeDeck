@@ -1,16 +1,19 @@
 // "Next up" below the tabs of the deck (D31): the stage being worked on with its progress and the
 // task that comes next, in every view. Ids (`T13`, `E2`) stay in the tooltip and in the reference,
-// where the AI needs them. As high as the toolbars of the columns beside it (user, 2026-12-03); the
-// two actions in one frame, as git in the file list's toolbar.
+// where the AI needs them. As high as the toolbars of the columns beside it (user, 2026-12-03).
+// A click leads into the plan in the Workbench, the more useful place (user, 2026-12-04); the
+// planning files and the reference are tools on hover and in the context menu.
 
-import { Check, ChevronRight, Map as MapIcon, Quote } from "lucide-react";
-import { openFile } from "../backend";
-import { currentStage, usePlan } from "../plan";
+import { Check, ChevronRight, CircleCheck, CircleDashed, CircleDot, Layers, ListChecks, Map as MapIcon, Quote, type LucideIcon } from "lucide-react";
+import { openFile, type PlanEntry } from "../backend";
+import { currentStage, showInPlan, stepKey, usePlan } from "../plan";
 import { planReference } from "../reference";
-import { openView } from "../view";
 import { t } from "../i18n";
 import { useCopy } from "./GitLog";
 import { BAR_HEIGHT } from "./StatusBar";
+import { HoverTools } from "./RowTools";
+import { Tooltip } from "./Tooltip";
+import { useContextMenu } from "./ContextMenu";
 
 /** Up to this many steps show one segment each; more would be too thin to tell apart. */
 const SEGMENTS_MAX = 12;
@@ -18,64 +21,98 @@ const SEGMENTS_MAX = 12;
 export function NextLine({ project }: { project: string | undefined }) {
   const plan = usePlan(project);
   const [copied, copy] = useCopy();
+  const menu = useContextMenu();
   const current = plan ? currentStage(plan) : null;
   if (!plan?.roadmap || !current?.next) return null;
   const { stage, next } = current;
-  const file = next.path ?? plan.roadmap.path;
+  const roadmap = plan.roadmap.path;
+  const file = next.path ?? roadmap;
   const total = stage.steps.length;
   const done = stage.steps.filter((s) => s.state === "done").length;
   const stageName = [stage.id, stage.title].filter(Boolean).join(" ");
-  const segment = "flex h-full shrink-0 items-center gap-1.5 px-2 hover:bg-raised";
+  const fileName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+  const reference = () => copy(planReference(file, next.text, stageName, next.id));
+  // The task's own entry: in the TODO file when it has one there, else its line in the roadmap
+  // Each file with its own sign, as the roadmap and the task list are told apart in the plan
+  const inFiles = [
+    { icon: MapIcon, name: fileName(roadmap), label: t("Open in {file}", { file: fileName(roadmap) }), run: () => void openFile(roadmap, "view", next.path ? stage.line : next.line) },
+    ...(next.path && next.path !== roadmap ? [{ icon: ListChecks, name: fileName(next.path), label: t("Open in {file}", { file: fileName(next.path) }), run: () => void openFile(next.path!, "view", next.line) }] : []),
+  ];
+  const openMenu = (e: React.MouseEvent) =>
+    menu.open(e, next.text, [
+      { icon: Layers, label: t("Show in the plan"), run: () => showInPlan(stepKey(file, next.line)) },
+      ...inFiles.map((f) => ({ icon: f.icon, label: f.label, run: f.run })),
+      { icon: Quote, label: t("Copy reference"), run: reference },
+    ]);
   return (
-    <div className={`@container/next flex ${BAR_HEIGHT} shrink-0 items-center gap-2 border-b border-line bg-panel px-2 text-[12px]`}>
+    <div onContextMenu={openMenu} className={`group @container/next flex ${BAR_HEIGHT} shrink-0 items-center gap-2 border-b border-line bg-panel px-2 text-[12px]`}>
       <span className="shrink-0 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">{t("Next up")}</span>
-      {/* The stage: its name, and how far it is as segments, one per task */}
-      <button
-        type="button"
-        onClick={() => void openFile(plan.roadmap!.path, "view", stage.line)}
-        title={`${stageName} · ${t("{done} of {total} done", { done, total })} · ${plan.roadmap.path}:${stage.line}`}
-        className="action-text flex max-w-[40%] min-w-0 shrink items-center gap-2 text-slate-400"
-      >
-        <span className="min-w-0 truncate">{stage.title}</span>
-        <span className="flex shrink-0 items-center gap-0.5 @max-[32rem]/next:hidden" aria-hidden>
-          {total <= SEGMENTS_MAX ? (
-            stage.steps.map((s, i) => <span key={i} className={`h-1.5 w-2 rounded-sm ${s.state === "done" ? "bg-added" : s === next ? "bg-brand" : "bg-line"}`} />)
-          ) : (
-            <span className="relative h-1.5 w-16 overflow-hidden rounded-sm bg-line">
-              <span className="absolute inset-y-0 left-0 bg-added" style={{ width: `${(done / total) * 100}%` }} />
-            </span>
-          )}
-        </span>
-        <span className="shrink-0 tabular-nums text-slate-500">
-          {done}/{total}
-        </span>
-      </button>
+      {/* The stage: its name, and how far it is as segments, one per task; its tasks in the tooltip */}
+      <Tooltip content={<StageTip steps={stage.steps} next={next} name={stageName} done={done} />} className="flex max-w-[40%] min-w-0 shrink" delay={300}>
+        <button type="button" onClick={() => showInPlan(null)} className="action-text flex min-w-0 items-center gap-2 text-slate-400">
+          <span className="min-w-0 truncate">{stage.title}</span>
+          <span className="flex shrink-0 items-center gap-0.5 @max-[32rem]/next:hidden" aria-hidden>
+            {total <= SEGMENTS_MAX ? (
+              stage.steps.map((s, i) => <span key={i} className={`h-1.5 w-2 rounded-sm ${s.state === "done" ? "bg-added" : s === next ? "bg-brand" : "bg-line"}`} />)
+            ) : (
+              <span className="relative h-1.5 w-16 overflow-hidden rounded-sm bg-line">
+                <span className="absolute inset-y-0 left-0 bg-added" style={{ width: `${(done / total) * 100}%` }} />
+              </span>
+            )}
+          </span>
+          <span className="shrink-0 tabular-nums text-slate-500">
+            {done}/{total}
+          </span>
+        </button>
+      </Tooltip>
       <ChevronRight className="size-3.5 shrink-0 text-slate-600" />
       <button
         type="button"
-        onClick={() => void openFile(file, "view", next.line)}
-        title={[next.id, `${file}:${next.line}`].filter(Boolean).join(" · ")}
+        onClick={() => showInPlan(stepKey(file, next.line))}
+        title={[next.id, t("Click: show it in the plan · right click: more")].filter(Boolean).join(" · ")}
         className="action-text min-w-0 truncate text-left font-medium text-slate-100"
       >
         {next.text}
       </button>
-      <span className="flex-1" />
-      <span className="flex h-7 shrink-0 items-center rounded-md border border-line">
-        <button
-          type="button"
-          title={t("Copy reference")}
-          aria-label={t("Copy reference")}
-          onClick={() => copy(planReference(file, next.text, stageName, next.id))}
-          className={`${segment} rounded-l-md ${copied ? "text-added" : "text-slate-300 hover:text-slate-100"}`}
-        >
-          {copied ? <Check className="size-3.5" /> : <Quote className="size-3.5" />}
-          <span className="@max-[28rem]/next:hidden">{copied ? t("Copied") : t("Reference")}</span>
-        </button>
-        <button type="button" title={t("The whole plan in the Workbench")} onClick={() => openView("workbench")} className={`${segment} rounded-r-md border-l border-line text-slate-300 hover:text-slate-100`}>
-          <MapIcon className="size-3.5" />
-          <span className="@max-[28rem]/next:hidden">{t("Plan")}</span>
-        </button>
+      {/* Right behind the task, not at the far end of a wide window (user, 2026-12-04) */}
+      <span className="flex shrink-0">
+        {/* With labels while there is room (icons alone did not say which file, user 2026-12-04) */}
+        <HoverTools open={copied}>
+          {inFiles.map((f) => (
+            <LabelTool key={f.label} icon={f.icon} label={f.name} says={`${f.label} · ${t("At the task's line")}`} onClick={f.run} />
+          ))}
+          <LabelTool icon={copied ? Check : Quote} label={copied ? t("Copied") : t("Reference")} says={t("Names the task and its stage, to paste into a chat")} onClick={reference} />
+        </HoverTools>
       </span>
+      {menu.element}
+    </div>
+  );
+}
+
+/** A tool of the hover box with its name beside the icon; the name goes when the line gets narrow. */
+function LabelTool({ icon: Icon, label, says, onClick }: { icon: LucideIcon; label: string; says: string; onClick: () => void }) {
+  return (
+    <button type="button" title={says} aria-label={label} onClick={onClick} className="flex h-5 items-center gap-1 rounded px-1 text-[11px] text-slate-400 hover:bg-overlay-hover hover:text-slate-100">
+      <Icon className="size-3.5 shrink-0" />
+      <span className="@max-[44rem]/next:hidden">{label}</span>
+    </button>
+  );
+}
+
+/** The stage's tasks with their state, the next one marked: what comes after it, at a glance. */
+function StageTip({ steps, next, name, done }: { steps: PlanEntry[]; next: PlanEntry; name: string; done: number }) {
+  return (
+    <div className="flex max-w-[360px] flex-col gap-1 text-[12px]">
+      <span className="font-semibold text-slate-100">
+        {name} · {t("{done} of {total} done", { done, total: steps.length })}
+      </span>
+      {steps.map((s, i) => (
+        <span key={i} className={`flex min-w-0 items-center gap-1.5 ${s === next ? "font-medium text-slate-100" : s.state === "done" ? "text-slate-500" : "text-slate-300"}`}>
+          {s.state === "done" ? <CircleCheck className="size-3 shrink-0 text-added" /> : s === next ? <CircleDot className="size-3 shrink-0 text-brand" /> : s.state === "active" ? <ListChecks className="size-3 shrink-0 text-changed" /> : <CircleDashed className="size-3 shrink-0 text-slate-500" />}
+          <span className="min-w-0 truncate">{s.text}</span>
+        </span>
+      ))}
+      <span className="text-[11px] text-slate-500">{t("Click: the stage in the plan")}</span>
     </div>
   );
 }

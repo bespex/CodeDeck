@@ -1,8 +1,7 @@
 import { Overlay } from "./Overlay";
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, ListChecks } from "lucide-react";
-import { attachFor, giveHandover, handoverStage, handoverText, keepHandoverResult, lineTexts, openFile, openSession, sessionReport, type Handover, type Session } from "../backend";
-import { addNote } from "../notes";
+import { giveHandover, handoverStage, handoverText, keepHandoverResult, openFile, openSession, sessionReport, type Handover, type Session } from "../backend";
 import { dialogueOf, handoversTo, pasteText, wholePrompt } from "../review";
 import { parseReview, weighOf, type Finding, type ReviewResult, type Weight } from "../reviewResult";
 import { plural, t, T } from "../i18n";
@@ -69,29 +68,22 @@ export function ReviewOutcome({ session, sessions, handovers, project, onError }
   );
 }
 
-/** The instruction for the session whose work it was, as offered: the result's file and the chosen findings. */
-export function instructionFor(chosen: Finding[], kind = "review", background: string | null = null): string {
+/** The instruction for the session whose work it was, as offered: the chosen findings, the report as background if wanted. */
+export function instructionFor(chosen: Finding[], background: string | null = null): string {
   // Only the findings the user chose: a pointer to the whole report had the session take on all of
-  // them (practice test 2026-11-29). What the session that goes on does with them: a planner revises
-  // its specification by the builder's objections; a builder meets open criteria or findings
-  const first =
-    kind === "checkPlan"
-      ? t("Revise your specification by these objections, and give it whole again:")
-      : kind === "accept"
-        ? t("Meet these acceptance criteria that are still open, only these:")
-        : t("Work through these findings of the review, only these:");
-  const lines = [first, ""];
+  // them (practice test 2026-11-29)
+  const lines = [t("Work through these findings of the second opinion, only these:"), ""];
   for (const f of chosen) lines.push(`- [${groupName(groupOf(f))}]${placeOf(f) ? ` ${placeOf(f)}` : ""} – ${f.text}`);
-  if (background) lines.push("", t("The whole report, as background only (do not take on other points from it): {file}", { file: background }));
+  if (background) lines.push("", t("The whole report, to look things up (do not take on other points from it): {file}", { file: background }));
   return lines.join("\n");
 }
 
 /**
- * The result of a review, to read and change before it goes on: the reviewer's report (kept as a file
- * next to the request), its findings by weight to choose from, and the instruction for the session
- * whose work it was, offered from the chosen findings and the user's to change. "Hand over" keeps
- * the report, puts the instruction on the clipboard and opens that session's terminal (CodeDeck never
- * types into a session); findings with a line can go into the diff as line comments too.
+ * "Findings to …" (E7, T32): the second opinion's verdict and findings by weight, each to tick; the
+ * instruction for the session whose work it was, offered from the ticked findings and the user's to
+ * change. The button keeps the report as a file next to the request, puts the instruction on the
+ * clipboard and opens that session (CodeDeck never types into a session); its first line names the
+ * handover's file, by which CodeDeck knows when it was pasted.
  */
 export function ResultDialog({ session, sessions, handover, project, text, result, onError, onClose }: { session: Session; sessions: Session[]; handover: Handover | null; project: string; text: string; result: ReviewResult; onError: (e: unknown) => void; onClose: () => void }) {
   const path = handover ? `.scratch/handovers/${handover.id}-result.md` : null;
@@ -99,7 +91,7 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
   // Without a session whose work it was (a repository's or files' review): the user picks one that
   // runs, the most recently busy first, or only copies the instruction
   const candidates = sessions
-    .filter((s) => s.id !== session.id && s.status !== "ended" && s.capabilities.liveStatus && s.role !== "reviewer" && s.role !== "planner")
+    .filter((s) => s.id !== session.id && s.status !== "ended" && s.capabilities.liveStatus && s.role !== "reviewer")
     .sort((a, b) => b.last - a.last);
   const [target, setTarget] = useState<string>(() => known?.id ?? candidates[0]?.id ?? "");
   const coder = known ?? candidates.find((s) => s.id === target);
@@ -113,11 +105,10 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
   const picked = result.findings.filter((_, i) => chosen.has(i));
   // The whole report only when the user wants it, and then as background
   const [background, setBackground] = useState(false);
-  const offered = instructionFor(picked, handover?.kind, background ? path : null);
+  const offered = instructionFor(picked, background ? path : null);
   const alive = !!coder && coder.status !== "ended";
   const [instruction, setInstruction] = useState<string | null>(null);
   const said = instruction ?? offered;
-  const [comments, setComments] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   useEffect(() => {
@@ -150,12 +141,6 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
     const copied = navigator.clipboard.writeText(giving ? pasteText(prompt, file) : said);
     try {
       await keep();
-      if (comments) {
-        const placed = picked.filter((f) => f.path && f.line);
-        const codes = await lineTexts(project, placed.map((f) => [f.path!, f.line!]));
-        placed.forEach((f, i) => addNote(f.path!, f.line!, codes[i] ?? "", `[${f.weight ?? "note"}] ${f.text}`, null, `review:${session.id}:${f.path}:${f.line}`));
-        if (coder && placed.length) await attachFor(coder.id);
-      }
       if (giving && coder && handover) {
         await giveHandover(project, coder.id, {
           kind: "return",
@@ -191,13 +176,19 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
     void handoverStage(project, handover.id, "dropped")
       .then(onClose)
       .catch(onError);
-  const label = "text-[12px] font-medium text-slate-400";
+  // The two steps of the dialog as headings that stand out (test run 4): choose, then check what goes
+  const step = (n: number, text: string) => (
+    <span className="flex items-center gap-2 text-[13px] font-semibold text-slate-100">
+      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-ai/20 text-[11px] text-ai">{n}</span>
+      {text}
+    </span>
+  );
   return (
     <Overlay>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Result of the review")} className="surface-overlay flex max-h-full w-[720px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
+      <div role="dialog" aria-modal="true" aria-label={t("Findings of “{who}”", { who: session.title ?? session.short })} className="surface-overlay flex max-h-full w-[720px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
         <h2 className="text-[14px] font-semibold text-slate-100">
-          {(handover?.kind === "accept" ? t("Result of the acceptance by “{who}”", { who: session.title ?? session.short }) : handover?.kind === "checkPlan" ? t("Objections to the plan by “{who}”", { who: session.title ?? session.short }) : t("Result of the review by “{who}”", { who: session.title ?? session.short }))}
+          {t("Findings of “{who}”", { who: session.title ?? session.short })}
         </h2>
         {result.verdict && (
           <p className="rounded-md border border-overlay-line px-2.5 py-1.5">
@@ -218,8 +209,8 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
           {path && <span className="text-[11px] text-slate-500">{t("Kept as {file} when you hand over or keep it.", { file: path })}</span>}
         </details>
 
-        <section className="flex flex-col gap-1">
-          <span className={label}>{t("Findings")}</span>
+        <section className="flex flex-col gap-1.5 border-t border-overlay-line pt-3">
+          {step(1, t("Choose the findings to work through"))}
           {!result.findings.length && <p className="text-slate-400">{t("The reviewer named no findings.")}</p>}
           {GROUPS.map((g) => {
             const list = result.findings.map((f, i) => [f, i] as const).filter(([f]) => groupOf(f) === g);
@@ -260,9 +251,9 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
           })}
         </section>
 
-        <label className="flex flex-col gap-1">
+        <section className="flex flex-col gap-1.5 border-t border-overlay-line pt-3">
           <span className="flex items-baseline gap-2">
-            <span className={label}>{coderName ? t("Instruction for “{who}”", { who: coderName }) : t("Instruction for the session that goes on")}</span>
+            {step(2, coderName ? t("Instruction for “{who}”", { who: coderName }) : t("Instruction for the session that goes on"))}
             <span className="text-[11px] text-slate-500">{t("Offered from the findings you take on; yours to change.")}</span>
             {instruction !== null && (
               <button type="button" onClick={() => setInstruction(null)} className="action-text ml-auto text-[11px] text-slate-400">
@@ -274,9 +265,17 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
             value={said}
             onChange={(e) => setInstruction(e.target.value)}
             rows={8}
+            aria-label={t("Instruction")}
             className="w-full resize-y rounded-md border border-overlay-line bg-base px-2 py-1.5 text-[13px] text-slate-100 outline-none focus:border-slate-500"
           />
-        </label>
+          {/* It changes the instruction, so it stands under it, saying what it adds and why */}
+          {path && (
+            <label className="flex items-center gap-2 text-[12px] text-slate-400">
+              <input type="checkbox" checked={background} onChange={(e) => setBackground(e.target.checked)} />
+              {t("Add the path of the whole report, for the session to look things up (not to work through)")}
+            </label>
+          )}
+        </section>
         {!known && (
           <label className="flex flex-wrap items-center gap-2 text-[12px] text-slate-400">
             {t("Hand it over to")}
@@ -291,16 +290,6 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
             </select>
           </label>
         )}
-        {path && (
-          <label className="flex items-center gap-2 text-[12px] text-slate-400">
-            <input type="checkbox" checked={background} onChange={(e) => setBackground(e.target.checked)} />
-            {t("Also name the whole report, as background only")}
-          </label>
-        )}
-        <label className="flex items-center gap-2 text-[12px] text-slate-400">
-          <input type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} />
-          {t("Also put the findings with a line into the diff as line comments (they show under To do in the Workbench)")}
-        </label>
 
         {alive && handover && !done && coder && (
           // The step one forgets (user, 2026-11-30): said plainly, every time
@@ -336,11 +325,13 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
             type="button"
             disabled={busy || !said.trim()}
             onClick={() => void hand()}
+            // What it does, as CodeDeck never types into a session (test run 4: "Findings to …" promised more)
+            title={alive && handover && coder ? t("Copies the instruction and opens “{who}”: paste it there and send it", { who: coderName ?? "" }) : t("Keeps the report and copies the instruction")}
             className="rounded-md bg-brand-fill px-3 py-1 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover disabled:opacity-40"
           >
             {alive && handover ? (
               // The session by its mark too: a title like the project's name alone says little
-              <T text="Hand over to {who}" who={<span className="inline-flex items-center gap-1">{coderMark && <SessionBadge mark={coderMark} className="rounded ring-1 ring-white/80" />}{coderName}</span>} />
+              <T text="Copy and open {who}" who={<span className="inline-flex items-center gap-1">{coderMark && <SessionBadge mark={coderMark} className="rounded ring-1 ring-white/80" />}{coderName}</span>} />
             ) : (
               t("Keep and copy the instruction")
             )}

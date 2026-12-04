@@ -2,10 +2,11 @@
 // (`guides.rs`), and entries of it attached to the next prompt (one part, see `attachments.ts`).
 // The text the AI gets is English and not translated, like every attachment.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { guidePlan, onFsChanged, onSettingsChanged, type Plan, type PlanEntry, type PlanStage } from "./backend";
 import { createPart } from "./attachments";
 import { plural, t } from "./i18n";
+import { openView } from "./view";
 
 /** The part of the attachments that entries of the plan make. */
 export const PLAN_KEY = "plan";
@@ -100,3 +101,26 @@ export function usePlan(project: string | undefined): Plan | null {
 
 /** Words for a stage's state, the same in every view. */
 export const stageWord = (state: PlanStage["state"]) => (state === "done" ? t("done") : state === "active" ? t("in progress") : t("open"));
+
+// "Show it in the plan" (NextLine): the Workbench opens, and the plan scrolls to the step and lights
+// it up once. A counter, so the same step asked twice lights up twice.
+let wanted: { key: string; n: number } | null = null;
+const wantedListeners = new Set<() => void>();
+
+/** The key a step is wanted by: its file and line. */
+export const stepKey = (path: string, line: number) => `${path}:${line}`;
+
+/** Opens the plan in the Workbench at a step (or at the stage, with no step). */
+export function showInPlan(key: string | null) {
+  wanted = { key: key ?? "", n: (wanted?.n ?? 0) + 1 };
+  openView("workbench");
+  wantedListeners.forEach((l) => l());
+}
+
+/** The step wanted last, for the plan to bring it into sight. */
+export function useWantedStep(): { key: string; n: number } | null {
+  return useSyncExternalStore(
+    (l) => (wantedListeners.add(l), () => void wantedListeners.delete(l)),
+    () => wanted,
+  );
+}
