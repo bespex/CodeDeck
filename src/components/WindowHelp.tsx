@@ -60,7 +60,7 @@ const STEPS: Step[] = [
       [icon(Menu), t("The CodeDeck menu: welcome, this tour, keyboard shortcuts, manual, close project")],
       [icon(SlidersHorizontal), t("Quick settings: do not disturb, notifications, all settings")],
       [icon(ChevronDown), t("▾ lists every project: search, open, pin to the bar")],
-      [icon(Keyboard), <>{key(t("Ctrl+Shift+L"))} {t("unfolds the whole project list and folds it again")}</>],
+      [icon(Keyboard), <>{key(t("Ctrl+Shift+P"))} {t("opens and closes the project management")}</>],
     ],
   },
   {

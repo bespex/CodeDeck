@@ -1,6 +1,6 @@
 # TODO
 
-<!-- Nächste Kennungen: T44, I10. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T47, I10. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
@@ -40,10 +40,6 @@
 - [ ] T33 „Weitergeben an …“ im Steckbrief
 - [ ] T34 Backend aufräumen: `pairs.rs`, Rollen Planer/Umsetzer, Ergebnis-Dialog
   - Stand 2026-12-03: `pairs.rs` und die Rollen Planer/Umsetzer sind weg (auch im Frontend); offen ist nur der Ergebnis-Dialog, der mit T30–T32 ersetzt wird.
-- [ ] T42 Testlauf 3: E5, E6, E8 und Feinschliff vom 2026-12-03
-  - Warum: E8 kam vor E7, und nach E8 kamen Leisten, Farben und „Bereit zum Start“ dazu; Testlauf 4 bleibt nach E7.
-  - Fertig, wenn: der Nutzer den Testplan durchgegangen ist und die Befunde behoben oder eingeplant sind.
-  - Siehe: docs/praxistest-entschlacken-3.md
 - [ ] T43 Testlauf 4: E7
   - Warum: die zweite Meinung startet Sessions und schreibt Befunde an Dateien; das soll in der echten App stimmen, bevor E9 beginnt.
   - Fertig, wenn: der Nutzer den Testplan durchgegangen ist und die Befunde behoben oder eingeplant sind.

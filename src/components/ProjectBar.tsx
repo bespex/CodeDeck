@@ -8,20 +8,14 @@ import { BAR_HEIGHT } from "./StatusBar";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ListTree, Pin, PinOff, Search } from "lucide-react";
 import { machineSettings, setMachineSetting, setProject, type OverviewProject } from "../backend";
-import { needsYou, useNow, waitsForYou } from "../attention";
-import { ProjectMark, recentOf, relevant, statusOf, useOverview, type InWindow } from "./OverviewApp";
+import { needsYou, useNow } from "../attention";
+import { ProjectMark, recentOf, relevant, reportOf, statusOf, useOverview, type InWindow } from "./OverviewApp";
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
 import { useContextMenu } from "./ContextMenu";
 import { QuickSettings } from "./HeaderBar";
 import { plural, t } from "../i18n";
 
 const HEADING = "px-1.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase";
-
-/** What a project tells the bar: how many sessions ask, whether a finished turn waits to be seen. */
-function reportOf(p: OverviewProject, now: number): { asks: number; done: boolean } {
-  const sessions = (p.state?.sessions ?? []).filter((s) => relevant(s, now) && waitsForYou(s, now));
-  return { asks: sessions.filter((s) => needsYou(s) === "asks").length, done: sessions.some((s) => needsYou(s) === "done") };
-}
 
 /** Pins once, the first time the bar is there: the projects shown last (user, 2026-12-03: "the last three"). */
 const PINS_STARTED = "projectPins";

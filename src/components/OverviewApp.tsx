@@ -1,27 +1,89 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { AppWindow, ChevronRight, FolderOpen, Pin, PinOff, ChevronsDownUp, ChevronsUpDown, Folder, Shapes, Eye, EyeOff, ListX, Loader, Check, Copy, Ellipsis, FolderPlus, FolderTree, GitBranch, Inbox, Monitor, Play, Plus, Power, RotateCcw, SquareTerminal } from "lucide-react";
-import { openPanel, openSettings, openUrl, openWelcome, isTerminalDoor, toggleOverview, onTodayStarted, sessionCommands, pendingSession, addProject, addProjectsIn, focusProject, onOverviewChanged, openSession, overviewState, pickFolder, quit, removeProject, reorderProjects, setProject, showProject, sortProjects, startSession, startToday, stopSession, toggleProjectWindow, type OverviewProject, type PlanLine, type ProjectSort, type Session } from "../backend";
-import { elsewhereOf, type Elsewhere, type SessionMark } from "../assistant";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AppWindow,
+  ArrowDownAZ,
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Copy,
+  Ellipsis,
+  Menu,
+  Eye,
+  EyeOff,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  FolderTree,
+  ListPlus,
+  ListX,
+  Loader,
+  Monitor,
+  Pin,
+  PinOff,
+  Plus,
+  Power,
+  RotateCcw,
+  Search,
+  Shapes,
+  SquareTerminal,
+  X,
+} from "lucide-react";
+import {
+  openPanel,
+  openPath,
+  openSettings,
+  openTerminalIn,
+  openUrl,
+  openWelcome,
+  isTerminalDoor,
+  toggleOverview,
+  pendingSession,
+  addProject,
+  addProjectsIn,
+  focusProject,
+  onOverviewChanged,
+  openSession,
+  overviewState,
+  pickFolder,
+  quit,
+  removeProject,
+  reorderProjects,
+  setProject,
+  showProject,
+  sortProjects,
+  stopSession,
+  toggleProjectWindow,
+  type OverviewProject,
+  type PlanLine,
+  type Session,
+} from "../backend";
+import { elsewhereOf, type SessionMark } from "../assistant";
 import { accountLook, useAccounts } from "../accounts";
 import { usePending } from "../pending";
 import { AccountMark, MarkPicker, ProjectMark as SharedMark } from "./ProjectMark";
 import { needsYou, useNow, waitsForYou } from "../attention";
 import { GoBadge, SessionBadge } from "./SessionBadge";
 import { HoverTools, Tool, ToolGap } from "./RowTools";
+import { useContextMenu, type MenuItem } from "./ContextMenu";
 import { plural, t } from "../i18n";
-import { loadCollapsed, nameIn, saveCollapsed, sectionsOf, shortNameOf } from "../groups";
+import { loadCollapsed, markName, nameIn, saveCollapsed, sectionsOf, shortNameOf, type Section } from "../groups";
 import { HOME_URL, manualUrl } from "./Dialogs";
-import { since } from "./SessionsPanel";
 import { copyDiagnostics, reportProblem } from "./HeaderBar";
 
-// The overview of all projects (docs/UEBERSICHT.md): one window for every project, always there.
-// Calm by default: what waits, the projects with their sessions and status, which windows are
-// open. Everything occasional appears on hover or sits behind an icon of the toolbar.
+// The project management (T44, user 2026-12-04; draft in .scratch/projektverwaltung, variant B): my
+// projects as cards, one card per group. The groups come from the folders the projects lie in
+// (`groups.ts`), nothing to set up. A click selects a project and shows its details beside the
+// cards, a double click opens it. The same view is the start page (a window of its own while no
+// project window is open) and, in a project window, a dialog over the window (logo, Ctrl+Shift+P,
+// "Manage projects…"). The project bar keeps the projects at hand, its right-click picker switches
+// fast; here they are kept.
 
 /**
- * The list in a project window (docs/UMSETZUNG.md "Projektliste im Fenster statt Übersicht"): a click shows
- * the project in this window, Ctrl+click in a new one. No sessions in the list: those of the project
- * shown are in the session column beside it.
+ * Where the list is shown and what opening a project does there: in a project window it shows the
+ * project in this window (Ctrl: a new one); on the start page it brings the project's window to the
+ * front or opens it, and the start page steps back.
  */
 export interface InWindow {
   /** The project this window shows */
@@ -32,8 +94,8 @@ export interface InWindow {
   full?: boolean;
 }
 
-/** The start page (docs/UMSETZUNG.md "Projektliste im Fenster statt Übersicht", step c): the window without a
- *  project. A click brings the project's window to the front or opens it, and the start page steps back. */
+/** The start page: the window without a project. Opening brings the project's window to the front
+ *  or opens it, and the start page steps back. */
 export const START_PAGE: InWindow = {
   current: null,
   full: true,
@@ -46,9 +108,7 @@ export const START_PAGE: InWindow = {
       .then(() => toggleOverview())
       .catch((e) => tell(String(e))),
 };
-const InWindowContext = createContext<InWindow | null>(null);
-/** Every project, for rows that tell sessions of another project apart (`elsewhereOf`) */
-const AllProjectsContext = createContext<OverviewProject[]>([]);
+const InWindowContext = createContext<InWindow>(START_PAGE);
 
 /** The projects shown lately, newest first; with `current`, without that one (Ctrl+Tab: the one before). */
 export function recentOf(projects: OverviewProject[], current: string | null): OverviewProject[] {
@@ -57,33 +117,76 @@ export function recentOf(projects: OverviewProject[], current: string | null): O
     .sort((a, b) => (a.recent ?? 0) - (b.recent ?? 0));
 }
 
-/** Keeps the state of every open project, asked again whenever the backend says it changed. */
-export function useOverview(): [OverviewProject[], (p: OverviewProject[]) => void] {
-  const [projects, setProjects] = useState<OverviewProject[]>([]);
-  useEffect(() => {
-    let alive = true;
-    // Several changes in a row (a turn ends: status, files, snapshot) are asked for once
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = () =>
-      overviewState()
-        .then((p) => alive && setProjects(p))
-        .catch(() => {});
-    load();
-    const stop = onOverviewChanged(() => {
-      clearTimeout(timer);
-      timer = setTimeout(load, 120);
-    });
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-      stop();
-    };
-  }, []);
-  return [projects, setProjects];
+/**
+ * The state of every project, one copy per window: the backend says it changed at every hook event
+ * of any session, and each user of the hook (project list, project bar, header, App) asked for it on
+ * its own (2026-12-04: three times per event in every window). A hidden window asks again only when
+ * it shows (the start page waits in the tray).
+ */
+let shared: OverviewProject[] = [];
+const subscribers = new Set<(projects: OverviewProject[]) => void>();
+let stopShared: (() => void) | null = null;
+
+function publish(projects: OverviewProject[]) {
+  shared = projects;
+  subscribers.forEach((f) => f(projects));
 }
 
-/** Where a dragged project would land: before or after this row. */
-type DropLine = "before" | "after" | null;
+/**
+ * Each project with only the sessions that run in it: an umbrella project (~/projects/bespex) hears
+ * the sessions of the listed projects below it, and they below those of the umbrella; in the list a
+ * session counts once, where it runs (user, 2026-12-04: CodeDeck and bespex both said "working").
+ */
+function ownOnly(projects: OverviewProject[]): OverviewProject[] {
+  return projects.map((p) => {
+    if (!p.state) return p;
+    const sessions = p.state.sessions.filter((s) => !elsewhereOf(p.path, s.home ?? s.cwd, projects));
+    return sessions.length === p.state.sessions.length ? p : { ...p, state: { ...p.state, sessions } };
+  });
+}
+
+function startShared(): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stale = false;
+  const load = () => {
+    if (document.visibilityState === "hidden") return void (stale = true);
+    stale = false;
+    overviewState()
+      .then((p) => subscribers.size > 0 && publish(ownOnly(p)))
+      .catch(() => {});
+  };
+  const shown = () => document.visibilityState === "visible" && stale && load();
+  load();
+  // Several changes in a row (a turn ends: status, files, snapshot) are asked for once
+  const stop = onOverviewChanged(() => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 200);
+  });
+  document.addEventListener("visibilitychange", shown);
+  return () => {
+    clearTimeout(timer);
+    stop();
+    document.removeEventListener("visibilitychange", shown);
+  };
+}
+
+/** Keeps the state of every project, asked again whenever the backend says it changed. */
+export function useOverview(): [OverviewProject[], (p: OverviewProject[]) => void] {
+  const [projects, setProjects] = useState<OverviewProject[]>(shared);
+  useEffect(() => {
+    subscribers.add(setProjects);
+    if (!stopShared) stopShared = startShared();
+    else setProjects(shared);
+    return () => {
+      subscribers.delete(setProjects);
+      if (subscribers.size === 0 && stopShared) {
+        stopShared();
+        stopShared = null;
+      }
+    };
+  }, []);
+  return [projects, publish];
+}
 
 /** How far the pointer moves before a press on a project becomes dragging it, in pixels. */
 const DRAG_FROM = 5;
@@ -98,7 +201,7 @@ function moved(paths: string[], from: string, to: string, line: "before" | "afte
 }
 
 const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: s.id.slice(0, 8) });
-const markOf = (s: Session, elsewhere: Elsewhere | null = null): SessionMark => ({ color: `var(--color-session-${s.color})`, short: s.short, title: s.title, elsewhere });
+const markOf = (s: Session, elsewhere: ReturnType<typeof elsewhereOf> = null): SessionMark => ({ color: `var(--color-session-${s.color})`, short: s.short, title: s.title, elsewhere });
 
 /** What a session is doing, in one word and its colour. */
 export function statusOf(s: Session): { word: string; className: string } {
@@ -111,37 +214,7 @@ export function statusOf(s: Session): { word: string; className: string } {
 
 /** The project's mark, as chosen in the picker; its first letter on its colour until then. */
 export function ProjectMark({ project, size = 20 }: { project: OverviewProject; size?: number }) {
-  return <SharedMark mark={project.mark} color={project.color} name={project.name} size={size} />;
-}
-
-/** Opens the picker for a project's mark, from its row menu. */
-let pickListener: ((pick: Picking) => void) | null = null;
-
-/** Whose mark is chosen: one project, or every project of a group at once. */
-interface Picking {
-  name: string;
-  color: string;
-  mark: OverviewProject["mark"];
-  paths: string[];
-}
-
-/** A small icon button in a project's row: what changed there, or an action. Never taller than the
- *  row, so nothing moves when one appears. */
-function RowIcon({ title, onClick, tone = "text-slate-400", children }: { title: string; onClick: () => void; tone?: string; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      title={title}
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      onDoubleClick={(e) => e.stopPropagation()}
-      className={`flex size-6 items-center justify-center rounded hover:bg-overlay-hover hover:text-slate-100 ${tone}`}
-    >
-      {children}
-    </button>
-  );
+  return <SharedMark mark={project.mark} color={project.color} name={markName(project.path, project.name)} size={size} />;
 }
 
 /** How long a session whose process is not known stays in the overview after its last sign of life. */
@@ -158,619 +231,30 @@ export function relevant(s: Session, now: number): boolean {
   return needsYou(s) === "asks" || now - s.last < RECENT_MS;
 }
 
-/** The menu of a project's row: what is done now and then, kept out of sight (docs/UEBERSICHT.md). */
-/** A click anywhere closes the menu; not the click that opened it. */
-function useCloseOnClick(onClose: () => void) {
-  useEffect(() => {
-    const close = () => onClose();
-    // Next tick: the click that opened the menu must not close it
-    const timer = setTimeout(() => window.addEventListener("click", close), 0);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("click", close);
-    };
-  }, [onClose]);
-}
-
-/** A row's or group's menu: below it where there is room, else above it, so that at the end of a long
- *  list it does not leave the window. */
-function FloatingMenu({ children, place = "right-2 w-64", below = "top-8" }: { children: ReactNode; place?: string; below?: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [above, setAbove] = useState(false);
-  useLayoutEffect(() => {
-    const menu = box.current?.getBoundingClientRect();
-    const row = box.current?.parentElement?.getBoundingClientRect();
-    if (menu && row) setAbove(menu.bottom > window.innerHeight && row.top - menu.height > 0);
-  }, []);
-  return (
-    <div ref={box} onClick={(e) => e.stopPropagation()} className={`surface-overlay absolute ${above ? "bottom-[calc(100%-0.75rem)]" : below} ${place} z-30 flex flex-col rounded-lg p-1`}>
-      {children}
-    </div>
-  );
-}
-
-const menuPlain = "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] hover:bg-overlay-hover";
-const menuItem = `${menuPlain} text-slate-200`;
-const menuLine = <div className="my-1 h-px bg-overlay-line" />;
-
-function RowMenu({ project, onClose }: { project: OverviewProject; onClose: () => void }) {
-  const inWindow = useContext(InWindowContext);
-  // Accounts in use or new; a backup copy is no configuration to run with
-  const accounts = useAccounts().filter((a) => a.kind !== "backup");
-  useCloseOnClick(onClose);
-  const [plain, item, line] = [menuPlain, menuItem, menuLine];
-  const label = project.label;
-  return (
-    <FloatingMenu>
-      {inWindow ? (
-        <button type="button" className={item} onClick={() => (onClose(), inWindow.onOpen(project.path, true))}>
-          <MenuIcon>
-            <AppWindow className="size-3.5" />
-          </MenuIcon>
-          <span className="flex-1">{t("Open in a new window")}</span>
-        </button>
-      ) : (
-      <button type="button" className={item} onClick={() => (onClose(), label ? void toggleProjectWindow(label) : void showProject(project.path))}>
-        <MenuIcon>{!label ? <AppWindow className="size-3.5" /> : project.visible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}</MenuIcon>
-        <span className="flex-1">{label ? (project.visible ? t("Hide its window") : t("Show its window")) : t("Open")}</span>
-      </button>
-      )}
-      {/* In the project bar of every window (E8); an open project not on the list goes on it */}
-      <button type="button" className={item} onClick={() => (onClose(), void setProject(project.path, "pinned", !project.pinned))}>
-        <MenuIcon>{project.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}</MenuIcon>
-        <span className="flex-1">{project.pinned ? t("Unpin from the bar") : t("Pin to the bar")}</span>
-      </button>
-      {project.listed && (
-        <>
-          {line}
-          <button type="button" className={item} onClick={() => (onClose(), void setProject(project.path, "daily", !project.daily))}>
-            <MenuIcon>
-              <span className="size-3 rounded-full border-2" style={{ borderColor: project.daily ? ((project.mark as { color?: string } | null)?.color ?? project.color) : "var(--color-slate-500)" }} />
-            </MenuIcon>
-            <span className="flex-1">{t("On today's list")}</span>
-            {project.daily && <Check className="size-3.5 text-slate-300" />}
-          </button>
-          <button type="button" className={item} onClick={() => (onClose(), pickListener?.({ name: project.name, color: project.color, mark: project.mark, paths: [project.path] }))}>
-            <MenuIcon>
-              <ProjectMark project={project} size={14} />
-            </MenuIcon>
-            <span className="flex-1">{t("Change mark…")}</span>
-          </button>
-        </>
-      )}
-      {project.listed && accounts.length > 0 && (
-        <>
-          {line}
-          <p className="px-2 pt-0.5 pb-1 text-[11px] text-slate-500">{t("New AI sessions start with")}</p>
-          {accounts.map((a) => (
-            <button key={a.dir} type="button" title={a.dir} className={item} onClick={() => (onClose(), void setProject(project.path, "account", a.dir))}>
-              <MenuIcon>
-                <AccountMark account={a} size={14} />
-              </MenuIcon>
-              <span className="flex-1 truncate">{a.name}</span>
-              {project.account === a.dir && <Check className="size-3.5 text-slate-300" />}
-            </button>
-          ))}
-          <button type="button" className={item} onClick={() => (onClose(), void setProject(project.path, "account", null))}>
-            <MenuIcon>
-              <span className="size-2 rounded-full border border-slate-500" />
-            </MenuIcon>
-            <span className="flex-1 text-slate-400">{t("Not set")}</span>
-            {!project.account && <Check className="size-3.5 text-slate-300" />}
-          </button>
-        </>
-      )}
-      {/* Apart from the rest, with room above it: it was hit by mistake right under "Change mark" */}
-      {project.listed && (
-        <>
-          <div className="mt-2 mb-1 h-px bg-overlay-line" />
-          <button type="button" className={`${plain} text-problem`} onClick={() => (onClose(), void removeProject(project.path))}>
-            <MenuIcon>
-              <ListX className="size-3.5" />
-            </MenuIcon>
-            <span className="flex-1">{t("Take off my list (nothing on disk changes)")}</span>
-          </button>
-        </>
-      )}
-    </FloatingMenu>
-  );
-}
-
-
-/**
- * The menu of a group: what the menu of a row sets, for every project in the group at once. A group
- * has no settings of its own; it is its folder.
- */
-function GroupMenu({ group, projects, onClose }: { group: string; projects: OverviewProject[]; onClose: () => void }) {
-  const accounts = useAccounts().filter((a) => a.kind !== "backup");
-  useCloseOnClick(onClose);
-  const all = (field: "daily" | "account", value: unknown) => {
-    onClose();
-    void Promise.all(projects.map((p) => setProject(p.path, field, value))).catch((e) => tell(String(e)));
-  };
-  // A check where every project agrees
-  const allDaily = projects.every((p) => p.daily);
-  const noneDaily = projects.every((p) => !p.daily);
-  const allOn = (dir: string | null) => projects.every((p) => (p.account ?? null) === dir);
-  const ring = (on: boolean) => <span className="size-3 rounded-full border-2" style={{ borderColor: on ? "var(--color-slate-300)" : "var(--color-slate-500)" }} />;
-  return (
-    <FloatingMenu>
-      <p className="px-2 pt-0.5 pb-1 text-[11px] text-slate-500">{t("For all {n} projects in {group}", { n: projects.length, group })}</p>
-      <button type="button" className={menuItem} onClick={() => all("daily", true)}>
-        <MenuIcon>{ring(true)}</MenuIcon>
-        <span className="flex-1">{t("Put all on today's list")}</span>
-        {allDaily && <Check className="size-3.5 text-slate-300" />}
-      </button>
-      <button type="button" className={menuItem} onClick={() => all("daily", false)}>
-        <MenuIcon>{ring(false)}</MenuIcon>
-        <span className="flex-1">{t("Take all off today's list")}</span>
-        {noneDaily && <Check className="size-3.5 text-slate-300" />}
-      </button>
-      <button type="button" className={menuItem} onClick={() => (onClose(), pickListener?.({ name: group, color: projects[0].color, mark: null, paths: projects.map((p) => p.path) }))}>
-        <MenuIcon>
-          <Shapes className="size-3.5" />
-        </MenuIcon>
-        <span className="flex-1">{t("Change the mark of all projects…")}</span>
-      </button>
-      {accounts.length > 0 && (
-        <>
-          {menuLine}
-          <p className="px-2 pt-0.5 pb-1 text-[11px] text-slate-500">{t("AI configuration their AI sessions run with")}</p>
-          {accounts.map((a) => (
-            <button key={a.dir} type="button" title={a.dir} className={menuItem} onClick={() => all("account", a.dir)}>
-              <MenuIcon>
-                <AccountMark account={a} size={14} />
-              </MenuIcon>
-              <span className="flex-1 truncate">{a.name}</span>
-              {allOn(a.dir) && <Check className="size-3.5 text-slate-300" />}
-            </button>
-          ))}
-          <button type="button" className={menuItem} onClick={() => all("account", null)}>
-            <MenuIcon>
-              <span className="size-2 rounded-full border border-slate-500" />
-            </MenuIcon>
-            <span className="flex-1 text-slate-400">{t("Not set")}</span>
-            {allOn(null) && <Check className="size-3.5 text-slate-300" />}
-          </button>
-        </>
-      )}
-    </FloatingMenu>
-  );
-}
-
-/** The icon column of a menu item: one width for all, so every label starts at the same place. */
-function MenuIcon({ children }: { children: ReactNode }) {
-  return <span className="flex size-4 shrink-0 items-center justify-center">{children}</span>;
-}
-
-/** Copies a start command and says so: nothing CodeDeck runs is out of sight. */
-function copyCommand(command: string) {
-  void navigator.clipboard.writeText(command).then(() => tell(t("Copied: {command}", { command })));
-}
-
-async function copyStartOf(project: string, name: string) {
-  const commands = await sessionCommands(project, name).catch(() => null);
-  if (commands?.start) copyCommand(commands.start);
-  else tell(commands ? t("Started before CodeDeck kept the command") : t("CodeDeck did not start it: it ends where it was started."));
-}
-
-/** Says for a moment why a way into a session did not work. */
-let tellListener: ((text: string | null) => void) | null = null;
-const tell = (text: string) => tellListener?.(text);
-
-/**
- * A group of projects: its folder's name, how many, and, folded away, what waits in it, marked as on
- * the icons (a pill with the number that ask, a dot for a finished turn). "Waits for you" above the
- * list shows every question anyway, folded or not.
- */
-function GroupSection({ group, projects, first, folded, onFold, children }: { group: string; projects: OverviewProject[]; first: boolean; folded: boolean; onFold: () => void; children: ReactNode }) {
-  const now = useNow();
-  const [menu, setMenu] = useState(false);
-  const closeMenu = useCallback(() => setMenu(false), []);
-  const sessions = projects.flatMap((p) => (p.state?.sessions ?? []).filter((s) => relevant(s, now)));
-  const asks = sessions.filter((s) => waitsForYou(s, now) && needsYou(s) === "asks").length;
-  const done = sessions.some((s) => needsYou(s) === "done" && waitsForYou(s, now));
-  return (
-    <>
-      <li
-        className={`group/g relative ${first ? "" : "mt-2"} border-t border-line/40 first:border-t-0`}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          setMenu(true);
-        }}
-      >
-        {/* A quiet line between the projects, no band (user, 2026-11-28): a group is a folder, not a
-            level, so its projects are not indented either */}
-        <div className="flex h-8 items-center pr-3 hover:bg-raised/50">
-          <button
-            type="button"
-            onClick={onFold}
-            aria-expanded={!folded}
-            title={folded ? t("Show the projects of {group}", { group }) : t("Fold {group} away", { group })}
-            className="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-2 text-left text-[11px] font-semibold tracking-wider text-slate-400 uppercase"
-          >
-            <ChevronRight className={`size-3.5 shrink-0 transition-transform ${folded ? "" : "rotate-90"}`} />
-            <span className="min-w-0 truncate">{group}</span>
-            <span className="font-normal text-slate-500">{projects.length}</span>
-          </button>
-          {/* On hover, left of the marks, which never move */}
-          <HoverTools show="group-hover/g:flex" open={menu}>
-            <Tool icon={Ellipsis} label={t("For all projects in {group}", { group })} hint={t("Also: right click")} onClick={() => setMenu(true)} />
-          </HoverTools>
-          {folded && (asks > 0 || done) && (
-            <span className="ml-1.5 flex items-center gap-1.5">
-              {asks > 0 && (
-                <span title={t("{n} asking", { n: asks })} className="flex h-4 min-w-4 items-center justify-center rounded-full bg-changed px-1 text-[10px] leading-none font-bold text-[#14161a]">
-                  {Math.min(asks, 99)}
-                </span>
-              )}
-              {done && <span title={t("A turn is done")} className="size-3 rounded-full border-2 border-white bg-added" />}
-            </span>
-          )}
-        </div>
-        {menu && <GroupMenu group={group} projects={projects} onClose={closeMenu} />}
-      </li>
-      {!folded && children}
-    </>
-  );
-}
-
-/** The dragged project's head, hanging at the pointer. */
-function DragGhost({ project, name, at }: { project: OverviewProject | undefined; name: string; at: { left: number; top: number; width: number } }) {
-  if (!project) return null;
-  return (
-    <div style={{ left: at.left, top: at.top, width: at.width }} className="surface-overlay pointer-events-none fixed z-50 flex h-9 items-center gap-2 rounded-md pr-2 pl-3 shadow-lg select-none">
-      <ProjectMark project={project} />
-      <span className="min-w-0 truncate text-[14px] font-semibold text-slate-100">{name}</span>
-    </div>
-  );
-}
-
-/** How a row of my projects takes part in dragging: its head is what is grabbed, the line shows
- *  where it would land. Pointer events, not HTML drag and drop: under WebKitGTK `draggable` left the
- *  row's menu unable to open the mark picker a second time. */
-interface RowDrag {
-  onPointerDown: (e: React.PointerEvent) => void;
-  line: DropLine;
-  /** This row is the one being dragged: its place stays, faint, while its ghost follows the pointer */
-  dragged: boolean;
-  /** Its group: a project moves within its group only, the group is its folder */
-  group: string;
+/** What a project tells: how many sessions ask, whether a finished turn waits to be seen. */
+export function reportOf(p: OverviewProject, now: number): { asks: number; done: boolean } {
+  const sessions = (p.state?.sessions ?? []).filter((s) => relevant(s, now) && waitsForYou(s, now));
+  return { asks: sessions.filter((s) => needsYou(s) === "asks").length, done: sessions.some((s) => needsYou(s) === "done") };
 }
 
 /** `M2 Limits per client · 1 open question · 2 ideas`: empty when there is nothing to say. */
 function planLine(plan: PlanLine): string {
-  return [
-    plan.stage,
-    plan.questions > 0 && plural(plan.questions, "open question"),
-    plan.tasks > 0 && plural(plan.tasks, "task"),
-    plan.ideas > 0 && plural(plan.ideas, "idea"),
-  ]
+  return [plan.stage, plan.questions > 0 && plural(plan.questions, "open question"), plan.tasks > 0 && plural(plan.tasks, "task"), plan.ideas > 0 && plural(plan.ideas, "idea")]
     .filter(Boolean)
     .join(" · ");
 }
 
-function ProjectRow({ project, name, drag, umbrella = false }: { project: OverviewProject; name: string; drag?: RowDrag; umbrella?: boolean }) {
-  const inWindow = useContext(InWindowContext);
-  const all = useContext(AllProjectsContext);
-  const now = useNow();
-  const sessions = (project.state?.sessions ?? []).filter((s) => relevant(s, now));
-  const label = project.label;
-  const accounts = useAccounts();
-  const look = (dir: string) => accountLook(accounts, dir);
-  const asks = sessions.some((s) => waitsForYou(s, now) && needsYou(s) === "asks");
-  const done = sessions.some((s) => needsYou(s) === "done" && waitsForYou(s, now));
-  const summary = project.summary ?? {};
-  const dot = asks ? "bg-changed" : done ? "bg-added" : null;
-  // Loaded windows: a click on the row brings it to the front. Not loaded: a double click loads it
-  const front = () => label && void focusProject(label);
-  const load = () => !label && void showProject(project.path);
-  // In a project window: shown here, or with Ctrl in a new window; what changed opens its view
-  const here = (newWindow: boolean, view?: string) => inWindow?.onOpen(project.path, newWindow, view);
-  const shownHere = !!inWindow && inWindow.current === project.path;
-  // Shown in this window; on the start page, the project whose window is in front
-  const marked = inWindow ? shownHere : !!(project.front && project.visible);
-  const look2 = (view: string) => (inWindow ? here(false, view) : label && void focusProject(label, view));
-  // A click on the mark hides or shows the loaded window; closing is the window's own business
-  const toggle = () => label && void toggleProjectWindow(label);
-  const hidden = !!label && !project.visible;
-  const [menu, setMenu] = useState(false);
-  const closeMenu = useCallback(() => setMenu(false), []);
-  const pending = usePending(project.path, project.state?.sessions ?? [], 5000);
-  // What is offered comes from the backend, as on the session card (`doors`, `actions`, docs/SITZUNGEN-PRUEFUNG.md K2)
-  const hasTerminal = (s: Session) => s.doors.some(isTerminalDoor);
-  // Double click: the first way in, Desktop where the session is reachable there, else its terminal
-  const defaultDoor = (s: Session) => (s.doors[0] === undefined ? null : s.doors[0] === "desktop" ? "desktop" : "terminal");
-  const go = (s: Session, door: "desktop" | "terminal" | "auto") => {
-    if ((door === "terminal" && !hasTerminal(s)) || (door === "auto" && !defaultDoor(s))) return;
-    openSession(project.path, s.id, door).catch((e) => tell(String(e)));
-  };
-  return (
-    <li data-project={drag ? project.path : undefined} data-group={drag?.group} className={`relative border-t border-line/40 py-1 first:border-t-0 ${drag?.dragged ? "opacity-35" : ""}`}>
-      {/* Where the dragged project would land */}
-      {drag?.line && <span className={`pointer-events-none absolute right-2 left-2 z-10 h-0.5 rounded-full bg-ai ${drag.line === "before" ? "-top-px" : "-bottom-px"}`} />}
-      <div
-        onPointerDown={drag?.onPointerDown}
-        role="button"
-        tabIndex={0}
-        onClick={(e) => (inWindow ? here(e.ctrlKey || e.metaKey) : front())}
-        onAuxClick={(e) => inWindow && e.button === 1 && here(true)}
-        onDoubleClick={inWindow ? undefined : load}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          setMenu(true);
-        }}
-        onKeyDown={(e) => e.key === "Enter" && (inWindow ? here(e.ctrlKey) : label ? front() : load())}
-        title={inWindow ? t("Show it here · Ctrl+click or middle click: in a new window") : label ? t("Bring its window to the front") : t("Double-click: load its window")}
-        className={`group/row flex min-h-9 cursor-pointer items-center gap-2 py-0.5 border-l-3 pr-2 pl-3 select-none hover-project ${marked ? "project-shown border-brand" : "border-transparent"}`}
-      >
-        {/* The mark: a click hides or shows the loaded window, a double click loads it. A ring runs
-            round it on hover, so it reads as a switch. In a project window it is part of the row */}
-        {inWindow ? (
-          <span title={project.daily ? t("On today's list") : undefined} className={`${project.daily ? "mark-daily" : ""} flex shrink-0 rounded-full`} style={{ ["--ring" as string]: (project.mark as { color?: string } | null)?.color ?? project.color }}>
-            <ProjectMark project={project} size={28} />
-          </span>
-        ) : (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            toggle();
-          }}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            load();
-          }}
-          title={(project.daily ? t("On today's list") + " · " : "") + (label ? (hidden ? t("Show its window") : t("Hide its window (close it in the window itself)")) : t("Double-click: load its window"))}
-          aria-label={label ? (hidden ? t("Show its window") : t("Hide its window")) : t("Load its window")}
-          style={{ ["--ring" as string]: (project.mark as { color?: string } | null)?.color ?? project.color }}
-          className={`mark-switch ${project.daily ? "mark-daily" : ""} flex shrink-0 rounded-full ${!label ? "opacity-50 hover:opacity-100" : hidden ? "opacity-75" : ""}`}
-        >
-          <ProjectMark project={project} size={28} />
-        </button>
-        )}
-        {/* The name, and below it in quiet type what the planning files say (U8.3) */}
-        <span className="flex min-w-0 flex-col">
-          <span title={name === project.name ? undefined : project.name} className={`truncate text-[14px] leading-tight ${marked ? "font-semibold text-brand-soft" : label || inWindow ? "font-semibold text-slate-100" : "text-slate-400"}`}>
-            {name}
-          </span>
-          {project.plan && planLine(project.plan) && (
-            <span title={`${t("From the project's planning files")}: ${planLine(project.plan)}`} className="truncate text-[11px] leading-tight text-slate-500">
-              {planLine(project.plan)}
-            </span>
-          )}
-        </span>
-        {umbrella && (
-          <span title={t("The group's folder: it holds the projects below")} className="flex shrink-0 text-slate-500">
-            <Folder className="size-3.5" />
-          </span>
-        )}
-        {project.account && (
-          <span title={t("New AI sessions start with {account}", { account: look(project.account).name })} className="flex shrink-0">
-            <AccountMark account={look(project.account)} size={16} />
-          </span>
-        )}
-        {/* What changed there: always in sight, the details in the tooltip */}
-        {label && (summary.gitFailed || !!summary.uncommitted) && (
-          <RowIcon title={`${t("Git")}: ${summary.git ?? "…"}`} tone={summary.gitFailed ? "text-problem" : "text-changed"} onClick={() => look2("changes")}>
-            <GitBranch className="size-4" />
-          </RowIcon>
-        )}
-        {label && !!summary.news && (
-          <RowIcon title={t("Workbench: {n} new", { n: summary.news })} tone="text-added" onClick={() => look2("workbench")}>
-            <Inbox className="size-4" />
-          </RowIcon>
-        )}
-        {dot && <span className={`size-2 shrink-0 rounded-full ${dot}`} />}
-        <span className="flex-1" />
-        {/* At the right edge, always there (user, 2026-11-19): AI and status icons stay right after the name */}
-        <HoverTools show="group-hover/row:flex" open={menu}>
-          {/* In a project window and on the start page (user, 2026-11-19): no sessions are started from
-              the list, that is the session column's + for the project shown */}
-          {inWindow ? (
-            <>
-              <Tool icon={AppWindow} label={t("Open in a new window")} hint={t("Also: Ctrl+click or middle click")} onClick={() => here(true)} />
-              <ToolGap />
-              <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={() => setMenu((m) => !m)} />
-            </>
-          ) : (
-          <>
-          {project.state?.canStart && (
-          <>
-          <Tool
-            icon={Plus}
-            label={t("New session")}
-            onClick={() =>
-              void startSession(project.path, true)
-                .then((name) => name && tell(t("Started in tmux {name}", { name })))
-                .catch((e) => tell(String(e)))
-            }
-          />
-          <ToolGap />
-          </>
-          )}
-          <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={() => setMenu((m) => !m)} />
-          </>
-          )}
-        </HoverTools>
-      </div>
-      {menu && <RowMenu project={project} onClose={closeMenu} />}
-      {/* In a project window the list has no sessions (user, 2026-11-19): they are in the column beside it */}
-      {!inWindow && (sessions.length > 0 || pending.length > 0) && (
-        <ul>
-          {/* Started in tmux, nothing reported yet: maybe it asks a question; open it to answer */}
-          {pending.map((p) => (
-            <li
-              key={p.name}
-              title={p.waits ? t("Nothing reported yet: it may ask a question, e.g. whether to trust the folder.") : t("In tmux {name}", { name: p.name })}
-              className="group/s flex h-7 cursor-default items-center gap-2 pr-2 pl-9 text-[12px] hover-session"
-            >
-              <span className="flex size-4 shrink-0 items-center justify-center rounded border border-dashed border-slate-500/60 text-slate-400">
-                <Loader className="size-3 animate-spin [animation-duration:2.5s]" />
-              </span>
-              <span className="min-w-0 flex-1 truncate text-slate-400">{p.ready ? t("Ready") : t("Starting…")}</span>
-              <HoverTools show="group-hover/s:flex">
-                {p.door && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} onClick={() => void pendingSession(project.path, p.name, false).catch((e) => tell(String(e)))} />}
-                {p.command && <Tool icon={Copy} label={t("Copy how it was started")} says={p.command} onClick={() => copyCommand(p.command!)} />}
-                <ToolGap />
-                <Tool icon={Power} label={t("End this AI session (nothing is lost; it never began)")} onClick={() => void pendingSession(project.path, p.name, true).catch((e) => tell(String(e)))} />
-              </HoverTools>
-              <span className={`shrink-0 text-[11px] ${p.waits ? "text-changed" : "text-slate-400"}`}>{p.ready ? t("waits for your prompt") : p.waits ? t("may be asking") : t("starting")}</span>
-            </li>
-          ))}
-          {sessions.map((s) => {
-            const status = statusOf(s);
-            return (
-              <li
-                key={s.id}
-                onClick={front}
-                title={[
-                  // Who works there, as on its card (U13.0)
-                  [s.account && look(s.account).name, s.model].filter(Boolean).join(" · "),
-                  !s.place?.launched && t("by hand"),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                className="group/s flex h-7 cursor-default items-center gap-2 pr-2 pl-9 text-[12px] hover-session"
-              >
-                {/* Its sign goes to it, as on its card in the session column; the row shows the project (user, 2026-11-30) */}
-                {defaultDoor(s) ? (
-                  <GoBadge
-                    mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, all))}
-                    title={hasTerminal(s) ? t("Go to it ({door}) · middle click: terminal", { door: defaultDoor(s) === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
-                    onGo={() => void go(s, "auto")}
-                    onTerminal={hasTerminal(s) ? () => void go(s, "terminal") : undefined}
-                  />
-                ) : (
-                  <SessionBadge mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, all))} />
-                )}
-                <span className="min-w-0 flex-1 truncate text-slate-200">{titleOf(s)}</span>
-                <HoverTools show="group-hover/s:flex">
-                  {/* Ways into it first, then what changes its process, apart */}
-                  {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} hint={defaultDoor(s) === "desktop" ? t("Also: click its sign") : undefined} onClick={() => void go(s, "desktop")} />}
-                  {hasTerminal(s) && <Tool icon={SquareTerminal} label={t("Open in a terminal")} hint={t("Also: middle-click its sign")} onClick={() => void go(s, "terminal")} />}
-                  {s.place?.tmux?.session && <Tool icon={Copy} label={t("Copy how it was started")} onClick={() => void copyStartOf(project.path, s.place!.tmux!.session!)} />}
-                  {/* Sessions CodeDeck started in tmux can be stopped and restarted from here; not while they work */}
-                  {s.actions.some((a) => a === "restart" || a === "stop") && (
-                    <>
-                      <ToolGap />
-                      {s.actions.includes("restart") && <Tool icon={RotateCcw} label={t("Restart: same conversation, fresh process")} onClick={() => void stopSession(project.path, s.id, true).catch((e) => tell(String(e)))} />}
-                      {s.actions.includes("stop") && <Tool icon={Power} label={t("Stop (the conversation is kept and can be continued)")} onClick={() => void stopSession(project.path, s.id, false).catch((e) => tell(String(e)))} />}
-                    </>
-                  )}
-                </HoverTools>
-                <span className={`shrink-0 text-[11px] ${status.className}`}>{status.word}</span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </li>
-  );
+/** A path as one reads it: the home folder as `~`. */
+const homeShort = (path: string) => path.replace(/^\/(home|Users)\/[^/]+/, "~");
+
+/** Says for a moment what happened or why something did not work. */
+let tellListener: ((text: string | null) => void) | null = null;
+const tell = (text: string) => tellListener?.(text);
+
+/** Copies a command or path and says so: nothing CodeDeck runs is out of sight. */
+function copyText(text: string) {
+  void navigator.clipboard.writeText(text).then(() => tell(t("Copied: {command}", { command: text })));
 }
-
-/** The message of a way in that did not work, for a few seconds at the bottom. */
-function Told() {
-  const [text, setText] = useState<string | null>(null);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    tellListener = (next) => {
-      setText(next);
-      clearTimeout(timer);
-      timer = setTimeout(() => setText(null), 6000);
-    };
-    return () => {
-      tellListener = null;
-      clearTimeout(timer);
-    };
-  }, []);
-  if (!text) return null;
-  return <p className="surface-overlay mx-2 mb-2 rounded-md px-2.5 py-1.5 text-[12px] text-changed">{text}</p>;
-}
-
-/** "Needs you" over every project: questions first, then finished turns not seen yet. */
-function Waiting({ projects }: { projects: OverviewProject[] }) {
-  const inWindow = useContext(InWindowContext);
-  const now = useNow();
-  // In a project window what waits in the project shown is in the session column beside: only the others
-  const shown = inWindow ? projects.find((p) => p.path === inWindow.current) : undefined;
-  const beside = new Set((shown?.state?.sessions ?? []).map((s) => s.id));
-  // A session in a subfolder is heard by every project above it too: it shows once, with the deepest
-  // of them, its own (user, 2026-11-22: one session filled the list). Sorted so, the first one wins
-  const deepestFirst = [...projects].sort((a, b) => b.path.length - a.path.length);
-  const once = new Set<string>();
-  const waiting = deepestFirst.flatMap((p) =>
-    (p.state?.sessions ?? [])
-      .filter((s) => relevant(s, now) && waitsForYou(s, now) && !beside.has(s.id))
-      .filter((s) => !once.has(s.id) && !!once.add(s.id))
-      .map((s) => ({ project: p, session: s })),
-  );
-  waiting.sort((a, b) => Number(needsYou(b.session) === "asks") - Number(needsYou(a.session) === "asks"));
-  if (!waiting.length) return null;
-  return (
-    <section aria-label={t("Needs you")} className="border-b border-line pb-3">
-      <h2 className={areaHead}>{t("Needs you")}</h2>
-      {/* Limited: the list of projects below must stay in reach; beyond that this part scrolls */}
-      <ul className="flex max-h-[40vh] flex-col gap-1.5 overflow-y-auto px-2">
-        {waiting.map(({ project, session: s }) => {
-          const asks = needsYou(s) === "asks";
-          return (
-            <li
-              key={s.id}
-              data-event={asks ? "waiting" : "done"}
-              className={`event-row wait-card flex items-center gap-2 rounded-md bg-raised py-1.5 pr-2 pl-2 ${asks ? "wait-card-asks" : ""}`}
-            >
-              {/* One place, one effect (user, 2026-11-30): the project's sign shows the project, the session's
-                  goes to the session; the text is for reading and marking */}
-              <button
-                type="button"
-                onClick={() => (inWindow ? inWindow.onOpen(project.path, false) : void (project.label ? focusProject(project.label) : showProject(project.path)))}
-                title={inWindow ? t("Show its project here") : t("Its project's window")}
-                className="-m-0.5 shrink-0 rounded-md p-0.5 hover:bg-overlay-hover"
-              >
-                <ProjectMark project={project} size={20} />
-              </button>
-              <span className="selectable min-w-0 flex-1 cursor-text">
-                <span className="block truncate font-medium text-slate-100">{titleOf(s)}</span>
-                {/* As on the card in the session column: the question in plain text, the frame says it asks;
-                    a finished turn in its word and time ("waits for your next prompt" means attachments elsewhere) */}
-                {asks ? (
-                  <span className="block truncate text-[12px] text-slate-300">{s.message ?? t("Waits for your answer")}</span>
-                ) : (
-                  <span className="block truncate text-[12px] text-slate-400">
-                    <span className="text-added">{t("finished")}</span> · {since(s.turnDone ?? s.last, now)}
-                  </span>
-                )}
-              </span>
-              {s.doors.length > 0 ? (
-                <GoBadge
-                  mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, projects))}
-                  title={s.doors.some((d) => d !== "desktop") ? t("Go to it ({door}) · middle click: terminal", { door: s.doors[0] === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
-                  onGo={() => void openSession(project.path, s.id, "auto").catch((e) => tell(String(e)))}
-                  onTerminal={s.doors.some((d) => d !== "desktop") ? () => void openSession(project.path, s.id, "terminal").catch((e) => tell(String(e))) : undefined}
-                />
-              ) : (
-                <SessionBadge mark={markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, projects))} />
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-/** The heading of each of the three parts of the list: what waits, Recently, all projects. */
-const areaHead = "px-3 pt-3 pb-1.5 text-[12px] font-semibold tracking-wider text-slate-400 uppercase";
-
-const toolButton = "rounded-md p-1.5 text-slate-400 hover:bg-overlay-hover hover:text-slate-100 disabled:opacity-40";
-
-/** The ways to sort my projects once, as offered under "Sort projects". */
-const SORTS: [ProjectSort, string][] = [
-  ["name", "By project name"],
-  ["account", "By AI configuration, then project name"],
-  ["daily", "Today's list to the top (nothing else moves)"],
-];
 
 /** Puts every folder inside a chosen one on my list, and says how many. */
 async function addAllIn() {
@@ -785,28 +269,10 @@ async function addAllIn() {
   }
 }
 
-/** The list without projects explains itself where it is needed: what a project is, and the two
- *  ways to add projects as buttons (the same as in the ⋯ menu beside "Projects"). */
-function EmptyList() {
-  const button = "flex w-full items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left text-[12px] text-slate-200 hover:bg-overlay-hover";
-  return (
-    <div className="mx-3 my-2 flex flex-col gap-2.5 rounded-lg border border-dashed border-line px-3 py-3">
-      <div className="flex items-center gap-2 font-semibold text-slate-100">
-        <FolderPlus className="size-4 text-brand-soft" />
-        {t("No projects yet")}
-      </div>
-      <p className="text-[12px] text-slate-400">{t("A project is a folder you work on with a coding agent, usually a git repository. CodeDeck follows the AI sessions of every project on this list, even while its window is closed.")}</p>
-      <button type="button" className={button} onClick={() => void addOne()}>
-        <Plus className="size-3.5 shrink-0" />
-        {t("Add a project…")}
-      </button>
-      <button type="button" className={button} title={t("Choose a folder: every folder in it goes on the list")} onClick={() => void addAllIn()}>
-        <FolderTree className="size-3.5 shrink-0" />
-        {t("All projects in a folder…")}
-      </button>
-      <p className="text-[11px] text-slate-500">{t("Later the same is in the ⋯ menu beside “Projects”. A click on a project opens it.")}</p>
-    </div>
-  );
+/** Takes a project into my list; its window stays closed until it is needed. */
+async function addOne() {
+  const path = await pickFolder();
+  if (path) await addProject(path).catch((e) => tell(String(e)));
 }
 
 /** "Open a project…" (E8): a folder goes on my list and opens, here or as the start page opens projects. */
@@ -821,157 +287,265 @@ async function openOne(target: InWindow) {
   }
 }
 
-/** Takes a project into my list; its window stays closed until it is needed. */
-async function addOne() {
-  const path = await pickFolder();
-  if (path) await addProject(path).catch((e) => tell(String(e)));
+// ── Groups ────────────────────────────────────────────────────────────────────
+
+/** A section of the list as a card: its key (for folding), title, folder and colour. */
+interface Card {
+  key: string;
+  title: string;
+  /** The folder of the group, shown in its head; none for the loose projects */
+  folder: string | null;
+  /** A tooltip for the head */
+  about?: string;
+  color: string;
+  items: OverviewProject[];
+  /** Its group, for the names of its projects without the group's prefix */
+  group: string | null;
+  umbrella: string | null;
 }
 
-/** The `⋯` menu: what is needed now and then. */
-/** The menu "…": the list's (add, sort) at "All projects", the app's (settings, about, quit) on the start page. */
-function MoreMenu({ part }: { part: "list" | "app" }) {
-  const [open, setOpen] = useState(false);
-  const [sorting, setSorting] = useState(false);
-  useEffect(() => void (open || setSorting(false)), [open]);
-  useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, [open]);
-  const item = "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] text-slate-200 hover:bg-overlay-hover disabled:opacity-40";
+/** A project's colour as its mark shows it: the colour chosen for the mark, else its own. */
+const colorOf = (p: OverviewProject) => p.mark?.color ?? p.color;
+
+/** A group's colour: the most common colour of its projects (user, 2026-12-04), so the card looks like
+ *  what is in it; on a tie the one that comes first. */
+function groupColor(items: OverviewProject[]): string {
+  const counts = new Map<string, number>();
+  for (const p of items) counts.set(colorOf(p), (counts.get(colorOf(p)) ?? 0) + 1);
+  let best = "var(--color-line)";
+  let most = 0;
+  for (const [color, n] of counts) if (n > most) [best, most] = [color, n];
+  return best;
+}
+
+/** The folder a section's projects share: the group's own folder or the parent of its projects. */
+function folderOf(section: Section<OverviewProject>): string | null {
+  if (!section.group) return null;
+  if (section.umbrella) return section.umbrella;
+  const parents = section.items.map((p) => p.path.slice(0, p.path.lastIndexOf("/")));
+  let common = parents[0] ?? "";
+  for (const p of parents) while (common && p !== common && !p.startsWith(`${common}/`)) common = common.slice(0, common.lastIndexOf("/"));
+  return common || null;
+}
+
+function cardsOf(projects: OverviewProject[]): Card[] {
+  return sectionsOf(projects).map((s) => {
+    const listed = s.items[0]?.listed ?? true;
+    if (s.group) return { key: s.group, title: s.group, folder: folderOf(s), color: groupColor(s.items), items: s.items, group: s.group, umbrella: s.umbrella };
+    return listed
+      ? { key: ":loose", title: t("Without a group"), folder: null, about: t("Projects whose folder holds no other project of your list"), color: "var(--color-line)", items: s.items, group: null, umbrella: null }
+      : { key: ":others", title: t("Not on your list"), folder: null, about: t("An AI session runs here; the project is not on your list"), color: "var(--color-line)", items: s.items, group: null, umbrella: null };
+  });
+}
+
+/** The marks of what waits: a pill with the number that ask, a dot for a finished turn. */
+function Waits({ asks, done }: { asks: number; done: boolean }) {
   return (
-    <span className="relative">
-      <button
-        type="button"
-        title={part === "list" ? t("Add or sort projects") : t("More")}
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((o) => !o);
-        }}
-        className={`${toolButton} ${open ? "bg-overlay-hover text-slate-100" : ""}`}
-      >
-        <Ellipsis className="size-4" />
-      </button>
-      {open && (
-        <div className="surface-overlay absolute top-9 right-0 z-20 flex w-64 flex-col rounded-lg p-1">
-          {part === "list" && (
-          <>
-          <button type="button" className={item} onClick={() => void addOne()}>
-            {t("Add a project…")}
-          </button>
-          <button type="button" className={item} title={t("Choose a folder: every folder in it goes on the list")} onClick={() => void addAllIn()}>
-            {t("All projects in a folder…")}
-          </button>
-          <div className="my-1 h-px bg-overlay-line" />
-          {/* Folds out in place: the overview is too narrow for a submenu beside the menu */}
-          <button
-            type="button"
-            className={item}
-            aria-expanded={sorting}
-            onClick={(e) => {
-              e.stopPropagation();
-              setSorting((o) => !o);
-            }}
-          >
-            {t("Sort projects")}
-            <ChevronRight className={`ml-auto size-3.5 text-slate-500 transition-transform ${sorting ? "rotate-90" : ""}`} />
-          </button>
-          {sorting &&
-            SORTS.map(([by, label]) => (
-              <button key={by} type="button" className={`${item} pl-5`} title={t("Once; drag a project to move it from there")} onClick={() => void sortProjects(by).catch((e) => tell(String(e)))}>
-                {t(label)}
-              </button>
-            ))}
-          </>
-          )}
-          {/* In a project window the app's menu is in the project bar above the list */}
-          {part === "app" && (
-          <>
-          {/* Everything that needs no project, so it is there right after the start, before any
-              project is open (user, 2026-11-21); About and the shortcuts as windows of their own:
-              the start page is too narrow for them */}
-          <button type="button" className={item} onClick={() => void openSettings()}>
-            {t("Settings")}
-          </button>
-          <button type="button" className={item} onClick={() => void openWelcome()}>
-            {t("Welcome and computer check")}
-          </button>
-          <button type="button" className={item} onClick={() => void openPanel("shortcuts")}>
-            {t("Keyboard shortcuts")}
-          </button>
-          <div className="my-1 h-px bg-overlay-line" />
-          <button type="button" className={item} onClick={() => void openUrl(manualUrl())}>
-            {t("Manual")}
-          </button>
-          <button type="button" className={item} onClick={() => void openUrl(HOME_URL)}>
-            {t("Website")}
-          </button>
-          <div className="my-1 h-px bg-overlay-line" />
-          <button type="button" className={item} onClick={() => void copyDiagnostics().then(() => tell(t("Copied")))}>
-            {t("Copy diagnostics")}
-          </button>
-          <button type="button" className={item} onClick={() => void reportProblem()}>
-            {t("Report a problem…")}
-          </button>
-          <button type="button" className={item} onClick={() => void openPanel("about")}>
-            {t("About CodeDeck")}
-          </button>
-          <div className="my-1 h-px bg-overlay-line" />
-          <button type="button" className={item} onClick={() => void quit()}>
-            {t("Quit CodeDeck")}
-            <span className="ml-auto text-slate-500">{t("all windows")}</span>
-          </button>
-          </>
-          )}
-        </div>
+    <>
+      {asks > 0 && (
+        <span title={t("{n} asking", { n: asks })} className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-changed px-1 text-[10px] leading-none font-bold text-[#14161a]">
+          {Math.min(asks, 99)}
+        </span>
       )}
-    </span>
+      {done && <span title={t("A turn is done")} className="size-2.5 shrink-0 rounded-full bg-added" />}
+    </>
   );
 }
 
-export default function OverviewApp({ inWindow }: { inWindow?: InWindow } = {}) {
+/**
+ * "Sort by name" asks first: it replaces the order of every group, and the order dragged by hand
+ * cannot be had back (user, 2026-12-04).
+ */
+function SortButton({ count }: { count: number }) {
+  const [asking, setAsking] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!asking) return;
+    // Escape closes the question only, not the dialog behind it: caught before the dialog hears it
+    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), e.preventDefault(), setAsking(false));
+    const press = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setAsking(false);
+    window.addEventListener("keydown", key, true);
+    document.addEventListener("mousedown", press);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      document.removeEventListener("mousedown", press);
+    };
+  }, [asking]);
+  const sort = () => {
+    setAsking(false);
+    void sortProjects().catch((e) => tell(String(e)));
+  };
+  return (
+    <div ref={box} className="relative">
+      <button type="button" className={toolButton} aria-expanded={asking} title={t("Sort all projects by name")} onClick={() => setAsking((a) => !a)}>
+        <ArrowDownAZ className="size-4" />
+        {/* A narrow window keeps the icon; the label would break into three lines */}
+        <span className="whitespace-nowrap max-[1000px]:sr-only">{t("Sort by name")}</span>
+      </button>
+      {asking && (
+        <div role="dialog" aria-label={t("Sort by name")} className="absolute top-full right-0 z-30 mt-1.5 w-72 rounded-lg border border-line bg-card p-3 shadow-xl">
+          <p className="text-[12.5px] font-medium text-slate-100">{t("Sort all {projects} by name?", { projects: plural(count, "project") })}</p>
+          <p className="mt-1 text-[12px] text-slate-400">{t("Every group gets the order A to Z. The order you set by dragging is lost and cannot be restored.")}</p>
+          <div className="mt-3 flex justify-end gap-2">
+            <button type="button" onClick={() => setAsking(false)} className="h-7 rounded-md px-2.5 text-[12px] text-slate-300 hover:bg-overlay-hover">
+              {t("Cancel")}
+            </button>
+            {/* Not the default: Enter must not sort by accident */}
+            <button type="button" onClick={sort} className="h-7 rounded-md bg-brand-fill px-2.5 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover">
+              {t("Sort")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Width a card column needs at least, and the gap between columns, in pixels. */
+const COLUMN_MIN = 300;
+const COLUMN_GAP = 12;
+
+/** How many card columns fit the area, followed as it changes size. */
+function useColumns(area: React.RefObject<HTMLDivElement | null>): number {
+  const [columns, setColumns] = useState(2);
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const measure = () => {
+      const style = getComputedStyle(el);
+      const inner = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      setColumns(Math.max(1, Math.floor((inner + COLUMN_GAP) / (COLUMN_MIN + COLUMN_GAP))));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [area]);
+  return columns;
+}
+
+/**
+ * The cards in columns, each card into the column that is shortest so far, in the order of the list
+ * (CSS columns put most cards into the first column and carried a card's margin to the top of the
+ * next, user 2026-12-04). A card is as high as its head and its rows.
+ */
+export function columnsOf<T>(cards: T[], count: number, rows: (card: T) => number): T[][] {
+  const columns: T[][] = Array.from({ length: Math.max(1, count) }, () => []);
+  const heights = columns.map(() => 0);
+  for (const card of cards) {
+    const i = heights.indexOf(Math.min(...heights));
+    columns[i].push(card);
+    // Head 40 px, a row 37 px, the gap 12 px: the shape of `GroupCard`
+    heights[i] += 52 + rows(card) * 37;
+  }
+  return columns;
+}
+
+// ── The view ──────────────────────────────────────────────────────────────────
+
+type Filter = "all" | "pinned" | "waiting";
+
+const toolButton = "flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-slate-300 hover:bg-overlay-hover hover:text-slate-100";
+const iconButton = "grid size-8 place-items-center rounded-md text-slate-400 hover:bg-overlay-hover hover:text-slate-100";
+
+/**
+ * The project management. `onClose`: it is a dialog over a project window (Escape and × close it);
+ * without, it is the start page.
+ */
+export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWindow?: InWindow; onClose?: () => void }) {
   const [projects, setProjects] = useOverview();
-  // In a project window, beside the project; not the start page, which is a window of its own
-  const inProject = !!inWindow && !inWindow.full;
-  // Dragging a project: which one, and where it would land
-  // Groups folded away, kept on this machine
+  const now = useNow();
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
   const [collapsed, setCollapsed] = useState(loadCollapsed);
-  const fold = (group: string) =>
+  // The projects selected, in the order they were picked; one alone shows its details
+  const [selected, setSelected] = useState<string[]>([]);
+  const anchor = useRef<string | null>(null);
+  const [picking, setPicking] = useState<{ name: string; color: string; mark: OverviewProject["mark"]; paths: string[] } | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const menu = useContextMenu();
+
+  // As the backend names the window (tray.rs), in case the web view's title shows through
+  useEffect(() => void (inWindow.full && (document.title = t("CodeDeck – Overview"))), [inWindow.full]);
+
+  const needle = query.trim().toLowerCase();
+  const passes = useCallback(
+    (p: OverviewProject) => {
+      if (needle && !p.name.toLowerCase().includes(needle) && !p.path.toLowerCase().includes(needle)) return false;
+      if (filter === "pinned") return !!p.pinned;
+      if (filter === "waiting") {
+        const r = reportOf(p, now);
+        return r.asks > 0 || r.done;
+      }
+      return true;
+    },
+    [needle, filter, now],
+  );
+  // The groups come from all projects, so that searching does not regroup them; then each is filtered
+  const cards = useMemo(() => cardsOf(projects).map((c) => ({ ...c, shown: c.items.filter(passes) })), [projects, passes]);
+  const order = cards.flatMap((c) => (collapsed.has(c.key) && !needle ? [] : c.shown)).map((p) => p.path);
+  const byPath = useMemo(() => new Map(projects.map((p) => [p.path, p])), [projects]);
+  const listed = projects.filter((p) => p.listed);
+  const groupCount = cards.filter((c) => c.group).length;
+  const waiting = projects.filter((p) => {
+    const r = reportOf(p, now);
+    return r.asks > 0 || r.done;
+  }).length;
+  const detail = selected.length === 1 ? byPath.get(selected[0]) : undefined;
+  const area = useRef<HTMLDivElement>(null);
+  const columns = useColumns(area);
+
+  // A project gone from the list is no longer selected
+  useEffect(() => setSelected((old) => (old.every((p) => byPath.has(p)) ? old : old.filter((p) => byPath.has(p)))), [byPath]);
+
+  const fold = (key: string) =>
     setCollapsed((old) => {
       const next = new Set(old);
-      if (!next.delete(group)) next.add(group);
+      if (!next.delete(key)) next.add(key);
       saveCollapsed(next);
       return next;
     });
-  // Fold every group away or show them all (the toolbar)
-  const groups = sectionsOf(projects).flatMap((s) => (s.group ? [s.group] : []));
-  const setAll = (folded: boolean) => {
-    const next = folded ? new Set([...collapsed, ...groups]) : new Set([...collapsed].filter((g) => !groups.includes(g)));
+  const allFolded = cards.length > 0 && cards.every((c) => collapsed.has(c.key));
+  const foldAll = () => {
+    const next = allFolded ? new Set<string>() : new Set(cards.map((c) => c.key));
     saveCollapsed(next);
     setCollapsed(next);
   };
-  // The name a project shows in its group, for the dragged row's ghost
-  // The name as in its group, everywhere (also in Recently): "orbit-api", not once "acme-orbit-api"
-  const shortName = (path: string) => shortNameOf(projects, path) ?? "";
-  // The ghost: the dragged row's head hangs at the pointer, at the height it was grabbed
-  const [drag, setDrag] = useState<{ from: string; over: { path: string; line: "before" | "after" } | null; ghost: { left: number; top: number; width: number } } | null>(null);
-  const mine = projects.filter((p) => p.listed).map((p) => p.path);
-  const dragOf = (p: OverviewProject, group: string | null): RowDrag | undefined => {
-    // Only my projects have a place in the list; the others stand below it as they come
-    if (!p.listed) return undefined;
-    const within = group ?? "";
-    const shown = drag?.over?.path === p.path && moved(mine, drag.from, p.path, drag.over.line);
-    return {
-      line: shown ? drag!.over!.line : null,
-      dragged: drag?.from === p.path,
-      group: within,
-      onPointerDown: (e) => e.button === 0 && follow(p.path, within, e.clientX, e.clientY, e.currentTarget.getBoundingClientRect()),
-    };
+
+  const select = (path: string, e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
+    if (e.shiftKey && anchor.current) {
+      const [a, b] = [order.indexOf(anchor.current), order.indexOf(path)].sort((x, y) => x - y);
+      if (a >= 0) return setSelected((old) => [...new Set([...old, ...order.slice(a, b + 1)])]);
+    }
+    anchor.current = path;
+    if (e.ctrlKey || e.metaKey) setSelected((old) => (old.includes(path) ? old.filter((p) => p !== path) : [...old, path]));
+    else setSelected([path]);
   };
-  // A press becomes a drag once the pointer has moved a little; until then it is a click
+  const open = (path: string, newWindow: boolean) => inWindow.onOpen(path, newWindow);
+
+  // Escape steps back one thing at a time: the search, the selection, then the dialog; Ctrl+F searches
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector("[role=menu],[role=dialog][aria-modal]")) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        search.current?.focus();
+        search.current?.select();
+        return;
+      }
+      if (e.key !== "Escape") return;
+      if (document.activeElement === search.current && query) setQuery("");
+      else if (selected.length) setSelected([]);
+      else onClose?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [query, selected.length, onClose]);
+
+  // Dragging a project within its group: which one, where it would land, its ghost at the pointer
+  const [drag, setDrag] = useState<{ from: string; over: { path: string; line: "before" | "after" } | null; ghost: { left: number; top: number; width: number } } | null>(null);
+  const mine = listed.map((p) => p.path);
   const follow = (from: string, group: string, x0: number, y0: number, head: DOMRect) => {
-    const order = mine;
     let active = false;
     let over: { path: string; line: "before" | "after" } | null = null;
     const move = (e: PointerEvent) => {
@@ -980,7 +554,6 @@ export default function OverviewApp({ inWindow }: { inWindow?: InWindow } = {}) 
         active = true;
         document.body.style.cursor = "grabbing";
         document.body.style.userSelect = "none";
-        // A selection begun with the press would otherwise grow over every row the pointer passes
         window.getSelection()?.removeAllRanges();
       }
       // The row of its group under the pointer; above the first or below the last, that one
@@ -999,14 +572,13 @@ export default function OverviewApp({ inWindow }: { inWindow?: InWindow } = {}) 
       document.body.style.userSelect = "";
       setDrag(null);
       if (!active) return;
-      // The click that follows letting go must not bring a window to the front; only that one
+      // The click that follows letting go must not select; only that one
       const swallow = (c: MouseEvent) => (c.stopPropagation(), c.preventDefault());
       window.addEventListener("click", swallow, { capture: true });
       setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
-      const next = over && moved(order, from, over.path, over.line);
+      const next = over && moved(mine, from, over.path, over.line);
       if (!next) return;
       // Shown at once; the backend's answer follows with the next state
-      const byPath = new Map(projects.map((q) => [q.path, q]));
       setProjects([...next.flatMap((q) => byPath.get(q) ?? []), ...projects.filter((q) => !q.listed)]);
       void reorderProjects(next).catch((err) => tell(String(err)));
     };
@@ -1014,134 +586,784 @@ export default function OverviewApp({ inWindow }: { inWindow?: InWindow } = {}) 
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
   };
-  const [picking, setPicking] = useState<Picking | null>(null);
-  useEffect(() => {
-    pickListener = setPicking;
-    return () => void (pickListener = null);
-  }, []);
-  // As the backend names the window (tray.rs), in case the web view's title shows through
-  useEffect(() => void (inProject || (document.title = t("CodeDeck – Overview"))), [inProject]);
-  // Today's list: projects with the star and no live session
-  const now = useNow();
-  const toStart = projects.filter((p) => p.daily && !(p.state?.sessions ?? []).some((s) => relevant(s, now) && s.alive !== false && (s.alive === true || s.status === "working" || s.status === "waiting"))).length;
-  const told = ([started, skipped]: [string[], string[]]) =>
-    tell(
-      [started.length ? t("Started: {names}", { names: started.join(", ") }) : t("Nothing to start"), skipped.length ? t("running already: {names}", { names: skipped.join(", ") }) : ""]
-        .filter(Boolean)
-        .join(" · "),
+
+  const rowMenu = (e: React.MouseEvent, p: OverviewProject) => {
+    const items: MenuItem[] = inWindow.full
+      ? [
+          { icon: ArrowRight, label: t("Open"), hint: t("Double-click"), run: () => open(p.path, false) },
+          ...(p.label ? [{ icon: p.visible ? EyeOff : Eye, label: p.visible ? t("Hide its window") : t("Show its window"), run: () => void toggleProjectWindow(p.label!) }] : []),
+        ]
+      : [
+          { icon: ArrowRight, label: t("Show it here"), hint: t("Double-click"), run: () => open(p.path, false) },
+          { icon: AppWindow, label: t("Open in a new window"), hint: t("Ctrl+double-click"), run: () => open(p.path, true) },
+        ];
+    items.push({ icon: p.pinned ? PinOff : Pin, label: p.pinned ? t("Unpin from the bar") : t("Pin to the bar"), divider: true, run: () => void setProject(p.path, "pinned", !p.pinned) });
+    if (p.listed) items.push({ icon: Shapes, label: t("Change mark…"), run: () => setPicking({ name: markName(p.path, p.name), color: p.color, mark: p.mark, paths: [p.path] }) });
+    items.push({ icon: Copy, label: t("Copy path"), run: () => copyText(p.path) });
+    items.push(
+      p.listed
+        ? { icon: ListX, label: t("Take off my list (nothing on disk changes)"), divider: true, run: () => void removeProject(p.path).catch((err) => tell(String(err))) }
+        : { icon: ListPlus, label: t("Put it on my list"), divider: true, run: () => void addProject(p.path).catch((err) => tell(String(err))) },
     );
-  const startAll = () =>
-    void startToday()
-      .then(told)
-      .catch((e) => tell(String(e)));
-  // Started by itself as CodeDeck started ("at start")
-  useEffect(
-    () =>
-      onTodayStarted((outcome) => {
-        if (outcome.Ok) told(outcome.Ok);
-        else if (outcome.Err) tell(outcome.Err);
-      }),
-    [],
+    menu.open(e, p.name, items);
+  };
+
+  const groupMenu = (e: React.MouseEvent, card: Card) => {
+    const mineHere = card.items.filter((p) => p.listed);
+    const allPinned = mineHere.length > 0 && mineHere.every((p) => p.pinned);
+    const items: MenuItem[] = [
+      { icon: collapsed.has(card.key) ? ChevronsUpDown : ChevronsDownUp, label: collapsed.has(card.key) ? t("Show the projects") : t("Fold away"), run: () => fold(card.key) },
+    ];
+    if (mineHere.length) {
+      items.push({
+        icon: allPinned ? PinOff : Pin,
+        label: allPinned ? t("Unpin all from the bar") : t("Pin all to the bar"),
+        divider: true,
+        run: () => void Promise.all(mineHere.map((p) => setProject(p.path, "pinned", !allPinned))).catch((err) => tell(String(err))),
+      });
+      items.push({ icon: Shapes, label: t("Change the mark of all projects…"), run: () => setPicking({ name: card.title, color: mineHere[0].color, mark: null, paths: mineHere.map((p) => p.path) }) });
+    }
+    if (card.folder) items.push({ icon: FolderOpen, label: t("Open the folder"), divider: true, run: () => void openPath(card.folder!).catch((err) => tell(String(err))) });
+    menu.open(e, card.title, items);
+  };
+
+  const addMenu = (e: React.MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu.open({ ...e, clientX: r.left, clientY: r.bottom + 4, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() } as React.MouseEvent, t("Projects"), [
+      { icon: FolderPlus, label: t("Add a project…"), run: () => void addOne() },
+      { icon: FolderTree, label: t("All projects in a folder…"), hint: t("every folder in it"), run: () => void addAllIn() },
+      { icon: FolderOpen, label: t("Open a project…"), divider: true, run: () => void openOne(inWindow) },
+    ]);
+  };
+
+  const chosen = selected.map((p) => byPath.get(p)).filter((p): p is OverviewProject => !!p);
+
+  return (
+    <InWindowContext.Provider value={inWindow}>
+      <div className={`relative flex min-h-0 flex-col bg-panel text-[13px] ${inWindow.full ? "h-screen" : "h-full"}`}>
+        <header className="zone-tabs flex h-13 shrink-0 items-center gap-3 border-b border-line pr-2 pl-4">
+          {inWindow.full && (
+            // The menu beside the logo, as in the project window (user, 2026-12-04)
+            <span className="-ml-1 flex items-center gap-0.5">
+              <img src="/codedeck.svg" alt="" className="mx-1 size-5" />
+              <AppMenu />
+            </span>
+          )}
+          <h1 className="text-[15px] font-semibold text-slate-100">{t("Projects")}</h1>
+          {listed.length > 0 && (
+            <span className="text-[12px] whitespace-nowrap text-slate-500">
+              {plural(listed.length, "project")}
+              {groupCount > 0 && ` · ${plural(groupCount, "group")}`}
+            </span>
+          )}
+          <label className="mx-auto flex h-8 w-full max-w-[420px] min-w-40 items-center gap-2 rounded-lg border border-line bg-base px-2.5 text-slate-500 focus-within:border-ai">
+            <Search className="size-3.5 shrink-0" />
+            <input
+              ref={search}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && order.length === 1) open(order[0], e.ctrlKey || e.metaKey);
+              }}
+              placeholder={t("Search names and paths")}
+              spellCheck={false}
+              className="min-w-0 flex-1 bg-transparent text-slate-100 outline-none placeholder:text-slate-600"
+            />
+            <kbd className="rounded border border-line px-1 font-mono text-[10px] text-slate-500">{t("Ctrl+F")}</kbd>
+          </label>
+          {listed.length > 1 && <SortButton count={listed.length} />}
+          <button type="button" onClick={addMenu} className="flex h-8 items-center gap-1.5 rounded-md bg-brand-fill px-3 text-[12px] font-medium whitespace-nowrap text-on-accent hover:bg-brand-fill-hover">
+            <Plus className="size-4" />
+            {t("Add")}
+            <ChevronDown className="size-3.5" />
+          </button>
+          {!inWindow.full && (
+            <button type="button" aria-label={t("Close")} title={t("Close (Esc)")} onClick={onClose} className={iconButton}>
+              <X className="size-4" />
+            </button>
+          )}
+        </header>
+        <div className="flex min-h-0 flex-1">
+          <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {projects.length > 0 && (
+              <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line px-4">
+                <FilterChip on={filter === "all"} label={t("All")} n={listed.length} onClick={() => setFilter("all")} />
+                <FilterChip on={filter === "pinned"} label={t("Pinned")} n={listed.filter((p) => p.pinned).length} onClick={() => setFilter("pinned")} />
+                <FilterChip on={filter === "waiting"} label={t("Needs you")} n={waiting} onClick={() => setFilter("waiting")} tone={waiting ? "text-changed" : undefined} />
+                <span className="flex-1" />
+                <button type="button" title={allFolded ? t("Show all groups") : t("Fold all groups away")} onClick={foldAll} className={iconButton}>
+                  {allFolded ? <ChevronsUpDown className="size-4" /> : <ChevronsDownUp className="size-4" />}
+                </button>
+              </div>
+            )}
+            <div ref={area} className="min-h-0 flex-1 overflow-y-auto p-4 pb-20 [scrollbar-gutter:stable]" onClick={(e) => e.target === e.currentTarget && setSelected([])}>
+              {projects.length === 0 ? (
+                <EmptyList />
+              ) : cards.every((c) => c.shown.length === 0) ? (
+                <p className="py-10 text-center text-slate-500">{needle ? t("No project matches “{query}”", { query: query.trim() }) : t("Nothing here right now")}</p>
+              ) : (
+                // Nothing here to select as text; a press that becomes a drag must not mark text on its way
+                <div className="flex items-start gap-3 select-none">
+                  {columnsOf(
+                    cards.filter((c) => c.shown.length > 0),
+                    columns,
+                    (c) => (collapsed.has(c.key) && !needle ? 0 : c.shown.length),
+                  ).map((column, i) => (
+                    <div key={i} className="flex min-w-0 flex-1 flex-col gap-3">
+                      {column.map((card) => (
+                        <GroupCard
+                          key={card.key}
+                          card={card}
+                          items={card.shown}
+                          // Searching shows what it found, folded or not
+                          folded={collapsed.has(card.key) && !needle}
+                          now={now}
+                          selected={selected}
+                          drag={drag}
+                          onFold={() => fold(card.key)}
+                          onMenu={(e) => groupMenu(e, card)}
+                          onSelect={select}
+                          onOpen={open}
+                          onRowMenu={rowMenu}
+                          onPress={(p, e) => {
+                            // Only my projects have a place in the list; the group's own folder stands first
+                            if (e.button !== 0 || !p.listed || p.path === card.umbrella) return;
+                            follow(p.path, card.key, e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            {chosen.length > 1 && <Bulk chosen={chosen} onPick={setPicking} onClear={() => setSelected([])} />}
+            <Told />
+          </main>
+          {detail ? (
+            <Details project={detail} name={shortNameOf(projects, detail.path) ?? detail.name} all={projects} onPick={setPicking} onClose={() => setSelected([])} />
+          ) : (
+            <Summary projects={projects} cards={cards} now={now} onSelect={(path) => setSelected([path])} onOpen={(path) => open(path, false)} />
+          )}
+        </div>
+        {drag && <DragGhost project={byPath.get(drag.from)} name={shortNameOf(projects, drag.from) ?? ""} at={drag.ghost} />}
+        {menu.element}
+        {picking && (
+          <MarkPicker
+            name={picking.name}
+            color={picking.color}
+            mark={picking.mark}
+            onCancel={() => setPicking(null)}
+            onDone={(mark) => {
+              void Promise.all(picking.paths.map((path) => setProject(path, "mark", mark))).catch((e) => tell(String(e)));
+              setPicking(null);
+            }}
+          />
+        )}
+      </div>
+    </InWindowContext.Provider>
+  );
+}
+
+function FilterChip({ on, label, n, onClick, tone }: { on: boolean; label: string; n: number; onClick: () => void; tone?: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={`flex h-7 items-center gap-1.5 rounded-full border px-3 text-[12px] ${on ? "border-ai bg-ai/15 text-slate-100" : "border-line text-slate-300 hover:bg-overlay-hover"}`}
+    >
+      {label}
+      <span className={tone ?? "text-slate-500"}>{n}</span>
+    </button>
+  );
+}
+
+/** One group as a card: a stripe in its colour, its head with name, count, folder and what waits. */
+function GroupCard(props: {
+  card: Card;
+  items: OverviewProject[];
+  folded: boolean;
+  now: number;
+  selected: string[];
+  drag: { from: string; over: { path: string; line: "before" | "after" } | null } | null;
+  onFold: () => void;
+  onMenu: (e: React.MouseEvent) => void;
+  onSelect: (path: string, e: React.MouseEvent | React.KeyboardEvent) => void;
+  onOpen: (path: string, newWindow: boolean) => void;
+  onRowMenu: (e: React.MouseEvent, p: OverviewProject) => void;
+  onPress: (p: OverviewProject, e: React.PointerEvent) => void;
+}) {
+  const { card, items, now } = props;
+  const reports = items.map((p) => reportOf(p, now));
+  const asks = reports.reduce((n, r) => n + r.asks, 0);
+  const done = reports.some((r) => r.done);
+  const mine = card.items.filter((p) => p.listed).map((p) => p.path);
+  return (
+    <section className="group/card overflow-hidden rounded-lg border border-line border-t-3 bg-card" style={{ borderTopColor: card.color }}>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={!props.folded}
+        title={[card.about, props.folded ? t("Show the projects") : t("Fold away")].filter(Boolean).join("\n")}
+        onClick={props.onFold}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), props.onFold())}
+        onContextMenu={props.onMenu}
+        className="flex h-10 cursor-pointer items-center gap-2 pr-1.5 pl-2 hover:bg-raised/50"
+      >
+        <ChevronRight className={`size-3.5 shrink-0 text-slate-500 transition-transform ${props.folded ? "" : "rotate-90"}`} />
+        <span className="truncate font-semibold text-slate-100">{card.title}</span>
+        <span className="text-[12px] text-slate-500">{items.length}</span>
+        <Waits asks={asks} done={done} />
+        <span className="flex-1" />
+        {card.folder && <span className="min-w-0 truncate font-mono text-[10.5px] text-slate-500">{homeShort(card.folder)}</span>}
+        <button
+          type="button"
+          aria-label={t("For all projects in {group}", { group: card.title })}
+          title={t("For all projects in {group}", { group: card.title }) + "\n" + t("Also: right click")}
+          onClick={(e) => (e.stopPropagation(), props.onMenu(e))}
+          className="grid size-6 shrink-0 place-items-center rounded text-slate-500 hover:bg-overlay-hover hover:text-slate-100"
+        >
+          <Ellipsis className="size-4" />
+        </button>
+      </div>
+      {!props.folded && (
+        <ul>
+          {items.map((p) => {
+            const dragged = props.drag?.from === p.path;
+            const over = props.drag?.over?.path === p.path && moved(mine, props.drag.from, p.path, props.drag.over.line) ? props.drag.over.line : null;
+            return (
+              <ProjectRow
+                key={p.path}
+                project={p}
+                name={nameIn(p.name, card.group)}
+                group={card.key}
+                umbrella={p.path === card.umbrella}
+                selected={props.selected.includes(p.path)}
+                dragged={dragged}
+                line={over}
+                now={now}
+                onSelect={props.onSelect}
+                onOpen={props.onOpen}
+                onMenu={props.onRowMenu}
+                onPress={props.onPress}
+              />
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ProjectRow(props: {
+  project: OverviewProject;
+  name: string;
+  group: string;
+  umbrella: boolean;
+  selected: boolean;
+  dragged: boolean;
+  line: "before" | "after" | null;
+  now: number;
+  onSelect: (path: string, e: React.MouseEvent | React.KeyboardEvent) => void;
+  onOpen: (path: string, newWindow: boolean) => void;
+  onMenu: (e: React.MouseEvent, p: OverviewProject) => void;
+  onPress: (p: OverviewProject, e: React.PointerEvent) => void;
+}) {
+  const { project: p, now } = props;
+  const inWindow = useContext(InWindowContext);
+  const accounts = useAccounts();
+  const sessions = (p.state?.sessions ?? []).filter((s) => relevant(s, now));
+  const report = reportOf(p, now);
+  const state = report.asks
+    ? { word: t("asks"), className: "text-changed" }
+    : sessions.some((s) => s.status === "working")
+      ? { word: t("working"), className: "text-ai" }
+      : report.done
+        ? { word: t("done"), className: "text-added" }
+        : null;
+  const shown = inWindow.current === p.path;
+  const look = p.account ? accountLook(accounts, p.account) : null;
+  return (
+    <li data-project={p.listed ? p.path : undefined} data-group={props.group} className={`relative border-t border-line/40 ${props.dragged ? "opacity-35" : ""}`}>
+      {props.line && <span className={`pointer-events-none absolute right-2 left-2 z-10 h-0.5 rounded-full bg-ai ${props.line === "before" ? "-top-px" : "-bottom-px"}`} />}
+      <div
+        role="option"
+        aria-selected={props.selected}
+        tabIndex={0}
+        onPointerDown={(e) => props.onPress(p, e)}
+        onClick={(e) => props.onSelect(p.path, e)}
+        onDoubleClick={(e) => props.onOpen(p.path, e.ctrlKey || e.metaKey)}
+        onAuxClick={(e) => e.button === 1 && props.onOpen(p.path, true)}
+        onContextMenu={(e) => props.onMenu(e, p)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") props.onOpen(p.path, e.ctrlKey || e.metaKey);
+          else if (e.key === " ") (e.preventDefault(), props.onSelect(p.path, e));
+        }}
+        title={[p.path, inWindow.full ? t("Double-click: open") : t("Double-click: show it here · Ctrl+double-click or middle click: in a new window")].join("\n")}
+        className={`group/row flex h-9 cursor-default items-center gap-2 pr-1.5 pl-2.5 outline-none focus-visible:ring-1 focus-visible:ring-ai focus-visible:ring-inset ${
+          props.selected ? "bg-ai/15" : shown ? "project-shown" : "hover-project"
+        }`}
+      >
+        <ProjectMark project={p} size={22} />
+        <span className={`min-w-0 truncate ${shown ? "font-semibold text-brand-soft" : p.listed ? "font-medium text-slate-100" : "text-slate-400"}`}>{props.name}</span>
+        {props.umbrella && (
+          <span title={t("The group's folder: it holds the projects below")} className="flex shrink-0 text-slate-500">
+            <Folder className="size-3.5" />
+          </span>
+        )}
+        {p.label && p.visible && !shown && <span title={t("Its window is open")} className="size-1.5 shrink-0 rounded-full bg-slate-400" />}
+        <span className="flex-1" />
+        {state && (
+          <span className={`flex shrink-0 items-center gap-1 text-[11.5px] ${state.className}`}>
+            {report.asks > 0 && <Waits asks={report.asks} done={false} />}
+            {!report.asks && report.done && <span className="size-2 rounded-full bg-added" />}
+            {state.word === t("working") && <Loader className="size-3 animate-spin [animation-duration:2.5s]" />}
+            {state.word}
+          </span>
+        )}
+        {/* Not a setting: the configuration the last session started with, the default of the next */}
+        {look && (
+          <span title={t("Last started with {account}", { account: look.name })} className="flex shrink-0 opacity-80">
+            <AccountMark account={look} size={14} />
+          </span>
+        )}
+        <button
+          type="button"
+          aria-label={p.pinned ? t("Unpin from the bar") : t("Pin to the bar")}
+          title={p.pinned ? t("Pinned to the bar · click to unpin") : t("Pin to the bar")}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => (e.stopPropagation(), void setProject(p.path, "pinned", !p.pinned))}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className={`grid size-6 shrink-0 place-items-center rounded hover:bg-overlay-hover ${p.pinned ? "text-slate-200" : "text-slate-600 opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100"}`}
+        >
+          <Pin className={`size-3.5 ${p.pinned ? "fill-current/25" : ""}`} />
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/** What can be done with several projects at once, at the foot of the cards. */
+function Bulk({ chosen, onPick, onClear }: { chosen: OverviewProject[]; onPick: (pick: { name: string; color: string; mark: OverviewProject["mark"]; paths: string[] }) => void; onClear: () => void }) {
+  const mine = chosen.filter((p) => p.listed);
+  const allPinned = chosen.every((p) => p.pinned);
+  const plain = "flex h-7 items-center gap-1.5 rounded-md px-2.5 hover:bg-overlay-hover";
+  const item = `${plain} text-slate-200`;
+  const all = (run: (p: OverviewProject) => Promise<void>) => void Promise.all(chosen.map(run)).catch((e) => tell(String(e)));
+  return (
+    <div className="surface-overlay absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-lg p-1 text-[12px] whitespace-nowrap">
+      <span className="px-2.5 font-semibold text-slate-100">{t("{n} selected", { n: chosen.length })}</span>
+      <span className="mx-1 h-4 w-px bg-overlay-line" />
+      <button type="button" className={item} onClick={() => all((p) => setProject(p.path, "pinned", !allPinned))}>
+        {allPinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+        {allPinned ? t("Unpin from the bar") : t("Pin to the bar")}
+      </button>
+      {mine.length > 0 && (
+        <button type="button" className={item} onClick={() => onPick({ name: t("{n} projects", { n: mine.length }), color: mine[0].color, mark: null, paths: mine.map((p) => p.path) })}>
+          <Shapes className="size-3.5" />
+          {t("Change mark…")}
+        </button>
+      )}
+      {mine.length > 0 && (
+        <>
+          <span className="mx-1 h-4 w-px bg-overlay-line" />
+          <button type="button" className={`${plain} text-problem`} title={t("Nothing on disk changes")} onClick={() => (onClear(), void Promise.all(mine.map((p) => removeProject(p.path))).catch((e) => tell(String(e))))}>
+            <ListX className="size-3.5" />
+            {t("Take off my list")}
+          </button>
+        </>
+      )}
+      <button type="button" aria-label={t("Clear the selection (Esc)")} title={t("Clear the selection (Esc)")} className={`${plain} px-1.5 text-slate-400`} onClick={onClear}>
+        <X className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/** The side panel while no single project is chosen: what all projects come to, and what needs you. */
+function Summary({ projects, cards, now, onSelect, onOpen }: { projects: OverviewProject[]; cards: Card[]; now: number; onSelect: (path: string) => void; onOpen: (path: string) => void }) {
+  const accounts = useAccounts();
+  const mine = projects.filter((p) => p.listed);
+  const live = (p: OverviewProject) => (p.state?.sessions ?? []).filter((s) => relevant(s, now));
+  const waiting = projects.filter((p) => {
+    const r = reportOf(p, now);
+    return r.asks > 0 || r.done;
+  });
+  const working = projects.filter((p) => live(p).some((s) => s.status === "working"));
+  const sessions = projects.reduce((n, p) => n + live(p).length, 0);
+  const plans = mine.flatMap((p) => (p.plan ? [p.plan] : []));
+  const sum = (key: "tasks" | "questions" | "ideas") => plans.reduce((n, p) => n + p[key], 0);
+  const byAccount = new Map<string, number>();
+  for (const p of mine) if (p.account) byAccount.set(p.account, (byAccount.get(p.account) ?? 0) + 1);
+  const heading = "mt-5 mb-1.5 text-[10.5px] font-semibold tracking-wider text-slate-500 uppercase";
+  const tile = (n: number, label: string) => (
+    <div className="rounded-md border border-line/60 bg-base px-2.5 py-2">
+      <div className="text-[18px] leading-tight font-semibold text-slate-100">{n}</div>
+      <div className="text-[11px] text-slate-500">{label}</div>
+    </div>
+  );
+  const row = (p: OverviewProject, right: React.ReactNode) => (
+    <li key={p.path}>
+      <button
+        type="button"
+        title={t("Click: its details · double click: open")}
+        onClick={() => onSelect(p.path)}
+        onDoubleClick={() => onOpen(p.path)}
+        className="flex h-8 w-full items-center gap-2 rounded px-1.5 text-left hover-project"
+      >
+        <ProjectMark project={p} size={18} />
+        <span className="min-w-0 flex-1 truncate text-slate-200">{shortNameOf(projects, p.path) ?? p.name}</span>
+        {right}
+      </button>
+    </li>
   );
   return (
-    <InWindowContext.Provider value={inWindow ?? null}>
-    <AllProjectsContext.Provider value={projects}>
-    <div className={`flex flex-col bg-panel text-[13px] ${inWindow ? "min-h-0 flex-1" : "h-screen"}`}>
-      {/* The start page keeps a row with the logo and the app menu; in a project window the project bar
-          is above, and the list's own tools sit at its heading "All projects" (user, 2026-11-29) */}
-      {!inProject && (
-        // As the list the logo unfolds in a project window (E8, user 2026-12-03): the start page looks the same
-        <header className="zone-tabs flex h-11 shrink-0 items-center gap-2 border-b border-line pr-1.5 pl-3">
-          <img src="/codedeck.svg" alt="" className="size-5" />
-          <span className="flex-1 text-[14px] font-semibold text-slate-100">{t("Projects")}</span>
-          <MoreMenu part="app" />
-        </header>
-      )}
-      {/* Only the project list scrolls (user, 2026-11-20: scrolled down, "Recently" was out of sight);
-          what waits and "Recently" stay on top. No overflow on the top part: it would cut off a row's menu */}
-      <main className="flex min-h-0 flex-1 flex-col">
-        <div className="shrink-0">
-        <Waiting projects={projects} />
+    <aside aria-label={t("Overview")} className="flex w-[300px] shrink-0 flex-col border-l border-line bg-base/40">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        <h3 className="text-[15px] font-semibold text-slate-100">{t("Overview")}</h3>
+        <p className="mt-0.5 text-[11.5px] text-slate-500">{t("Click a project for its details; a double click opens it.")}</p>
+        <div className="mt-3 grid grid-cols-2 gap-1.5">
+          {tile(mine.length, t("projects"))}
+          {tile(cards.filter((c) => c.group).length, t("groups"))}
+          {tile(mine.filter((p) => p.pinned).length, t("pinned"))}
+          {tile(projects.filter((p) => p.label && p.visible).length, t("windows open"))}
         </div>
-        {/* Three parts, each in the shape of its job (user, 2026-11-28): what waits as framed cards, the
-            only frames here; Recently as tiles; all projects as a plain list. Lines and headings part them */}
-        <div className="min-h-0 flex-1 overflow-y-auto pb-3">
-        {/* The heading carries the list's tools and stays on top while the list scrolls */}
-        {projects.length > 0 && (
-          <div className="sticky top-0 z-10 mb-1 flex items-center gap-1 border-b border-line bg-panel py-1 pr-2">
-            <h2 className="flex-1 pl-3 text-[12px] font-semibold tracking-wider text-slate-400 uppercase">{t("All projects")}</h2>
-            {groups.length > 0 && (
-              <>
-                {/* One switch: while every group is folded it unfolds them, else it folds them all */}
-                {groups.every((g) => collapsed.has(g)) ? (
-                  <button type="button" title={t("Show all groups")} onClick={() => setAll(false)} className={toolButton}>
-                    <ChevronsUpDown className="size-4" />
-                  </button>
-                ) : (
-                  <button type="button" title={t("Fold all groups away")} onClick={() => setAll(true)} className={toolButton}>
-                    <ChevronsDownUp className="size-4" />
-                  </button>
-                )}
-                <span className="mx-1 h-4 w-px bg-line" />
-              </>
-            )}
-            {projects.some((p) => p.state?.canStart) && (
-            <button
-              type="button"
-              title={toStart ? t("Start today's list: {n} without a running AI session", { n: toStart }) : t("Start today's list (set in a project's menu)")}
-              onClick={startAll}
-              className={`${toolButton} relative`}
-            >
-              <Play className="size-4" />
-              {toStart > 0 && // Neutral, as the counts of the tabs: how many it would start, not a message
-              <span className="absolute top-0 right-0 min-w-3.5 rounded-full bg-slate-500/40 px-0.5 text-center text-[9px] leading-[14px] font-semibold text-slate-100">{toStart}</span>}
-            </button>
-            )}
-            <MoreMenu part="list" />
-          </div>
+
+        <h4 className={heading}>{t("Needs you")}</h4>
+        {waiting.length ? (
+          <ul className="-mx-1.5">
+            {waiting.map((p) => {
+              const r = reportOf(p, now);
+              return row(
+                p,
+                <span className="flex shrink-0 items-center gap-1.5">
+                  <Waits asks={r.asks} done={!r.asks && r.done} />
+                  <span className={`text-[11px] ${r.asks ? "text-changed" : "text-added"}`}>{r.asks ? t("asks") : t("done")}</span>
+                </span>,
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-[12px] text-slate-500">{t("Nothing waits for you.")}</p>
         )}
-        {projects.length ? (
-          // Nothing here to select; a press that becomes a drag must not mark text on its way
-          <ul className="select-none">
-            {sectionsOf(projects).map((section, i) =>
-              section.group === null ? (
-                section.items.map((p) => <ProjectRow key={p.path} project={p} name={p.name} drag={dragOf(p, null)} />)
-              ) : (
-                <GroupSection key={`g:${section.group}`} group={section.group} projects={section.items} first={i === 0} folded={collapsed.has(section.group)} onFold={() => fold(section.group!)}>
-                  {section.items.map((p) => (
-                    <ProjectRow key={p.path} project={p} name={nameIn(p.name, section.group)} umbrella={p.path === section.umbrella} drag={p.path === section.umbrella ? undefined : dragOf(p, section.group)} />
-                  ))}
-                </GroupSection>
+
+        <h4 className={heading}>{t("AI sessions")}</h4>
+        <p className="text-[12px] text-slate-400">{sessions ? t("{sessions} in {projects}", { sessions: plural(sessions, "AI session"), projects: plural(projects.filter((p) => live(p).length).length, "project") }) : t("None running")}</p>
+        {working.length > 0 && (
+          <ul className="-mx-1.5 mt-1">
+            {working.map((p) =>
+              row(
+                p,
+                <span className="flex shrink-0 items-center gap-1 text-[11px] text-ai">
+                  <Loader className="size-3 animate-spin [animation-duration:2.5s]" />
+                  {t("working")}
+                </span>,
               ),
             )}
           </ul>
-        ) : (
-          <EmptyList />
         )}
-        {projects.length > 0 && (
-          <button type="button" onClick={() => void openOne(inWindow ?? START_PAGE)} className="action-text mx-2 mt-2 flex items-center gap-2 rounded-md px-2 py-1.5 text-[12px] text-slate-400">
+
+        {plans.length > 0 && (
+          <>
+            <h4 className={heading}>{t("Plans")}</h4>
+            <p title={t("From the projects' planning files")} className="text-[12px] text-slate-400">
+              {[plural(plans.length, "project"), sum("tasks") && plural(sum("tasks"), "task"), sum("questions") && plural(sum("questions"), "open question"), sum("ideas") && plural(sum("ideas"), "idea")].filter(Boolean).join(" · ")}
+            </p>
+          </>
+        )}
+
+        {byAccount.size > 0 && (
+          <>
+            <h4 className={heading}>{t("Last started with")}</h4>
+            <ul className="flex flex-col gap-1">
+              {[...byAccount.entries()]
+                .sort((a, b) => b[1] - a[1])
+                .map(([dir, n]) => {
+                  const look = accountLook(accounts, dir);
+                  return (
+                    <li key={dir} className="flex items-center gap-2 text-[12px] text-slate-300">
+                      <AccountMark account={look} size={14} />
+                      <span className="min-w-0 flex-1 truncate">{look.name}</span>
+                      <span className="text-slate-500">{plural(n, "project")}</span>
+                    </li>
+                  );
+                })}
+            </ul>
+          </>
+        )}
+
+        {projects.some((p) => !p.listed) && (
+          <p className="mt-5 text-[11.5px] text-slate-500">{t("Not on your list, but an AI session runs there: {n}", { n: projects.filter((p) => !p.listed).length })}</p>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+/** Everything about one project, beside the cards: open it, pin it, its plan and sessions. */
+function Details({ project: p, name, all, onPick, onClose }: { project: OverviewProject; name: string; all: OverviewProject[]; onPick: (pick: { name: string; color: string; mark: OverviewProject["mark"]; paths: string[] }) => void; onClose: () => void }) {
+  const inWindow = useContext(InWindowContext);
+  const now = useNow();
+  const sessions = (p.state?.sessions ?? []).filter((s) => relevant(s, now));
+  const pending = usePending(p.path, p.state?.sessions ?? [], 5000);
+  const plan = p.plan && planLine(p.plan);
+  const button = "flex h-8 items-center justify-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-slate-200 hover:bg-overlay-hover";
+  const heading = "mt-4 mb-1.5 text-[10.5px] font-semibold tracking-wider text-slate-500 uppercase";
+  return (
+    <aside aria-label={t("Details")} className="flex w-[300px] shrink-0 flex-col border-l border-line bg-base/40">
+      <div className="flex justify-end p-1.5 pb-0">
+        <button type="button" aria-label={t("Close (Esc)")} title={t("Close (Esc)")} onClick={onClose} className="grid size-6 place-items-center rounded text-slate-500 hover:bg-overlay-hover hover:text-slate-100">
+          <X className="size-3.5" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        <div className="flex flex-col items-center gap-1 border-b border-line/60 pb-3 text-center">
+          <button
+            type="button"
+            disabled={!p.listed}
+            title={p.listed ? t("Change mark…") : undefined}
+            onClick={() => onPick({ name: p.name, color: p.color, mark: p.mark, paths: [p.path] })}
+            className="mark-switch rounded-full"
+          >
+            <ProjectMark project={p} size={52} />
+          </button>
+          <span className="selectable mt-1 text-[16px] font-semibold text-slate-100">{name}</span>
+          <span className="flex items-center gap-1 font-mono text-[11px] break-all text-slate-500">
+            <span className="selectable">{homeShort(p.path)}</span>
+            <button type="button" aria-label={t("Copy path")} title={t("Copy path")} onClick={() => copyText(p.path)} className="grid size-5 shrink-0 place-items-center rounded hover:bg-overlay-hover hover:text-slate-200">
+              <Copy className="size-3" />
+            </button>
+          </span>
+          {!p.listed && <span className="text-[11.5px] text-slate-500">{t("An AI session runs here; the project is not on your list")}</span>}
+        </div>
+
+        <h4 className={heading}>{t("Open")}</h4>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button type="button" onClick={() => inWindow.onOpen(p.path, false)} className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-brand-fill px-2 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover">
+            <ArrowRight className="size-3.5" />
+            {inWindow.full ? t("Open") : t("Show it here")}
+          </button>
+          {inWindow.full ? (
+            p.label ? (
+              <button type="button" className={button} onClick={() => void toggleProjectWindow(p.label!)}>
+                {p.visible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                {p.visible ? t("Hide window") : t("Show window")}
+              </button>
+            ) : (
+              <span />
+            )
+          ) : (
+            <button type="button" className={button} onClick={() => inWindow.onOpen(p.path, true)}>
+              <AppWindow className="size-3.5" />
+              {t("New window")}
+            </button>
+          )}
+          <button type="button" className={button} onClick={() => void openPath(p.path).catch((e) => tell(String(e)))}>
             <FolderOpen className="size-3.5" />
-            {t("Open a project…")}
+            {t("Folder")}
+          </button>
+          <button type="button" className={button} onClick={() => void openTerminalIn(p.path).catch((e) => tell(String(e)))}>
+            <SquareTerminal className="size-3.5" />
+            {t("Terminal")}
+          </button>
+        </div>
+
+        <h4 className={heading}>{t("At hand")}</h4>
+        <button type="button" role="switch" aria-checked={!!p.pinned} onClick={() => void setProject(p.path, "pinned", !p.pinned)} className="flex w-full items-center justify-between gap-2 py-1 text-left">
+          <span>
+            <span className="block text-slate-200">{t("Pinned to the bar")}</span>
+            <span className="block text-[11px] text-slate-500">{t("in every window, at the left")}</span>
+          </span>
+          <span className={`relative h-[18px] w-8 shrink-0 rounded-full transition-colors ${p.pinned ? "bg-ai" : "bg-line"}`}>
+            <span className={`absolute top-0.5 size-3.5 rounded-full bg-white transition-[left] ${p.pinned ? "left-4" : "left-0.5"}`} />
+          </span>
+        </button>
+        {!p.listed && (
+          <button type="button" className={`${button} mt-2 w-full`} onClick={() => void addProject(p.path).catch((e) => tell(String(e)))}>
+            <ListPlus className="size-3.5" />
+            {t("Put it on my list")}
           </button>
         )}
-        </div>
-      </main>
-      <Told />
-      {drag && <DragGhost project={projects.find((p) => p.path === drag.from)} name={shortName(drag.from)} at={drag.ghost} />}
-      {picking && (
-        <MarkPicker
-          name={picking.name}
-          color={picking.color}
-          mark={picking.mark}
-          onCancel={() => setPicking(null)}
-          onDone={(mark) => {
-            void Promise.all(picking.paths.map((path) => setProject(path, "mark", mark))).catch((e) => tell(String(e)));
-            setPicking(null);
-          }}
-        />
-      )}
+
+        {plan && (
+          <>
+            <h4 className={heading}>{t("Plan")}</h4>
+            <p title={t("From the project's planning files")} className="rounded-md border border-line/60 bg-base px-2.5 py-2 text-[12px] text-slate-300">
+              {plan}
+            </p>
+          </>
+        )}
+
+        {(sessions.length > 0 || pending.length > 0) && (
+          <>
+            <h4 className={heading}>{t("AI sessions")}</h4>
+            <SessionLines project={p} sessions={sessions} pending={pending} all={all} />
+          </>
+        )}
+
+        {p.listed && (
+          <div className="mt-5 border-t border-line/60 pt-2">
+            <button type="button" onClick={() => void removeProject(p.path).catch((e) => tell(String(e)))} className="flex items-center gap-2 py-1.5 text-left text-[12px] text-problem hover:underline">
+              <ListX className="size-3.5 shrink-0" />
+              {t("Take off my list (nothing on disk changes)")}
+            </button>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+/** A project's sessions, as the start page listed them: the way into each, and stopping those CodeDeck started. */
+function SessionLines({ project, sessions, pending, all }: { project: OverviewProject; sessions: Session[]; pending: ReturnType<typeof usePending>; all: OverviewProject[] }) {
+  const accounts = useAccounts();
+  const hasTerminal = (s: Session) => s.doors.some(isTerminalDoor);
+  // The first way in: Desktop where the session is reachable there, else its terminal
+  const defaultDoor = (s: Session) => (s.doors[0] === undefined ? null : s.doors[0] === "desktop" ? "desktop" : "terminal");
+  const go = (s: Session, door: "desktop" | "terminal" | "auto") => void openSession(project.path, s.id, door).catch((e) => tell(String(e)));
+  return (
+    <ul className="-mx-1.5 flex flex-col">
+      {pending.map((p) => (
+        <li
+          key={p.name}
+          title={p.waits ? t("Nothing reported yet: it may ask a question, e.g. whether to trust the folder.") : t("In tmux {name}", { name: p.name })}
+          className="group/s flex h-8 items-center gap-2 rounded px-1.5 text-[12px] hover-session"
+        >
+          <span className="flex size-4 shrink-0 items-center justify-center rounded border border-dashed border-slate-500/60 text-slate-400">
+            <Loader className="size-3 animate-spin [animation-duration:2.5s]" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-slate-400">{p.ready ? t("Ready") : t("Starting…")}</span>
+          <HoverTools show="group-hover/s:flex">
+            {p.door && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} onClick={() => void pendingSession(project.path, p.name, false).catch((e) => tell(String(e)))} />}
+            {p.command && <Tool icon={Copy} label={t("Copy how it was started")} says={p.command} onClick={() => copyText(p.command!)} />}
+            <ToolGap />
+            <Tool icon={Power} label={t("End this AI session (nothing is lost; it never began)")} onClick={() => void pendingSession(project.path, p.name, true).catch((e) => tell(String(e)))} />
+          </HoverTools>
+          <span className={`shrink-0 text-[11px] ${p.waits ? "text-changed" : "text-slate-400"}`}>{p.ready ? t("waits for your prompt") : p.waits ? t("may be asking") : t("starting")}</span>
+        </li>
+      ))}
+      {sessions.map((s) => {
+        const status = statusOf(s);
+        const mark = markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, all));
+        return (
+          <li
+            key={s.id}
+            title={[[s.account && accountLook(accounts, s.account).name, s.model].filter(Boolean).join(" · "), needsYou(s) === "asks" ? s.message : null].filter(Boolean).join("\n")}
+            className="group/s flex h-8 items-center gap-2 rounded px-1.5 text-[12px] hover-session"
+          >
+            {defaultDoor(s) ? (
+              <GoBadge
+                mark={mark}
+                title={hasTerminal(s) ? t("Go to it ({door}) · middle click: terminal", { door: defaultDoor(s) === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
+                onGo={() => go(s, "auto")}
+                onTerminal={hasTerminal(s) ? () => go(s, "terminal") : undefined}
+              />
+            ) : (
+              <SessionBadge mark={mark} />
+            )}
+            <span className="min-w-0 flex-1 truncate text-slate-200">{titleOf(s)}</span>
+            <HoverTools show="group-hover/s:flex">
+              {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} onClick={() => go(s, "desktop")} />}
+              {hasTerminal(s) && <Tool icon={SquareTerminal} label={t("Open in a terminal")} onClick={() => go(s, "terminal")} />}
+              {s.actions.some((a) => a === "restart" || a === "stop") && (
+                <>
+                  <ToolGap />
+                  {s.actions.includes("restart") && <Tool icon={RotateCcw} label={t("Restart: same conversation, fresh process")} onClick={() => void stopSession(project.path, s.id, true).catch((e) => tell(String(e)))} />}
+                  {s.actions.includes("stop") && <Tool icon={Power} label={t("Stop (the conversation is kept and can be continued)")} onClick={() => void stopSession(project.path, s.id, false).catch((e) => tell(String(e)))} />}
+                </>
+              )}
+            </HoverTools>
+            <span className={`shrink-0 text-[11px] ${status.className}`}>{status.word}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The dragged project's head, hanging at the pointer. */
+function DragGhost({ project, name, at }: { project: OverviewProject | undefined; name: string; at: { left: number; top: number; width: number } }) {
+  if (!project) return null;
+  return (
+    <div style={{ left: at.left, top: at.top, width: at.width }} className="surface-overlay pointer-events-none fixed z-50 flex h-9 items-center gap-2 rounded-md pr-2 pl-2.5 shadow-lg select-none">
+      <ProjectMark project={project} size={22} />
+      <span className="min-w-0 truncate font-medium text-slate-100">{name}</span>
     </div>
-    </AllProjectsContext.Provider>
-    </InWindowContext.Provider>
+  );
+}
+
+/** The message of what happened, for a few seconds at the foot. */
+function Told() {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    tellListener = (next) => {
+      setText(next);
+      clearTimeout(timer);
+      timer = setTimeout(() => setText(null), 6000);
+    };
+    return () => {
+      tellListener = null;
+      clearTimeout(timer);
+    };
+  }, []);
+  if (!text) return null;
+  return <p className="surface-overlay absolute bottom-16 left-1/2 z-30 max-w-[80%] -translate-x-1/2 rounded-md px-3 py-1.5 text-[12px] text-slate-200">{text}</p>;
+}
+
+/** The list without projects explains itself where it is needed: what a project is, and the ways to add one. */
+function EmptyList() {
+  const inWindow = useContext(InWindowContext);
+  const button = "flex w-full items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left text-[12px] text-slate-200 hover:bg-overlay-hover";
+  return (
+    <div className="mx-auto my-6 flex max-w-md flex-col gap-2.5 rounded-lg border border-dashed border-line px-4 py-4">
+      <div className="flex items-center gap-2 font-semibold text-slate-100">
+        <FolderPlus className="size-4 text-brand-soft" />
+        {t("No projects yet")}
+      </div>
+      <p className="text-[12px] text-slate-400">{t("A project is a folder you work on with a coding agent, usually a git repository. CodeDeck follows the AI sessions of every project on this list, even while its window is closed.")}</p>
+      <button type="button" className={button} onClick={() => void addOne()}>
+        <Plus className="size-3.5 shrink-0" />
+        {t("Add a project…")}
+      </button>
+      <button type="button" className={button} title={t("Choose a folder: every folder in it goes on the list")} onClick={() => void addAllIn()}>
+        <FolderTree className="size-3.5 shrink-0" />
+        {t("All projects in a folder…")}
+      </button>
+      <button type="button" className={button} onClick={() => void openOne(inWindow)}>
+        <FolderOpen className="size-3.5 shrink-0" />
+        {t("Open a project…")}
+      </button>
+      <p className="text-[11px] text-slate-500">{t("Later the same is behind “Add” at the top. A double click on a project opens it.")}</p>
+    </div>
+  );
+}
+
+/** The menu of the start page, beside the logo: everything that needs no project, so it is there right after the
+ *  start, before any project is open (user, 2026-11-21); About and the shortcuts as windows of their own. */
+function AppMenu() {
+  const menu = useContextMenu();
+  const show = (e: React.MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu.open({ ...e, clientX: r.left, clientY: r.bottom + 4, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() } as React.MouseEvent, "CodeDeck", [
+      { label: t("Settings"), run: () => void openSettings() },
+      { label: t("Welcome and computer check"), run: () => void openWelcome() },
+      { label: t("Keyboard shortcuts"), run: () => void openPanel("shortcuts") },
+      { label: t("Manual"), divider: true, run: () => void openUrl(manualUrl()) },
+      { label: t("Website"), run: () => void openUrl(HOME_URL) },
+      { label: t("Copy diagnostics"), divider: true, run: () => void copyDiagnostics().then(() => tell(t("Copied"))) },
+      { label: t("Report a problem…"), run: () => void reportProblem() },
+      { label: t("About CodeDeck"), run: () => void openPanel("about") },
+      { label: t("Quit CodeDeck"), hint: t("all windows"), divider: true, run: () => void quit() },
+    ]);
+  };
+  return (
+    <>
+      <button type="button" aria-haspopup="menu" aria-label={t("CodeDeck menu")} title={t("CodeDeck menu")} onClick={show} className={iconButton}>
+        <Menu className="size-4" />
+      </button>
+      {menu.element}
+    </>
   );
 }

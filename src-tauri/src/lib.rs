@@ -1115,18 +1115,15 @@ fn reorder_projects(paths: Vec<String>, app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Sorts my projects once (from the overview's `⋯`): by `name`, by `account` (the AI
-/// configuration's name, then the project's), or `daily` (today's list to the top).
+/// Sorts my projects once by name (groups by their folder's name, in each the projects by name).
 #[tauri::command]
-fn sort_projects(by: String, app: AppHandle) -> Result<(), String> {
-    let by = projects::SortBy::of(&by).ok_or_else(|| format!("{by}: no such order"))?;
-    let accounts = accounts::list();
-    projects::sort(by, &|dir| accounts.iter().find(|a| a.dir == dir).map(|a| a.name.clone()))?;
+fn sort_projects(app: AppHandle) -> Result<(), String> {
+    projects::sort_by_name()?;
     windows::overview_changed(&app);
     Ok(())
 }
 
-/// Changes one setting of one of my projects: `daily`, `pinned`, `account` or `mark`. Pinning a project
+/// Changes one setting of one of my projects: `pinned`, `account` or `mark`. Pinning a project
 /// whose window is open but that is not on the list puts it on the list first.
 #[tauri::command]
 fn set_project(path: String, field: String, value: serde_json::Value, app: AppHandle) -> Result<(), String> {
@@ -1512,55 +1509,6 @@ async fn resume_session(project: String, session: String, app: AppHandle) -> Res
     Ok(name)
 }
 
-/// Starts the sessions of every project on today's list that has none running, one after the
-/// other (docs/SITZUNGEN.md A12). The names of the projects started and of those skipped.
-#[tauri::command]
-async fn start_today(app: AppHandle) -> Result<(Vec<String>, Vec<String>), String> {
-    today(&app)
-}
-
-/// The machine setting that starts today's list when CodeDeck starts ("at start", A12).
-const TODAY_AT_START: &str = "startTodayAtStart";
-
-/// At the start of the process, if the user wants it: today's list, once every project on it
-/// knows what runs there (else a quiet running session would be started a second time). The
-/// windows hear the outcome (`today_started`).
-fn today_at_start(app: &AppHandle) {
-    if config::machine_settings().get(TODAY_AT_START).and_then(|v| v.as_bool()) != Some(true) {
-        return;
-    }
-    let app = app.clone();
-    std::thread::spawn(move || {
-        for project in projects::list().into_iter().filter(|p| p.daily) {
-            windows::bridge_for(&app, &project.path).wait_loaded(std::time::Duration::from_secs(20));
-        }
-        let outcome = today(&app);
-        if let Err(e) = &outcome {
-            eprintln!("codedeck: today's list: {e}");
-        }
-        let _ = app.emit("today_started", outcome);
-    });
-}
-
-fn today(app: &AppHandle) -> Result<(Vec<String>, Vec<String>), String> {
-    let (mut started, mut skipped) = (Vec::new(), Vec::new());
-    for project in projects::list().into_iter().filter(|p| p.daily) {
-        let name = project.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        match start_in(app, &project.path, false, &tmux::StartWith::default()) {
-            Ok(Some(_)) => {
-                started.push(name);
-                // A breath between two: every tool start reads its configuration and logs in
-                std::thread::sleep(std::time::Duration::from_millis(400));
-            }
-            Ok(None) => skipped.push(name),
-            // Started before and silent: it waits in tmux; the others still start
-            Err(e) if e.starts_with(SILENT_START) => skipped.push(format!("{name} (waits in tmux)")),
-            Err(e) => return Err(e),
-        }
-    }
-    Ok((started, skipped))
-}
-
 /// Stops a session CodeDeck started in tmux; its conversation is kept. With `restart`, the same
 /// conversation starts again in a fresh process (B6). A session in a tmux session the user made is
 /// refused by [`tmux::stop`]: ending it would end the user's other work there.
@@ -1867,7 +1815,6 @@ pub fn run() {
             }
             // Every project on my list hears its sessions, window or not
             windows::listen_to_my_projects(app.handle());
-            today_at_start(app.handle());
             tray::start(app.handle());
             if let Some(project) = project {
                 windows::open(app.handle(), project)?;
@@ -2029,7 +1976,6 @@ pub fn run() {
             trash_account,
             desktop_profiles,
             create_desktop_profile,
-            start_today,
             stop_session,
             remove_project,
             add_projects_in,

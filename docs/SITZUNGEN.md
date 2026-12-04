@@ -1,5 +1,7 @@
 # Sitzungen führen: überall bedienen, in CodeDeck im Blick
 
+> **2026-12-04:** Die Tagesliste (A12, Schritt 3.4) ist gestrichen (T45, Nutzer). Was unten dazu steht, gilt nicht mehr.
+
 Konzept für MVP 3 (Schritte 3.1 bis 3.5), Entwurf vom 2026-11-17 zur Abstimmung; Tagesliste und Startseite
 (A12, A13, B12) mit dem Nutzer abgestimmt am selben Tag.
 Click-Dummy: `design/click-dummy/sessions.html` (Aufruf wie in `design/click-dummy/README.md`, dann

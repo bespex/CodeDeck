@@ -185,7 +185,7 @@ export function Shortcuts() {
     [`${t("Ctrl")}+Tab`, t("Back to the project shown before")],
     [`${t("Ctrl")}+G`, t("Git actions of the project's repository: commit, pull, push, fetch")],
     [t("Ctrl+Shift+G"), t("Git commands CodeDeck ran")],
-    [t("Ctrl+Shift+L"), t("Show or hide the whole project list")],
+    [t("Ctrl+Shift+P"), t("Open or close the project management")],
     [t("Ctrl+click"), t("On a project or folder: open it in a new window. On a commit or snapshot in Changes: compare with the point shown")],
     [t("Middle click"), t("On a file: edit it. On a project: open it in a new window")],
     [t("Ctrl+Enter"), t("Commit, or save a line comment")],
@@ -353,37 +353,6 @@ function AtLogin() {
   );
 }
 
-/** Today's list when CodeDeck starts ("at start", docs/SITZUNGEN.md A12): left alone, or its sessions start. */
-function TodayAtStart() {
-  const [on, setOn] = useState(false);
-  useEffect(() => void machineSettings().then((m) => setOn(m.startTodayAtStart === true)), []);
-  const choose = (v: boolean) => {
-    setOn(v);
-    void setMachineSetting("startTodayAtStart", v || null);
-  };
-  return (
-    <div className="flex rounded-md border border-overlay-line p-0.5" role="radiogroup" aria-label={t("Today's list")}>
-      {(
-        [
-          [false, t("Off")],
-          [true, t("Start with CodeDeck")],
-        ] as const
-      ).map(([v, label]) => (
-        <button
-          key={String(v)}
-          type="button"
-          role="radio"
-          aria-checked={on === v}
-          onClick={() => choose(v)}
-          className={`rounded px-2 py-0.5 text-[12px] ${on === v ? "bg-overlay-hover text-slate-100" : "text-slate-500 hover:text-slate-200"}`}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** The screen CodeDeck opens on: the main one, or wherever the window manager puts it. */
 function StartScreen() {
   const [value, setValue] = useState<"primary" | "last">("primary");
@@ -426,13 +395,6 @@ function General() {
         scope="machine"
       >
         <AtLogin />
-      </Setting>
-      <Setting
-        label={t("Today's list")}
-        note={t("When CodeDeck starts (also at login), every project on today's list without a running AI session starts its session, as ▶ in the project list does. Nothing starts twice.")}
-        scope="machine"
-      >
-        <TodayAtStart />
       </Setting>
       <Setting label={t("Welcome")} note={t("What CodeDeck looked for on this computer and what it does for CodeDeck; shown at every start until you turn it off there.")} scope="machine">
         <button type="button" onClick={() => void openWelcome()} className="action-text text-[12px] text-brand-soft">

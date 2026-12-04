@@ -1,7 +1,8 @@
 //! My projects (docs/UEBERSICHT.md, "Meine Projekte"): the projects one works on, in the order the
 //! user keeps them, whether a window is open or not. The overview shows them; opening a project
-//! window puts its project on the list. Kept in `~/.config/codedeck/projects.json`; later also the
-//! star for today's list, the AI configuration and the mark of each project.
+//! window puts its project on the list. Kept in `~/.config/codedeck/projects.json` with the AI
+//! configuration chosen last, the mark and the pin of each project. A `daily` field of older files
+//! (today's list, removed 2026-12-04) is read over and dropped at the next save.
 
 use std::path::{Path, PathBuf};
 
@@ -16,8 +17,6 @@ const FILE: &str = "projects.json";
 #[serde(rename_all = "camelCase", default)]
 pub struct Listed {
     pub path: PathBuf,
-    /// On today's list: ▶ starts its session (docs/SITZUNGEN.md A12)
-    pub daily: bool,
     /// The AI configuration its sessions run with, e.g. `/home/me/.claude-private`
     pub account: Option<String>,
     /// Its mark: `{ kind: "icon" | "emoji" | "letter", value?, color? }` (docs/UEBERSICHT.md)
@@ -108,7 +107,7 @@ fn add_in(file: &Path, root: &Path) -> bool {
     save(file, &list).is_ok()
 }
 
-/// Changes one field of a project on the list: `daily`, `pinned` (bool), `account` (string or null),
+/// Changes one field of a project on the list: `pinned` (bool), `account` (string or null),
 /// `mark` (object or null).
 pub fn set(root: &Path, field: &str, value: serde_json::Value) -> Result<(), String> {
     set_in(&file().ok_or("no config directory")?, root, field, value)
@@ -118,7 +117,6 @@ fn set_in(file: &Path, root: &Path, field: &str, value: serde_json::Value) -> Re
     let mut list = load(file);
     let project = list.iter_mut().find(|p| p.path == root).ok_or("not one of my projects")?;
     match field {
-        "daily" => project.daily = value.as_bool().unwrap_or(false),
         "pinned" => project.pinned = value.as_bool().unwrap_or(false),
         "account" => project.account = value.as_str().map(String::from),
         "mark" => project.mark = (!value.is_null()).then_some(value),
@@ -133,31 +131,10 @@ pub fn reorder(order: &[PathBuf]) -> Result<(), String> {
     reorder_in(&file().ok_or("no config directory")?, order)
 }
 
-/// How the list can be sorted, once; from then on it is an order like any dragged one.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SortBy {
-    /// By path: the groups (the folders projects lie in) by name, in each the projects by name
-    Name,
-    /// By the name of the AI configuration, then by path; projects without one come last
-    Account,
-    /// Today's list to the top; everything else keeps its order
-    Daily,
-}
-
-impl SortBy {
-    pub fn of(word: &str) -> Option<SortBy> {
-        match word {
-            "name" => Some(SortBy::Name),
-            "account" => Some(SortBy::Account),
-            "daily" => Some(SortBy::Daily),
-            _ => None,
-        }
-    }
-}
-
-/// Sorts the list once; `account_name` names an AI configuration by its folder.
-pub fn sort(by: SortBy, account_name: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
-    sort_in(&file().ok_or("no config directory")?, by, account_name)
+/// Sorts the list once by path: the groups (the folders projects lie in) by name, in each the
+/// projects by name. From then on it is an order like any dragged one.
+pub fn sort_by_name() -> Result<(), String> {
+    sort_in(&file().ok_or("no config directory")?)
 }
 
 fn reorder_in(file: &Path, order: &[PathBuf]) -> Result<(), String> {
@@ -168,23 +145,12 @@ fn reorder_in(file: &Path, order: &[PathBuf]) -> Result<(), String> {
     save(file, &list)
 }
 
-fn sort_in(file: &Path, by: SortBy, account_name: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+fn sort_in(file: &Path) -> Result<(), String> {
     let mut list = load(file);
     // The path, not the folder's name: the overview groups projects by the folder they lie in, so the
     // groups come in the order of their names too, each with its projects by name
     let name = |p: &Listed| p.path.to_string_lossy().to_lowercase();
-    let by_name = |a: &Listed, b: &Listed| name(a).cmp(&name(b)).then_with(|| a.path.cmp(&b.path));
-    // `None` sorts first: without a configuration last, hence the flag in front
-    let account = |p: &Listed| {
-        let named = p.account.as_deref().map(|dir| account_name(dir).unwrap_or_else(|| dir.to_string()).to_lowercase());
-        (named.is_none(), named)
-    };
-    match by {
-        SortBy::Name => list.sort_by(by_name),
-        SortBy::Account => list.sort_by(|a, b| account(a).cmp(&account(b)).then_with(|| by_name(a, b))),
-        // Stable: within both groups the order stays
-        SortBy::Daily => list.sort_by_key(|p| !p.daily),
-    }
+    list.sort_by(|a, b| name(a).cmp(&name(b)).then_with(|| a.path.cmp(&b.path)));
     save(file, &list)
 }
 
@@ -227,14 +193,16 @@ mod tests {
         assert!(add_in(&file, &b));
         assert!(!add_in(&file, &a), "already there");
         assert_eq!(load(&file).iter().map(|p| p.path.clone()).collect::<Vec<_>>(), [a.clone(), b.clone()]);
-        set_in(&file, &b, "daily", serde_json::json!(true)).unwrap();
+        set_in(&file, &b, "pinned", serde_json::json!(true)).unwrap();
         set_in(&file, &b, "account", serde_json::json!("/h/.claude-private")).unwrap();
-        assert!(set_in(&file, &PathBuf::from("/p/x"), "daily", serde_json::json!(true)).is_err());
+        assert!(set_in(&file, &PathBuf::from("/p/x"), "pinned", serde_json::json!(true)).is_err());
+        assert!(set_in(&file, &b, "daily", serde_json::json!(true)).is_err(), "today's list is gone");
         remove_in(&file, &a).unwrap();
-        assert_eq!(load(&file), [Listed { path: b, daily: true, account: Some("/h/.claude-private".into()), mark: None, pinned: false }]);
-        // An older file without the new fields still reads
-        std::fs::write(&file, r#"[{"path":"/p/c"}]"#).unwrap();
+        assert_eq!(load(&file), [Listed { path: b, account: Some("/h/.claude-private".into()), mark: None, pinned: true }]);
+        // An older file without the new fields still reads, one with today's list too
+        std::fs::write(&file, r#"[{"path":"/p/c"},{"path":"/p/d","daily":true,"pinned":true}]"#).unwrap();
         assert_eq!(load(&file)[0].path, PathBuf::from("/p/c"));
+        assert!(load(&file)[1].pinned);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -252,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn takes_a_dragged_order_and_sorts_three_ways() {
+    fn takes_a_dragged_order_and_sorts_by_name() {
         let dir = std::env::temp_dir().join(format!("codedeck-projects-order-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("projects.json");
@@ -260,26 +228,14 @@ mod tests {
         for p in ["/p/Zeta", "/p/alpha", "/q/alpha", "/p/gone", "/p/Mid"] {
             add_in(&file, Path::new(p));
         }
-        set_in(&file, Path::new("/p/Mid"), "daily", serde_json::json!(true)).unwrap();
+        set_in(&file, Path::new("/p/Mid"), "pinned", serde_json::json!(true)).unwrap();
         // "/p/gone" is not shown, so not named: it goes after the others
         reorder_in(&file, &["/p/Mid", "/p/Zeta", "/q/alpha", "/p/alpha"].map(PathBuf::from)).unwrap();
         assert_eq!(paths(&file), ["/p/Mid", "/p/Zeta", "/q/alpha", "/p/alpha", "/p/gone"]);
-        assert!(load(&file)[0].daily, "a project keeps its settings when it moves");
-        let none = |_: &str| None;
+        assert!(load(&file)[0].pinned, "a project keeps its settings when it moves");
         // By path: the folder first ("/p" before "/q"), then the name, case aside
-        sort_in(&file, SortBy::Name, &none).unwrap();
+        sort_in(&file).unwrap();
         assert_eq!(paths(&file), ["/p/alpha", "/p/gone", "/p/Mid", "/p/Zeta", "/q/alpha"]);
-        // Today's list to the top, the rest as it was
-        set_in(&file, Path::new("/p/Zeta"), "daily", serde_json::json!(true)).unwrap();
-        sort_in(&file, SortBy::Daily, &none).unwrap();
-        assert_eq!(paths(&file), ["/p/Mid", "/p/Zeta", "/p/alpha", "/p/gone", "/q/alpha"]);
-        // By the configuration's name ("Work" after "Private"), then by path; without one last
-        set_in(&file, Path::new("/p/Zeta"), "account", serde_json::json!("/h/.claude-private")).unwrap();
-        set_in(&file, Path::new("/q/alpha"), "account", serde_json::json!("/h/.claude")).unwrap();
-        set_in(&file, Path::new("/p/gone"), "account", serde_json::json!("/h/.claude-private")).unwrap();
-        let named = |dir: &str| Some(if dir.ends_with("private") { "Private" } else { "Work" }.to_string());
-        sort_in(&file, SortBy::Account, &named).unwrap();
-        assert_eq!(paths(&file), ["/p/gone", "/p/Zeta", "/q/alpha", "/p/alpha", "/p/Mid"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

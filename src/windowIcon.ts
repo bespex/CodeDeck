@@ -4,6 +4,7 @@
 
 import { live, myProject, onProjectChanged, setWindowIconPixels, type ProjectLook } from "./backend";
 import { drawWindowIcon, markOf, type Waits } from "./marks";
+import { markName } from "./groups";
 
 let look: ProjectLook | null = null;
 let waits: Waits = { asks: 0, done: false };
@@ -11,8 +12,8 @@ let drawing = Promise.resolve();
 
 async function paint() {
   if (!live || !look) return;
-  const { mark, color, name } = look;
-  const pixels = await drawWindowIcon(markOf(mark), color, name, waits);
+  const { mark, color, name, path } = look;
+  const pixels = await drawWindowIcon(markOf(mark), color, markName(path, name), waits);
   await setWindowIconPixels(Array.from(pixels), 64);
 }
 

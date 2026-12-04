@@ -61,7 +61,7 @@ export default function App() {
   const currentPath = useRef<string | null>(null);
   currentPath.current = project?.path ?? null;
   const openRef = useRef<(path: string, newWindow: boolean) => Promise<unknown>>(async () => {});
-  // Ctrl+Shift+G shows and hides the git commands from anywhere, Ctrl+Shift+L the whole project list
+  // Ctrl+Shift+G shows and hides the git commands from anywhere, Ctrl+Shift+P the project management
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === "Tab") {
@@ -83,8 +83,8 @@ export default function App() {
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") {
         e.preventDefault();
         setLogOpen((o) => !o);
-      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "l") {
-        // The whole project list unfolds over the window and folds again (E8)
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
+        // The project management opens over the window and closes again (P for projects, user 2026-12-04)
         e.preventDefault();
         setManaging((m) => !m);
       }

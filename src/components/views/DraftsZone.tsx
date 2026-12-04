@@ -207,9 +207,28 @@ function Thumb({ draft }: { draft: Draft }) {
   // The picture opens the draft: its first entry point (index.* first) in its viewer
   const first = draft.entries[0].path;
   return (
-    <Tooltip content={<ToolTipBody label={t("View {name}", { name: first.slice(first.lastIndexOf("/") + 1) })} says={<T text="Opens it in {app}" app={<AppName path={first} role="view" />} />} />}>
+    <Tooltip
+      content={
+        <ToolTipBody
+          label={t("View {name}", { name: first.slice(first.lastIndexOf("/") + 1) })}
+          says={
+            <>
+              <T text="Opens it in {app}" app={<AppName path={first} role="view" />} />
+              <br />
+              {t("Drag it into the file list to move the draft into the project.")}
+            </>
+          }
+        />
+      }
+    >
       <button
         type="button"
+        // Only the picture moves the draft: dragging the whole card went off while selecting its text (user, 2026-12-04)
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData(SCRATCH_DRAG, draft.path);
+          e.dataTransfer.effectAllowed = "move";
+        }}
         onClick={() => openAs(first, "view")}
         className="flex h-14 w-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md border border-line bg-base hover:border-slate-500"
       >
@@ -261,11 +280,6 @@ function DraftCard({ draft, title, session, ask, pages }: { draft: Draft; title:
   const now = Date.now();
   return (
     <li
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData(SCRATCH_DRAG, draft.path);
-        e.dataTransfer.effectAllowed = "move";
-      }}
       onClickCapture={() => news && all.forEach((f) => markSeen(newsItem(f)))}
       className={`group/draft flex gap-3 border-b border-line/60 px-2.5 py-2.5 last:border-b-0 ${news ? "my-1" : ""} ${newsClass(news)}`}
     >

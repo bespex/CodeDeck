@@ -27,7 +27,7 @@ import { useProjectLook } from "../projectLook";
 import { ProjectMark } from "./ProjectMark";
 import { useOverview } from "./OverviewApp";
 import { perfReport } from "../perf";
-import { shortNameOf } from "../groups";
+import { markName, shortNameOf } from "../groups";
 
 /**
  * The header of the session column, which stays in every form of CodeDeck: the project of this window,
@@ -53,7 +53,7 @@ export function HeaderBar({ project }: { project: ProjectInfo | null }) {
     <Tooltip area className="block shrink-0" content={<ToolTipBody says={t("The project shown in this window and where it lives. Below: its AI sessions and your prepared prompts.")} />}>
       {/* 43 px plus the line: the same 44 px as the headers beside it, so their lines meet */}
       <header className={`zone-tabs relative flex h-[44px] shrink-0 items-center gap-2.5 bg-panel pr-3 pl-3 ${fill ? "" : "border-b border-line"}`} style={fill ? { background: fill } : undefined} title={project?.root}>
-        {look && <ProjectMark mark={look.mark} color={look.color} name={look.name} size={32} shape="bare" ink={color ?? undefined} />}
+        {look && <ProjectMark mark={look.mark} color={look.color} name={markName(look.path, look.name)} size={32} shape="bare" ink={color ?? undefined} />}
         {project && (
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="truncate text-[14px] font-semibold text-slate-100">{name}</span>

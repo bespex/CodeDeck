@@ -13,7 +13,6 @@ use crate::bridge::Bridge;
 use crate::git::Git;
 use crate::project::Project;
 use crate::watch::Watch;
-use crate::window::FullPlace;
 use crate::{Current, Locked};
 
 /// One window and what belongs to it.
@@ -164,7 +163,7 @@ pub fn open(app: &AppHandle, project: Project) -> Result<String, String> {
     bridge.show_in(app, Some(label.clone()));
     // The first project window (opened at the start or from the start page, which then steps back)
     // fills the screen (user, 2026-11-19): the project list is in it. A further one, e.g. for a second
-    // monitor, comes beside the start page with a margin to the screen's edges (user, 2026-11-17).
+    // monitor, comes with a margin to the screen's edges (user, 2026-11-17).
     // Off this thread: placing waits for the window manager, and `open` may run on the main thread
     let first = windows.all.locked().len() == 1;
     if let Some(window) = app.get_webview_window(&label) {
@@ -175,7 +174,7 @@ pub fn open(app: &AppHandle, project: Project) -> Result<String, String> {
                     eprintln!("codedeck: maximizing the window: {e}");
                 }
             } else {
-                crate::window::place_beside_overview(&app, &window);
+                crate::window::place_with_margin(&app, &window);
             }
         });
     }
@@ -189,9 +188,9 @@ pub fn open(app: &AppHandle, project: Project) -> Result<String, String> {
 
 /// The label of the overview: one window for every project, no project of its own.
 pub const OVERVIEW: &str = "overview";
-/// Width of the start page, in logical pixels: as wide as the project list in a project window
-/// (`PROJECTS` in src/layout.ts; user, 2026-11-19).
-const OVERVIEW_WIDTH: f64 = 300.0;
+/// Size of the start page, in logical pixels: the project management with its group cards (T44,
+/// user 2026-12-04), as large as the dialog of the same name in a project window.
+const OVERVIEW_SIZE: (f64, f64) = (1080.0, 720.0);
 
 /// One of my projects, as the overview shows it, with its window or without.
 #[derive(serde::Serialize)]
@@ -213,11 +212,9 @@ pub struct OverviewProject {
     pub listed: bool,
     /// Its window is loaded and shown (not hidden from the overview)
     pub visible: bool,
-    /// On today's list
-    pub daily: bool,
     /// In the project bar (E8)
     pub pinned: bool,
-    /// The AI configuration its sessions should run with
+    /// The AI configuration its last session was started with: the default of the next
     pub account: Option<String>,
     /// Its mark, as chosen; `null`: the first letter on its colour
     pub mark: serde_json::Value,
@@ -245,7 +242,6 @@ pub fn overview_state(app: &AppHandle) -> Vec<OverviewProject> {
             summary: win.map_or(serde_json::Value::Null, |w| w.summary.locked().clone()),
             front: win.is_some_and(|w| last.as_deref() == Some(w.label.as_str())),
             listed: listed.is_some(),
-            daily: listed.is_some_and(|l| l.daily),
             pinned: listed.is_some_and(|l| l.pinned),
             account: listed.and_then(|l| l.account.clone()),
             mark: listed.and_then(|l| l.mark.clone()).unwrap_or(serde_json::Value::Null),
@@ -324,15 +320,15 @@ fn bring(app: &AppHandle, away: bool) -> Result<(), String> {
 
 /// Shows the overview, or hides it when it is shown; opens it the first time. Off the main thread.
 /// The overview, made but not shown (CodeDeck started at login): its page runs, so it hears what
-/// happens, and the tray shows it at the right edge the first time.
+/// happens, and the tray shows it in the middle of the start monitor the first time.
 pub fn hidden_overview(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window(OVERVIEW).is_some() {
         return Ok(());
     }
     WebviewWindowBuilder::new(app, OVERVIEW, WebviewUrl::App("index.html?view=overview".into()))
         .title(crate::tray::overview_title())
-        .inner_size(OVERVIEW_WIDTH, 800.0)
-        .min_inner_size(260.0, 300.0)
+        .inner_size(OVERVIEW_SIZE.0, OVERVIEW_SIZE.1)
+        .min_inner_size(560.0, 400.0)
         .background_color(tauri::window::Color(2, 6, 23, 255))
         .visible(false)
         .build()
@@ -373,9 +369,6 @@ fn show_overview(app: &AppHandle, monitor: Option<tauri::Monitor>) -> Result<(),
             let _ = window.hide();
             crate::tray::refresh(app);
         } else {
-            // Back at the left edge of its monitor, as wide as the project list in a project window:
-            // shown again, the window manager may put it elsewhere (user, 2026-11-17)
-            let width = OVERVIEW_WIDTH;
             // Shown the first time (made hidden at the start), it has stood nowhere yet: the window
             // manager put the hidden window at 0,0, on whatever monitor that is, not the main one
             // (user, 2026-11-23). Then it starts where a project window would
@@ -386,7 +379,9 @@ fn show_overview(app: &AppHandle, monitor: Option<tauri::Monitor>) -> Result<(),
             };
             let _ = window.show();
             let _ = window.unminimize();
-            crate::window::set_compact(&window, &FullPlace::default(), true, width, monitor).map_err(|e| e.to_string())?;
+            // In the middle of its monitor: shown again, the window manager may put it elsewhere
+            // (user, 2026-11-17)
+            crate::window::center(&window, OVERVIEW_SIZE.0, OVERVIEW_SIZE.1, monitor).map_err(|e| e.to_string())?;
             // To the front as a taskbar asks for it: asked by the window itself, Cinnamon refuses the
             // focus and the start page stayed behind the other windows (user, 2026-11-19: after the last
             // project window closed, it had to be dug out)
@@ -398,14 +393,13 @@ fn show_overview(app: &AppHandle, monitor: Option<tauri::Monitor>) -> Result<(),
     }
     let window = WebviewWindowBuilder::new(app, OVERVIEW, WebviewUrl::App("index.html?view=overview".into()))
         .title(crate::tray::overview_title())
-        .inner_size(OVERVIEW_WIDTH, 800.0)
-        .min_inner_size(260.0, 300.0)
+        .inner_size(OVERVIEW_SIZE.0, OVERVIEW_SIZE.1)
+        .min_inner_size(560.0, 400.0)
         .background_color(tauri::window::Color(2, 6, 23, 255))
         .build()
         .map_err(|e| e.to_string())?;
-    // At the left edge of the monitor, as high as the panels leave free: the project list's place
     OVERVIEW_SHOWN.store(true, Ordering::Relaxed);
-    crate::window::set_compact(&window, &FullPlace::default(), true, OVERVIEW_WIDTH, monitor.or_else(|| crate::window::start_monitor(app))).map_err(|e| e.to_string())?;
+    crate::window::center(&window, OVERVIEW_SIZE.0, OVERVIEW_SIZE.1, monitor.or_else(|| crate::window::start_monitor(app))).map_err(|e| e.to_string())?;
     crate::tray::refresh(app);
     Ok(())
 }

@@ -26,13 +26,13 @@ export function inUntrackedDir(repo: RepoStatus, path: string): FileStatus | und
 
 let dirqInstalled: Promise<boolean> | null = null;
 
+/** Whether Dirq is installed, once the answer is there; asked once. */
+export const dirqKnown = (): Promise<boolean> => (dirqInstalled ??= hasDiffViewer().catch(() => false));
+
 /** Whether Dirq, the side-by-side diff viewer of be spex (Qiew), is installed; asked once. */
 export function useDirq(): boolean {
   const [installed, setInstalled] = useState(false);
-  useEffect(() => {
-    dirqInstalled ??= hasDiffViewer().catch(() => false);
-    void dirqInstalled.then(setInstalled);
-  }, []);
+  useEffect(() => void dirqKnown().then(setInstalled), []);
   return installed;
 }
 

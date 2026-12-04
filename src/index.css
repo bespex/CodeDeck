@@ -416,17 +416,17 @@ body {
   user-select: text;
 }
 
-/* Thin, quiet scrollbars. In the base layer: unlayered, this rule would beat every utility, and an
-   element that hides its scrollbar (`[scrollbar-width:none]`, the trail) would still show one */
+/* Thin scrollbars, always there where a list is longer than its room (user, 2026-12-04: hidden at rest
+   they hid that a list goes on; the rule of 2026-11-28 was for the trail, gone since E4). In the base
+   layer: unlayered, this rule would beat every utility, and an element that hides its scrollbar
+   (`[scrollbar-width:none]`, the project bar) would still show one */
 @layer base {
   * {
     scrollbar-width: thin;
-    /* Only while the pointer is over what scrolls (user, 2026-11-28): at rest three bars stood at the
-       right edge beside the trail and the rail; hover reveals every scrolling area under the pointer */
-    scrollbar-color: transparent transparent;
+    scrollbar-color: var(--color-slate-700) transparent;
   }
   *:hover {
-    scrollbar-color: var(--color-slate-700) transparent;
+    scrollbar-color: var(--color-slate-600) transparent;
   }
 }
 
@@ -536,8 +536,7 @@ body {
   box-shadow: inset 0 0 var(--cd-edge-glow, 28px) -8px var(--color-changed);
 }
 
-/* The overview: a project's mark opens and closes its window. On hover a ring runs round it once
-   and stays, so it reads as a switch (docs/UEBERSICHT.md) */
+/* A mark that is a switch (change it): on hover a ring runs round it once and stays */
 .mark-switch {
   position: relative;
   outline: none;
@@ -556,28 +555,12 @@ body {
   border-right-color: transparent;
   animation: mark-ring 0.6s ease-out;
 }
-/* On today's list: the same ring, whole and in the project's colour, always there; hovering makes
-   it pulse instead of drawing the open ring */
-.mark-daily::after {
-  border-color: var(--ring, var(--color-ai));
-}
-.mark-daily:hover::after,
-.mark-daily:focus-visible::after {
-  border-color: var(--ring, var(--color-ai));
-  animation: mark-pulse 1s ease-in-out infinite;
-}
-@keyframes mark-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.15; }
-}
 @keyframes mark-ring {
   from { transform: rotate(-180deg); opacity: 0; }
   to { transform: rotate(0); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mark-switch:hover::after { animation: none; }
-  /* No motion asked for: the ring gets thicker instead of pulsing */
-  .mark-daily:hover::after { animation: none; border-width: 4px; }
 }
 
 /* Rows of the overview take their hover from the theme's indigo: the project's a little stronger,

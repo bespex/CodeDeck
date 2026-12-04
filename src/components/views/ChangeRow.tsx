@@ -20,7 +20,7 @@ import { FileTools, FlagMark, HintMark } from "../FileLine";
 import { openHintsOf, type HintCount } from "../../markers";
 import { Tool, ToolGap } from "../RowTools";
 import { pathItems, useContextMenu, type MenuItem } from "../ContextMenu";
-import { DiffBody, DirqContext, LineCounts, inUntrackedDir } from "./DiffParts";
+import { DiffBody, DirqContext, LineCounts, dirqKnown, inUntrackedDir } from "./DiffParts";
 import { plural, t } from "../../i18n";
 import { Circle, CircleCheck } from "lucide-react";
 
@@ -91,7 +91,9 @@ export function ChangeRow(props: {
     row.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     setLit(true);
     setTimeout(() => setLit(false), 1400);
-    if (!dirq && !binary) setOpen(true);
+    // Only without Dirq, and asked, not taken from the context: right after the start the context has no
+    // Dirq yet (the patch still loads), and the file chosen in the list opened its diff (test run 3)
+    if (!binary) void dirqKnown().then((has) => !has && setOpen(true));
   };
   const showRef = useRef(show);
   showRef.current = show;
@@ -122,7 +124,7 @@ export function ChangeRow(props: {
     { icon: Copy, label: t("Copy reference"), run: () => void navigator.clipboard.writeText(fileReference(path)) },
     ...(!gone && openHintsOf(path, false).length > 0 ? [{ icon: Copy, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, false).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, false, openHintsOf(path, false))) }] : []),
     ...(actions?.discard
-      ? [{ icon: c.status === "A" && !c.from ? Trash2 : Undo2, label: t("Discard changes to {path}", { path: c.path }), hint: t("asks first"), divider: true, disabled: running, run: () => setConfirm(true) }]
+      ? [{ icon: c.status === "A" && !c.from ? Trash2 : Undo2, label: t("Discard changes"), hint: t("asks first"), divider: true, disabled: running, run: () => setConfirm(true) }]
       : []),
   ];
 
@@ -132,7 +134,7 @@ export function ChangeRow(props: {
     <div ref={row}>
       <div
         className={`group relative flex h-6 cursor-default items-center gap-2 rounded-md px-1.5 select-none hover:bg-raised/70 ${lit ? "bg-raised" : ""} ${open ? "bg-raised/50" : ""}`}
-        title={viewer ? t("Click: view in its program") : dirq ? t("Double click: open in Dirq and mark as viewed") : t("Click: show the diff here")}
+        title={`${viewer ? t("Click: view in its program") : dirq ? t("Double click: open in Dirq and mark as viewed") : t("Click: show the diff here")}\n${t("Right click: more (open with, show in tree, reference, discard)")}`}
         onClick={(e) => {
           if (viewer) {
             if (e.detail <= 1) void openFile(path, "view").catch((err) => console.error(err));
@@ -151,59 +153,38 @@ export function ChangeRow(props: {
         </span>
         {moved && <span className="min-w-0 truncate text-[11px] text-slate-500">{moved}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-2">
-          {confirm && actions?.discard ? (
-            <span className="flex items-center gap-1.5 text-[12px]" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-              <span className="text-problem">
-                {actions.discardMeans && t(actions.discardMeans)}. {t("Cannot be undone.")}
+          <>
+            {failed && (
+              <span className="text-[11px] text-problem" title={`${failed.command}\n${failed.output}`}>
+                {t("failed")}
               </span>
-              <button
-                type="button"
-                onClick={async () => {
-                  setConfirm(false);
-                  await run(actions.discard!);
-                }}
-                className="rounded-md border border-problem/60 px-2 py-0.5 text-problem hover:bg-problem/15"
-              >
-                {t("Discard")}
-              </button>
-              <button type="button" onClick={() => setConfirm(false)} className="rounded-md border border-line px-2 py-0.5 text-slate-300 hover:bg-raised">
-                {t("Keep")}
-              </button>
-            </span>
-          ) : (
-            <>
-              {failed && (
-                <span className="text-[11px] text-problem" title={`${failed.command}\n${failed.output}`}>
-                  {t("failed")}
-                </span>
+            )}
+            {/* Only sometimes there: left of the counts, so the right edge stays calm */}
+            <FlagMark flags={props.flags ?? []} />
+            <HintMark count={props.hints ?? { open: 0, total: 0 }} />
+            <span className="min-w-[64px] text-right">
+              {binary ? (
+                <span className="rounded border border-line px-1 text-[10.5px] text-slate-500">{t("binary")}</span>
+              ) : (
+                <LineCounts added={c.added} removed={c.removed} />
               )}
-              {/* Only sometimes there: left of the counts, so the right edge stays calm */}
-              <FlagMark flags={props.flags ?? []} />
-              <HintMark count={props.hints ?? { open: 0, total: 0 }} />
-              <span className="min-w-[64px] text-right">
-                {binary ? (
-                  <span className="rounded border border-line px-1 text-[10.5px] text-slate-500">{t("binary")}</span>
-                ) : (
-                  <LineCounts added={c.added} removed={c.removed} />
-                )}
-              </span>
-              {/* Always at the same place, over the signs and counts, as in the tree; opaque underneath */}
-              <span className="absolute top-1/2 right-7 z-10 flex -translate-y-1/2 rounded-md bg-base">
-                <FileTools
-                  path={path}
-                  isDir={false}
-                  first={
-                    dirq && !viewer ? (
-                      <>
-                        <Tool icon={Columns2} label={t("Diff in Dirq")} hint={t("Also: double-click the file")} onClick={inDirq} />
-                        <ToolGap />
-                      </>
-                    ) : undefined
-                  }
-                />
-              </span>
-            </>
-          )}
+            </span>
+            {/* Always at the same place, over the signs and counts, as in the tree; opaque underneath */}
+            <span className="absolute top-1/2 right-7 z-10 flex -translate-y-1/2 rounded-md bg-base">
+              <FileTools
+                path={path}
+                isDir={false}
+                first={
+                  dirq && !viewer ? (
+                    <>
+                      <Tool icon={Columns2} label={t("Diff in Dirq")} hint={t("Also: double-click the file")} onClick={inDirq} />
+                      <ToolGap />
+                    </>
+                  ) : undefined
+                }
+              />
+            </span>
+          </>
           <span className="grid w-4 shrink-0 place-items-center">
             {!gone || !props.worktree ? (
               <button
@@ -225,6 +206,31 @@ export function ChangeRow(props: {
           </span>
         </span>
       </div>
+      {confirm && actions?.discard && (
+        // A line of its own under the file: in the row it covered the name and its buttons were cut off;
+        // its own tooltips, the row's ("Click: show the diff") said nothing about it (user, 2026-12-04)
+        <div title="" className="mb-1 ml-5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-problem/40 bg-problem/5 px-2 py-1 text-[12px]">
+          <span className="text-problem">
+            {actions.discardMeans && t(actions.discardMeans)}. {t("Cannot be undone.")}
+          </span>
+          <span className="ml-auto flex gap-1.5">
+            <button
+              type="button"
+              onClick={async () => {
+                setConfirm(false);
+                await run(actions.discard!);
+              }}
+              title={t("Throws away what changed in this file since the last commit")}
+              className="rounded-md border border-problem/60 px-2 py-0.5 text-problem hover:bg-problem/15"
+            >
+              {t("Discard changes")}
+            </button>
+            <button type="button" onClick={() => setConfirm(false)} title={t("Leaves the file as it is")} className="rounded-md border border-line px-2 py-0.5 text-slate-300 hover:bg-raised">
+              {t("Cancel")}
+            </button>
+          </span>
+        </div>
+      )}
       {open && (
         <div className="mt-0.5 mb-2 ml-5 overflow-hidden rounded-md border border-line">
           <DiffBody file={diff} missing={c.similarity === 100 ? t("Same content, only its place changed") : undefined} notePath={gone ? undefined : path} />

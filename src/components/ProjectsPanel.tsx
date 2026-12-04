@@ -1,5 +1,3 @@
-import { useEffect } from "react";
-import { X } from "lucide-react";
 import type { AssistantState, ProjectInfo } from "../backend";
 import OverviewApp, { type InWindow } from "./OverviewApp";
 import { ProjectBar } from "./ProjectBar";
@@ -20,8 +18,8 @@ interface Props {
 
 /**
  * The left column of a project window (E8, docs/ENTSCHLACKEN.md 2): the logo with the menus, then the
- * project bar (`ProjectBar`). The whole list as before (groups, dragging, a row's menu, today's list,
- * adding projects) unfolds over the window from "Manage projects…" or a click on the logo.
+ * project bar (`ProjectBar`). The project management (group cards, details, adding projects; T44)
+ * opens as a dialog over the window from "Manage projects…", Ctrl+Shift+P or a click on the logo.
  */
 export function ProjectsPanel({ project, assistant, onOpen, managing, onManage }: Props) {
   // Choosing a project closes the list it was chosen in
@@ -47,25 +45,18 @@ export function ProjectsPanel({ project, assistant, onOpen, managing, onManage }
   );
 }
 
-/** The whole project list, unfolded beside the bar over the window; Escape or a click beside it folds it. */
+/** The project management as a dialog over the window (T44): the same view as the start page. A
+ *  click beside it or Escape (when nothing else is open) closes it. */
 function Manage({ inWindow, onClose }: { inWindow: InWindow; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("[role=menu],[role=dialog][aria-modal]") && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
   return (
-    <>
-      <div className="fixed inset-0 z-30" onMouseDown={onClose} />
-      <div role="region" aria-label={t("All projects")} className="absolute top-0 bottom-0 left-full z-40 flex w-[300px] flex-col border-r border-line bg-panel shadow-[8px_0_24px_rgba(0,0,0,0.35)]">
-        <header className="zone-tabs flex h-11 shrink-0 items-center gap-2 border-b border-line pr-1.5 pl-3">
-          <span className="flex-1 text-[14px] font-semibold text-slate-100">{t("Projects")}</span>
-          <button type="button" aria-label={t("Close")} title={t("Close (Esc)")} onClick={onClose} className="rounded-md p-1 text-slate-400 hover:bg-raised hover:text-slate-100">
-            <X className="size-4" />
-          </button>
-        </header>
-        <OverviewApp inWindow={inWindow} />
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/55" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        role="dialog"
+        aria-label={t("Projects")}
+        className="h-[min(720px,90vh)] w-[min(1080px,94vw)] overflow-hidden rounded-xl border border-overlay-line shadow-[0_24px_60px_-10px_rgba(0,0,0,0.75)]"
+      >
+        <OverviewApp inWindow={inWindow} onClose={onClose} />
       </div>
-    </>
+    </div>
   );
 }

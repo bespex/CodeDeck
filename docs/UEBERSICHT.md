@@ -1,5 +1,11 @@
 # Eine Leiste für alle Projekte: die Übersicht
 
+> **Stand 2026-12-04 (T44, T45):** Projekte pflegt man in der Projektverwaltung mit Gruppenkarten
+> (`OverviewApp.tsx`), als Dialog im Projektfenster und als Startseite (normales Fenster in der Bildschirmmitte).
+> Die **Tagesliste ist entfallen** (Nutzer: eine Session zu starten ist einfach genug), ebenso das Sortieren nach
+> KI-Konfiguration; die Konfiguration eines Projekts ist nur noch die zuletzt gewählte. Was unten über Tagesliste,
+> Zeilen und Werkzeugleiste steht, ist überholt; Gruppen, Marken und Ziehen in der Gruppe gelten weiter.
+
 > **Abgelöst (2026-11-19):** Die Übersicht als eigenes Fenster gibt es nicht mehr. Ihre Liste steht links in
 > jedem Projektfenster (Projektliste, ohne Sitzungen), ohne offenes Projektfenster als Startseite am linken
 > Bildschirmrand; Tray und `Ctrl+Alt+L` holen das zuletzt benutzte Projektfenster nach vorn. Siehe

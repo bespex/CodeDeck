@@ -41,6 +41,16 @@ export function nameIn(name: string, group: string | null): string {
   return name.toLowerCase().startsWith(prefix.toLowerCase()) && name.length > prefix.length ? name.slice(prefix.length) : name;
 }
 
+/**
+ * The name a project's letter is taken from: without the name of the folder it lies in as a prefix
+ * ("tsobss-fms" in ~/projects/tsobss gives "F", not "T"), so projects of one group have letters of
+ * their own (user, 2026-12-04). From the path alone, so the window icon draws the same letter.
+ */
+export function markName(path: string, name: string): string {
+  const parent = path.replace(/\/+$/, "").split("/").slice(-2, -1)[0] ?? "";
+  return nameIn(name, parent || null);
+}
+
 /** A project's name as the list shows it: without the prefix of its group ("orbit-api", not "acme-orbit-api"). */
 export function shortNameOf<T extends { path: string; listed: boolean; name: string }>(projects: T[], path: string): string | null {
   const section = sectionsOf(projects).find((s) => s.items.some((p) => p.path === path));

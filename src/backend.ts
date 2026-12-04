@@ -2425,11 +2425,9 @@ export interface OverviewProject {
   listed: boolean;
   /** Its window is loaded and shown, not hidden */
   visible: boolean;
-  /** On today's list */
-  daily: boolean;
   /** In the project bar of every window (E8); the others are in its dropdown */
   pinned?: boolean;
-  /** The AI configuration its sessions should run with (a configuration folder) */
+  /** The AI configuration its last session was started with, the default of the next (a configuration folder) */
   account: string | null;
   /** Its mark as chosen; `null`: the first letter on its colour */
   mark: ProjectMarkSpec | null;
@@ -2457,7 +2455,7 @@ export interface ProjectMarkSpec {
 }
 
 /** Changes one setting of one of my projects. */
-export function setProject(path: string, field: "daily" | "pinned" | "account" | "mark", value: unknown): Promise<void> {
+export function setProject(path: string, field: "pinned" | "account" | "mark", value: unknown): Promise<void> {
   if (live) return invoke("set_project", { path, field, value });
   if (field === "pinned") {
     mockPinned = value ? [...mockPinned.filter((p) => p !== path), path] : mockPinned.filter((p) => p !== path);
@@ -2506,8 +2504,8 @@ export const panelView = ((v) => (v === "about" || v === "shortcuts" ? v : null)
 
 const mockOverview = (): Omit<OverviewProject, "recent">[] => [
   // The umbrella project of the "acme" group: it holds the others, and sees a session of billing-ui
-  { label: "w0", name: "acme", path: "/home/me/projects/acme", color: "#4aa3a0", state: { ...mockAssistant, sessions: mockAssistant.sessions.slice(0, 1).map((s) => ({ ...s, cwd: "billing-ui" })) }, summary: null, front: false, listed: true, visible: true, daily: false, account: null, mark: null },
-  { label: "w1", name: "acme-orbit-api", path: "/home/me/projects/acme/acme-orbit-api", color: "#7f95ff", state: mockAssistant, summary: { git: "3 uncommitted · ↑2", uncommitted: 3, next: mockAssistant.attachments.length, news: 0 }, plan: { stage: "M2 Limits per client", questions: 1, tasks: 2, ideas: 2 }, front: true, listed: true, visible: true, daily: true, account: "/home/me/.claude", mark: { kind: "icon", value: "satellite" } },
+  { label: "w0", name: "acme", path: "/home/me/projects/acme", color: "#4aa3a0", state: { ...mockAssistant, sessions: mockAssistant.sessions.slice(0, 1).map((s) => ({ ...s, cwd: "billing-ui" })) }, summary: null, front: false, listed: true, visible: true, account: null, mark: null },
+  { label: "w1", name: "acme-orbit-api", path: "/home/me/projects/acme/acme-orbit-api", color: "#7f95ff", state: mockAssistant, summary: { git: "3 uncommitted · ↑2", uncommitted: 3, next: mockAssistant.attachments.length, news: 0 }, plan: { stage: "M2 Limits per client", questions: 1, tasks: 2, ideas: 2 }, front: true, listed: true, visible: true, account: "/home/me/.claude", mark: { kind: "icon", value: "satellite" } },
   {
     label: "w2",
     name: "ai-driven-development",
@@ -2519,11 +2517,10 @@ const mockOverview = (): Omit<OverviewProject, "recent">[] => [
     front: false,
     listed: true,
     visible: false,
-    daily: true,
     account: "/home/me/.claude-private",
     mark: { kind: "emoji", value: "🧠" },
   },
-  { label: null, name: "billing-ui", path: "/home/me/projects/acme/billing-ui", color: "#c3cf6c", state: null, summary: null, front: false, listed: true, visible: false, daily: false, account: null, mark: null },
+  { label: null, name: "billing-ui", path: "/home/me/projects/acme/billing-ui", color: "#c3cf6c", state: null, summary: null, front: false, listed: true, visible: false, account: null, mark: null },
   // Not pinned: qiew has a finished turn nobody looked at yet (it shows for a while in the bar), tasqlet is quiet
   {
     label: "w3",
@@ -2535,11 +2532,10 @@ const mockOverview = (): Omit<OverviewProject, "recent">[] => [
     front: false,
     listed: true,
     visible: false,
-    daily: false,
     account: null,
     mark: null,
   },
-  { label: null, name: "tasqlet", path: "/home/me/projects/tasqlet", color: "#7a9a6a", state: null, summary: null, front: false, listed: true, visible: false, daily: false, account: null, mark: null },
+  { label: null, name: "tasqlet", path: "/home/me/projects/tasqlet", color: "#7a9a6a", state: null, summary: null, front: false, listed: true, visible: false, account: null, mark: null },
 ];
 
 /** Pinned projects of the preview; `?pins=none` starts as before the bar, without any */
@@ -2578,23 +2574,14 @@ export function reorderProjects(paths: string[]): Promise<void> {
   return Promise.resolve();
 }
 
-/** How my projects can be sorted, once: by name, by AI configuration then name, today's list first. */
-export type ProjectSort = "name" | "account" | "daily";
-
-/** Sorts my projects once; afterwards dragging goes on from that order. */
-export function sortProjects(by: ProjectSort): Promise<void> {
-  if (live) return invoke("sort_projects", { by });
-  const listed = mockOverview().filter((p) => p.listed);
-  const ranked = [...listed].sort((a, b) => (mockOrder.indexOf(a.path) + 1 || Infinity) - (mockOrder.indexOf(b.path) + 1 || Infinity));
+/** Sorts my projects once by name (groups by their folder, in each the projects); afterwards dragging goes on from that order. */
+export function sortProjects(): Promise<void> {
+  if (live) return invoke("sort_projects");
   const name = (p: Omit<OverviewProject, "recent">) => p.path.toLowerCase();
-  const byName = (a: Omit<OverviewProject, "recent">, b: Omit<OverviewProject, "recent">) => name(a).localeCompare(name(b)) || a.path.localeCompare(b.path);
-  const sorted =
-    by === "daily"
-      ? [...ranked.filter((p) => p.daily), ...ranked.filter((p) => !p.daily)]
-      : by === "account"
-        ? [...ranked].sort((a, b) => Number(!a.account) - Number(!b.account) || (a.account ?? "").localeCompare(b.account ?? "") || byName(a, b))
-        : [...ranked].sort(byName);
-  mockOrder = sorted.map((p) => p.path);
+  mockOrder = mockOverview()
+    .filter((p) => p.listed)
+    .sort((a, b) => name(a).localeCompare(name(b)) || a.path.localeCompare(b.path))
+    .map((p) => p.path);
   mockOverviewListeners.forEach((f) => f());
   return Promise.resolve();
 }
@@ -2716,12 +2703,6 @@ export function onAccountsChanged(callback: () => void): () => void {
 export function startSession(project: string, fresh: boolean, prompt?: string, readOnly?: boolean): Promise<string | null> {
   if (live) return invoke("start_session", { project, fresh, prompt: prompt ?? null, readOnly: readOnly ?? null });
   return Promise.resolve(`codedeck-${project.split("/").pop()}`);
-}
-
-/** Starts the sessions of today's list that have none running: the projects started and skipped. */
-export function startToday(): Promise<[string[], string[]]> {
-  if (live) return invoke("start_today");
-  return Promise.resolve([["billing-ui"], ["orbit-api"]]);
 }
 
 /** Stops a session in tmux (its conversation is kept); with `restart` it starts again at once. */
@@ -2982,15 +2963,6 @@ export function setAutostart(on: boolean): Promise<AutostartState> {
 export function onSessionsStarted(callback: () => void): () => void {
   if (live) {
     const unlisten = listen("sessions_started", () => callback());
-    return () => void unlisten.then((stop) => stop());
-  }
-  return () => {};
-}
-
-/** Today's list was started as CodeDeck started ("at start"): the projects started and skipped, or what went wrong. */
-export function onTodayStarted(callback: (outcome: { Ok?: [string[], string[]]; Err?: string }) => void): () => void {
-  if (live) {
-    const unlisten = listen<{ Ok?: [string[], string[]]; Err?: string }>("today_started", (e) => callback(e.payload));
     return () => void unlisten.then((stop) => stop());
   }
   return () => {};

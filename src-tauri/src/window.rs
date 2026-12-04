@@ -1,59 +1,12 @@
-//! Window placement and the global shortcuts. `set_compact` puts a window as a narrow column at the
-//! right edge of its monitor: the overview of all projects (docs/UEBERSICHT.md) opens there. It was
-//! the sidebar form of each project window (docs/SEITENLEISTE.md), replaced by the overview.
+//! Window placement and the global shortcuts. `center` puts the start page (the project management,
+//! T44) in the middle of its monitor; `place_with_margin` puts a further project window into the
+//! work area. The narrow column at the screen's edge (`set_compact`, the sidebar of
+//! docs/SEITENLEISTE.md and later the start page) is gone with the start page's new form.
 
 use crate::Locked;
 use std::sync::Mutex;
 
 use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
-
-/// Smallest sidebar: the header bar and the four numbers of the next prompt still fit. It is the
-/// window's smallest size in both forms (`tauri.conf.json`): switching the smallest size together
-/// with the size raced with the desktop, which still held the old one and kept the sidebar at the
-/// full window's 1040 pixels.
-const SIDEBAR_MIN: (f64, f64) = (280.0, 400.0);
-/// Below this height the full window comes back at least this high.
-const FULL_MIN_HEIGHT: f64 = 600.0;
-/// Width of the full window when none was kept (CodeDeck started as a sidebar).
-const FULL_WIDTH: f64 = 1440.0;
-
-/// In physical pixels, as the desktop counts: with several monitors of different scale a logical
-/// position is ambiguous.
-#[derive(Clone, Copy, Debug)]
-struct Place {
-    x: i32,
-    y: i32,
-    width: u32,
-    height: u32,
-    maximized: bool,
-}
-
-/// Where the full window was before it became a sidebar, and what the last switch did (for the
-/// diagnostics).
-#[derive(Default)]
-pub struct FullPlace {
-    kept: Mutex<Option<Place>>,
-    last: Mutex<String>,
-}
-
-
-/// Ends maximized or fullscreen; waits only for the state, not for the restored geometry, so that
-/// the window is moved on while it shows at its old place as briefly as possible.
-fn leave_full_screen(window: &WebviewWindow, fullscreen: bool, maximized: bool) -> tauri::Result<()> {
-    if fullscreen {
-        window.set_fullscreen(false)?;
-    }
-    if maximized {
-        window.unmaximize()?;
-    }
-    for _ in 0..30 {
-        if !window.is_maximized()? && !window.is_fullscreen()? {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    Ok(())
-}
 
 /// Waits (briefly) until the desktop took a change: `done` says when.
 fn settle(mut done: impl FnMut() -> tauri::Result<bool>) -> tauri::Result<()> {
@@ -126,39 +79,24 @@ pub fn start_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
 /// Margin of a new project window to the screen's edges, in logical pixels.
 const MARGIN: f64 = 25.0;
 
-/// Puts a new project window into the space beside the start page: `MARGIN` from the work area's
-/// right, top and bottom and from the start page on the left (or from the edge when it is not shown
-/// on that monitor).
-pub fn place_beside_overview(app: &AppHandle, window: &WebviewWindow) {
+/// Puts a further project window into the work area of the start monitor, `MARGIN` from its edges
+/// (user, 2026-11-17). The start page used to stand at the left edge and was left free; since it is
+/// a window in the middle (T44) it steps back when a project opens.
+pub fn place_with_margin(app: &AppHandle, window: &WebviewWindow) {
     let run = || -> tauri::Result<()> {
-        let overview = app.get_webview_window(crate::windows::OVERVIEW).filter(|o| o.is_visible().unwrap_or(false));
-        // The monitor of the overview, else the window's own
-        let monitor = match overview.as_ref().map(|o| o.current_monitor()).transpose()?.flatten() {
+        let monitor = match start_monitor(app) {
             Some(m) => Some(m),
-            None => match start_monitor(app) {
-                Some(m) => Some(m),
-                None => window.current_monitor()?,
-            },
+            None => window.current_monitor()?,
         };
         let Some(monitor) = monitor else { return Ok(()) };
         let area = *monitor.work_area();
-        let scale = monitor.scale_factor();
-        let margin = (MARGIN * scale).round() as i32;
-        let top = area.position.y + margin;
-        let right = area.position.x + area.size.width as i32 - margin;
-        // The start page stands at the left edge: its width, frame included, is taken off. Its
-        // position is not used, it may still be on its way there
-        let left = match &overview {
-            // and the same margin to it as to the screen's edges (user, 2026-11-17)
-            Some(o) => area.position.x + o.outer_size()?.width as i32 + margin,
-            None => area.position.x + margin,
-        };
-        let bottom = area.position.y + area.size.height as i32 - margin;
+        let margin = (MARGIN * monitor.scale_factor()).round() as i32;
+        let (left, top) = (area.position.x + margin, area.position.y + margin);
+        let width = (area.size.width as i32 - 2 * margin).max(400) as u32;
+        let height = (area.size.height as i32 - 2 * margin).max(300) as u32;
         // The size set is the inside, the position the outside: the frame counts
         let (inner, outer) = (window.inner_size()?, window.outer_size()?);
         let (frame_w, frame_h) = (outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
-        let width = (right - left).max(400) as u32;
-        let height = (bottom - top).max(300) as u32;
         place(window, left, top, width.saturating_sub(frame_w), height.saturating_sub(frame_h))?;
         Ok(())
     };
@@ -167,76 +105,29 @@ pub fn place_beside_overview(app: &AppHandle, window: &WebviewWindow) {
     }
 }
 
-/// Makes the window a sidebar `width` (logical pixels) wide, always at the left edge of the
-/// monitor it is on and as high as the panels leave free; or the full window again, where it was. Gives the
-/// logical width it had before, so that the frontend can keep the sidebar's width for next time.
-/// Runs off the main thread: it waits for the desktop.
-pub fn set_compact(window: &WebviewWindow, kept: &FullPlace, on: bool, width: f64, monitor: Option<tauri::Monitor>) -> tauri::Result<f64> {
-    let scale = window.scale_factor()?;
-    let size = window.inner_size()?;
-    let at = window.outer_position()?;
-    let before = size.width as f64 / scale;
-    // The monitor the window is on, without panels: the sidebar stays on it
-    // (`monitor`: where the user wants it to start, see `start_monitor`; else the one it is on)
+/// Puts the window in the middle of `monitor` (else the one it is on), its inside `width` × `height`
+/// logical pixels, but never larger than the work area leaves room for.
+pub fn center(window: &WebviewWindow, width: f64, height: f64, monitor: Option<tauri::Monitor>) -> tauri::Result<()> {
     let monitor = match monitor {
         Some(m) => Some(m),
         None => window.current_monitor()?,
     };
-    let area = monitor.as_ref().map(|m| *m.work_area());
-    let screen = monitor.as_ref().map(|m| (m.position().x, m.size().width as i32));
-    let fit = |x: i32, w: u32| match screen {
-        Some((left, span)) => x.clamp(left, (left + span - w as i32).max(left)),
-        None => x,
-    };
-    let note;
-    if on {
-        let (maximized, fullscreen) = (window.is_maximized()?, window.is_fullscreen()?);
-        let full = Place { x: at.x, y: at.y, width: size.width, height: size.height, maximized: maximized || fullscreen };
-        *kept.kept.locked() = Some(full);
-        let w = ((width.max(SIDEBAR_MIN.0)) * scale).round() as u32;
-        // Always at the left edge of the monitor, from top to bottom of what panels leave free: the
-        // start page is the project list, which stands at the left in a project window too (user,
-        // 2026-11-19; it was at the right edge as the overview). The size set is the inside, the
-        // position the outside: the desktop's frame counts
-        let target = |_frame_w: u32, frame_h: u32| match area {
-            Some(a) => (a.position.x, a.position.y, a.size.height.saturating_sub(frame_h)),
-            None => (fit(full.x, w), full.y, full.height),
-        };
-        if maximized || fullscreen {
-            // Restored, the desktop puts the window where it was before maximizing; it is moved
-            // on at once, without waiting, so that it shows there as briefly as possible.
-            // (Measured: size and place given beforehand are not taken as the place to restore
-            // to, and hiding it meanwhile showed it blank, then at the old place.)
-            leave_full_screen(window, fullscreen, maximized)?;
-        }
-        // Measured now: a maximized window has no frame, the restored one has
-        let (inner, outer) = (window.inner_size()?, window.outer_size()?);
-        let (frame_w, frame_h) = (outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
-        let (x, y, h) = target(frame_w, frame_h);
-        let landed = place(window, x, y, w, h)?;
-        note = format!(
-            "sidebar: full {full:?} (fullscreen {fullscreen}), scale {scale}, monitor {screen:?}, work area {area:?}, frame {frame_w}x{frame_h} -> x {x}, y {y}, {w}x{h}; landed at {landed}"
-        );
-    } else {
-        let place = kept.kept.locked().take();
-        let full_w = (FULL_WIDTH * scale).round() as u32;
-        let place = place.unwrap_or(Place {
-            // Grows to the right, so that the sidebar's place becomes the left column
-            x: fit(at.x, full_w),
-            y: at.y,
-            width: full_w,
-            height: size.height.max((FULL_MIN_HEIGHT * scale) as u32),
-            maximized: false,
-        });
-        let landed = self::place(window, place.x, place.y, place.width, place.height)?;
-        if place.maximized {
-            window.maximize()?;
-        }
-        note = format!("full: back to {place:?}, scale {scale}, work area {area:?}; landed at {landed}");
+    let Some(monitor) = monitor else { return window.set_size(tauri::LogicalSize::new(width, height)) };
+    let area = *monitor.work_area();
+    let scale = monitor.scale_factor();
+    if window.is_maximized()? {
+        window.unmaximize()?;
     }
-    eprintln!("codedeck: {note}");
-    *kept.last.locked() = note;
-    Ok(before)
+    let (inner, outer) = (window.inner_size()?, window.outer_size()?);
+    let (frame_w, frame_h) = (outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
+    let room = (MARGIN * scale).round() as u32 * 2;
+    let w = ((width * scale).round() as u32).min(area.size.width.saturating_sub(room + frame_w));
+    let h = ((height * scale).round() as u32).min(area.size.height.saturating_sub(room + frame_h));
+    let x = area.position.x + (area.size.width.saturating_sub(w + frame_w) / 2) as i32;
+    let y = area.position.y + (area.size.height.saturating_sub(h + frame_h) / 2) as i32;
+    let landed = place(window, x, y, w, h)?;
+    eprintln!("codedeck: start page in the middle: {w}x{h} at {x},{y}; landed at {landed}");
+    Ok(())
 }
 
 // ── Global shortcuts ───────────────────────────────────────────────────────────

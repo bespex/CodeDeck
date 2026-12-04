@@ -2,7 +2,7 @@
 
 Ziel: CodeDeck zeigt, was der Chat nicht zeigt (Sessions, Dateien, Änderungen, Entwürfe, Plan), und gibt Referenzen statt eigener Abläufe, mit drei Reitern und ruhigen Ansichten.
 
-Stand: 2026-12-03
+Stand: 2026-12-04
 
 Konzept in `docs/ENTSCHLACKEN.md`; Einzelheiten je Etappe, Testläufe und Arbeitsweise in `docs/UMSETZUNG.md` unter „E: CodeDeck entschlacken“.
 
@@ -44,13 +44,15 @@ Ergebnis: Kommentare aus Diff, Dirq und „Nachfragen“ landen als `@ai` in der
 
 ## E8: Projektleiste und Startseite
 
-Status: in Arbeit
+Status: erledigt
 
-Ziel: Projektleiste und Startseite (links die angehefteten Projekte, Rechtsklick zeigt alle, das Logo klappt die ganze Liste aus) sind gebaut und zusammen mit E5, E6 und dem Feinschliff vom 2026-12-03 in der echten App geprüft.
+Ergebnis: Links die angehefteten Projekte, Rechtsklick zeigt alle, das Logo öffnet die Projektverwaltung; geprüft mit E5, E6 und dem Feinschliff vom 2026-12-03 (Testlauf 3, `docs/praxistest-entschlacken-3.md`).
 
-- [ ] T42 Testlauf 3: E5, E6, E8 und Feinschliff vom 2026-12-03
+## E10: Projekte verwalten
 
-Prüfung: Der Nutzer ist `docs/praxistest-entschlacken-3.md` durchgegangen; die Befunde sind behoben oder eingeplant.
+Status: erledigt
+
+Ergebnis: Projekte pflegt man in einem Dialog mit Gruppenkarten (Strg+Umschalt+P), der zugleich die Startseite ist, rechts immer Überblick oder Details; die Heute-Liste ist weg, lange Listen zeigen ihren Scrollbalken (Testlauf 3).
 
 ## E7: Zweite Meinung als Werkzeug
 
@@ -90,6 +92,6 @@ Prüfung: Neue Liste der Feinarbeiten, vom Nutzer freigegeben.
 - MVP 4 „Für andere benutzbar“: Ersteinrichtung (4.1), Tutorial (4.2), Qiew-Rückkanal (4.4), Worktrees (4.5), Handbuch (4.6, Einleitung de fertig); Einzelheiten in `docs/UMSETZUNG.md`.
 - Token sparen (früher U7): Tokens je Runde, teure Lesezugriffe sperren, Kosten der Startregeln; zusammen mit „Was die KI beim Start liest“ (früher U9.2).
 - Leitdateien pflegen, soweit nach E2 und E6 noch nötig (früher U9: Schnell festhalten, sensible Inhalte vor dem Commit prüfen).
-- 3.4 Tagesliste und 3.3b Neustart überstehen (`docs/SITZUNGEN.md` A12, A13, B9, B10, B12).
+- 3.3b Neustart überstehen (`docs/SITZUNGEN.md` A13, B9, B10, B12).
 - „Schau dir das an“: Alltagstauglichkeit beim echten Programmieren, eigene Prüfregeln, weitere Sprachen.
 - Karte / Blast Radius (P9); opencode-Adapter über ein Plugin (mit Probe G4).

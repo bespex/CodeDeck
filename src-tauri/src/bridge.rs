@@ -817,15 +817,6 @@ impl Bridge {
         }
     }
 
-    /// Whether a session with this id is known (it reported, or its log was read).
-    /// Waits until the tools' logs were read once, at most `max`.
-    pub fn wait_loaded(&self, max: std::time::Duration) {
-        let until = std::time::Instant::now() + max;
-        while !self.inner.locked().loaded && std::time::Instant::now() < until {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    }
-
     /// The session that wrote `path` (project-relative) at or after `since` (Unix ms), the latest
     /// if several did: who deleted an `@ai` comment (markers.rs).
     pub fn wrote(&self, path: &str, since: u64) -> Option<String> {
@@ -833,6 +824,7 @@ impl Bridge {
         inner.sessions.values().filter_map(|s| s.touched.iter().find(|t| t.path == path && t.at >= since).map(|t| (t.at, s.id.clone()))).max().map(|(_, id)| id)
     }
 
+    /// Whether a session with this id is known (it reported, or its log was read).
     pub fn knows(&self, id: &str) -> bool {
         self.inner.locked().heard_of(id, 0)
     }

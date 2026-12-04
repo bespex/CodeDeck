@@ -1,7 +1,7 @@
 //! CodeDeck at login (step 3.5, docs/SITZUNGEN.md A10, question 11): an entry in the desktop's
 //! autostart folder (XDG, works under X11 and Wayland alike) that starts this program in the tray,
-//! without a window. Its sessions are heard from the start, and today's list starts if the user
-//! wants that ("at start"). The entry itself is the setting: it is there or not.
+//! without a window. Its sessions are heard from the start. The entry itself is the setting: it is
+//! there or not.
 
 use std::path::{Path, PathBuf};
 
