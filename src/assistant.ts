@@ -26,14 +26,35 @@ export function useAssistant(): AssistantState {
     assistantState()
       .then((s) => alive && setState(s))
       .catch(() => {});
-    const stop = onAssistantChanged(setState);
+    // Every hook event of a working session sends the whole state, several a second; each re-rendered
+    // the whole window. The first after a quiet moment shows at once, those right after it are taken
+    // together, the latest wins (2026-12-04)
+    let last = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let latest: AssistantState | null = null;
+    const apply = () => {
+      timer = undefined;
+      last = performance.now();
+      if (alive && latest) setState(latest);
+    };
+    const stop = onAssistantChanged((next) => {
+      latest = next;
+      if (timer) return;
+      const wait = THROTTLE_MS - (performance.now() - last);
+      if (wait <= 0) apply();
+      else timer = setTimeout(apply, wait);
+    });
     return () => {
       alive = false;
+      clearTimeout(timer);
       stop();
     };
   }, []);
   return state;
 }
+
+/** How often the sessions' state re-renders the window at most, in milliseconds. */
+const THROTTLE_MS = 200;
 
 /** The tools' connections per account, shared by every component that shows them. */
 export interface Connections {

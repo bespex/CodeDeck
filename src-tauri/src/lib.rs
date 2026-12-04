@@ -117,7 +117,11 @@ fn set_title_status(status: String, asks: Option<u32>, done: Option<u32>, app: A
     Ok(())
 }
 
-#[tauri::command]
+// Commands that read files or start programs run off the main thread (`async`): in Tauri 2 a plain
+// command runs on the main thread, which also carries the window's events and every other call, so
+// one slow read held up clicks (2026-12-04). Commands that write the config files stay plain: on the
+// main thread they run one after the other and cannot overwrite each other's changes.
+#[tauri::command(async)]
 fn attention_settings() -> attention::Settings {
     attention::load()
 }
@@ -130,7 +134,7 @@ fn set_attention_settings(settings: attention::Settings, app: AppHandle) -> Resu
 }
 
 /// The settings of this machine every window shares (language, …).
-#[tauri::command]
+#[tauri::command(async)]
 fn machine_settings() -> serde_json::Map<String, serde_json::Value> {
     config::machine_settings()
 }
@@ -144,7 +148,7 @@ fn set_machine_setting(key: String, value: serde_json::Value, app: AppHandle) ->
 }
 
 /// How the window of a project was divided when the user left it (`null`: never changed).
-#[tauri::command]
+#[tauri::command(async)]
 fn layout(project: String) -> serde_json::Value {
     config::layout(&project)
 }
@@ -163,7 +167,7 @@ struct AppInfo {
     os: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn app_info() -> AppInfo {
     // The distribution's name, e.g. "Linux Mint 22.1"
     let os = std::fs::read_to_string("/etc/os-release")
@@ -174,7 +178,7 @@ fn app_info() -> AppInfo {
 }
 
 /// What this computer offers: tmux, a terminal, X11 or Wayland, shortcuts, tray (found once).
-#[tauri::command]
+#[tauri::command(async)]
 fn platform() -> platform::Abilities {
     platform::abilities()
 }
@@ -245,14 +249,14 @@ fn open_panel(app: AppHandle, view: String) -> Result<(), String> {
 
 /// The tools CodeDeck supports, the default one first: for windows without a project (settings,
 /// welcome), which have no bridge to ask.
-#[tauri::command]
+#[tauri::command(async)]
 fn harness_list() -> Vec<harness::HarnessInfo> {
     harness::all().iter().map(|h| harness::HarnessInfo::of(*h)).collect()
 }
 
 /// What happened in this project since `since` (Unix milliseconds), oldest first: the material of
 /// the timeline in Activity and of the notices.
-#[tauri::command]
+#[tauri::command(async)]
 fn journal_lines(window: WebviewWindow, since: u64) -> Result<Vec<journal::Line>, String> {
     Ok(journal::read(&windows::of(&window)?.current.get().root, since))
 }
@@ -260,7 +264,7 @@ fn journal_lines(window: WebviewWindow, since: u64) -> Result<Vec<journal::Line>
 /// What helps to find out what went wrong, as text to paste into a bug report or a chat: the
 /// program, the desktop, the connections, the global shortcuts, the last hook messages. The
 /// frontend adds what it knows (sessions, form, language). Home is written as `~`.
-#[tauri::command]
+#[tauri::command(async)]
 fn diagnostics(window: WebviewWindow, shortcuts: State<window::Shortcuts>, all: State<Windows>) -> Result<String, String> {
     use std::fmt::Write as _;
     // The start page and the settings have no project: the rest is the same
@@ -318,7 +322,7 @@ fn diagnostics(window: WebviewWindow, shortcuts: State<window::Shortcuts>, all: 
 }
 
 /// Opens a web address in the browser; only http(s), so nothing local can be started this way.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_url(url: String, app: AppHandle) -> Result<(), String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(format!("{url}: not a web address"));
@@ -328,7 +332,7 @@ fn open_url(url: String, app: AppHandle) -> Result<(), String> {
 
 /// Opens an HTML file of the project in the default browser, as a `file://` address (the file card
 /// and the tools of a file row). Only files in the project.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_in_browser(path: String, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let full = project_of(&window)?.resolve(&path)?;
     let ext = full.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -346,7 +350,7 @@ fn fetch_outside(path: String, app: AppHandle, window: WebviewWindow) -> Result<
 
 /// Opens a file left outside the project in its program, or shows it in the file manager. Only
 /// files CodeDeck noted as left outside: nothing else outside the project is reached this way.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_outside(path: String, role: Option<Role>, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     if !windows::of(&window)?.bridge().is_found(&path) {
         return Err(format!("{path}: not a file left outside"));
@@ -378,13 +382,13 @@ fn notify_attention(key: String, summary: String, body: String, app: AppHandle, 
     attention::notify(&app, &window, &key, &summary, &body);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn project_info(window: WebviewWindow) -> Result<ProjectInfo, String> {
     Ok(windows::of(&window)?.current.get().info())
 }
 
 /// Lists one directory and keeps watching it from now on.
-#[tauri::command]
+#[tauri::command(async)]
 fn read_dir(path: &str, window: WebviewWindow) -> Result<Vec<Entry>, String> {
     let win = windows::of(&window)?;
     let project = win.current.get();
@@ -393,7 +397,7 @@ fn read_dir(path: &str, window: WebviewWindow) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn path_stats(path: &str, window: WebviewWindow) -> Result<PathStats, String> {
     project_of(&window)?.stats(path)
 }
@@ -404,7 +408,7 @@ fn project_of(window: &WebviewWindow) -> Result<Arc<Project>, String> {
 }
 
 /// Opens a file of the project in its default program, a folder in the default file manager.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_path(path: &str, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let full = project_of(&window)?.resolve(path)?;
     app.opener().open_path(full.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
@@ -423,7 +427,7 @@ struct Place {
 /// Opens a file of the project in its program for viewing or editing: the one chosen in CodeDeck,
 /// for viewing else the be spex viewer for the type, else the system's default. A be spex viewer
 /// reuses its window, jumps to `line` and opens over `place` (docs/QIEW.md).
-#[tauri::command]
+#[tauri::command(async)]
 fn open_file(path: &str, role: Role, line: Option<u32>, place: Option<Place>, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let full = project_of(&window)?.resolve(path)?;
     let geometry = place.and_then(|p| {
@@ -446,7 +450,7 @@ fn open_file(path: &str, role: Role, line: Option<u32>, place: Option<Place>, ap
 }
 
 /// The programs for viewing and editing a file, and every program installed for its type.
-#[tauri::command]
+#[tauri::command(async)]
 fn file_apps(path: &str, window: WebviewWindow) -> Result<FileApps, String> {
     Ok(apps::for_file(&project_of(&window)?.resolve(path)?))
 }
@@ -458,7 +462,7 @@ fn choose_file_app(path: &str, role: Role, app: Option<String>, window: WebviewW
 }
 
 /// Shows a file in the default file manager, selected in its folder; a folder is opened itself.
-#[tauri::command]
+#[tauri::command(async)]
 fn show_in_file_manager(path: &str, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let full = project_of(&window)?.resolve(path)?;
     let opener = app.opener();
@@ -508,7 +512,7 @@ fn reporter<'a>(app: &'a AppHandle, label: &'a str) -> impl Fn(&GitRun) + 'a {
 
 /// The files in the scratch folder, newest first; its folders are watched from now on, so a new
 /// file shows up at once.
-#[tauri::command]
+#[tauri::command(async)]
 fn scratch_list(window: WebviewWindow) -> Result<Vec<scratch::WorkFile>, String> {
     let win = windows::of(&window)?;
     let (files, dirs) = scratch::list(&win.current.get());
@@ -529,7 +533,7 @@ async fn scratch_twins(window: WebviewWindow) -> Result<Vec<scratch::Twin>, Stri
 }
 
 /// What the user marked in this project's file list: hidden, shown again, important.
-#[tauri::command]
+#[tauri::command(async)]
 fn file_marks(window: WebviewWindow) -> Result<filemarks::FileMarks, String> {
     Ok(filemarks::of(&project_of(&window)?.root))
 }
@@ -645,7 +649,7 @@ async fn guide_files(window: WebviewWindow) -> Result<Vec<guides::Guide>, String
 }
 
 /// Opens a terminal in a folder of the project (for a file: its folder).
-#[tauri::command]
+#[tauri::command(async)]
 fn open_terminal_in(path: String, window: WebviewWindow) -> Result<(), String> {
     let project = project_of(&window)?;
     let full = if path.is_empty() { project.root.clone() } else { project.resolve(&path)? };
@@ -706,7 +710,7 @@ fn scratch_move(from: String, to: String, window: WebviewWindow) -> Result<Strin
 }
 
 /// The prepared prompts, last changed first; their folder is watched from now on.
-#[tauri::command]
+#[tauri::command(async)]
 fn prompt_list(window: WebviewWindow) -> Result<Vec<prompts::Prompt>, String> {
     let win = windows::of(&window)?;
     let (mut found, dir) = prompts::list(&win.current.get());
@@ -729,7 +733,7 @@ fn prompt_started(name: String, tmux: Option<String>, session: Option<String>, w
 }
 
 /// A prepared prompt's text.
-#[tauri::command]
+#[tauri::command(async)]
 fn prompt_read(name: String, window: WebviewWindow) -> Result<String, String> {
     prompts::read(&*project_of(&window)?, &name)
 }
@@ -859,7 +863,7 @@ async fn git_compare(repo: String, from: String, to: String, app: AppHandle, win
 }
 
 /// Whether Dirq, the diff viewer, is installed.
-#[tauri::command]
+#[tauri::command(async)]
 fn has_diff_viewer() -> bool {
     apps::diff_viewer().is_some()
 }
@@ -868,7 +872,7 @@ fn has_diff_viewer() -> bool {
 /// patch to show, `file` the one file to show alone. `annotate` (only for a patch of the working tree) lets the user comment on lines;
 /// the comments come back to the hub as line comments of this project. `repo` (project-relative)
 /// lets Dirq read the repository for more lines around a change.
-#[tauri::command]
+#[tauri::command(async)]
 fn show_patch(
     text: String,
     id: Option<String>,
@@ -892,13 +896,13 @@ fn show_patch(
 }
 
 /// Whether Marq, the Markdown viewer, is installed.
-#[tauri::command]
+#[tauri::command(async)]
 fn has_markdown_viewer() -> bool {
     apps::markdown_viewer().is_some()
 }
 
 /// Shows Markdown text as a page in Marq.
-#[tauri::command]
+#[tauri::command(async)]
 fn show_markdown(text: String) -> Result<(), String> {
     apps::show_markdown(&text)
 }
@@ -944,7 +948,7 @@ async fn find_markers(app: AppHandle, window: WebviewWindow) -> Result<Vec<Marke
 }
 
 /// The assistant sessions in this project, as far as their hooks told.
-#[tauri::command]
+#[tauri::command(async)]
 fn assistant_state(window: WebviewWindow) -> Result<AssistantState, String> {
     Ok(windows::of(&window)?.bridge().state())
 }
@@ -1004,7 +1008,7 @@ fn session_seen(id: String, app: AppHandle, window: WebviewWindow) -> Result<(),
 }
 
 /// Whether the coding tools report to CodeDeck, per tool and account.
-#[tauri::command]
+#[tauri::command(async)]
 fn harness_connections() -> Vec<Connection> {
     harness::all().iter().flat_map(|h| h.connections()).collect()
 }
@@ -1047,7 +1051,7 @@ fn review_hooks(harness: String, account: String) -> Result<(), String> {
 }
 
 /// Every open project for the overview: its sessions, what waits, what its window reported.
-#[tauri::command]
+#[tauri::command(async)]
 fn overview_state(app: AppHandle) -> Vec<windows::OverviewProject> {
     windows::overview_state(&app)
 }
@@ -1147,7 +1151,7 @@ struct ProjectLook {
     account: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn my_project(window: WebviewWindow) -> Result<ProjectLook, String> {
     let root = project_of(&window)?.root.clone();
     let [r, g, b] = icon::project_color(&root);
@@ -1202,7 +1206,7 @@ fn toggle_project_window(label: String, app: AppHandle) -> Result<(), String> {
 }
 
 /// The accounts of every tool with their names, colours and desktop profiles (step 3.2).
-#[tauri::command]
+#[tauri::command(async)]
 fn accounts_list() -> Vec<accounts::Account> {
     accounts::list()
 }
@@ -1239,7 +1243,7 @@ fn create_desktop_profile(dir: String, app: AppHandle) -> Result<String, String>
 }
 
 /// The desktop app's profiles found here, to pick the one an account belongs to.
-#[tauri::command]
+#[tauri::command(async)]
 fn desktop_profiles() -> Vec<String> {
     let mut all: Vec<String> = harness::all().iter().flat_map(|h| h.desktop().map(|d| d.profiles()).unwrap_or_default()).collect();
     all.dedup();
@@ -1640,7 +1644,7 @@ async fn pending_session(project: String, name: String, end: bool) -> Result<(),
 }
 
 /// Whether CodeDeck starts at login (in the tray), and with which program.
-#[tauri::command]
+#[tauri::command(async)]
 fn autostart_state() -> autostart::State {
     autostart::state()
 }
@@ -1760,7 +1764,7 @@ fn close_window(window: WebviewWindow) -> Result<(), String> {
 }
 
 /// The git commands run so far, oldest first.
-#[tauri::command]
+#[tauri::command(async)]
 fn git_log(window: WebviewWindow) -> Result<Vec<GitRun>, String> {
     Ok(windows::of(&window)?.git().log())
 }

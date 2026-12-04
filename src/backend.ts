@@ -2,16 +2,22 @@
 // in a browser) it answers from the sample data instead, so the UI can be worked on alone.
 
 import { parsePatch } from "./diff";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
 import type { EventCallback, EventName, UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { counted, timed, watchStalls } from "./perf";
+
+/** Every backend call, timed (`perf.ts`). */
+function invoke<T>(command: string, args?: InvokeArgs): Promise<T> {
+  return timed(command, tauriInvoke<T>(command, args));
+}
 
 /**
  * Events for this window. One process serves every window (D25): what concerns a project goes to
- * its window only, what concerns all (settings, shortcuts) reaches every window.
+ * its window only, what concerns all (settings, shortcuts) reaches every window. Counted (`perf.ts`).
  */
 function listen<T>(event: EventName, handler: EventCallback<T>): Promise<UnlistenFn> {
-  return getCurrentWebviewWindow().listen<T>(event, handler);
+  return getCurrentWebviewWindow().listen<T>(event, (e) => (counted(String(event)), handler(e)));
 }
 import { project as mockProject, tree as mockTree, plan as mockPlan, type FileNode, type GitState } from "./mock";
 
@@ -111,6 +117,8 @@ export interface FsChange {
 
 /** Running inside the Tauri window, with the real backend. */
 export const live = isTauri();
+// The page's own stalls are measured in the app only; the preview has nothing to compare with
+if (live) watchStalls();
 
 /** Rough token estimate for text of a given size. */
 export const tokensFor = (bytes: number) => Math.ceil(bytes / 4);

@@ -26,6 +26,7 @@ import { placeOf, usePopover } from "./ProjectHeader";
 import { useProjectLook } from "../projectLook";
 import { ProjectMark } from "./ProjectMark";
 import { useOverview } from "./OverviewApp";
+import { perfReport } from "../perf";
 import { shortNameOf } from "../groups";
 
 /**
@@ -169,7 +170,7 @@ export function QuickSettings({ onColor = false, below = false }: { onColor?: bo
  *  for a bug report or a chat. Also on the start page, without a project. */
 export async function copyDiagnostics(extra: string[] = []) {
   const window = `Window: ${innerWidth}×${innerHeight}, language ${lang}, focused ${document.hasFocus()}`;
-  await navigator.clipboard.writeText([(await diagnostics()).trimEnd(), ...extra, window, `Web view: ${navigator.userAgent}`].join("\n"));
+  await navigator.clipboard.writeText([(await diagnostics()).trimEnd(), ...extra, window, `Web view: ${navigator.userAgent}`, ...perfReport()].join("\n"));
 }
 
 /** A new issue on GitHub with the version and system filled in. */
