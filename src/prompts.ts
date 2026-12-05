@@ -2,7 +2,7 @@
 // file each in `.scratch/prompts/` (`prompts.rs`). Listed at the bottom of the session column ("Ready to start");
 // one at a time is open in its editor there. Handing one over is copy and paste for now.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { onPromptsChanged, promptList, type PreparedPrompt } from "./backend";
 
 /** The prepared prompts, last changed first; read again when they change on disk. */
@@ -30,4 +30,21 @@ export function usePreparedPrompts(): { prompts: PreparedPrompt[] | null; error:
     };
   }, [reload]);
   return { prompts, error, reload };
+}
+
+// "Show them" (the Workbench's notice): the prompts ready to start unfold, come into sight and light up
+// once. A counter, so asking twice lights up twice.
+let wanted = 0;
+const wantedListeners = new Set<() => void>();
+
+export function showReadyPrompts() {
+  wanted += 1;
+  wantedListeners.forEach((l) => l());
+}
+
+export function useWantedPrompts(): number {
+  return useSyncExternalStore(
+    (l) => (wantedListeners.add(l), () => void wantedListeners.delete(l)),
+    () => wanted,
+  );
 }

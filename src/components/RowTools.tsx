@@ -3,7 +3,7 @@
 // and one sees what belongs together. It appears left of what a row always shows (numbers, status,
 // marks) and takes its room from the name only, so nothing that is always there moves.
 
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Tooltip, ToolTipBody } from "./Tooltip";
 
@@ -65,3 +65,81 @@ export function Tool(props: {
   );
 }
 
+
+/*
+ * Tools at a fixed place that cover no sign (docs/ZEILENWERKZEUGE.md, user 2026-12-05). A row puts what it
+ * always or sometimes shows on its right into `SignsWithTools`; the tools stand left of that, over the end
+ * of the name. In a list with `useAlignedSigns` they stand left of the widest row's signs, so they are at the
+ * same place in every row and cover no sign of any. The signs keep their own width: at rest the names lose
+ * nothing (the file tree is narrow).
+ */
+
+/**
+ * The signs of a row, the tools left of them. `aligned`: the tools stand where the list says
+ * (`useAlignedSigns`), and these signs count for it; without, left of this row's own signs (a row unlike the
+ * others, e.g. a repository's folder with its branch).
+ */
+export function SignsWithTools({ tools, children, aligned = true, className = "gap-2" }: { tools?: ReactNode; children: ReactNode; aligned?: boolean; className?: string }) {
+  return (
+    <span className="relative ml-auto flex shrink-0 justify-end">
+      {tools && (
+        // Solid underneath, without a soft edge: that one faded to the base colour and stood out as a band on a
+        // hovered or chosen row (user, 2026-12-05)
+        <span data-tools className="pointer-events-none absolute top-1/2 z-10 mr-1 flex -translate-y-1/2 items-center" style={{ right: aligned ? "max(var(--signs-w, 100%), 100%)" : "100%" }}>
+          <span className="pointer-events-auto flex rounded-md bg-base">{tools}</span>
+        </span>
+      )}
+      <span data-signs={aligned ? "" : undefined} className={`flex items-center ${className}`}>
+        {children}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Sets `--signs-w` on the list to its widest row's signs, read again when rows come, go or change.
+ * Only what this list holds counts: a nested list measures its own. A ref callback, so a list that
+ * appears later (after loading, say) is measured too.
+ */
+export function useAlignedSigns<T extends HTMLElement>(): (list: T | null) => void {
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  return useCallback((list: T | null) => {
+    stop.current?.();
+    stop.current = null;
+    if (!list) return;
+    let frame = 0;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        let widest = 0;
+        list.querySelectorAll<HTMLElement>("[data-signs]").forEach((signs) => {
+          if (signs.closest("[data-signs-list]") === list) widest = Math.max(widest, signs.offsetWidth);
+        });
+        const value = widest ? `${widest}px` : "";
+        if (list.style.getPropertyValue("--signs-w") !== value) list.style.setProperty("--signs-w", value);
+      });
+    };
+    list.setAttribute("data-signs-list", "");
+    measure();
+    const changes = new MutationObserver(measure);
+    changes.observe(list, { childList: true, subtree: true, characterData: true });
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(list);
+    stop.current = () => {
+      cancelAnimationFrame(frame);
+      changes.disconnect();
+      sizes.disconnect();
+    };
+  }, []);
+}
+
+/** A list whose rows' signs line up (`useAlignedSigns`), for lists that have no element of their own to hold it. */
+export function AlignedSigns({ className, children }: { className?: string; children: ReactNode }) {
+  const ref = useAlignedSigns<HTMLDivElement>();
+  return (
+    <div ref={ref} className={className}>
+      {children}
+    </div>
+  );
+}

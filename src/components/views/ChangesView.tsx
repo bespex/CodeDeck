@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { AlignedSigns } from "../RowTools";
 import { dirqCommentError, onDirqCommentError } from "../../dirqComments";
 import { ArrowRight, Anchor, X } from "lucide-react";
 import { gitCompare, sessionSeen, type AssistantState, type RepoStatus, type Snapshot } from "../../backend";
@@ -156,9 +157,9 @@ function Compare(props: { repo: RepoStatus; point: { from: string; to: string };
           {t("Ctrl+click another point to compare with that one instead")}
         </p>
         {error && <p className="selectable text-problem">{error}</p>}
-        <div className="mt-1">
+        <AlignedSigns className="mt-1">
           {patch?.changes.map((ch) => <ChangeRow key={ch.path} repo={repo} change={ch} diff={diffs.get(ch.path)} selected={props.selected === (repo.path ? `${repo.path}/${ch.path}` : ch.path)} />)}
-        </div>
+        </AlignedSigns>
       </section>
     </ScopeProvider>
   );

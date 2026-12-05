@@ -5,7 +5,7 @@
 // planning files and the reference are tools on hover and in the context menu.
 
 import { Check, ChevronRight, CircleCheck, CircleDashed, CircleDot, Layers, ListChecks, Map as MapIcon, Quote, type LucideIcon } from "lucide-react";
-import { openFile, type PlanEntry } from "../backend";
+import { openFile, type Plan, type PlanEntry, type PlanStage } from "../backend";
 import { currentStage, showInPlan, stepKey, usePlan } from "../plan";
 import { planReference } from "../reference";
 import { t } from "../i18n";
@@ -22,21 +22,20 @@ export function NextLine({ project }: { project: string | undefined }) {
   const plan = usePlan(project);
   const [copied, copy] = useCopy();
   const menu = useContextMenu();
-  const current = plan ? currentStage(plan) : null;
-  if (!plan?.roadmap || !current?.next) return null;
-  const { stage, next } = current;
-  const roadmap = plan.roadmap.path;
-  const file = next.path ?? roadmap;
-  const total = stage.steps.length;
-  const done = stage.steps.filter((s) => s.state === "done").length;
-  const stageName = [stage.id, stage.title].filter(Boolean).join(" ");
+  const found = plan ? nextOf(plan) : null;
+  if (!found) return null;
+  const { stage, next, file, open } = found;
+  const roadmap = plan?.roadmap?.path ?? null;
+  const total = stage?.steps.length ?? 0;
+  const done = stage?.steps.filter((s) => s.state === "done").length ?? 0;
+  const stageName = stage ? [stage.id, stage.title].filter(Boolean).join(" ") : "";
   const fileName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
   const reference = () => copy(planReference(file, next.text, stageName, next.id));
   // The task's own entry: in the TODO file when it has one there, else its line in the roadmap
   // Each file with its own sign, as the roadmap and the task list are told apart in the plan
   const inFiles = [
-    { icon: MapIcon, name: fileName(roadmap), label: t("Open in {file}", { file: fileName(roadmap) }), run: () => void openFile(roadmap, "view", next.path ? stage.line : next.line) },
-    ...(next.path && next.path !== roadmap ? [{ icon: ListChecks, name: fileName(next.path), label: t("Open in {file}", { file: fileName(next.path) }), run: () => void openFile(next.path!, "view", next.line) }] : []),
+    ...(roadmap && stage ? [{ icon: MapIcon, name: fileName(roadmap), label: t("Open in {file}", { file: fileName(roadmap) }), run: () => void openFile(roadmap, "view", next.path ? stage.line : next.line) }] : []),
+    ...(file !== roadmap ? [{ icon: ListChecks, name: fileName(file), label: t("Open in {file}", { file: fileName(file) }), run: () => void openFile(file, "view", next.line) }] : []),
   ];
   const openMenu = (e: React.MouseEvent) =>
     menu.open(e, next.text, [
@@ -46,16 +45,30 @@ export function NextLine({ project }: { project: string | undefined }) {
     ]);
   return (
     // Stands out from the bars beside it (user, 2026-12-04: too inconspicuous) in the plan's colour, as a
-    // wash that fades out to the right: no line of its own, the window has enough of those
+    // wash that fades out to the right: no line of its own, the window has enough of those. From the task
+    // list alone it is no order but one of the noted tasks (user, 2026-12-05): quiet, and it says so
     <div
       data-tour="next"
       onContextMenu={openMenu}
-      className={`group @container/next flex ${BAR_HEIGHT} shrink-0 items-center gap-2 next-wash border-b border-line px-2 text-[12px]`}
+      className={`group @container/next flex ${BAR_HEIGHT} shrink-0 items-center gap-2 ${stage ? "next-wash" : ""} border-b border-line px-2 text-[12px]`}
     >
-      <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold tracking-wider text-brand-soft uppercase">
-        <CircleDot className="size-3.5" />
-        {t("Next up")}
-      </span>
+      {stage ? (
+        <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold tracking-wider text-brand-soft uppercase">
+          <CircleDot className="size-3.5" />
+          {t("Next up")}
+        </span>
+      ) : (
+        <span
+          title={t("There is no roadmap, so no order: this is only the first open task in {file}. A ROADMAP.md says what comes next.", { file: fileName(file) })}
+          className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase"
+        >
+          <ListChecks className="size-3.5" />
+          {t("Noted")}
+        </span>
+      )}
+      {/* Without a roadmap there is no stage: the task alone */}
+      {stage && (
+        <>
       <Tooltip content={<StageTip steps={stage.steps} next={next} name={stageName} done={done} />} className="flex max-w-[40%] min-w-0 shrink" delay={300}>
         <button type="button" onClick={() => showInPlan(null)} className="action-text flex min-w-0 items-center gap-2 text-slate-400">
           <span className="min-w-0 truncate">{stage.title}</span>
@@ -74,14 +87,21 @@ export function NextLine({ project }: { project: string | undefined }) {
         </button>
       </Tooltip>
       <ChevronRight className="size-3.5 shrink-0 text-slate-600" />
+        </>
+      )}
       <button
         type="button"
         onClick={() => showInPlan(stepKey(file, next.line))}
         title={[next.id, t("Click: show it in the plan · right click: more")].filter(Boolean).join(" · ")}
-        className="action-text min-w-0 truncate text-left text-[13px] font-medium text-slate-50"
+        className={`action-text min-w-0 truncate text-left text-[13px] ${stage ? "font-medium text-slate-50" : "text-slate-200"}`}
       >
         {next.text}
       </button>
+      {!stage && open > 1 && (
+        <span className="shrink-0 text-[11px] whitespace-nowrap text-slate-500 @max-[32rem]/next:hidden">
+          {t("one of {n} open tasks, no order", { n: open })}
+        </span>
+      )}
       {/* Right behind the task, not at the far end of a wide window (user, 2026-12-04) */}
       <span className="flex shrink-0">
         {/* With labels while there is room (icons alone did not say which file, user 2026-12-04) */}
@@ -95,6 +115,22 @@ export function NextLine({ project }: { project: string | undefined }) {
       {menu.element}
     </div>
   );
+}
+
+/**
+ * The task that comes next: from the roadmap's current stage; without a roadmap the first task begun,
+ * else the first open one of the task list (user, 2026-12-05: projects with only a TODO file).
+ * A roadmap whose stages are all done shows nothing.
+ */
+function nextOf(plan: Plan): { stage: PlanStage | null; next: PlanEntry; file: string; open: number } | null {
+  if (plan.roadmap) {
+    const current = currentStage(plan);
+    return current?.next ? { stage: current.stage, next: current.next, file: current.next.path ?? plan.roadmap.path, open: 0 } : null;
+  }
+  const tasks = plan.tasks?.tasks ?? [];
+  const next = tasks.find((s) => s.state === "active") ?? tasks.find((s) => s.state === "open");
+  const open = tasks.filter((s) => s.state !== "done").length;
+  return next && plan.tasks ? { stage: null, next, file: next.path ?? plan.tasks.path, open } : null;
 }
 
 /** A tool of the hover box with its name beside the icon; the name goes when the line gets narrow. */

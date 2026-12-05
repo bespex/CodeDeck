@@ -473,6 +473,21 @@ body {
 .wait-card-asks {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-changed) 85%, transparent);
 }
+/* A session at work (user, 2026-12-05: less visible than a finished one): an edge in the AI's colour
+   on the left, and its pill breathes. Not raised: raised is "waits for you". The breathing runs even
+   with reduced motion, as the status dot does: GTK reports that without the user having chosen it. */
+.working-card {
+  box-shadow: inset 2px 0 0 0 var(--color-ai);
+}
+@keyframes working-breathe {
+  50% {
+    background: color-mix(in srgb, var(--color-ai) 32%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-ai) 18%, transparent);
+  }
+}
+.working-pill {
+  animation: working-breathe 1.8s ease-in-out infinite;
+}
 @keyframes card-in {
   from {
     transform: translateY(-6px);

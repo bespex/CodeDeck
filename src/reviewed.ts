@@ -83,6 +83,23 @@ export function toggleReviewed(key: string, slot: string) {
   save();
 }
 
+/**
+ * Marks several files' changes as viewed, or all of them as not viewed: the circle of a group, for
+ * one who looked at them all at once (in Dirq, say). `files` with `key` and `slot` as above.
+ */
+export function setReviewed(files: { key: string; slot: string }[], on: boolean) {
+  ticked = new Set(ticked);
+  seen = new Map(seen);
+  for (const { key, slot } of files) {
+    seen.delete(slot);
+    if (on) {
+      ticked.add(key);
+      seen.set(slot, key);
+    } else ticked.delete(key);
+  }
+  save();
+}
+
 export function useReviewed(): (key: string) => boolean {
   const [, redraw] = useState(0);
   useEffect(() => {

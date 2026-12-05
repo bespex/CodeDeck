@@ -5,7 +5,7 @@
 // a snapshot or a comparison opens in place: the view does not switch.
 
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Anchor, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Columns2, Copy, ExternalLink, Flag, FolderGit2, GitBranch, GitCompareArrows, Layers, Pencil, RefreshCw, ScanSearch, Undo2 } from "lucide-react";
+import { Anchor, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, Columns2, Copy, ExternalLink, Flag, FolderGit2, GitBranch, GitCompareArrows, Layers, Pencil, RefreshCw, ScanSearch, Undo2 } from "lucide-react";
 import {
   gitCommitDiff,
   gitRestoreSnapshot,
@@ -20,7 +20,7 @@ import {
   type Snapshot,
 } from "../../backend";
 import { shortId, useSessionMarks } from "../../assistant";
-import { useReviewed } from "../../reviewed";
+import { setReviewed, useReviewed } from "../../reviewed";
 import { ChangeScopeContext, EMPTY_TREE, short, type ChangeScope } from "../../changes";
 import { commandLine, commitSteps, fetchSteps, plural, pullSteps, pushSteps, remoteOf, rewordSteps, type GitView, type Steps } from "../../git";
 import { parsePatch, type FileDiff } from "../../diff";
@@ -35,7 +35,7 @@ import { known, LOCALE, snapshotLabel, t } from "../../i18n";
 import { SessionBadge } from "../SessionBadge";
 import { DialogueBadge } from "../ReviewOutcome";
 import { Tooltip } from "../Tooltip";
-import { HoverTools, Tool, ToolGap } from "../RowTools";
+import { AlignedSigns, HoverTools, SignsWithTools, Tool, ToolGap, useAlignedSigns } from "../RowTools";
 import { useFold } from "../blocks";
 import { Commands, DirqContext, LineCounts, useDirq, type DirqTarget } from "./DiffParts";
 import { LookList, useFlagOpen, type Found } from "./LookCard";
@@ -206,13 +206,15 @@ export function RepoWay(props: WayProps) {
         </button>
       )}
       {open && (
-        <div className="relative pl-[22px]">
+        // Commits and snapshots line up their signs across the stations; the uncommitted files and an opened
+        // point measure their own (docs/ZEILENWERKZEUGE.md)
+        <AlignedSigns className="relative pl-[22px]">
           {/* The line that joins the stations: it took the trail's place */}
           <span className="absolute top-3.5 bottom-3.5 left-[7px] border-l-2 border-line" />
           <NowStation {...props} />
           <AheadStation {...props} />
           <RemoteStation {...props} />
-        </div>
+        </AlignedSigns>
       )}
     </section>
   );
@@ -227,6 +229,8 @@ function NowStation(props: WayProps) {
   const files = useMemo(() => work?.files ?? [], [work]);
   const ours = useMemo(() => [...all.files.values()].filter((f) => f.repo.path === repo.path), [all.files, repo.path]);
   const [committing, setCommitting] = useState(false);
+  // All its files' tools at one place, across the groups (docs/ZEILENWERKZEUGE.md)
+  const signsList = useAlignedSigns<HTMLDivElement>();
   const reviewed = useReviewed();
   const viewed = ours.filter((f) => reviewed(f.key)).length;
   const added = patch?.changes.reduce((n, c) => n + (c.added ?? 0), 0) ?? 0;
@@ -250,7 +254,7 @@ function NowStation(props: WayProps) {
   const without = ours.filter((f) => f.sessions.length === 0);
   return (
     <ScopeProvider scope={scope} patch={patch} files={files} meta={worktreeMeta(repo)}>
-      <div className="relative mb-3.5">
+      <div ref={signsList} className="relative mb-3.5">
         <Dot tone="now" />
         <StationHead
           title={t("Not committed")}
@@ -307,22 +311,53 @@ function Group(props: { sign: ReactNode; name: ReactNode; chips?: ReactNode; cou
       <div className={`group relative -mx-1.5 flex h-7 items-center gap-2 rounded-md px-1.5 transition-colors hover:bg-raised/40 ${props.lit ? "bg-raised" : ""}`}>
         {props.sign}
         <span className="min-w-0 truncate font-medium">{props.name}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-2">
+        {/* Its tools at the left edge of its signs, not over the chips (docs/ZEILENWERKZEUGE.md) */}
+        <SignsWithTools aligned={false} tools={props.tools}>
           {props.chips}
+          {/* Only sometimes there: left of the count, so the count and the circle keep their place (user, 2026-12-05) */}
+          <LookChip files={props.files} repo={props.repo} open={looking} onToggle={() => setLooking(!looking)} />
           <span className="min-w-[64px] text-right text-[12px] text-slate-500">{plural(props.count, "file")}</span>
-          {/* A control like the circle of a file: it stays where it is when the tools come */}
-          <span className="flex w-9 justify-end">
-            <LookChip files={props.files} repo={props.repo} open={looking} onToggle={() => setLooking(!looking)} />
+          {/* Above the files' circles, as the files' line puts its own (`ChangeRow`: padded by 1.5) */}
+          <span className="mr-1.5 grid w-4 shrink-0 place-items-center">
+            <GroupViewed files={props.files} />
           </span>
-        </span>
-        {/* Over the chips and the count, always at the same place */}
-        {props.tools && <span className="absolute top-1/2 right-12 z-10 flex -translate-y-1/2 rounded-md bg-base">{props.tools}</span>}
+        </SignsWithTools>
       </div>
       <div className="pl-[26px]">
         {looking && <Looks files={props.files} repo={props.repo} several={props.several} />}
         {props.children}
       </div>
     </div>
+  );
+}
+
+/**
+ * "All viewed" for a group (user, 2026-12-05): who looked at all its files at once ticks them in one
+ * click. Unlike a file's circle it has a second ring, so it reads as "for all of these"; between none
+ * and all it is dashed. A click ticks all, or, when all are ticked, unticks all.
+ */
+function GroupViewed({ files }: { files: FileWork[] }) {
+  const reviewed = useReviewed();
+  const shown = files.filter((f) => f.change && f.change.status !== "D");
+  if (!shown.length) return null;
+  const viewed = shown.filter((f) => reviewed(f.key)).length;
+  const all = viewed === shown.length;
+  const Icon = all ? CircleCheck : viewed ? CircleDashed : Circle;
+  return (
+    <button
+      type="button"
+      aria-pressed={all}
+      aria-label={all ? t("All viewed") : t("Mark all as viewed")}
+      title={`${t("{viewed} of {files} viewed", { viewed, files: plural(shown.length, "file") })} · ${all ? t("click: none viewed") : t("click: all viewed")}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        setReviewed(shown, !all);
+      }}
+      className={`grid size-4 place-items-center rounded-full ring-1 ring-current hover:text-slate-100 ${all ? "text-added" : viewed ? "text-changed" : "text-slate-500"}`}
+    >
+      {/* Close to the ring: a quiet second line, not a target of its own (user, 2026-12-05) */}
+      <Icon className="size-3.5" />
+    </button>
   );
 }
 
@@ -646,12 +681,8 @@ function CommitRow(props: WayProps & { entry: HistoryCommit; repoCommits: Commit
           {c.short}
         </code>
         <span className="min-w-0 truncate text-slate-100">{c.subject}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-2 text-[11.5px] text-slate-500 tabular-nums">
-          {c.assistant && <span className="text-ai">{c.assistant}</span>}
-          <span>{c.byYou ? t("you") : c.author}</span>
-          <span className="min-w-[64px] text-right">{clock(c.at)}</span>
-        </span>
-        <span className="absolute top-1/2 right-1.5 z-10 flex -translate-y-1/2 rounded-md bg-base">
+        <SignsWithTools className="gap-2 text-[11.5px] text-slate-500 tabular-nums" tools={
+          <>
           <HoverTools>
             {c.local && (
               <Tool
@@ -667,7 +698,12 @@ function CommitRow(props: WayProps & { entry: HistoryCommit; repoCommits: Commit
             {dirq && <Tool icon={Columns2} label={t("Its changes in Dirq")} says={dirqFailed ?? t("Old and new side by side")} onClick={() => void toDirq()} />}
             <Tool icon={GitCompareArrows} label={t("Compare")} says={t("With the point shown; without one, this one is shown and the next “Compare” compares with it")} hint={t("Also: Ctrl+click")} onClick={() => props.onCompare(repo.path, c.hash)} />
           </HoverTools>
-        </span>
+          </>
+        }>
+          {c.assistant && <span className="text-ai">{c.assistant}</span>}
+          <span>{c.byYou ? t("you") : c.author}</span>
+          <span className="min-w-[64px] text-right">{clock(c.at)}</span>
+        </SignsWithTools>
       </div>
       {open && <CommitDetail {...props} editing={editing} onEditing={setEditing} />}
     </>
@@ -715,10 +751,10 @@ function CommitDetail(props: WayProps & { entry: HistoryCommit; repoCommits: Com
             {c.body && <p className="selectable mt-1 whitespace-pre-line text-slate-300">{c.body}</p>}
           </>
         )}
-        <div className="mt-1.5">
+        <AlignedSigns className="mt-1.5">
           {error && <p className="selectable text-problem">{error}</p>}
           {patch?.changes.map((ch) => <ChangeRow key={ch.path} repo={repo} change={ch} diff={diffs.get(ch.path)} selected={props.selected === (repo.path ? `${repo.path}/${ch.path}` : ch.path)} />)}
-        </div>
+        </AlignedSigns>
       </Opened>
     </ScopeProvider>
   );
@@ -935,11 +971,8 @@ function SnapshotRow(props: WayProps & { snapshot: Snapshot }) {
           <Icon className={`size-3.5 ${s.back ? "text-slate-500" : "text-changed"}`} style={!s.back && mark ? { color: mark.color } : undefined} />
         </span>
         <span className="min-w-0 truncate text-slate-400 italic">{snapshotLabel(s.label)}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-2 text-[11.5px] text-slate-500 tabular-nums">
-          {mark && <SessionBadge mark={mark} />}
-          <span className="min-w-[64px] text-right">{clock(s.at)}</span>
-        </span>
-        <span className="absolute top-1/2 right-1.5 z-10 flex -translate-y-1/2 rounded-md bg-base">
+        <SignsWithTools className="gap-2 text-[11.5px] text-slate-500 tabular-nums" tools={
+          <>
           <HoverTools>
             <Tool icon={GitCompareArrows} label={t("Compare")} says={t("With the point shown; without one, this one is shown and the next “Compare” compares with it")} hint={t("Also: Ctrl+click")} onClick={() => props.onCompare(repo.path, s.hash)} />
             <Tool
@@ -952,7 +985,11 @@ function SnapshotRow(props: WayProps & { snapshot: Snapshot }) {
               }}
             />
           </HoverTools>
-        </span>
+          </>
+        }>
+          {mark && <SessionBadge mark={mark} />}
+          <span className="min-w-[64px] text-right">{clock(s.at)}</span>
+        </SignsWithTools>
       </div>
       {open && <SnapshotDetail {...props} asking={asking} onAsking={setAsking} />}
     </>
@@ -1043,7 +1080,7 @@ function SnapshotDetail(props: WayProps & { snapshot: Snapshot; asking: boolean;
         )}
         {failed && <p className="selectable text-problem">{failed}</p>}
         {error && <p className="selectable text-problem">{error}</p>}
-        <div className="mt-1">{patch?.changes.map((ch) => <ChangeRow key={ch.path} repo={repo} change={ch} diff={diffs.get(ch.path)} />)}</div>
+        <AlignedSigns className="mt-1">{patch?.changes.map((ch) => <ChangeRow key={ch.path} repo={repo} change={ch} diff={diffs.get(ch.path)} />)}</AlignedSigns>
       </Opened>
     </ScopeProvider>
   );

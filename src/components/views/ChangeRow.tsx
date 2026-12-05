@@ -18,7 +18,7 @@ import type { FileDiff } from "../../diff";
 import type { Flag } from "../../flags";
 import { FileTools, FlagMark, HintMark } from "../FileLine";
 import { openHintsOf, type HintCount } from "../../markers";
-import { Tool, ToolGap } from "../RowTools";
+import { SignsWithTools, Tool, ToolGap } from "../RowTools";
 import { pathItems, useContextMenu, type MenuItem } from "../ContextMenu";
 import { OpinionMark } from "../OpinionMark";
 import { DiffBody, DirqContext, LineCounts, dirqKnown, inUntrackedDir } from "./DiffParts";
@@ -153,7 +153,24 @@ export function ChangeRow(props: {
           {c.path.slice(slash + 1)}
         </span>
         {moved && <span className="min-w-0 truncate text-[11px] text-slate-500">{moved}</span>}
-        <span className="ml-auto flex shrink-0 items-center gap-2">
+        {/* The tools at the left edge of the signs, over the end of the name: at the same place in every row of
+            the list, never over a sign (docs/ZEILENWERKZEUGE.md) */}
+        <SignsWithTools
+          tools={
+            <FileTools
+              path={path}
+              isDir={false}
+              first={
+                dirq && !viewer ? (
+                  <>
+                    <Tool icon={Columns2} label={t("Diff in Dirq")} hint={t("Also: double-click the file")} onClick={inDirq} />
+                    <ToolGap />
+                  </>
+                ) : undefined
+              }
+            />
+          }
+        >
           <>
             {failed && (
               <span className="text-[11px] text-problem" title={`${failed.command}\n${failed.output}`}>
@@ -170,21 +187,6 @@ export function ChangeRow(props: {
               ) : (
                 <LineCounts added={c.added} removed={c.removed} />
               )}
-            </span>
-            {/* Always at the same place, over the signs and counts, as in the tree; opaque underneath */}
-            <span className="absolute top-1/2 right-7 z-10 flex -translate-y-1/2 rounded-md bg-base">
-              <FileTools
-                path={path}
-                isDir={false}
-                first={
-                  dirq && !viewer ? (
-                    <>
-                      <Tool icon={Columns2} label={t("Diff in Dirq")} hint={t("Also: double-click the file")} onClick={inDirq} />
-                      <ToolGap />
-                    </>
-                  ) : undefined
-                }
-              />
             </span>
           </>
           <span className="grid w-4 shrink-0 place-items-center">
@@ -206,7 +208,7 @@ export function ChangeRow(props: {
               </button>
             ) : null}
           </span>
-        </span>
+        </SignsWithTools>
       </div>
       {confirm && actions?.discard && (
         // A line of its own under the file: in the row it covered the name and its buttons were cut off;

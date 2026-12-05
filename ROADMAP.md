@@ -2,7 +2,7 @@
 
 Ziel: CodeDeck zeigt, was der Chat nicht zeigt (Sessions, Dateien, Änderungen, Entwürfe, Plan), und gibt Referenzen statt eigener Abläufe, mit drei Reitern und ruhigen Ansichten; veröffentlicht als 0.6.0 mit passender Hilfe und Webseite.
 
-Stand: 2026-12-04
+Stand: 2026-12-05
 
 Konzept in `docs/ENTSCHLACKEN.md`; Einzelheiten je Etappe, Testläufe und Arbeitsweise in `docs/UMSETZUNG.md` unter „E: CodeDeck entschlacken“.
 
@@ -62,19 +62,9 @@ Ergebnis: Eine zweite KI prüft über einen kleinen Dialog, als Bericht ohne Fen
 
 ## E9: Feinjustierung
 
-Status: offen
+Status: erledigt
 
-Ziel: Was nach dem Umbau im Alltag auffällt, ist bewertet und umgesetzt.
-
-Voraussetzung: E1–E8, E10, E7
-
-- [~] T38 Praxistest im Alltag über alle Etappen
-- [x] T39 Kandidaten der Feinjustierung durchgehen
-- [x] T7 Prüfung „jeder `invoke` hat einen registrierten Befehl“
-- [x] T5 Zeichen einer Session per Rechtsklick einstellen
-- [ ] T47 Feinarbeiten aus Praxistest und Kandidaten umsetzen
-
-Prüfung: Die Liste der Feinarbeiten ist vom Nutzer freigegeben und abgearbeitet.
+Ergebnis: Testlauf 5 im Alltag ausgewertet (`docs/praxistest-entschlacken-5.md`), Feinarbeiten F1–F7 umgesetzt, darunter Werkzeuge beim Überfahren, die nichts mehr verdecken (`docs/ZEILENWERKZEUGE.md`); Reste als T60–T62 und I10 in der TODO.
 
 ## E11: Texte in der App
 

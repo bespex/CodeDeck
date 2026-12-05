@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { HookPanel } from "./AssistantStatus";
 import { Tooltip, ToolTipBody } from "./Tooltip";
-import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, openUrl, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Handover, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
+import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Handover, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
 import { ReviewButton } from "./ReviewPicker";
 import { RoleChip, roleWorking } from "./RoleChip";
 import { DialogueBadge, HandoverLine, ReviewOutcome } from "./ReviewOutcome";
@@ -572,7 +572,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           : open
             ? "bg-raised/60"
             : "hover:bg-raised/40"
-      }`}
+      } ${!wait && s.status === "working" && !earlier ? "working-card" : ""}`}
     >
       <div className="flex min-w-0 items-start gap-2.5 py-2 pr-2.5 pl-2.5 text-left">
         {/* The badge stands alone, large; a click goes to the session (desktop app, else terminal), a middle
@@ -622,7 +622,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
               // A finished turn you saw is no event any more: quiet, as the pill
               data-event={blocked ? "blocked" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
-              className={`event-chip ${s.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap ${PILL[status.tone]}`}
+              className={`event-chip ${s.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap ${PILL[status.tone]} ${status.tone === "ai" ? "working-pill" : ""}`}
             >
               <StatusDot status={s.status} />
               {s.status === "working" && s.role ? roleWorking(s.role) : status.words}
@@ -918,20 +918,12 @@ function Place({ session: s }: { session: Session }) {
           tmux
         </span>
       )}
+      {/* Only a sign (user, 2026-12-05): the way in from this computer is the session's own sign; the
+          remote address is for another device, where one has it from the tool itself */}
       {place.remote && (
-        <button
-          type="button"
-          title={t("Reachable from another device or the browser right now. Opens {link}", { link: place.remote })}
-          aria-label={t("reachable from anywhere")}
-          onClick={(e) => {
-            e.stopPropagation();
-            void openUrl(place.remote!);
-          }}
-          onDoubleClick={(e) => e.stopPropagation()}
-          className="flex shrink-0 text-ai hover:text-slate-100"
-        >
+        <span title={t("Remote control is on: reachable from another device or the browser right now")} aria-label={t("reachable from anywhere")} className="flex shrink-0 text-ai">
           <Radio className="size-3.5" />
-        </button>
+        </span>
       )}
     </>
   );

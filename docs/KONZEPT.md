@@ -585,7 +585,9 @@ Das Deck hat drei Reiter, die Frage des offenen steht in der Reiterleiste:
 | **Aktivität** | Was haben die Sessions getan, und was hat es gekostet? | Rückblick auf 2 Std bis 7 Tage: Verbrauch, „Deine Anfragen“ mit der Zeitleiste, „Wie du mit der KI gearbeitet hast“; alles aus dem Journal |
 
 Über den Reitern steht in jeder Ansicht **Als Nächstes**: die laufende Etappe der `ROADMAP.md` mit Fortschritt › die
-nächste Aufgabe; ein Klick zeigt sie im Plan. Die Glocke in der Reiterleiste öffnet „Hinweise und Tipps“: die letzten
+nächste Aufgabe; ein Klick zeigt sie im Plan. Ohne Roadmap gibt es keine Reihenfolge: Dann heißt die Zeile
+leiser **Gemerkt** und zeigt die erste begonnene, sonst die erste offene Aufgabe der `TODO.md` mit dem Zusatz „eine von
+n offenen Aufgaben, ohne Reihenfolge“. Die Glocke in der Reiterleiste öffnet „Hinweise und Tipps“: die letzten
 Ereignisse, Tipps zur offenen Ansicht und was jedes KI-Werkzeug mit CodeDeck kann. Ein Projekt öffnet in Änderungen.
 
 **Änderungen als Weg:** je Repository drei Stationen, verbunden durch eine Linie links (sie ersetzt den früheren Trail).
@@ -618,6 +620,7 @@ seit Stunden untätige Sessions liegen zugeklappt unter *Früher* (Fortsetzen, E
 **Bereit zum Start**: vorbereitete Prompts aus `.scratch/prompts/` als gestrichelte Karten (Starten, auf eine laufende
 Session ziehen: der Text geht in die Zwischenablage und ihr Terminal auf, Kopieren). Der Verbrauch aller Konten steht
 kurz in der Fußleiste, ein Klick öffnet Aktivität. Paare, Modi und der Nächste Prompt sind entfallen (2026-12-03).
+Die Karte hat beim Überfahren auch „Ansehen“ (Betrachter, für lange Prompts). Weil man Dateien der KI in der Werkbank sucht, steht dort zwischen Plan und Entwürfen ein kurzer Hinweis, solange Prompts bereit sind: Anzahl, Namen und wo sie stehen; ein Klick klappt „Bereit zum Start“ auf und lässt es aufleuchten.
 
 ## 4.4 Workbench: was noch nicht zum Projekt gehört
 

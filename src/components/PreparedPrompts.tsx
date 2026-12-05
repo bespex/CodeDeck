@@ -8,8 +8,8 @@
 // "Earlier" with it and can be made ready again. One prompt at a time opens in its editor right here.
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { ChevronDown, ChevronRight, ClipboardCopy, Loader, Pencil, Play, Plus, Trash2, User, X } from "lucide-react";
-import { onPromptsChanged, promptCreate, promptRead, promptRename, promptStarted, promptTrash, promptWrite, tokensFor, type Account, type AssistantState, type PreparedPrompt, type ProjectInfo } from "../backend";
+import { ChevronDown, ChevronRight, ClipboardCopy, Eye, Loader, Pencil, Play, Plus, Trash2, User, X } from "lucide-react";
+import { onPromptsChanged, openFile, promptCreate, promptRead, promptRename, promptStarted, promptTrash, promptWrite, tokensFor, type Account, type AssistantState, type PreparedPrompt, type ProjectInfo } from "../backend";
 import { PromptEditor } from "./PromptEditor";
 import { HoverTools, Tool, ToolGap } from "./RowTools";
 import { SessionBadge } from "./SessionBadge";
@@ -17,6 +17,7 @@ import { AccountMark } from "./ProjectMark";
 import { StartField, useStarter, type Starter } from "./NewSession";
 import { usePopover } from "./ProjectHeader";
 import { useSessionMarks } from "../assistant";
+import { useWantedPrompts } from "../prompts";
 import { t } from "../i18n";
 
 /** Saved this long after the last key: no save button to forget. */
@@ -76,6 +77,20 @@ export function ReadyToStart({ prompts, error, reload, open, onOpen, age, projec
   const [problem, setProblem] = useState<string | null>(null);
   const [unfolded, setUnfolded] = useState(false);
   const starter = useStarter(project, assistant);
+  // Asked for from the Workbench: unfolded even while a session asks, in sight, lit once
+  const wanted = useWantedPrompts();
+  const handled = useRef(wanted);
+  const box = useRef<HTMLDivElement>(null);
+  const [lit, setLit] = useState(false);
+  useEffect(() => {
+    if (wanted === handled.current) return;
+    handled.current = wanted;
+    setUnfolded(true);
+    setLit(true);
+    requestAnimationFrame(() => box.current?.scrollIntoView({ block: "nearest" }));
+    const timer = setTimeout(() => setLit(false), 2000);
+    return () => clearTimeout(timer);
+  }, [wanted]);
   const [, setSeenTick] = useState(0);
 
   // Gone on disk (deleted elsewhere): the editor closes. Only once the list has shown it: right after
@@ -114,7 +129,7 @@ export function ReadyToStart({ prompts, error, reload, open, onOpen, age, projec
   const Fold = folded ? ChevronRight : ChevronDown;
 
   return (
-    <div data-tour="prepared" className="flex flex-col gap-1.5">
+    <div ref={box} data-tour="prepared" className={`flex flex-col gap-1.5 rounded-md ${lit ? "plan-lit" : ""}`}>
       {(ready.length > 0 || open) && (
         <button
           type="button"
@@ -275,6 +290,7 @@ function ReadyCard({ prompt: p, age, isNew, starter, onSeen, onOpen, onFail, onD
         )}
         <span className="flex-1" />
         <HoverTools show="group-hover/ready:flex">
+          <Tool icon={Eye} label={t("View")} says={t("Opens the prompt in its viewer")} onClick={() => (onSeen(), void openFile(p.path, "view").catch(onFail))} />
           <Tool icon={ClipboardCopy} label={t("Copy")} says={t("Copy the text to paste it into a session")} onClick={() => void promptRead(p.name).then(copy).then(onSeen)} />
           <Tool icon={Pencil} label={t("Edit")} onClick={onOpen} />
           <ToolGap />

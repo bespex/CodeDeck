@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Map as MapIcon } from "lucide-react";
+import { Map as MapIcon, Play } from "lucide-react";
 import { onFsChanged, openFile, scratchList, type AssistantState, type WorkFile } from "../../backend";
 import { reportNews, scratchKey } from "../../news";
 import { usePlan } from "../../plan";
+import { showReadyPrompts, usePreparedPrompts } from "../../prompts";
 import { useJournal } from "../../timeline";
 import { asksOf, RANGE_MS } from "../../activity";
 import { shownProject } from "../../projectMemory";
@@ -11,7 +12,7 @@ import { useFileMarks } from "../../fileView";
 import { DraftsZone } from "./DraftsZone";
 import { PlanTile, planSource } from "./PlanTile";
 import { Zone, ZoneHead } from "./zones";
-import { t } from "../../i18n";
+import { plural, t } from "../../i18n";
 
 /**
  * What is planned, what was drafted? (E5, docs/ENTSCHLACKEN.md 5) Two zones: on top the plan from the
@@ -61,9 +62,30 @@ export function WorkbenchView({ assistant }: { assistant: AssistantState }) {
             <PlanTile plan={plan} />
           </Zone>
         )}
+        <ReadyNotice />
         <DraftsZone files={scratch.files ?? []} pages={pages} outside={outside} asks={asks} assistant={assistant} error={scratch.error} onChanged={scratch.load} />
       </div>
     </KeptContext.Provider>
+  );
+}
+
+/**
+ * Prepared prompts are left out of the drafts, and what a session wrote is looked for here (user,
+ * 2026-12-05): a few lines say that some wait and where. Nothing is started or read from here.
+ */
+function ReadyNotice() {
+  const ready = (usePreparedPrompts().prompts ?? []).filter((p) => !p.started);
+  if (!ready.length) return null;
+  return (
+    <button type="button" onClick={showReadyPrompts} title={t("Show them under the sessions")} className="deck-card group/notice flex min-w-0 shrink-0 items-start gap-2 px-3 py-2.5 text-left hover:bg-raised/40">
+      <Play className="mt-0.5 size-4 shrink-0 text-ai" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[13px] font-semibold text-slate-100">{plural(ready.length, "prompt ready to start", "prompts ready to start")}</span>
+        <span className="truncate text-[12px] text-slate-300">{ready.map((p) => p.name).join(" · ")}</span>
+        <span className="text-[12px] text-slate-500">{t("Bottom left, under the sessions: view, start or drag onto a session there.")}</span>
+      </span>
+      <span className="action-text shrink-0 rounded px-1.5 text-[12px] text-slate-300">{t("Show")}</span>
+    </button>
   );
 }
 

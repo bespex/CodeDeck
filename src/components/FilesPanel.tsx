@@ -55,6 +55,7 @@ import type { AssistantState, GitState } from "../backend";
 import { aheadBehind, stateMeaning, stateSymbol, type GitView } from "../git";
 import { Tooltip } from "./Tooltip";
 import { FileSigns, FileTools, PinMark, useFileFacts, ViewedCircle } from "./FileLine";
+import { AlignedSigns, SignsWithTools, useAlignedSigns } from "./RowTools";
 import { FileCard } from "./FileCard";
 import { useUncommitted } from "../uncommitted";
 import { useReviewed } from "../reviewed";
@@ -482,6 +483,10 @@ export function FilesPanel(props: Props) {
       const targets = chosen.size ? list.filter((x) => chosen.has(x.path)) : [here];
       const on = !isPinned(targets[0].path, marks);
       targets.forEach((x) => setMark("pinned", x.path, on));
+    } else if (e.key === "F2" && !chosen.size) {
+      // As in every file manager (user, 2026-12-05); one at a time, renaming several has no meaning here
+      handled();
+      tree.setEditing({ kind: "rename", path: here.path });
     } else if (e.key === "Escape") {
       // First the several chosen, then the choice: the card shows the overview
       if (chosen.size) setChosen(new Set());
@@ -498,6 +503,8 @@ export function FilesPanel(props: Props) {
     setTimeout(() => revealInTree(path), 50);
   };
   const [rootDrop, setRootDrop] = useState(false);
+  // Every row's tools at one place (docs/ZEILENWERKZEUGE.md)
+  const signsList = useAlignedSigns<HTMLDivElement>();
 
   return (
     <aside data-tour="files" className="zone-files flex min-h-0 min-w-0 flex-col border-r border-line bg-panel">
@@ -526,6 +533,7 @@ export function FilesPanel(props: Props) {
 
       <div
         className={`min-h-0 flex-1 overflow-y-auto py-2 pr-3 pl-1 outline-none ${rootDrop ? "ring-1 ring-ai ring-inset" : ""}`}
+        ref={signsList}
         role="tree"
         aria-multiselectable
         data-file-rows
@@ -911,15 +919,10 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
             {inside}
           </span>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          {/* Always at the same place, over the signs (user, 2026-12-03); on a repository's folder left of
-              its branch, which stays clickable. Solid underneath, so nothing of the signs shows through. No "⋯":
-              the right mouse button opens the same menu (user, 2026-12-03) */}
-          {!renaming && (
-            <span data-tools className={`rounded-md bg-base ${repo ? "flex" : "absolute top-1/2 right-7 z-10 flex -translate-y-1/2"}`}>
-              <FileTools path={entry.path} isDir={entry.isDir} />
-            </span>
-          )}
+        {/* The tools at the left edge of the signs, over the end of the name: at the same place in every row,
+            never over a sign, so the pin, the circle and their tooltips stay in reach (docs/ZEILENWERKZEUGE.md).
+            No "⋯": the right mouse button opens the same menu (user, 2026-12-03) */}
+        <SignsWithTools className="gap-1.5" aligned={!repo} tools={renaming ? undefined : <FileTools path={entry.path} isDir={entry.isDir} />}>
           {repo && <RepoBadge repo={repo} tree={tree} />}
           {changed && (
             <span
@@ -930,7 +933,9 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
               }`}
             />
           )}
-          {pinned && (pin || !flat) && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
+          {/* In the group "Pinned" every row has its pin: there it stands rightmost, as what is always there
+              stands right of what only sometimes is (user, 2026-12-05) */}
+          {pinned && !pin && !flat && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
           {/* Closed folders tell who changed something inside; open ones leave it to their files */}
           <FileSigns facts={entry.isDir && isOpen ? { ...shownFacts, sessions: [] } : shownFacts} />
           {state && (
@@ -942,7 +947,8 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
             </span>
           )}
           <span className="grid w-4 shrink-0 place-items-center">{facts.work && facts.work.change?.status !== "D" && <ViewedCircle work={facts.work} />}</span>
-        </span>
+          {pin && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
+        </SignsWithTools>
       </div>
       {isOpen && <Rows dir={entry.path} depth={depth + 1} tree={tree} />}
     </>
@@ -997,7 +1003,7 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
         ],
       }),
     },
-    { icon: Pencil, label: t("Rename…"), disabled: !path, run: () => tree.setEditing({ kind: "rename", path }) },
+    { icon: Pencil, label: t("Rename…"), hint: "F2", disabled: !path, run: () => tree.setEditing({ kind: "rename", path }) },
     entry.isDir
       ? {
           icon: Trash2,
@@ -1128,7 +1134,7 @@ function PinnedGroup({ tree, load, loaded }: { tree: TreeState; load: (dir: stri
   if (entries.length === 0) return null;
   const shown = all ? entries : entries.slice(0, PINNED_SHOWN);
   return (
-    <div className="mt-1.5 max-h-[35%] shrink-0 overflow-y-auto border-b border-line pr-3 pb-1.5 pl-1">
+    <AlignedSigns className="mt-1.5 max-h-[35%] shrink-0 overflow-y-auto border-b border-line pr-3 pb-1.5 pl-1">
       <div className="flex h-6 items-center gap-1.5 px-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
         <Pin className="size-3" />
         {t("Pinned")}
@@ -1141,7 +1147,7 @@ function PinnedGroup({ tree, load, loaded }: { tree: TreeState; load: (dir: stri
           {all ? t("fewer") : t("+ {n} more", { n: entries.length - PINNED_SHOWN })}
         </button>
       )}
-    </div>
+    </AlignedSigns>
   );
 }
 

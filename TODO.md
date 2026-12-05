@@ -1,6 +1,6 @@
 # TODO
 
-<!-- Nächste Kennungen: T60, I10. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T63, I11. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
@@ -10,12 +10,6 @@
 - [ ] T6 Binärdateien in älteren Änderungen ansehen
   - Nutzer, 2026-11-26
   - Für „Nicht committet“ gebaut (`ChangeRow.tsx`: ein Klick öffnet die Datei auf der Platte). Offen für Commits, Snapshots und den Vergleich im Weg (`Way.tsx`): den Stand aus Git holen (`git show <rev>:<pfad>` über `Git::run`) und als temporäre Datei mit gleicher Endung im Viewer öffnen; neuer Befehl mit Mock in `backend.ts`; Knopf „vorher“, wenn es einen alten Stand gibt; gelöschte Binärdateien zeigen so den alten Stand. Dabei klären, ob der Knopf „Dirq“ Binärdateien aus dem Patch weglässt.
-- [~] T38 Praxistest im Alltag über alle Etappen
-  - Sammelbogen: `docs/praxistest-entschlacken-5.md`; Abschnitt 10 ist der frühere Praxistest „Ort der Sitzung“ (T2, Nutzer 2026-12-04: jetzt).
-  - Danach Durchgang mit dem Nutzer: Begriffe, Abstände, Farben (Orange nur für „du bist dran“), was fehlt, was zu viel ist.
-- [ ] T47 Feinarbeiten aus Praxistest und Kandidaten umsetzen
-  - Fertig, wenn: die Funde aus dem Praxistest (T38) vom Nutzer bewertet, freigegeben und abgearbeitet sind.
-  - Aus T39 (2026-12-04): vor 0.6.0 T5 und T7 (erledigt), toter Code der Anhänge in T50; nach 0.6.0 Hinweis „committet, neue Session?“, Tests je Runde, große Dateien aufteilen; I1 bleibt Idee.
 - [ ] T4 Praxistest Wayland
   - früher U5, G3/S7; Nutzer (2026-12-04): bald Nutzer mit Wayland, Test auf diesem Rechner möglich.
   - Eigener Testplan: Willkommen mit Warnkasten, `codedeck --toggle` als Kürzel im Desktop, Wege in eine Session (kein Fenster nach vorn, eigenes Terminal), Markierung in der Taskleiste, Meldungen, Tray, Autostart, Platzierung der Fenster.
@@ -26,6 +20,14 @@
 - [ ] T57 Version 0.6.0 taggen und veröffentlichen
   - Version in `package.json`, `src-tauri/tauri.conf.json`, `Cargo.toml`; Tag `v0.6.0` startet `.github/workflows/release.yml`; AUR über `../aur`.
 - [ ] T58 Markenbild `brand/board.png` auf den neuen Stand bringen
+- [ ] T60 Werkzeuge beim Überfahren auch in Plan, Entwürfen und Session-Karte an die Kante der Zeichen
+  - Warum: Dateibaum und Änderungen haben es seit 2026-12-05 (F4), die übrigen Listen legen die Werkzeuge noch über die Zeichen oder lassen sie wandern.
+  - Siehe: docs/ZEILENWERKZEUGE.md (2a, 5)
+- [ ] T61 Feste Plätze je Zeichenart in den Listen
+  - Warum: dasselbe Zeichen (⚑, `@ai n`, Sessions) stünde in jeder Zeile an derselben Stelle; ruhigeres Bild.
+  - Siehe: docs/ZEILENWERKZEUGE.md (2, Punkt 1)
+- [ ] T62 „Ablösen“ bei knappem Konto im Alltag prüfen
+  - Im Testlauf 5 nicht testbar (kein Konto knapp); dazu die offenen Kästchen in Abschnitt 10 des Bogens, soweit noch nicht gesehen.
 
 ## Ideen
 <!-- Entwürfe. Nicht ohne ausdrückliche Freigabe umsetzen. Sortiert nach Kosten/Nutzen, das günstigste zuerst (2026-11-30). -->
@@ -45,3 +47,5 @@
   - Einschätzung (2026-11-30): Nutzen mittel, Aufwand groß (MCP-Server, Fragen zum Datenschutz); die Aktivität mit Journal (7 Tage) beantwortet die Frage heute schon in der Oberfläche.
 - I9 Eigene Rundenansicht
   - Vorschlag des Nutzers (2026-12-03): Runden einer Session in einer eigenen Ansicht, ggf. als Dialog, statt verschachtelt im Weg (die Fassung in der Vorschau zu E4 war zu kleinteilig). Heute gibt es an der Session nur „Bericht in Marq“; eine Runde aus Karte oder Aktivität öffnet sich als Vergleich ihrer zwei Snapshots.
+- I10 „Schau dir das an“ in Dirq zeigen
+  - Dirq bekommt die Funde (⚑) je Datei mit, damit sie auch dort auffallen; heute sieht eine Datei mit ⚑ in Dirq aus wie jede andere (Testlauf 5, F8). Braucht eine Erweiterung in Dirq, wie I6.
