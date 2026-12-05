@@ -287,6 +287,8 @@ impl Bridge {
                 // split off. Its files change rarely, a look now and then is enough
                 if tick % 2 == 1 {
                     bridge.look_at_parked(&watching);
+                } else {
+                    bridge.look_at_remote(&watching);
                 }
             }
         });
@@ -328,6 +330,28 @@ impl Bridge {
                 return;
             }
             inner.take_parked(&self.current.get().root)
+        };
+        if changed {
+            self.tell(app, ASSISTANT_CHANGED, self.state());
+        }
+    }
+
+    /// Remote Control switched on or off in a running session: its tool records that at once, the hooks
+    /// tell it only with the next prompt (user, 2026-12-05). Takes the link from what the tool lists as
+    /// running, so the desktop door comes and goes with it; nothing else of the place changes.
+    fn look_at_remote(&self, app: &AppHandle) {
+        let root = self.current.get().root.clone();
+        let running: Vec<(&'static str, String, Option<String>)> = harness::all()
+            .into_iter()
+            .flat_map(|h| h.launcher().map(|l| l.running(&root)).unwrap_or_default().into_iter().map(move |(id, place)| (h.id(), id, place.remote)))
+            .collect();
+        let changed = {
+            let mut inner = self.inner.locked();
+            // Read for this project: the window may have moved on to another one meanwhile
+            if !inner.loaded || inner.project.as_deref() != Some(root.as_path()) {
+                return;
+            }
+            take_remote(&mut inner.sessions, running)
         };
         if changed {
             self.tell(app, ASSISTANT_CHANGED, self.state());
@@ -1393,6 +1417,21 @@ fn moved_to(before: Option<Place>, now: &Place) -> Place {
     place
 }
 
+/// The Remote Control links of running sessions as their tools list them (harness, session, link), taken
+/// into the sessions CodeDeck knows that run; whether one changed. A session of another tool keeps its own.
+fn take_remote(sessions: &mut HashMap<String, Session>, running: Vec<(&'static str, String, Option<String>)>) -> bool {
+    let mut changed = false;
+    for (harness, id, remote) in running {
+        let Some(session) = sessions.get_mut(&id).filter(|s| s.harness == harness && s.status != "ended") else { continue };
+        let Some(place) = session.place.as_mut() else { continue };
+        if place.remote != remote {
+            place.remote = remote;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// One background session as the tool records it, taken into the sessions CodeDeck knows.
 fn apply_parked(sessions: &mut HashMap<String, Session>, parked: Parked) {
     let Some(session) = sessions.get_mut(&parked.id) else { return };
@@ -1637,6 +1676,25 @@ mod tests {
         let (c3, a1) = (&inner.sessions["c3"], &inner.sessions["a1"]);
         assert_eq!((c3.status, c3.message.as_deref(), c3.continues.as_deref()), ("waiting", Some("Commit now?"), Some("a1")));
         assert_eq!(a1.moved_to.as_deref(), Some("c3"));
+    }
+
+    #[test]
+    fn remote_control_comes_and_goes_without_a_prompt() {
+        let root = Path::new("/p");
+        let mut inner = Inner::default();
+        let mut event = Fake.translate(&serde_json::from_str(r#"{"who":"a1","did":"asked","in":"/p","text":"Go"}"#).unwrap()).unwrap();
+        event.place = Some(Place { pid: Some(10), since: Some(1), ..Default::default() });
+        inner.take_in(&event, &Fake, root, Vec::new, 10);
+        let link = Some("https://remote.example/session_01Ab".to_string());
+        // Switched on: the tool lists the link at once
+        assert!(take_remote(&mut inner.sessions, vec![(Fake.id(), "a1".into(), link.clone())]));
+        assert_eq!(inner.sessions["a1"].place.as_ref().unwrap().remote, link);
+        // Nothing new: nothing to tell the window
+        assert!(!take_remote(&mut inner.sessions, vec![(Fake.id(), "a1".into(), link)]));
+        // Another tool's record of the same id leaves it alone; switched off, the link goes
+        assert!(!take_remote(&mut inner.sessions, vec![("other", "a1".into(), None)]));
+        assert!(take_remote(&mut inner.sessions, vec![(Fake.id(), "a1".into(), None)]));
+        assert_eq!(inner.sessions["a1"].place.as_ref().unwrap().remote, None);
     }
 
     #[test]
