@@ -5,7 +5,7 @@ export type Side = "files" | "right";
 
 /** How far each column may be dragged; the deck between them keeps `DECK_MIN`. */
 export const LIMITS: Record<Side, { min: number; max: number }> = {
-  files: { min: 150, max: 460 },
+  files: { min: 150, max: 600 }, // 600: room for long paths (user, 2026-12-05)
   right: { min: 250, max: 600 },
 };
 export const DECK_MIN = 420;
