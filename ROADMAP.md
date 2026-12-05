@@ -95,34 +95,28 @@ Prüfung: `KONZEPT.md` Teil 4 und README nennen nur, was es gibt; jede Datei der
 
 ## E13: Webseite
 
-Status: in Arbeit
+Status: erledigt
 
-Ziel: Produktseite und veröffentlichtes Handbuch zeigen CodeDeck 0.6.
-
-Voraussetzung: E11
-
-- [x] T52 Produktseite von CodeDeck erneuern
-- [x] T53 Bilder für Produktseite und Handbuch neu aufnehmen
-- [x] T54 Einleitung und Tutorial des Handbuchs auf Deutsch nachziehen
-- [x] T55 Einleitung und Tutorial des Handbuchs auf Englisch nachziehen
-- [ ] T59 Handbuch-Anhang „Wayland und X11“ fertigstellen
-
-Prüfung: Webseite lokal gebaut und vom Nutzer abgenommen; kein veröffentlichter Text nennt Weggefallenes.
+Ergebnis: Produktseite, Bilder und Handbuch (de, en) zeigen CodeDeck 0.6.
 
 ## E14: Release 0.6.0
 
-Status: offen
+Status: erledigt
 
-Ziel: CodeDeck 0.6.0 ist als .deb, AppImage und im AUR zu haben.
+Ergebnis: CodeDeck 0.6.0 ist seit 2026-12-05 als .deb (auch über APT) und AppImage veröffentlicht; AUR folgt als T63.
 
-Voraussetzung: E12, E13
+## E15: Nach dem Release
+
+Status: in Arbeit
+
+Ziel: Wayland ist mit KI-Agenten geprüft und beschrieben, die Reste der Veröffentlichung sind erledigt.
 
 - [~] T4 Praxistest Wayland
-- [ ] T56 Release Notes 0.6.0 schreiben
-- [ ] T57 Version 0.6.0 taggen und veröffentlichen
+- [ ] T59 Handbuch-Anhang „Wayland und X11“ fertigstellen
+- [ ] T63 AUR-Paket für CodeDeck
 - [ ] T58 Markenbild `brand/board.png` auf den neuen Stand bringen
 
-Prüfung: Wayland-Test bestanden; Release auf GitHub mit beiden Paketen, AppImage-Updater findet 0.6.0, AUR-Paket gebaut, Webseite verweist auf 0.6.0.
+Prüfung: Wayland-Test mit Sessions bestanden, Anhang veröffentlicht, AUR-Paket gebaut.
 
 ## Später
 

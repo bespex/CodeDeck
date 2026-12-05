@@ -1,6 +1,6 @@
 # TODO
 
-<!-- Nächste Kennungen: T63, I11. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T64, I11. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
@@ -16,11 +16,10 @@
   - Eigener Testplan: Willkommen mit Warnkasten, `codedeck --toggle` als Kürzel im Desktop, Wege in eine Session (kein Fenster nach vorn, eigenes Terminal), Markierung in der Taskleiste, Meldungen, Tray, Autostart, Platzierung der Fenster.
 - [ ] T59 Handbuch-Anhang „Wayland und X11“ fertigstellen
   - `bespex.github.io`, `manual/de/anhang/wayland.md` (heute Entwurf), mit dem Kürzel je Desktop (Cinnamon, GNOME, KDE); Ergebnisse aus T4.
-- [ ] T56 Release Notes 0.6.0 schreiben
-  - `release-notes/0.6.0.md` im Format der bisherigen (New, Changed), über alles seit 0.4.19; 0.5.0 erscheint nicht einzeln (Nutzer, 2026-12-04: zwei Umbaustufen, 0.5 ohne Release).
-- [ ] T57 Version 0.6.0 taggen und veröffentlichen
-  - Version in `package.json`, `src-tauri/tauri.conf.json`, `Cargo.toml`; Tag `v0.6.0` startet `.github/workflows/release.yml`; AUR über `../aur`.
 - [ ] T58 Markenbild `brand/board.png` auf den neuen Stand bringen
+- [ ] T63 AUR-Paket für CodeDeck
+  - Warum: Nach dem Release 0.6.0 gibt es im AUR weder `codeck-bin` noch `codedeck-bin`; die Paketliste im AUR-Ordner neben dem Projekt nennt noch den alten Paketnamen, und der Ablauf dort ist nicht eingerichtet.
+  - Fertig, wenn: das Paket mit der aktuellen Version im AUR liegt.
 - [ ] T60 Werkzeuge beim Überfahren auch in Plan, Entwürfen und Session-Karte an die Kante der Zeichen
   - Warum: Dateibaum und Änderungen haben es seit 2026-12-05 (F4), die übrigen Listen legen die Werkzeuge noch über die Zeichen oder lassen sie wandern.
   - Siehe: docs/ZEILENWERKZEUGE.md (2a, 5)
