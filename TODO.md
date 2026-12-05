@@ -10,8 +10,9 @@
 - [ ] T6 Binärdateien in älteren Änderungen ansehen
   - Nutzer, 2026-11-26
   - Für „Nicht committet“ gebaut (`ChangeRow.tsx`: ein Klick öffnet die Datei auf der Platte). Offen für Commits, Snapshots und den Vergleich im Weg (`Way.tsx`): den Stand aus Git holen (`git show <rev>:<pfad>` über `Git::run`) und als temporäre Datei mit gleicher Endung im Viewer öffnen; neuer Befehl mit Mock in `backend.ts`; Knopf „vorher“, wenn es einen alten Stand gibt; gelöschte Binärdateien zeigen so den alten Stand. Dabei klären, ob der Knopf „Dirq“ Binärdateien aus dem Patch weglässt.
-- [ ] T4 Praxistest Wayland
+- [~] T4 Praxistest Wayland
   - früher U5, G3/S7; Nutzer (2026-12-04): bald Nutzer mit Wayland, Test auf diesem Rechner möglich.
+  - 2026-12-05: erster Lauf mit dem lokalen .deb, CodeDeck läuft unter Wayland; noch ohne KI-Agenten.
   - Eigener Testplan: Willkommen mit Warnkasten, `codedeck --toggle` als Kürzel im Desktop, Wege in eine Session (kein Fenster nach vorn, eigenes Terminal), Markierung in der Taskleiste, Meldungen, Tray, Autostart, Platzierung der Fenster.
 - [ ] T59 Handbuch-Anhang „Wayland und X11“ fertigstellen
   - `bespex.github.io`, `manual/de/anhang/wayland.md` (heute Entwurf), mit dem Kürzel je Desktop (Cinnamon, GNOME, KDE); Ergebnisse aus T4.

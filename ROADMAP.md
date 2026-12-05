@@ -117,7 +117,7 @@ Ziel: CodeDeck 0.6.0 ist als .deb, AppImage und im AUR zu haben.
 
 Voraussetzung: E12, E13
 
-- [ ] T4 Praxistest Wayland
+- [~] T4 Praxistest Wayland
 - [ ] T56 Release Notes 0.6.0 schreiben
 - [ ] T57 Version 0.6.0 taggen und veröffentlichen
 - [ ] T58 Markenbild `brand/board.png` auf den neuen Stand bringen
