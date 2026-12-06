@@ -58,6 +58,7 @@ pub fn forward(args: &[String]) -> i32 {
     // the pane stands for it in between
     let named = matches!(event.kind, EventKind::SessionStarted | EventKind::PromptSubmitted | EventKind::TurnDone);
     event.place = crate::place::here(harness, named, &event.session);
+    event.home = harness.start_folder(&|name| std::env::var(name).ok());
     let Ok(line) = serde_json::to_string(&event) else { return 0 };
     // And what CodeDeck made of it, with where the session runs
     record_raw(&line);

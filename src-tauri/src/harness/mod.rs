@@ -140,6 +140,11 @@ pub trait Harness: Send + Sync {
     fn remote_link(&self, _var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
         None
     }
+    /// The folder the session was started in, read like [`Self::remote_link`]. Unlike an event's
+    /// `cwd` it does not follow a `cd`; `None`: the tool does not tell.
+    fn start_folder(&self, _var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+        None
+    }
     /// Whether the process a hook runs under is the session's own, judged by its command line. A
     /// tool that runs its sessions in a shared server runs the hooks there: that process outlives
     /// the session, and its environment and terminal are not the session's.
@@ -308,6 +313,10 @@ pub struct Event {
     pub session: String,
     pub kind: EventKind,
     pub cwd: Option<String>,
+    /// The folder the session was started in, where its hooks tell. The adapter leaves it empty,
+    /// the transport fills it in, see [`Harness::start_folder`]
+    #[serde(default)]
+    pub home: Option<String>,
     /// The file written, absolute
     pub file: Option<String>,
     /// What writes, in the tool's own words; shown with the snapshot, never interpreted

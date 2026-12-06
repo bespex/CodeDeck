@@ -142,6 +142,7 @@ impl Harness for Claude {
             harness: ID.to_string(),
             session: raw["session_id"].as_str().unwrap_or_default().to_string(),
             kind,
+            home: None,
             cwd: cut(&raw["cwd"], usize::MAX),
             file: cut(&input["file_path"], usize::MAX).or_else(|| cut(&input["notebook_path"], usize::MAX)),
             tool: cut(&raw["tool_name"], usize::MAX),
@@ -200,6 +201,10 @@ impl Harness for Claude {
     /// Remote Control: while a session is connected, Claude Code (2.1.199 and later) gives its hooks
     /// the remote session's id, the same as in its claude.ai/code address. Gone when the connection
     /// is, so this also tells whether the session is reachable right now.
+    fn start_folder(&self, var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+        var("CLAUDE_PROJECT_DIR").filter(|d| d.starts_with('/'))
+    }
+
     fn remote_link(&self, var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
         let id = var("CLAUDE_CODE_BRIDGE_SESSION_ID")?;
         let plain = id.starts_with("session_") && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');

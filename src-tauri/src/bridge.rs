@@ -377,6 +377,7 @@ impl Bridge {
                 harness: harness.to_string(),
                 session,
                 kind: EventKind::TurnDone,
+                home: None,
                 cwd: None,
                 file: None,
                 tool: None,
@@ -1211,6 +1212,11 @@ impl Inner {
             if session.home.is_none() || e.kind == EventKind::SessionStarted {
                 session.home = Some(session.cwd.clone());
             }
+        }
+        // What the tool says it was started in beats what was heard first: a project that hears of
+        // another's session only once it `cd`s or writes here would take that folder for its own
+        if let Some(h) = e.home.as_deref().map(Path::new) {
+            session.home = Some(relative(root, h).unwrap_or_else(|| h.display().to_string()));
         }
         session.last = now;
         if e.account.is_some() {

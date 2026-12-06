@@ -64,6 +64,7 @@ impl Harness for Fake {
             harness: self.id().to_string(),
             session: text("who")?,
             kind,
+            home: None,
             cwd: text("in"),
             file: text("path"),
             tool: text("with"),

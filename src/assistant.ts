@@ -123,7 +123,8 @@ export interface SessionMark {
 export interface Elsewhere {
   name: string;
   color: string;
-  where: "below" | "above";
+  /** `beside`: neither holds the other; the session only changed or visited something here */
+  where: "below" | "above" | "beside";
 }
 
 /** A project that may hold sessions of projects below it: what is needed to tell them apart. */
@@ -136,8 +137,8 @@ export interface SubCandidate {
 
 /**
  * The other listed project a session runs in, from its folder (project-relative, or absolute when
- * outside `root`): one below `root` (the innermost) or, failing that, one above it. `null` when it
- * runs in `root` itself.
+ * outside `root`): one below `root` (the innermost) or, failing that, the one outside it that holds
+ * the folder (above `root` or beside it). `null` when it runs in `root` itself.
  */
 export function elsewhereOf(root: string, cwd: string, projects: SubCandidate[]): Elsewhere | null {
   if (!cwd) return null;
@@ -147,12 +148,13 @@ export function elsewhereOf(root: string, cwd: string, projects: SubCandidate[])
   const listed = projects.filter((p) => p.listed && p.path !== root);
   const below = longest(listed.filter((p) => p.path.startsWith(`${root}/`) && holds(p)));
   if (below) return { name: below.name, color: below.color, where: "below" };
-  // Above only when it runs outside `root`: a subfolder of this project (e.g. `src-tauri`) lies in the
+  // Others only when it runs outside `root`: a subfolder of this project (e.g. `src-tauri`) lies in the
   // umbrella too, but it is this project's (practice test 2026-11-30: after a restart, when the folder came
   // from the log's latest entry, a session in a subfolder said "runs in bespex (above)")
   const inRoot = at === root || at.startsWith(`${root}/`);
-  const above = inRoot ? undefined : longest(listed.filter((p) => root.startsWith(`${p.path}/`) && holds(p)));
-  return above ? { name: above.name, color: above.color, where: "above" } : null;
+  const other = inRoot ? undefined : longest(listed.filter(holds));
+  if (!other) return null;
+  return { name: other.name, color: other.color, where: root.startsWith(`${other.path}/`) ? "above" : "beside" };
 }
 
 /** The sessions' marks for every component, and the session the mouse is on in the list. */

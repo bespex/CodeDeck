@@ -184,6 +184,7 @@ impl Harness for Codex {
             harness: ID.to_string(),
             session: raw["session_id"].as_str().unwrap_or_default().to_string(),
             kind,
+            home: None,
             cwd: cut(&raw["cwd"], usize::MAX),
             file: (patched.len() == 1).then(|| patched[0].clone()),
             tool: tool.map(String::from),

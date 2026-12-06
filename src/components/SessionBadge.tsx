@@ -17,7 +17,7 @@ const COLORS = 6;
  */
 export function SessionBadge({ mark, className = "", large = false, titled = true }: { mark: SessionMark; className?: string; large?: boolean; titled?: boolean }) {
   const other = mark.elsewhere;
-  const title = other ? [mark.title, otherLine(other.where, other.name)].filter(Boolean).join(" · ") : (mark.title ?? undefined);
+  const title = other ? [mark.title, otherLine(other.name)].filter(Boolean).join(" · ") : (mark.title ?? undefined);
   const size = large ? "size-3" : "size-2.5";
   const marks = useSessionMarks();
   const [editing, setEditing] = useState<{ x: number; y: number } | null>(null);
@@ -38,7 +38,7 @@ export function SessionBadge({ mark, className = "", large = false, titled = tru
     >
       {mark.short}
       {other &&
-        (other.where === "below" ? (
+        (other.where !== "above" ? (
           <span aria-hidden style={{ background: other.color }} className={`absolute -right-1 -bottom-1 rounded-full border-2 border-base ${size}`} />
         ) : (
           <span aria-hidden style={{ borderColor: other.color }} className={`absolute -top-1 -right-1 rounded-full border-2 bg-base ${size}`} />
@@ -153,8 +153,8 @@ function SignEditor({ mark, id, at, onClose }: { mark: SessionMark; id: string; 
 }
 
 /** Where a session of another project runs, in words: the tooltip and the line on the card. */
-export function otherLine(where: "below" | "above", name: string): string {
-  return where === "below" ? t("Runs in {name}", { name }) : t("Runs in {name} (above)", { name });
+export function otherLine(name: string): string {
+  return t("Session from {name}", { name });
 }
 
 /**
@@ -171,7 +171,7 @@ export function GoBadge({ mark, large = false, title, onGo, onTerminal }: { mark
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       // What a click does, not the session's name (user, 2026-11-30: the name said nothing here); where it
       // runs, if in another project, after it
-      title={[title, mark.elsewhere && otherLine(mark.elsewhere.where, mark.elsewhere.name)].filter(Boolean).join(" · ")}
+      title={[title, mark.elsewhere && otherLine(mark.elsewhere.name)].filter(Boolean).join(" · ")}
       aria-label={title}
       className={`group/go shrink-0 cursor-pointer outline-none ${large ? "rounded-md" : "rounded"}`}
     >

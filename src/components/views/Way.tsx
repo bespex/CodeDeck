@@ -32,7 +32,7 @@ import { askReview } from "../../review";
 import { sessionReference } from "../../reference";
 import { openInDirq, worktreeMeta, type DirqMeta } from "../../dirq";
 import { known, LOCALE, snapshotLabel, t } from "../../i18n";
-import { SessionBadge } from "../SessionBadge";
+import { SessionBadge, otherLine } from "../SessionBadge";
 import { DialogueBadge } from "../ReviewOutcome";
 import { Tooltip } from "../Tooltip";
 import { AlignedSigns, HoverTools, SignsWithTools, Tool, ToolGap, useAlignedSigns } from "../RowTools";
@@ -462,6 +462,8 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
       name={<span className="text-slate-100">{title}</span>}
       chips={
         <>
+          {/* A session's title is often its project's name: say that it is a session, and from where */}
+          {mark?.elsewhere && <span className="shrink-0 text-[11px] text-slate-400">{otherLine(mark.elsewhere.name)}</span>}
           {failed && <span className="max-w-48 truncate text-[11px] text-problem" title={failed}>{failed}</span>}
           {live && props.project && <DialogueBadge session={live} sessions={assistant.sessions} handovers={assistant.handovers} project={props.project} words />}
           <HintsDone session={session} />

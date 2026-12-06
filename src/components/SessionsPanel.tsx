@@ -633,10 +633,10 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
             <span className="flex items-center gap-1.5 text-[11px] text-slate-300">
               <span
                 aria-hidden
-                style={mark.elsewhere.where === "below" ? { background: mark.elsewhere.color } : { borderColor: mark.elsewhere.color }}
+                style={mark.elsewhere.where !== "above" ? { background: mark.elsewhere.color } : { borderColor: mark.elsewhere.color }}
                 className={`size-2 shrink-0 rounded-full ${mark.elsewhere.where === "above" ? "border-[1.5px]" : ""}`}
               />
-              {otherLine(mark.elsewhere.where, mark.elsewhere.name)}
+              {otherLine(mark.elsewhere.name)}
             </span>
           )}
           {/* What counts now, in full width: the question and what it is about; the turn's last words; the step.
