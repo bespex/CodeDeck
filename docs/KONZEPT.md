@@ -608,7 +608,8 @@ und zeigt das Ergebnis als Chip ⚑ an der Session und als ⚑ an der Datei; auf
 Von, Markiert, Auch) als flache Liste. Jede Zeile trägt die Zeichen der Sessions seit dem Commit, `@ai offen/alle`, ⚑
 und ganz rechts den Kreis für angesehen; Werkzeuge erscheinen beim Überfahren. Unter dem Baum der **Steckbrief** der
 gewählten Datei (Verlauf mit „Stand davor“, Befunde, Vorschau für Bilder, „Referenz kopieren“ bzw. „Referenz mit
-Kommentaren“). Oben die Werkzeugleiste mit dem Branch und seinen Git-Aktionen und dem Protokoll aller Git-Befehle.
+Kommentaren“). Der Bereich ist immer gleich hoch, damit beim Anklicken nichts springt; seine Höhe zieht man an der
+Trennlinie (Doppelklick: Standard). Oben die Werkzeugleiste mit dem Branch und seinen Git-Aktionen und dem Protokoll aller Git-Befehle.
 
 **Sessions:** oben *Neue Session* (ein Klick startet mit dem zuletzt gewählten Konto; ▾ öffnet das Startfeld mit
 Konto, erstem Prompt und „nur lesend“). Darunter die Sessions in Startreihenfolge: eine, die fragt oder fertig ist,

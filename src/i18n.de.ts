@@ -492,6 +492,8 @@ export const de: Record<string, string> = {
   "Right click: more": "Rechtsklick: mehr",
   "The group's folder: it holds the projects below": "Der Ordner der Gruppe: Er enthält die Projekte darunter",
   "Session from {name}": "Session aus {name}",
+  "Resize the file card": "Höhe des Steckbriefs ändern",
+  "Drag to resize · double click: default height": "Ziehen ändert die Höhe · Doppelklick: Standardhöhe",
   "Back to the project shown before": "Zurück zum vorher gezeigten Projekt",
   "CodeDeck to the front from anywhere, or away when it is in front; without a project window the start page": "CodeDeck von überall nach vorn, oder weg, wenn es vorn ist; ohne Projektfenster die Startseite",
   "to the front": "nach vorn",

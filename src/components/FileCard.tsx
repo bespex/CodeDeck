@@ -6,7 +6,7 @@
 
 import { useOpinions } from "../opinions";
 import { OpinionLines } from "./OpinionMark";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Columns2, FileDiff as FileDiffIcon, Pin, Quote, Undo2, X } from "lucide-react";
 import { fileImage, gitFileLog, gitRestoreFile, type Change, type Commit, type RepoStatus } from "../backend";
 import type { GitView } from "../git";
@@ -27,6 +27,54 @@ import { LOCALE } from "../i18n";
 import type { GitState } from "../backend";
 import { useCopy } from "./GitLog";
 import { plural, t } from "../i18n";
+
+/** The card's height as dragged, in pixels, for this machine; `null`: the default share of the column. */
+const HEIGHT_KEY = "codedeck.fileCardHeight";
+const CARD_MIN = 120;
+const storedHeight = () => Number(localStorage.getItem(HEIGHT_KEY)) || null;
+
+/**
+ * The height of the card's section, the same whatever it shows: grown with its content it covered the
+ * row just clicked, and the second click of a double click missed (user, 2026-12-06).
+ */
+function useCardHeight() {
+  const [height, setHeight] = useState(storedHeight);
+  const drag = useRef<{ y: number; height: number } | null>(null);
+  const set = (next: number | null) => {
+    // Kept within the column as it is now, so the line never has to be dragged back from far outside
+    const column = section.current?.parentElement?.clientHeight ?? Infinity;
+    const value = next === null ? null : Math.round(Math.max(CARD_MIN, Math.min(column * 0.7, next)));
+    setHeight(value);
+    if (value === null) localStorage.removeItem(HEIGHT_KEY);
+    else localStorage.setItem(HEIGHT_KEY, String(value));
+  };
+  const section = useRef<HTMLElement>(null);
+  const drawn = () => section.current?.offsetHeight ?? 0;
+  const grip = (
+    <button
+      type="button"
+      aria-label={t("Resize the file card")}
+      title={t("Drag to resize · double click: default height")}
+      className="absolute inset-x-0 -top-[4px] z-20 h-[7px] cursor-row-resize touch-none bg-clip-content py-[2px] outline-none hover:bg-ai/60 focus-visible:bg-ai/60"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { y: e.clientY, height: drawn() };
+      }}
+      onPointerMove={(e) => drag.current && set(drag.current.height + drag.current.y - e.clientY)}
+      onPointerUp={() => (drag.current = null)}
+      onPointerCancel={() => (drag.current = null)}
+      onDoubleClick={() => set(null)}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+        e.preventDefault();
+        set(drawn() + (e.shiftKey ? 64 : 16) * (e.key === "ArrowUp" ? 1 : -1));
+      }}
+    />
+  );
+  // A stored height gives way in a lower window
+  return { section, grip, style: { height: height === null ? "35%" : `min(${height}px, 70%)` } };
+}
 
 /** What the card shows of a file: its facts, or its picture. Kept while CodeDeck runs (user, 2026-12-03). */
 let preferred: "card" | "preview" = "card";
@@ -69,11 +117,13 @@ export function FileCard(props: Props) {
     preferred = next;
     setTab(next);
   };
+  const size = useCardHeight();
   const path = props.path;
   const image = !!path && IMAGE.test(path);
   const showing = image && tab === "preview" ? "preview" : "card";
   return (
-    <section data-tour="file-card" className="flex max-h-[45%] min-h-0 shrink-0 flex-col border-t border-line bg-panel">
+    <section ref={size.section} data-tour="file-card" style={size.style} className="relative flex min-h-0 shrink-0 flex-col border-t border-line bg-panel">
+      {size.grip}
       <div className="flex h-8 shrink-0 items-center gap-1 px-2 text-[12px]">
         <TabButton on={showing === "card"} onClick={() => choose("card")}>
           {path ? t("File card") : t("Overview")}
