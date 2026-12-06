@@ -885,7 +885,19 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
         ) : (
           <span className="w-3.5 shrink-0" />
         )}
-        <Icon className={`size-4 shrink-0 ${entry.isDir ? (bright ? "text-slate-100" : "text-slate-300") : guide ? "text-ai" : bright ? "text-slate-300" : "text-slate-500"}`} />
+        <span className="relative flex shrink-0">
+          <Icon className={`size-4 shrink-0 ${entry.isDir ? (bright ? "text-slate-100" : "text-slate-300") : guide ? "text-ai" : bright ? "text-slate-300" : "text-slate-500"}`} />
+          {/* Changed just now: a dot at the lower right of the entry's icon, not among the signs (user, 2026-12-06) */}
+          {changed && (
+            <span
+              className={`ai-dot absolute right-0 bottom-0 ${entry.isDir ? "opacity-60" : ""}`}
+              style={dot ? ({ "--dot": dot } as CSSProperties) : undefined}
+              title={`${entry.isDir ? t("Changed on disk just now, somewhere inside") : t("Changed on disk just now")}${
+                writer ? `; ${t("written by session {short}", { short: marks.of(writer)?.short ?? "" })}` : ""
+              }`}
+            />
+          )}
+        </span>
         {renaming ? (
           <NameInput
             initial={entry.name}
@@ -925,15 +937,6 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
             No "⋯": the right mouse button opens the same menu (user, 2026-12-03) */}
         <SignsWithTools className="gap-1.5" aligned={!repo} tools={renaming || entry.isDir ? undefined : <FileTools lean path={entry.path} isDir={entry.isDir} />}>
           {repo && <RepoBadge repo={repo} tree={tree} />}
-          {changed && (
-            <span
-              className={`ai-dot ${entry.isDir ? "opacity-60" : ""}`}
-              style={dot ? ({ "--dot": dot } as CSSProperties) : undefined}
-              title={`${entry.isDir ? t("Changed on disk just now, somewhere inside") : t("Changed on disk just now")}${
-                writer ? `; ${t("written by session {short}", { short: marks.of(writer)?.short ?? "" })}` : ""
-              }`}
-            />
-          )}
           {/* In the group "Pinned" every row has its pin: there it stands rightmost, as what is always there
               stands right of what only sometimes is (user, 2026-12-05) */}
           {pinned && !pin && !flat && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
@@ -1098,9 +1101,9 @@ function manyMenu(paths: string[], tree: TreeState): MenuItem[] {
   const absolute = (path: string) => (tree.project ? `${tree.project.path}/${path}` : path);
   const entries = paths.map((path): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), isDir: !!tree.listings[path], size: 0 }));
   return [
-    { icon: Quote, label: t("Copy reference for the AI"), run: () => void navigator.clipboard.writeText(filesReference(entries)) },
+    { icon: Quote, ai: true, label: t("Copy reference for the AI"), run: () => void navigator.clipboard.writeText(filesReference(entries)) },
     { icon: ScanSearch, ai: true, label: t("Second opinion…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
-    { icon: Pin, label: t("Pin"), run: () => paths.forEach((path) => tree.setMark("pinned", path, true)) },
+    { icon: Pin, divider: true, label: t("Pin"), run: () => paths.forEach((path) => tree.setMark("pinned", path, true)) },
     { icon: EyeOff, label: t("Hide"), run: () => paths.forEach((path) => tree.setMark("hidden", path, true)) },
     { icon: Copy, label: t("Copy the paths in the project"), divider: true, run: () => void navigator.clipboard.writeText(paths.join("\n")) },
     { icon: Copy, label: t("Copy the full paths"), run: () => void navigator.clipboard.writeText(paths.map(absolute).join("\n")) },

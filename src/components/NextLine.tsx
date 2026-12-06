@@ -41,7 +41,7 @@ export function NextLine({ project }: { project: string | undefined }) {
     menu.open(e, next.text, [
       { icon: Layers, label: t("Show in the plan"), run: () => showInPlan(stepKey(file, next.line)) },
       ...inFiles.map((f) => ({ icon: f.icon, label: f.label, run: f.run })),
-      { icon: Quote, label: t("Copy reference"), run: reference },
+      { icon: Quote, ai: true, label: t("Copy reference"), run: reference },
     ]);
   return (
     // Stands out from the bars beside it (user, 2026-12-04: too inconspicuous) in the plan's colour, as a

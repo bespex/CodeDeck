@@ -541,7 +541,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
         run: () => setRenaming(true),
       },
       // What it wrote, to name in the chat of another session (D29)
-      { icon: Quote, label: t("Copy reference for the AI"), hint: t("its files, for the chat"), disabled: s.touched.length === 0, why: t("CodeDeck knows no files this session wrote"), run: () => void navigator.clipboard.writeText(sessionReference(s, mark.short)) },
+      { icon: Quote, ai: true, label: t("Copy reference for the AI"), hint: t("its files, for the chat"), disabled: s.touched.length === 0, why: t("CodeDeck knows no files this session wrote"), run: () => void navigator.clipboard.writeText(sessionReference(s, mark.short)) },
       ...(commands?.start ? [{ icon: Copy, label: t("Copy how it was started"), run: () => void navigator.clipboard.writeText(commands.start!) }] : []),
       {
         icon: X,
