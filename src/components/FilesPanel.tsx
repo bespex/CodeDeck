@@ -96,8 +96,49 @@ function moveInTree(paths: string[], dir: string, tree: TreeState) {
     .catch((e) => tree.fail(String(e)));
 }
 
-/** How long a changed file keeps its dot. */
-const RECENT_MS = 2 * 60 * 1000;
+/**
+ * A tooltip that says what the sign means and, below it, which sessions changed the entry since the
+ * commit, one to a line with their badge: a name alone is not clear (user, 2026-12-06).
+ */
+function ChangedBy({ says, sessions, className, children }: { says: string; sessions: string[]; className: string; children: ReactNode }) {
+  const marks = useSessionMarks();
+  const known = sessions.map((id) => marks.of(id)).filter((m) => m !== null);
+  return (
+    <Tooltip
+      className={className}
+      content={
+        <div className="flex flex-col gap-1">
+          <div>{says}</div>
+          {known.length > 0 && (
+            <>
+              <div className="text-[11px] text-slate-500">{t("Changed since the commit by")}</div>
+              {known.map((m, i) => (
+                <div key={i} className="flex items-center gap-1.5">
+                  <SessionBadge mark={m} titled={false} />
+                  <span>{m.title ?? m.short}</span>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      }
+    >
+      {/* An empty title: the row's own tooltip stays away while this one shows (as in `HoverTools`) */}
+      <span title="" className="contents">
+        {children}
+      </span>
+    </Tooltip>
+  );
+}
+
+/** A folder's dot grows with the number of files changed inside: 1, 2–3, 4–7, more (user, 2026-12-06) */
+const folderDot = (files: number): CSSProperties => {
+  const size = files > 7 ? 8 : files > 3 ? 6 : files > 1 ? 5 : 4;
+  return { width: size, height: size };
+};
+
+/** How long a changed file keeps its dot (user, 2026-12-06: 5 minutes). */
+const RECENT_MS = 5 * 60 * 1000;
 
 /** The three status tones, see index.css. */
 export const stateColor: Record<GitState, string> = {
@@ -345,12 +386,15 @@ export function FilesPanel(props: Props) {
     return found.map((path): Entry => ({ name: path.slice(path.lastIndexOf("/") + 1), path, isDir: !files.has(path) && !state.has(path) ? true : !!state.get(path)?.dir, size: 0 }));
   }, [listMode, needle, chips, kindFilter, allFiles, props.git.repos, marks, hints, fileSettings, ignored, uncommitted, reviewed, flagOpen, guides]);
   // Changed on disk recently, or written by an assistant recently; with "keep the dots" every file
-  // a session wrote that is still uncommitted
+  // that is still uncommitted
   const since = Date.now() - RECENT_MS;
   const recentPaths = [
     ...new Set([
       ...Object.keys(recent),
-      ...[...props.touched].filter(([path, at]) => at > since || (fileSettings.keepDots && props.git.stateOf(path))).map(([path]) => path),
+      ...[...props.touched].filter(([, at]) => at > since).map(([path]) => path),
+      // Kept: every uncommitted file, whoever wrote it, until the commit (user, 2026-12-06); the dot has the
+      // colour of its session when one is known, else the plain one
+      ...(fileSettings.keepDots ? props.git.repos.flatMap((repo) => repo.files.filter((f) => f.state !== "D").map((f) => f.path)) : []),
     ]),
   ];
   const contextMenu = useContextMenu();
@@ -765,9 +809,9 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
   const isOpen = !flat && !pin && entry.isDir && tree.open.has(entry.path);
   const isSelected = !pin && (tree.chosen.size > 0 ? tree.chosen.has(entry.path) : tree.selected === entry.path);
   const isCursor = !pin && tree.cursor === entry.path;
-  const changed = entry.isDir
-    ? !isOpen && tree.recentPaths.some((path) => path.startsWith(`${entry.path}/`))
-    : tree.recentPaths.includes(entry.path);
+  // Open folders too: a file deep inside would otherwise leave no trace on the folders above it (user, 2026-12-06)
+  const recentInside = entry.isDir ? tree.recentPaths.filter((path) => path.startsWith(`${entry.path}/`)).length : 0;
+  const changed = entry.isDir ? recentInside > 0 : tree.recentPaths.includes(entry.path);
   const repo = entry.isDir ? tree.git.repoAt.get(entry.path) : undefined;
   const state = tree.git.stateOf(entry.path);
   // A plain folder has no symbol of its own: while closed, its name says that changes lie inside
@@ -889,13 +933,13 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
           <Icon className={`size-4 shrink-0 ${entry.isDir ? (bright ? "text-slate-100" : "text-slate-300") : guide ? "text-ai" : bright ? "text-slate-300" : "text-slate-500"}`} />
           {/* Changed just now: a dot at the lower right of the entry's icon, not among the signs (user, 2026-12-06) */}
           {changed && (
-            <span
-              className={`ai-dot absolute right-0 bottom-0 ${entry.isDir ? "opacity-60" : ""}`}
-              style={dot ? ({ "--dot": dot } as CSSProperties) : undefined}
-              title={`${entry.isDir ? t("Changed on disk just now, somewhere inside") : t("Changed on disk just now")}${
-                writer ? `; ${t("written by session {short}", { short: marks.of(writer)?.short ?? "" })}` : ""
-              }`}
-            />
+            <ChangedBy
+              className="absolute right-0 bottom-0 flex"
+              sessions={facts.sessions}
+              says={`${entry.isDir ? t("Changed on disk just now, somewhere inside") : t("Changed on disk just now")}${entry.isDir ? ` (${plural(recentInside, "changed file")})` : ""}`}
+            >
+              <span className="ai-dot" style={{ ...(dot ? ({ "--dot": dot } as CSSProperties) : {}), ...(entry.isDir ? folderDot(recentInside) : {}) }} />
+            </ChangedBy>
           )}
         </span>
         {renaming ? (
@@ -941,14 +985,11 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
               stands right of what only sometimes is (user, 2026-12-05) */}
           {pinned && !pin && !flat && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
           {/* Closed folders tell who changed something inside; open ones leave it to their files */}
-          <FileSigns facts={entry.isDir && isOpen ? { ...shownFacts, sessions: [] } : shownFacts} />
+          <FileSigns facts={(entry.isDir && isOpen) || !tree.fileSettings.sessionMarks ? { ...shownFacts, sessions: [] } : shownFacts} />
           {state && (
-            <span
-              className={`w-3 text-center font-mono text-[11px] ${stateColor[state]}`}
-              title={entry.isDir && state === "?" ? t("New folder: nothing in it is in Git yet") : t(stateMeaning[state])}
-            >
-              {stateSymbol(state)}
-            </span>
+            <ChangedBy className="flex" sessions={facts.sessions} says={entry.isDir && state === "?" ? t("New folder: nothing in it is in Git yet") : t(stateMeaning[state])}>
+              <span className={`w-3 text-center font-mono text-[11px] ${stateColor[state]}`}>{stateSymbol(state)}</span>
+            </ChangedBy>
           )}
           <span className="grid w-4 shrink-0 place-items-center">{facts.work && facts.work.change?.status !== "D" && <ViewedCircle work={facts.work} />}</span>
           {pin && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
@@ -1398,9 +1439,9 @@ function FileQuickSettings({ settings, onChange }: { settings: FileSettings; onC
   const menu = usePopover<HTMLDivElement>();
   const files = useContext(FilesWidthContext);
   const check = (label: string, on: boolean, flip: () => void) => (
-    <label className="flex cursor-pointer items-center gap-2 px-3 py-1 text-slate-200 hover:bg-overlay-hover">
-      <input type="checkbox" checked={on} onChange={flip} />
-      {label}
+    <label className="flex cursor-pointer items-start gap-2 px-3 py-1 leading-snug whitespace-normal text-slate-200 hover:bg-overlay-hover">
+      <input type="checkbox" checked={on} onChange={flip} className="mt-0.5 shrink-0" />
+      <span className="min-w-0">{label}</span>
     </label>
   );
   return (
@@ -1416,7 +1457,7 @@ function FileQuickSettings({ settings, onChange }: { settings: FileSettings; onC
         <SlidersHorizontal className="size-4" />
       </button>
       {menu.open && (
-        <Panel width="w-[320px]" up>
+        <Panel width="w-[360px]" up>
           <Heading>{t("Show in the file list")}</Heading>
           <div className="flex items-center gap-2 px-3 py-1 text-slate-200">
             <span className="flex-1">{t("Hidden things")}</span>
@@ -1426,8 +1467,9 @@ function FileQuickSettings({ settings, onChange }: { settings: FileSettings; onC
             </select>
           </div>
           {check(t("Hide what git ignores"), settings.gitIgnored, () => onChange({ gitIgnored: !settings.gitIgnored }))}
-          {check(t("Keep the dots of the sessions until the commit"), settings.keepDots, () => onChange({ keepDots: !settings.keepDots }))}
+          {check(t("Keep change marks until the commit"), settings.keepDots, () => onChange({ keepDots: !settings.keepDots }))}
           {check(t("Mark files with @ai hints"), settings.hints, () => onChange({ hints: !settings.hints }))}
+          {check(t("Mark files with the sessions that changed them"), settings.sessionMarks, () => onChange({ sessionMarks: !settings.sessionMarks }))}
           {files && (
             <>
               <div className="mt-1 border-t border-overlay-line" />

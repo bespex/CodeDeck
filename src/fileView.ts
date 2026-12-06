@@ -14,15 +14,17 @@ export interface FileSettings {
   gitIgnored: boolean;
   /** Hidden things: faded in the list, or not shown at all */
   look: "dim" | "hide";
-  /** The dot of the session that changed a file stays until the next commit instead of two minutes */
+  /** The dot of a changed file stays until the next commit instead of five minutes */
   keepDots: boolean;
   /** Files with @ai hints carry a mark */
   hints: boolean;
+  /** The badges of the sessions that changed a file stand in its row; off at first, the tooltip names them anyway (user, 2026-12-06) */
+  sessionMarks: boolean;
   /** Hidden in every project unless shown there again: a name (any depth) or a path */
   defaults: string[];
 }
 
-export const FILE_DEFAULTS: FileSettings = { gitIgnored: true, look: "dim", keepDots: false, hints: true, defaults: [".scratch"] };
+export const FILE_DEFAULTS: FileSettings = { gitIgnored: true, look: "dim", keepDots: false, hints: true, sessionMarks: false, defaults: [".scratch"] };
 
 const KEY = "files";
 let current: FileSettings = FILE_DEFAULTS;

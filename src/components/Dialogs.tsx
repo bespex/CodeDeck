@@ -511,11 +511,14 @@ function FilesAndFolders() {
       <Setting label={t("Hidden in every project")} note={t("One name per line: a name hides it in any folder, a path with a slash only that one. A project shows one again from its menu.")} scope="machine">
         <textarea value={text} onChange={(e) => setText(e.target.value)} onBlur={save} rows={4} spellCheck={false} className="w-48 rounded border border-overlay-line bg-base px-1.5 py-1 font-mono text-[12px]" />
       </Setting>
-      <Setting label={t("Keep the dots of the sessions until the commit")} note={t("Otherwise a file's dot in the colour of the session that wrote it goes after two minutes.")} scope="machine">
+      <Setting label={t("Keep change marks until the commit")} note={t("Otherwise the mark of a changed file goes after five minutes.")} scope="machine">
         {check(settings.keepDots, () => change({ keepDots: !settings.keepDots }))}
       </Setting>
       <Setting label={t("Mark files with @ai hints")} note={t("An @ beside files that hold hints for the AI.")} scope="machine">
         {check(settings.hints, () => change({ hints: !settings.hints }))}
+      </Setting>
+      <Setting label={t("Mark files with the sessions that changed them")} note={t("The badges of the sessions beside a file. Its tooltip names them either way.")} scope="machine">
+        {check(settings.sessionMarks, () => change({ sessionMarks: !settings.sessionMarks }))}
       </Setting>
       <ScratchExpiry />
     </>
