@@ -416,7 +416,7 @@ function StepRow(props: {
       <span className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2">
         <HoverTools>
           {props.onMakeNext && <Tool icon={ArrowUpToLine} label={t("Make it next")} says={t("Moves it before the other open tasks of the stage, in the roadmap")} onClick={props.onMakeNext} />}
-          <Tool icon={copied ? Check : Quote} label={copied ? t("Copied") : t("Copy reference")} says={t("Names the task and its stage, to paste into a chat")} onClick={() => copy(planReference(s.path ?? path, s.text, stageName, s.id))} />
+          <Tool ai icon={copied ? Check : Quote} label={copied ? t("Copied") : t("Copy reference")} says={t("Names the task and its stage, to paste into a chat")} onClick={() => copy(planReference(s.path ?? path, s.text, stageName, s.id))} />
         </HoverTools>
       </span>
     </li>

@@ -268,7 +268,7 @@ function NowStation(props: WayProps) {
           tools={
             <>
               <DirqAll label={t("All {n} in Dirq", { n: files.length })} />
-              <Tool icon={ScanSearch} label={t("Second opinion")} says={t("Let another AI look at this work, only reading")} onClick={() => askReview({ kind: "repo", repo })} />
+              <Tool ai icon={ScanSearch} label={t("Second opinion")} says={t("Let another AI look at this work, only reading")} onClick={() => askReview({ kind: "repo", repo })} />
             </>
           }
           action={
@@ -476,6 +476,7 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
           {dirq && props.patch && <Tool icon={Columns2} label={t("Its files in Dirq")} onClick={toDirq} />}
           {(marq && reports.length > 0) || (dirq && props.patch) ? <ToolGap /> : null}
           <Tool
+            ai
             icon={copied ? Check : Copy}
             label={t("Copy reference")}
             says={t("Names the session and its files, to paste into a chat")}
@@ -486,7 +487,7 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
               })
             }
           />
-          {live && <Tool icon={ScanSearch} label={t("Second opinion")} says={t("Let another AI look at this work, only reading")} onClick={() => askReview({ kind: "session", session: live })} />}
+          {live && <Tool ai icon={ScanSearch} label={t("Second opinion")} says={t("Let another AI look at this work, only reading")} onClick={() => askReview({ kind: "session", session: live })} />}
         </HoverTools>
       }
     >

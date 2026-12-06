@@ -1,13 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import { layoutOf, setLayout, type Layout } from "./backend";
 
 export type Side = "files" | "right";
 
 /** How far each column may be dragged; the deck between them keeps `DECK_MIN`. */
 export const LIMITS: Record<Side, { min: number; max: number }> = {
-  files: { min: 150, max: 600 }, // 600: room for long paths (user, 2026-12-05)
+  files: { min: 200, max: 600 }, // 600: room for long paths (user, 2026-12-05); 200 minimum (user, 2026-12-06)
   right: { min: 250, max: 600 },
 };
+/** The three quick widths of the file list in the quick settings (user, 2026-12-06): the limits and the middle */
+export const FILE_WIDTHS = [
+  { id: "compact", label: "Compact", width: 200 },
+  { id: "standard", label: "Standard", width: 400 },
+  { id: "roomy", label: "Roomy", width: 600 },
+] as const;
 export const DECK_MIN = 420;
 /** The project bar at the left (E8): marks with a short name; the start page keeps the old width of the
  *  list (`OVERVIEW_WIDTH` in src-tauri/src/windows.rs) */
@@ -67,5 +73,8 @@ export function useLayout(project: string | undefined) {
   // use it. The project list has a fixed width and no line to drag
   const projects = `${BAR}px`;
   const columns = `${projects} ${track("right", "minmax(300px,25%)")} 0px ${files} 0px minmax(${DECK_MIN}px,1fr)`;
-  return { columns, resize };
+  return { columns, resize, files: layout.files };
 }
+
+/** The file list's width and how to set it, for the quick settings far from the grid; missing outside a project window */
+export const FilesWidthContext = createContext<{ width: number | undefined; set: (width: number) => void } | null>(null);

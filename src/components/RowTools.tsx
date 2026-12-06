@@ -41,13 +41,15 @@ export function Tool(props: {
   hint?: string;
   /** On, e.g. pinned: in the accent */
   active?: boolean;
+  /** Hands something to an AI (reference, second opinion): the icon in the AI colour */
+  ai?: boolean;
   /** Destroys something: red on hover */
   danger?: boolean;
   disabled?: boolean;
   onClick: (e: React.MouseEvent) => void;
   onAuxClick?: (e: React.MouseEvent) => void;
 }) {
-  const tone = props.active ? "text-brand-soft" : "text-slate-400";
+  const tone = props.active ? "text-brand-soft" : props.ai ? "text-ai" : "text-slate-400";
   return (
     <Tooltip className="flex" content={<ToolTipBody label={props.label} says={props.says ?? ""} hint={props.hint} />}>
       <button

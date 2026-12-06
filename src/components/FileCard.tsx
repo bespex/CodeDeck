@@ -217,7 +217,7 @@ function Card({ path, git, pinned, onPin, onMore }: Props & { path: string }) {
         {LANGUAGES[ext] ? ` · ${LANGUAGES[ext]}` : ""}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        {state !== "D" && <FileTools path={path} isDir={false} open onMore={(e) => onMore(e, path)} />}
+        {state !== "D" && <FileTools lean path={path} isDir={false} open onMore={(e) => onMore(e, path)} />}
         <span className="ml-auto flex items-center gap-1.5">
           {changed && (
             <CardButton icon={dirq ? Columns2 : FileDiffIcon} onClick={showDiff}>

@@ -16,7 +16,7 @@ import { Dialogs } from "./components/Dialogs";
 import { openDialog } from "./dialogs";
 import { revealInTree } from "./fileView";
 import { projectSwitched } from "./windowIcon";
-import { useLayout } from "./layout";
+import { FilesWidthContext, useLayout } from "./layout";
 import { ProjectsPanel } from "./components/ProjectsPanel";
 import { recentOf, useOverview } from "./components/OverviewApp";
 import { Splitter } from "./components/Splitter";
@@ -53,6 +53,7 @@ export default function App() {
   // The whole project list, unfolded over the window from the project bar (E8)
   const [managing, setManaging] = useState(false);
   const layout = useLayout(project?.path);
+  const filesWidth = useMemo(() => ({ width: layout.files, set: (width: number) => layout.resize("files", width, true) }), [layout.files, layout.resize]);
   // For the key handler, which is set up once: the project shown and the way to show another
   const currentPath = useRef<string | null>(null);
   currentPath.current = project?.path ?? null;
@@ -159,6 +160,7 @@ export default function App() {
     <SessionMarksContext.Provider value={marks}>
     <UncommittedContext.Provider value={uncommitted}>
     <OpinionsContext.Provider value={opinions}>
+    <FilesWidthContext.Provider value={filesWidth}>
     <div className="flex h-full flex-col">
       <div data-columns className="grid min-h-0 flex-1" style={{ gridTemplateColumns: layout.columns }}>
         <ProjectsPanel project={project} assistant={assistant} onOpen={(path, newWindow, view) => void open(path, newWindow, view)} managing={managing} onManage={setManaging} />
@@ -203,6 +205,7 @@ export default function App() {
         />
       )}
     </div>
+    </FilesWidthContext.Provider>
     </OpinionsContext.Provider>
     </UncommittedContext.Provider>
     </SessionMarksContext.Provider>

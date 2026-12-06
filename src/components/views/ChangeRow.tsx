@@ -119,11 +119,12 @@ export function ChangeRow(props: {
       .catch((e) => console.error(e));
 
   const items: MenuItem[] = [
-    ...pathItems(path, false, gone),
+    // View and Edit are the hover tools, the double and the middle click; the choice of a program stays (user, 2026-12-06)
+    ...pathItems(path, false, gone).slice(2),
     ...(dirq ? [{ icon: Columns2, label: t("Its diff in Dirq"), hint: t("double click"), divider: true, run: inDirq }] : []),
     { icon: LocateFixed, label: t("Show in tree"), disabled: gone, run: () => revealInTree(path) },
-    { icon: Copy, label: t("Copy reference"), run: () => void navigator.clipboard.writeText(fileReference(path)) },
-    ...(!gone && openHintsOf(path, false).length > 0 ? [{ icon: Copy, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, false).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, false, openHintsOf(path, false))) }] : []),
+    { icon: Copy, ai: true, label: t("Copy reference"), run: () => void navigator.clipboard.writeText(fileReference(path)) },
+    ...(!gone && openHintsOf(path, false).length > 0 ? [{ icon: Copy, ai: true, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, false).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, false, openHintsOf(path, false))) }] : []),
     ...(actions?.discard
       ? [{ icon: c.status === "A" && !c.from ? Trash2 : Undo2, label: t("Discard changes"), hint: t("asks first"), divider: true, disabled: running, run: () => setConfirm(true) }]
       : []),
@@ -143,7 +144,7 @@ export function ChangeRow(props: {
         }}
         onDoubleClick={() => !viewer && inDirq()}
         onAuxClick={(e) => e.button === 1 && !gone && openAs(path, "edit")}
-        onContextMenu={(e) => menu.open(e, path, items)}
+        onContextMenu={(e) => menu.open(e, "", items)}
       >
         <span className={`w-3 shrink-0 text-center font-mono text-[11px] font-bold ${KIND_COLOR[c.status]}`} title={t(KIND_SAYS[c.status])}>
           {c.status}
@@ -158,6 +159,7 @@ export function ChangeRow(props: {
         <SignsWithTools
           tools={
             <FileTools
+              lean
               path={path}
               isDir={false}
               first={

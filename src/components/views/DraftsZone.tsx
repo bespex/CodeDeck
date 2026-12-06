@@ -308,6 +308,7 @@ function DraftCard({ draft, title, session, ask, pages }: { draft: Draft; title:
               />
               <ToolGap />
               <Tool
+                ai
                 icon={copied ? Copy : Quote}
                 label={copied ? t("Copied") : t("Copy reference")}
                 says={t("Names the draft's folder, to paste into a chat")}
@@ -379,7 +380,7 @@ function EntryRow({ file }: { file: WorkFile }) {
       </span>
       <span className="flex-1" />
       <span className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2">
-        <FileTools path={file.path} isDir={false} />
+        <FileTools lean path={file.path} isDir={false} />
       </span>
       <span className="shrink-0 text-[11px] text-slate-500 tabular-nums group-hover:invisible">{size(file.size)}</span>
     </li>
@@ -467,6 +468,7 @@ function FooterGroup(props: { id: string; title: string; note: string; files: Wo
               <span className="flex-1" />
               <span className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2">
                 <FileTools
+                  lean
                   path={f.path}
                   isDir={false}
                   first={

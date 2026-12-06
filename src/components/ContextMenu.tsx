@@ -16,6 +16,10 @@ export interface MenuItem {
   run: () => void;
   /** Opens a further menu in place of this one instead of running */
   more?: () => Promise<SubMenu>;
+  /** With `more`: the items unfold below this one and the menu stays, instead of replacing it (user, 2026-12-06) */
+  inline?: boolean;
+  /** An action that hands something to an AI: its icon gets the AI colour */
+  ai?: boolean;
   /** A line above it: the start of another group */
   divider?: boolean;
 }
@@ -53,6 +57,8 @@ function ContextMenu({ menu, onMore, onClose }: { menu: MenuState; onMore: (menu
   const input = useRef<HTMLInputElement>(null);
   const [at, setAt] = useState({ left: menu.x, top: menu.y, maxHeight: window.innerHeight - menu.y - 4 });
   const [query, setQuery] = useState("");
+  // Items of the inline submenus that are unfolded, by the label of the item that opened them
+  const [unfolded, setUnfolded] = useState<Record<string, MenuItem[]>>({});
   // The listeners stay put while the parent renders anew (and hands in a new function)
   const close = useRef(onClose);
   close.current = onClose;
@@ -79,6 +85,7 @@ function ContextMenu({ menu, onMore, onClose }: { menu: MenuState; onMore: (menu
   // Into the first item, or the search field; anew when a further menu takes its place
   useEffect(() => {
     setQuery("");
+    setUnfolded({});
     (input.current ?? box.current?.querySelector<HTMLButtonElement>("button:not(:disabled)"))?.focus();
   }, [menu]);
 
@@ -117,6 +124,11 @@ function ContextMenu({ menu, onMore, onClose }: { menu: MenuState; onMore: (menu
   }, []);
 
   const choose = (item: MenuItem) => {
+    if (item.more && item.inline) {
+      if (unfolded[item.label]) setUnfolded(({ [item.label]: _, ...rest }) => rest);
+      else item.more().then((next) => setUnfolded((all) => ({ ...all, [item.label]: next.items })), onClose);
+      return;
+    }
     if (item.more) {
       item.more().then((next) => onMore({ x: menu.x, y: menu.y, ...next }), onClose);
       return;
@@ -124,6 +136,23 @@ function ContextMenu({ menu, onMore, onClose }: { menu: MenuState; onMore: (menu
     onClose();
     item.run();
   };
+
+  const row = (item: MenuItem, key: string, nested: boolean) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitem"
+      disabled={item.disabled}
+      title={item.disabled ? item.why : undefined}
+      onClick={() => choose(item)}
+      className={`flex w-full items-center gap-2 py-1.5 pr-3 text-left text-slate-200 outline-none hover:bg-overlay-hover focus-visible:bg-overlay-hover disabled:text-slate-500 disabled:hover:bg-transparent ${nested ? "bg-overlay-hover/30 pl-7" : "pl-3"}`}
+    >
+      {item.icon ? <item.icon className={`size-3.5 shrink-0 ${item.ai ? "text-ai" : "text-slate-400"}`} /> : <span className="size-3.5 shrink-0" />}
+      <span className="truncate">{item.label}</span>
+      {item.hint && <span className="ml-auto truncate pl-4 text-[11px] text-slate-500">{item.hint}</span>}
+      {item.more && <ChevronRight className={`size-3.5 shrink-0 text-slate-500 ${item.hint ? "" : "ml-auto"} ${unfolded[item.label] ? "rotate-90" : ""}`} />}
+    </button>
+  );
 
   return (
     <div
@@ -140,7 +169,8 @@ function ContextMenu({ menu, onMore, onClose }: { menu: MenuState; onMore: (menu
       }}
       className="surface-overlay fixed z-50 flex max-w-96 min-w-56 flex-col rounded-lg py-1 text-[12px]"
     >
-      <div className="shrink-0 truncate px-3 pt-0.5 pb-1 font-mono text-[11px] text-slate-500">{menu.title}</div>
+      {/* An empty title: the menu is about the row it opened on, which says what it is */}
+      {menu.title ? <div className="shrink-0 truncate px-3 pt-0.5 pb-1 font-mono text-[11px] text-slate-500">{menu.title}</div> : <div className="h-0.5 shrink-0" />}
       {menu.search && (
         <label className="mx-2 mb-1 flex shrink-0 items-center gap-2 rounded-md border border-line bg-base px-2 py-1 focus-within:border-ai">
           <Search className="size-3.5 shrink-0 text-slate-500" />
@@ -161,20 +191,8 @@ function ContextMenu({ menu, onMore, onClose }: { menu: MenuState; onMore: (menu
         {shown.length === 0 && <div className="px-3 py-1.5 text-slate-500 italic">{t("Nothing matches")}</div>}
         {shown.map((item, i) => [
           item.divider && i > 0 && !needle && <div key={`line:${i}`} className="my-1 h-px bg-overlay-line" />,
-          <button
-            key={`${i}:${item.label}`}
-            type="button"
-            role="menuitem"
-            disabled={item.disabled}
-            title={item.disabled ? item.why : undefined}
-            onClick={() => choose(item)}
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 outline-none hover:bg-overlay-hover focus-visible:bg-overlay-hover disabled:text-slate-500 disabled:hover:bg-transparent"
-          >
-            {item.icon ? <item.icon className="size-3.5 shrink-0 text-slate-400" /> : <span className="size-3.5 shrink-0" />}
-            <span className="truncate">{item.label}</span>
-            {item.hint && <span className="ml-auto truncate pl-4 text-[11px] text-slate-500">{item.hint}</span>}
-            {item.more && <ChevronRight className={`size-3.5 shrink-0 text-slate-500 ${item.hint ? "" : "ml-auto"}`} />}
-          </button>,
+          row(item, `${i}:${item.label}`, false),
+          ...(unfolded[item.label] ?? []).map((sub, j) => row(sub, `${i}:${item.label}:${j}`, true)),
         ])}
       </div>
     </div>

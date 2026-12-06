@@ -1,4 +1,5 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { FILE_WIDTHS, FilesWidthContext } from "../layout";
 import {
   Braces,
   ChevronDown,
@@ -595,7 +596,7 @@ export function FilesPanel(props: Props) {
         onPin={(path, on) => setMark("pinned", path, on)}
         onMore={(e, path) => {
           const entry: Entry = { path, name: path.slice(path.lastIndexOf("/") + 1), isDir: false, size: 0 };
-          contextMenu.open(e, path, entryMenu(entry, tree));
+          contextMenu.open(e, "", entryMenu(entry, tree));
         }}
         onClear={props.onClearSelection}
       />
@@ -855,7 +856,7 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
         onContextMenu={(e) =>
           !pin && tree.chosen.size > 1 && tree.chosen.has(entry.path)
             ? tree.menu(e, plural(tree.chosen.size, "entry"), manyMenu([...tree.chosen], tree))
-            : tree.menu(e, entry.path || entry.name, entryMenu(entry, tree))
+            : tree.menu(e, "", entryMenu(entry, tree))
         }
         data-tree-path={pin ? undefined : entry.path}
         style={{ paddingLeft: 6 + depth * 14 }}
@@ -922,7 +923,7 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
         {/* The tools at the left edge of the signs, over the end of the name: at the same place in every row,
             never over a sign, so the pin, the circle and their tooltips stay in reach (docs/ZEILENWERKZEUGE.md).
             No "⋯": the right mouse button opens the same menu (user, 2026-12-03) */}
-        <SignsWithTools className="gap-1.5" aligned={!repo} tools={renaming ? undefined : <FileTools path={entry.path} isDir={entry.isDir} />}>
+        <SignsWithTools className="gap-1.5" aligned={!repo} tools={renaming || entry.isDir ? undefined : <FileTools lean path={entry.path} isDir={entry.isDir} />}>
           {repo && <RepoBadge repo={repo} tree={tree} />}
           {changed && (
             <span
@@ -988,6 +989,7 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
       icon: FolderSearch,
       label: t("Path"),
       run: () => {},
+      inline: true,
       more: async () => ({
         title: path || absolute,
         items: [
@@ -1024,8 +1026,9 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
   // A file: opening it comes first
   const items: MenuItem[] = [];
   if (!entry.isDir) {
-    const [view, edit, viewWith, editWith] = pathItems(path, false);
-    items.push({ ...view, hint: t("double-click") }, { ...edit, hint: t("middle click") }, viewWith, editWith);
+    // View and Edit are the hover tools and the double and middle click; only the choice of a program stays here (user, 2026-12-06)
+    const [, , viewWith, editWith] = pathItems(path, false);
+    items.push(viewWith, editWith);
     if (state && state !== "D") {
       items.push({
         icon: FileDiff,
@@ -1041,13 +1044,13 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
   // Where it lies, then what goes to an AI (user, 2026-12-03), then renaming and the trash
   const at = place.findIndex((item) => item.label === t("Rename…"));
   const forAI: MenuItem[] = [
-    { icon: Quote, label: t("Copy reference for the AI"), divider: true, run: () => void navigator.clipboard.writeText(fileReference(path, entry.isDir)) },
+    { icon: Quote, ai: true, label: t("Copy reference for the AI"), divider: true, run: () => void navigator.clipboard.writeText(fileReference(path, entry.isDir)) },
     // With the open @ai comments in it, for a folder those of everything inside (T28)
     ...(openHintsOf(path, entry.isDir).length > 0
-      ? [{ icon: Quote, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, entry.isDir).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, entry.isDir, openHintsOf(path, entry.isDir))) }]
+      ? [{ icon: Quote, ai: true, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, entry.isDir).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, entry.isDir, openHintsOf(path, entry.isDir))) }]
       : []),
-    { icon: ScanSearch, label: t("Second opinion…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
-    ...(entry.isDir ? [] : [{ icon: Forward, label: t("Pass on to…"), hint: t("a new session"), run: () => askPassOn(path) }]),
+    { icon: ScanSearch, ai: true, label: t("Second opinion…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: [{ path, dir: entry.isDir }] }) },
+    ...(entry.isDir ? [] : [{ icon: Forward, ai: true, label: t("Pass on to…"), hint: t("a new session"), run: () => askPassOn(path) }]),
   ];
   items.push(
     ...place.slice(0, at).map((item, i) => (i === 0 ? { ...item, divider: true } : item)),
@@ -1096,7 +1099,7 @@ function manyMenu(paths: string[], tree: TreeState): MenuItem[] {
   const entries = paths.map((path): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), isDir: !!tree.listings[path], size: 0 }));
   return [
     { icon: Quote, label: t("Copy reference for the AI"), run: () => void navigator.clipboard.writeText(filesReference(entries)) },
-    { icon: ScanSearch, label: t("Second opinion…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
+    { icon: ScanSearch, ai: true, label: t("Second opinion…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
     { icon: Pin, label: t("Pin"), run: () => paths.forEach((path) => tree.setMark("pinned", path, true)) },
     { icon: EyeOff, label: t("Hide"), run: () => paths.forEach((path) => tree.setMark("hidden", path, true)) },
     { icon: Copy, label: t("Copy the paths in the project"), divider: true, run: () => void navigator.clipboard.writeText(paths.join("\n")) },
@@ -1326,7 +1329,7 @@ function GhostRow({ path, depth, tree }: { path: string; depth: number; tree: Tr
   return (
     <div
       data-tree-path={path}
-      onContextMenu={(e) => tree.menu(e, path, pathItems(path, false, true))}
+      onContextMenu={(e) => tree.menu(e, "", pathItems(path, false, true).slice(2))}
       style={{ paddingLeft: 6 + depth * 14 }}
       className="flex h-[26px] cursor-default items-center gap-1.5 rounded-md pr-1.5 text-slate-500"
       title={t("Deleted, not committed yet")}
@@ -1390,6 +1393,7 @@ function BarTool({ icon: Icon, label, onClick }: { icon: typeof Search; label: s
  */
 function FileQuickSettings({ settings, onChange }: { settings: FileSettings; onChange: (change: Partial<FileSettings>) => void }) {
   const menu = usePopover<HTMLDivElement>();
+  const files = useContext(FilesWidthContext);
   const check = (label: string, on: boolean, flip: () => void) => (
     <label className="flex cursor-pointer items-center gap-2 px-3 py-1 text-slate-200 hover:bg-overlay-hover">
       <input type="checkbox" checked={on} onChange={flip} />
@@ -1421,6 +1425,26 @@ function FileQuickSettings({ settings, onChange }: { settings: FileSettings; onC
           {check(t("Hide what git ignores"), settings.gitIgnored, () => onChange({ gitIgnored: !settings.gitIgnored }))}
           {check(t("Keep the dots of the sessions until the commit"), settings.keepDots, () => onChange({ keepDots: !settings.keepDots }))}
           {check(t("Mark files with @ai hints"), settings.hints, () => onChange({ hints: !settings.hints }))}
+          {files && (
+            <>
+              <div className="mt-1 border-t border-overlay-line" />
+              <Heading>{t("File list width")}</Heading>
+              <div className="flex gap-1 px-3 pb-1.5">
+                {FILE_WIDTHS.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    title={`${w.width} px`}
+                    aria-pressed={files.width === w.width}
+                    onClick={() => files.set(w.width)}
+                    className={`flex-1 rounded-md border px-2 py-1 text-[12px] ${files.width === w.width ? "border-ai/60 bg-overlay-hover text-slate-50" : "border-overlay-line text-slate-300 hover:bg-overlay-hover"}`}
+                  >
+                    {t(w.label)}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           {/* No way to the settings here: the project bar has it (user, 2026-12-03) */}
           <div className="h-1.5" />
         </Panel>
