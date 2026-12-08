@@ -26,6 +26,17 @@ document.addEventListener("contextmenu", (e) => {
   if (!editable && !selection && !e.shiftKey) e.preventDefault();
 });
 
+// A drag nobody here takes ends without a drop. The web view would otherwise open a dropped file or
+// link in the window itself, in place of CodeDeck: a file from the file manager, or a row of the file
+// list (it carries its files for other programs) let go beside a folder. The handlers of the page
+// run first and claim the drag with `preventDefault`.
+window.addEventListener("dragover", (e) => {
+  if (e.defaultPrevented || !e.dataTransfer) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "none";
+});
+window.addEventListener("drop", (e) => e.preventDefault());
+
 /** The app, drawn anew in a new language: what lives outside the components (module state) stays. */
 function Root() {
   const [current, setCurrent] = useState(lang);

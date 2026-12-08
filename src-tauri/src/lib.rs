@@ -11,6 +11,7 @@ mod attention;
 mod bridge;
 mod config;
 mod doors;
+mod dragout;
 mod filemarks;
 mod fileops;
 mod findings;
@@ -586,6 +587,33 @@ fn path_move(paths: Vec<String>, dir: String, window: WebviewWindow) -> Result<V
     Ok(moved)
 }
 
+/// Drags files and folders of the project out as the files themselves (`dragout.rs`), while the
+/// mouse button is still down; `drag_out_ended` tells the window when it is over. Not on the main
+/// thread: the drag starts there and this waits for it.
+#[tauri::command(async)]
+fn drag_out(paths: Vec<String>, window: WebviewWindow) -> Result<(), String> {
+    use tauri::Emitter;
+    let project = project_of(&window)?;
+    let full = paths.iter().map(|p| project.root.join(p)).collect();
+    let tell = window.clone();
+    dragout::start(&window, full, move |dropped| {
+        let _ = tell.emit_to(tell.label(), "drag_out_ended", dropped);
+    })
+}
+
+/// Files and folders dropped on a folder of the tree, by their absolute paths: from a file manager,
+/// or the tree's own drag, which runs as the files themselves (`drag_out`); copied or moved as the
+/// drag says (`mode`). Entries of the project that move keep their marks.
+#[tauri::command]
+fn path_drop(paths: Vec<String>, dir: String, mode: fileops::DropMode, window: WebviewWindow) -> Result<fileops::Dropped, String> {
+    let project = project_of(&window)?;
+    let dropped = fileops::drop_in(&project, &paths, &dir, mode)?;
+    if let Err(e) = filemarks::moved(&project.root, &dropped.moved) {
+        eprintln!("codedeck: file marks after moving: {e}");
+    }
+    Ok(dropped)
+}
+
 /// Moves files or folders of the project to the trash.
 #[tauri::command]
 fn path_trash(paths: Vec<String>, window: WebviewWindow) -> Result<(), String> {
@@ -953,10 +981,18 @@ fn assistant_state(window: WebviewWindow) -> Result<AssistantState, String> {
     Ok(windows::of(&window)?.bridge().state())
 }
 
-/// The rules every session gets when it starts, word for word.
+/// The rules a session starting now gets, word for word, and whether the one for presentations
+/// is among them (else the settings say when it would be).
+#[derive(serde::Serialize)]
+struct StartRules {
+    text: String,
+    shoqe: bool,
+}
+
 #[tauri::command]
-fn start_rules() -> &'static str {
-    rules::START_RULES
+fn start_rules() -> StartRules {
+    let shoqe = rules::shoqe_installed();
+    StartRules { text: rules::compose(shoqe), shoqe }
 }
 
 /// The user's title and short name for a session; an empty title brings the tool's back.
@@ -1863,6 +1899,8 @@ pub fn run() {
             path_rename,
             path_create,
             path_move,
+            path_drop,
+            drag_out,
             path_trash,
             open_terminal_in,
             project_files,

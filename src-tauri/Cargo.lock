@@ -507,6 +507,7 @@ name = "codedeck"
 version = "0.6.2"
 dependencies = [
  "gio",
+ "gtk",
  "ksni",
  "libc",
  "notify",

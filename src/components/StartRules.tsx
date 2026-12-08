@@ -1,13 +1,14 @@
-// The start rules in the settings (D29): the fixed text every new session gets once, word for word.
-// They used to stand under Next prompt; they change never, so a page one opens on purpose suffices.
+// The start rules in the settings (D29): the text every new session gets once, word for word.
+// They used to stand under Next prompt; they change only with the programs installed (the rule for
+// presentations needs Shoqe, D17), so a page one opens on purpose suffices.
 
 import { useEffect, useState } from "react";
-import { startRules } from "../backend";
+import { startRules, type StartRulesNow } from "../backend";
 import { t } from "../i18n";
 
 /** The rules with a sentence on when a session gets them. */
 export function StartRules() {
-  const [rules, setRules] = useState<string | null>(null);
+  const [rules, setRules] = useState<StartRulesNow | null>(null);
   useEffect(() => {
     startRules().then(setRules, () => setRules(null));
   }, []);
@@ -17,7 +18,12 @@ export function StartRules() {
       <p className="mb-3 max-w-prose text-[12px] text-slate-400">
         {t("Every new AI session gets these rules once when it starts while its project is open in CodeDeck, and again after its context was cleared or compacted. Short, fixed and always on; a coding agent that cannot take text at the start does not get them.")}
       </p>
-      <RulesText text={rules} />
+      <RulesText text={rules?.text ?? null} />
+      {rules && !rules.shoqe && (
+        <p className="mt-2 max-w-prose pl-3.5 text-[12px] text-slate-500">
+          {t("With Shoqe (the presentation viewer of Qiew) installed, sessions also get a rule to write presentations for it.")}
+        </p>
+      )}
     </section>
   );
 }

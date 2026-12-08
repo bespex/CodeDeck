@@ -6,13 +6,12 @@
 // diff here, with line comments.
 
 import { useContext, useEffect, useRef, useState } from "react";
-import { Columns2, LocateFixed, Trash2, Undo2, Copy } from "lucide-react";
+import { Columns2, Trash2, Undo2, Copy } from "lucide-react";
 import { openFile, type Change, type RepoStatus } from "../../backend";
 import { openAs } from "../../apps";
 import { fileActions, toProject, useGitRun } from "../../history";
 import { reviewKey, reviewSlot, toggleReviewed, useReviewed, changedSinceViewed } from "../../reviewed";
 import { useChangeScope } from "../../changes";
-import { revealInTree } from "../../fileView";
 import { commentsReference, fileReference } from "../../reference";
 import type { FileDiff } from "../../diff";
 import type { Flag } from "../../flags";
@@ -122,7 +121,6 @@ export function ChangeRow(props: {
     // View and Edit are the hover tools, the double and the middle click; the choice of a program stays (user, 2026-12-06)
     ...pathItems(path, false, gone).slice(2),
     ...(dirq ? [{ icon: Columns2, label: t("Its diff in Dirq"), hint: t("double click"), divider: true, run: inDirq }] : []),
-    { icon: LocateFixed, label: t("Show in tree"), disabled: gone, run: () => revealInTree(path) },
     { icon: Copy, ai: true, label: t("Copy reference"), run: () => void navigator.clipboard.writeText(fileReference(path)) },
     ...(!gone && openHintsOf(path, false).length > 0 ? [{ icon: Copy, ai: true, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, false).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, false, openHintsOf(path, false))) }] : []),
     ...(actions?.discard
@@ -136,7 +134,7 @@ export function ChangeRow(props: {
     <div ref={row}>
       <div
         className={`group relative flex h-6 cursor-default items-center gap-2 rounded-md px-1.5 select-none hover:bg-raised/70 ${lit ? "bg-raised" : ""} ${open ? "bg-raised/50" : ""}`}
-        title={`${viewer ? t("Click: view in its program") : dirq ? t("Double click: open in Dirq and mark as viewed") : t("Click: show the diff here")}\n${t("Right click: more (open with, show in tree, reference, discard)")}`}
+        title={`${viewer ? t("Click: view in its program") : dirq ? t("Double click: open in Dirq and mark as viewed") : t("Click: show the diff here")}\n${t("Right click: more (open with, reference, discard)")}`}
         onClick={(e) => {
           if (viewer) {
             if (e.detail <= 1) void openFile(path, "view").catch((err) => console.error(err));
@@ -160,6 +158,7 @@ export function ChangeRow(props: {
           tools={
             <FileTools
               lean
+              locate={!gone}
               path={path}
               isDir={false}
               first={

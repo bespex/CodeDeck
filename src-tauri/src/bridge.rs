@@ -1331,9 +1331,10 @@ impl Inner {
         // A fresh session (not one resumed with what it knew) gets the rules, if its tool can take them
         if e.kind == EventKind::SessionStarted && capabilities.start_rules && !e.resumed {
             let role = self.sessions.get(&e.session).and_then(|s| s.role.as_deref()).and_then(rules::role_rules);
+            let base = rules::start_rules();
             context = Some(match role {
-                Some(brief) => format!("{}\n\n{brief}", rules::START_RULES),
-                None => rules::START_RULES.to_string(),
+                Some(brief) => format!("{base}\n\n{brief}"),
+                None => base,
             });
             self.ruled = Some(Ruled { session: e.session.clone(), at: now });
         }
@@ -1725,12 +1726,12 @@ mod tests {
         let mut event = Fake.translate(&serde_json::from_str(r#"{"who":"tool-7","did":"started","in":"/p"}"#).unwrap()).unwrap();
         event.place = Some(Place { launched: Some("given-1".into()), ..Default::default() });
         let context = inner.take_in(&event, &Prompting, root, Vec::new, 50).unwrap().context.unwrap();
-        assert!(context.starts_with(rules::START_RULES) && context.ends_with(rules::REVIEWER_RULES));
+        assert!(context.starts_with(&rules::start_rules()) && context.ends_with(rules::REVIEWER_RULES));
         assert_eq!(inner.sessions["tool-7"].role.as_deref(), Some(rules::REVIEWER));
         assert_eq!(inner.identities.get("tool-7").and_then(|i| i.role.clone()).as_deref(), Some(rules::REVIEWER));
         // A session without a role gets the rules alone
         let plain = Fake.translate(&serde_json::from_str(r#"{"who":"b2","did":"started","in":"/p"}"#).unwrap()).unwrap();
-        assert_eq!(inner.take_in(&plain, &Prompting, root, Vec::new, 60).unwrap().context.as_deref(), Some(rules::START_RULES));
+        assert_eq!(inner.take_in(&plain, &Prompting, root, Vec::new, 60).unwrap().context.as_deref(), Some(rules::start_rules().as_str()));
         assert_eq!(inner.sessions["b2"].role, None);
     }
 
@@ -2054,7 +2055,7 @@ mod tests {
             let event = Fake.translate(&serde_json::from_str(raw).unwrap()).unwrap();
             inner.take_in(&event, harness, root, Vec::new, 5).unwrap().context
         };
-        assert_eq!(step(&mut inner, r#"{"who":"a1","did":"started","in":"/p"}"#, &Prompting).as_deref(), Some(rules::START_RULES));
+        assert_eq!(step(&mut inner, r#"{"who":"a1","did":"started","in":"/p"}"#, &Prompting).as_deref(), Some(rules::start_rules().as_str()));
         assert_eq!(inner.ruled.as_ref().map(|r| r.session.as_str()), Some("a1"));
         assert_eq!(step(&mut inner, r#"{"who":"a1","did":"started","in":"/p","again":true}"#, &Prompting), None);
         // Elsewhere: not ours to rule

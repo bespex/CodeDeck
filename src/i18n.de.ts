@@ -416,6 +416,9 @@ export const de: Record<string, string> = {
   "About CodeDeck": "Über CodeDeck",
   "Keyboard shortcuts": "Tastenkürzel",
   "Ctrl+Shift+G": "Strg+Umschalt+G",
+  "Ctrl+Shift+C": "Strg+Umschalt+C",
+  "In the file list: copy the reference for the AI of the chosen entries": "In der Dateiliste: die Referenz für die KI der gewählten Einträge kopieren",
+  "In the file list: the same with their open @ai comments": "In der Dateiliste: dasselbe mit ihren offenen @ai-Kommentaren",
   "Ctrl+Shift+P": "Strg+Umschalt+P",
   "Ctrl": "Strg",
   "also when CodeDeck has no focus": "auch wenn CodeDeck nicht den Fokus hat",
@@ -1266,6 +1269,8 @@ export const de: Record<string, string> = {
   "its files, for the chat": "ihre Dateien, für den Chat",
   "What every session gets at its start": "Was jede Session beim Start bekommt",
   "Every new AI session gets these rules once when it starts while its project is open in CodeDeck, and again after its context was cleared or compacted. Short, fixed and always on; a coding agent that cannot take text at the start does not get them.": "Jede neue KI-Session bekommt diese Regeln einmal beim Start, wenn ihr Projekt in CodeDeck offen ist, und wieder, nachdem ihr Kontext geleert oder verdichtet wurde. Kurz, fest und immer an; ein Coding-Agent, der beim Start keinen Text annehmen kann, bekommt sie nicht.",
+  "With Shoqe (the presentation viewer of Qiew) installed, sessions also get a rule to write presentations for it.":
+    "Ist Shoqe installiert (der Präsentations-Viewer von Qiew), bekommen Sessions zusätzlich eine Regel, Präsentationen dafür zu schreiben.",
   "Next up": "Als Nächstes",
   Reference: "Referenz",
   // E3: file list, file row, file card
@@ -1543,7 +1548,8 @@ export const de: Record<string, string> = {
   "Sort": "Sortieren",
   "Drag it into the file list to move the draft into the project.": "In die Dateiliste ziehen, um den Entwurf ins Projekt zu verschieben.",
   "Discard changes": "Änderungen verwerfen",
-  "Right click: more (open with, show in tree, reference, discard)": "Rechtsklick: mehr (Öffnen mit, im Baum zeigen, Referenz, verwerfen)",
+  "Right click: more (open with, reference, discard)": "Rechtsklick: mehr (Öffnen mit, Referenz, verwerfen)",
+  "Opens the folders on the way in the file list and lights it up": "Öffnet in der Dateiliste die Ordner auf dem Weg und lässt den Eintrag aufleuchten",
   "Throws away what changed in this file since the last commit": "Wirft weg, was sich an dieser Datei seit dem letzten Commit geändert hat",
   "Leaves the file as it is": "Lässt die Datei, wie sie ist",
   "opens and closes the project management": "öffnet und schließt die Projektverwaltung",

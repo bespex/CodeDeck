@@ -399,6 +399,55 @@ export function pathRename(path: string, name: string): Promise<string> {
   return Promise.resolve(path.includes("/") ? `${path.slice(0, path.lastIndexOf("/"))}/${name}` : name);
 }
 
+/** What a drop of files from a file manager did: entries of the project moved, others copied in. */
+export interface Dropped {
+  /** Entries of the project moved within it: old and new path */
+  moved: [from: string, to: string][];
+  /** New in the project: copied, or moved in from elsewhere */
+  added: string[];
+}
+
+/** Files and folders by absolute path dropped on the folder `dir` (`""`: the top), copied or moved
+ *  as the drag says; nothing is overwritten. */
+export function pathDrop(paths: string[], dir: string, mode: "copy" | "move"): Promise<Dropped> {
+  if (live) return invoke("path_drop", { paths, dir, mode });
+  console.info(mode, paths, "into", dir || "(top)");
+  const name = (p: string) => p.split("/").pop() ?? p;
+  return Promise.resolve({ moved: [], added: paths.map((p) => (dir ? `${dir}/${name(p)}` : name(p))) });
+}
+
+/**
+ * Drags files and folders of the project (relative paths) out as the files themselves, while the
+ * mouse button is down (`dragout.rs`): file managers, mail and chat programs take them as from a
+ * file manager. Not in the preview, which keeps the drag of the page.
+ */
+export function dragOut(paths: string[]): Promise<void> {
+  if (live) return invoke("drag_out", { paths });
+  return Promise.reject("no drags out of the preview");
+}
+
+/** When a drag of `dragOut` is over (dropped somewhere or not). */
+export function onDragOutEnded(handler: () => void): () => void {
+  if (!live) return () => {};
+  const off = getCurrentWebviewWindow().listen("drag_out_ended", () => handler());
+  return () => void off.then((f) => f());
+}
+
+/**
+ * Files dropped on the window, by their absolute paths (the page itself only learns names). The
+ * preview has no drops from outside: `window.mockDrop(paths)` stands in for one.
+ */
+export function onFilesDropped(handler: (paths: string[]) => void): () => void {
+  if (!live) {
+    (window as unknown as { mockDrop?: (paths: string[]) => void }).mockDrop = handler;
+    return () => {};
+  }
+  const off = getCurrentWebviewWindow().onDragDropEvent((e) => {
+    if (e.payload.type === "drop") handler(e.payload.paths);
+  });
+  return () => void off.then((f) => f());
+}
+
 /** Makes an empty file or folder in `dir` (`""`: the top); its path. */
 export function pathCreate(dir: string, name: string, folder: boolean): Promise<string> {
   if (live) return invoke("path_create", { dir, name, folder });
@@ -1560,16 +1609,25 @@ function mockAsk() {
 }
 if (!live) (window as unknown as { mockAsk: () => void }).mockAsk = mockAsk;
 
-/** The rules every session gets when it starts, word for word (the mock copies the backend's). */
-export function startRules(): Promise<string> {
+/** The rules a session starting now gets, word for word, and whether the rule for presentations (only with Shoqe installed) is among them. */
+export interface StartRulesNow {
+  text: string;
+  shoqe: boolean;
+}
+
+/** The rules a session starting now gets (the mock copies the backend's; `?shoqe=none`: without Shoqe). */
+export function startRules(): Promise<StartRulesNow> {
   if (live) return invoke("start_rules");
-  return Promise.resolve(
+  const shoqe = new URLSearchParams(window.location.search).get("shoqe") !== "none";
+  const base =
     "Rules from CodeDeck, the app the user watches this project with. They are always the same and the user sees them there:\n" +
-      "- Put drafts, mock-ups, throwaway scripts and test data into .scratch/ in this project, not into /tmp or your home folder. Git ignores that folder; the user sees it in CodeDeck. Give each draft a folder of its own (.scratch/<name>/): the files the user should open sit at its top (index.html or the main document first, variants beside it), everything else goes into subfolders. Delete throwaway scripts and test data once you no longer need them; keep what the user should look at.\n" +
-      "- A comment that starts with @ai in a file is an instruction from the user. Once you have done what it asks, delete the comment.\n" +
-      "- When you publish a page somewhere else (a shared document, an artifact, a gist, a paste), say so in your answer and give its link.\n" +
-      "- When you write a prompt for a later session, in this project or another one, save it as a Markdown file in .scratch/prompts/ of that project, named after what it asks for. The user finds it there in CodeDeck.",
-  );
+    "- Put drafts, mock-ups, throwaway scripts and test data into .scratch/ in this project, not into /tmp or your home folder. Git ignores that folder; the user sees it in CodeDeck. Give each draft a folder of its own (.scratch/<name>/): the files the user should open sit at its top (index.html or the main document first, variants beside it), everything else goes into subfolders. Delete throwaway scripts and test data once you no longer need them; keep what the user should look at.\n" +
+    "- A comment that starts with @ai in a file is an instruction from the user. Once you have done what it asks, delete the comment.\n" +
+    "- When you publish a page somewhere else (a shared document, an artifact, a gist, a paste), say so in your answer and give its link.\n" +
+    "- When you write a prompt for a later session, in this project or another one, save it as a Markdown file in .scratch/prompts/ of that project, named after what it asks for. The user finds it there in CodeDeck.";
+  const presentations =
+    "\n- When the user asks for a presentation (slides, a deck, a talk) and names no format, write it for Shoqe, the presentation viewer of Qiew: one Markdown file `<topic>.shoqe.md` in the syntax of Marp, slides separated by a line `---` with an empty line before it. Run `shoqe --format` once for the details.";
+  return Promise.resolve({ text: shoqe ? base + presentations : base, shoqe });
 }
 
 /** The user's title and short name for a session; an empty title brings the tool's back, an empty short name keeps it. */

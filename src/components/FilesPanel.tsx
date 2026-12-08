@@ -38,7 +38,7 @@ import {
   ScanSearch,
   Forward,
 } from "lucide-react";
-import { onFsChanged, openPath, openTerminalIn, pathCreate, pathMove, pathRename, pathStats, pathTrash, projectFiles, readDir, showInFileManager, tokensFor, type Entry, type ProjectInfo, type RepoStatus } from "../backend";
+import { dragOut, live, onDragOutEnded, onFilesDropped, onFsChanged, openPath, openTerminalIn, pathCreate, pathDrop, pathMove, pathRename, pathStats, pathTrash, projectFiles, readDir, showInFileManager, tokensFor, type Entry, type ProjectInfo, type RepoStatus } from "../backend";
 import { hiddenBy, isPinned, onReveal, onScratchKind, PINNED_SHOWN, standsOut, under, useFileMarks, useFileSettings, type FileSettings } from "../fileView";
 import { GUIDE_ROLES, useGuides } from "../guides";
 import { askReview } from "../review";
@@ -78,10 +78,48 @@ const TREE_DRAG = "application/x-codedeck-paths";
 /** The paths of the drag under way, for the folders to tell while it passes whether they take it
  * (the data itself is only readable on the drop) */
 let dragged: string[] = [];
+/**
+ * The drag of the tree runs as the files themselves (`dragOut`, live only): over this window it comes
+ * back as a drag from outside, known by this flag, and its drop moves them as in the tree.
+ */
+let draggingOut = false;
+/** A `file://` URI of an absolute path, each part percent-encoded as other programs expect. */
+const fileUri = (path: string) => `file://${path.split("/").map(encodeURIComponent).join("/")}`;
 const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 /** A drag from the tree may go into `dir`: not into itself or below, not where it already is. */
 const treeTakes = (e: DragEvent, dir: string) =>
-  e.dataTransfer.types.includes(TREE_DRAG) && dragged.length > 0 && dragged.every((path) => !under(dir, path) && parentOf(path) !== dir);
+  (e.dataTransfer.types.includes(TREE_DRAG) || (draggingOut && e.dataTransfer.types.includes("text/uri-list"))) &&
+  dragged.length > 0 && dragged.every((path) => !under(dir, path) && parentOf(path) !== dir);
+/**
+ * Files from another program (a file manager): the page learns only that there are some. WebKitGTK
+ * names a drag from Nemo by its `text/uri-list` alone, without `Files`; a drag of this page carries
+ * one too, but also its own type.
+ */
+const fromOutside = (e: DragEvent) =>
+  !draggingOut &&
+  (e.dataTransfer.types.includes("Files") ||
+  (e.dataTransfer.types.includes("text/uri-list") && !e.dataTransfer.types.includes(TREE_DRAG) && !e.dataTransfer.types.includes(SCRATCH_DRAG)));
+const takesFiles = (e: DragEvent, dir: string) => fromOutside(e) && dir.split("/")[0] !== ".git";
+/**
+ * The folder of the tree a drop would land in, as the last dragover said (`null`: none takes it).
+ * Tauri reports a drop that carries files (from a file manager, or a row of the tree, which carries
+ * its files for other programs) with the paths but without the place, and the page never sees it.
+ */
+let overDir: string | null = null;
+/**
+ * Copy or move, as the last dragover said. The page learns the keys only from what the drag still
+ * allows (WebKitGTK, measured): Ctrl leaves `copy`, Shift `move`, no key more (`all`, `copyMove`).
+ * Without a key, files from elsewhere are copied, the tree's own moved, as in a file manager.
+ */
+let overMode: "copy" | "move" = "copy";
+const modeOf = (e: DragEvent, own: boolean): "copy" | "move" => {
+  const allowed = e.dataTransfer.effectAllowed;
+  return allowed === "move" ? "move" : allowed === "copy" ? "copy" : own ? "move" : "copy";
+};
+// Every dragover starts without a taker; the rows and the space below set theirs after this
+window.addEventListener("dragover", () => void (overDir = null), true);
+/** When the page itself took the last drag of the tree (if Tauri left it the drop), not to take it twice. */
+let tookInPage = 0;
 /** At most this many folders open with "Expand all": a big project would take too long. */
 const EXPAND_MAX = 300;
 
@@ -273,6 +311,9 @@ export function FilesPanel(props: Props) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  // The entry shown last by "Show in tree" stays in the tree though hidden (a draft in `.scratch/`),
+  // until another is shown: it lights up only briefly, but was asked for
+  const [revealed, setRevealed] = useState<string | null>(null);
   // Several entries chosen (Ctrl/Shift+click, Shift+arrows); the cursor is where the keys act
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -286,15 +327,20 @@ export function FilesPanel(props: Props) {
   useEffect(
     () =>
       onReveal((path) => {
+        // From a search or a filter back to the tree, where the entry is shown
+        setQuery("");
+        setChips((chips) => chips.filter((c) => groupOf(c) === "also"));
+        setKindFilter(null);
         const parts = path.split("/");
         const dirs = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"));
         setOpen((current) => new Set([...current, ...dirs]));
         dirs.forEach((dir) => !loaded.current.has(dir) && void load(dir));
         setFlash(path);
+        setRevealed(path);
         setTimeout(() => document.querySelector(`[data-tree-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 350);
         setTimeout(() => setFlash((f) => (f === path ? null : f)), 2600);
       }),
-    [load, setOpen],
+    [load, setOpen, setQuery, setChips],
   );
 
   useEffect(
@@ -418,6 +464,7 @@ export function FilesPanel(props: Props) {
     editing,
     setEditing,
     flash,
+    revealed,
     fail: setProblem,
     reload: (dir: string) => void load(dir),
     // The marks were moved by the backend: read them again
@@ -462,7 +509,7 @@ export function FilesPanel(props: Props) {
     const out: Entry[] = [];
     const walk = (dir: string) => {
       for (const e of listings[dir] ?? []) {
-        if (fileSettings.look === "hide" && hiddenOf(e.path, tree) && !(flash && under(flash, e.path))) continue;
+        if (fileSettings.look === "hide" && hiddenOf(e.path, tree) && !(revealed && under(revealed, e.path))) continue;
         out.push(e);
         if (e.isDir && open.has(e.path)) walk(e.path);
       }
@@ -528,6 +575,21 @@ export function FilesPanel(props: Props) {
       const targets = chosen.size ? list.filter((x) => chosen.has(x.path)) : [here];
       const on = !isPinned(targets[0].path, marks);
       targets.forEach((x) => setMark("pinned", x.path, on));
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+      // The reference for the AI of what is chosen, not the text (user, 2026-12-07); with Shift the
+      // open @ai comments come along. Only a choice counts, not the row under the pointer
+      const targets = chosen.size ? list.filter((x) => chosen.has(x.path)) : list.filter((x) => x.path === props.selected);
+      if (!targets.length || window.getSelection()?.toString()) return;
+      handled();
+      const text = e.shiftKey
+        ? targets.map((x) => commentsReference(x.path, x.isDir, openHintsOf(x.path, x.isDir))).join("\n\n")
+        : filesReference(targets);
+      void navigator.clipboard.writeText(text).then(() => {
+        // The row lights up briefly: the copy happened, and of what
+        const shown = targets[0].path;
+        setFlash(shown);
+        setTimeout(() => setFlash((f) => (f === shown ? null : f)), 700);
+      });
     } else if (e.key === "F2" && !chosen.size) {
       // As in every file manager (user, 2026-12-05); one at a time, renaming several has no meaning here
       handled();
@@ -548,6 +610,38 @@ export function FilesPanel(props: Props) {
     setTimeout(() => revealInTree(path), 50);
   };
   const [rootDrop, setRootDrop] = useState(false);
+  // Files dropped on a folder of the tree, from a file manager or from the tree itself (its drag runs
+  // as the files): copied or moved as the drag says (`overMode`)
+  const treeNow = useRef(tree);
+  treeNow.current = tree;
+  // A drag of the tree as files is over: its rows are no longer what is dragged
+  useEffect(
+    () =>
+      onDragOutEnded(() => {
+        draggingOut = false;
+        dragged = [];
+      }),
+    [],
+  );
+  useEffect(
+    () =>
+      onFilesDropped((paths) => {
+        const dir = overDir;
+        overDir = null;
+        if (dir === null || !paths.length || Date.now() - tookInPage < 1000) return;
+        const tree = treeNow.current;
+        setRootDrop(false);
+        pathDrop(paths, dir, overMode)
+          .then(({ moved, added }) => {
+            [...new Set([...moved.map(([from]) => parentOf(from)), dir])].forEach(tree.reload);
+            if (moved.length) tree.followMoves(moved);
+            const first = moved[0]?.[1] ?? added[0];
+            if (first) setTimeout(() => revealInTree(first), 50);
+          })
+          .catch((e) => tree.fail(String(e)));
+      }),
+    [],
+  );
   // Every row's tools at one place (docs/ZEILENWERKZEUGE.md)
   const signsList = useAlignedSigns<HTMLDivElement>();
 
@@ -586,9 +680,11 @@ export function FilesPanel(props: Props) {
         onKeyDown={onKey}
         // A scratch file or an entry of the tree dropped here, not on a folder: into the project root
         onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes(SCRATCH_DRAG) && !treeTakes(e, "")) return;
+          if (!e.dataTransfer.types.includes(SCRATCH_DRAG) && !treeTakes(e, "") && !takesFiles(e, "")) return;
           e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
+          overDir = "";
+          overMode = modeOf(e, !takesFiles(e, ""));
+          e.dataTransfer.dropEffect = overMode;
           setRootDrop(true);
         }}
         onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setRootDrop(false)}
@@ -600,6 +696,7 @@ export function FilesPanel(props: Props) {
           } else if (treeTakes(e, "")) {
             e.preventDefault();
             setRootDrop(false);
+            tookInPage = Date.now();
             moveInTree(JSON.parse(e.dataTransfer.getData(TREE_DRAG)) as string[], "", tree);
           }
         }}
@@ -728,8 +825,10 @@ interface TreeState extends Props {
   deleted: string[];
   editing: Editing | null;
   setEditing: (editing: Editing | null) => void;
-  /** Just shown by "Show in tree": lights up, and shows even when hidden */
+  /** Just shown by "Show in tree": lights up */
   flash: string | null;
+  /** Shown last by "Show in tree": in the tree even when hidden */
+  revealed: string | null;
   fail: (message: string) => void;
   reload: (dir: string) => void;
   /** Files and folders moved or renamed: what hangs on their path goes along */
@@ -775,7 +874,7 @@ function Rows({ dir, depth, tree }: { dir: string; depth: number; tree: TreeStat
       {shown
         .filter((entry) => matches(entry, tree))
         // Hidden and set to "do not show": gone, unless "Show in tree" asks for it or something in it
-        .filter((entry) => !(tree.fileSettings.look === "hide" && hiddenOf(entry.path, tree) && !(tree.flash && under(tree.flash, entry.path))))
+        .filter((entry) => !(tree.fileSettings.look === "hide" && hiddenOf(entry.path, tree) && !(tree.revealed && under(tree.revealed, entry.path))))
         .map((entry) => (
           <Row key={entry.path} entry={entry} depth={depth} tree={tree} />
         ))}
@@ -825,7 +924,8 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
   // An entry of the tree goes into a folder, or dropped on a file into that file's folder
   const dropDir = entry.isDir ? entry.path : flat ? null : parentOf(entry.path);
   const takes = (e: DragEvent) =>
-    (entry.isDir && !inScratch(entry.path) && e.dataTransfer.types.includes(SCRATCH_DRAG)) || (dropDir !== null && treeTakes(e, dropDir));
+    (entry.isDir && !inScratch(entry.path) && e.dataTransfer.types.includes(SCRATCH_DRAG)) ||
+    (dropDir !== null && (treeTakes(e, dropDir) || takesFiles(e, dropDir)));
   const leave = () => {
     clearTimeout(opening.current);
     setDropping(false);
@@ -848,7 +948,26 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
         onDragStart={(e) => {
           // Onto a folder of the tree it moves there; a row of several chosen takes them all along
           dragged = tree.chosen.size > 1 && tree.chosen.has(entry.path) ? [...tree.chosen] : [entry.path];
+          // The files themselves, as a file manager drags them: the drag of the page would reach Nemo
+          // as a link and Teams as nothing (`dragout.rs`, user 2026-12-08). Inside the tree it comes
+          // back as a drop of files, which moves them (`path_drop`)
+          if (live) {
+            e.preventDefault();
+            draggingOut = true;
+            void dragOut(dragged).catch((err) => {
+              draggingOut = false;
+              dragged = [];
+              tree.fail(String(err));
+            });
+            return;
+          }
           e.dataTransfer.setData(TREE_DRAG, JSON.stringify(dragged));
+          // The preview keeps the drag of the page, with the files for other programs as well as it can
+          if (tree.project) {
+            const full = dragged.map((path) => `${tree.project!.path}/${path}`);
+            e.dataTransfer.setData("text/uri-list", full.map(fileUri).join("\r\n"));
+            e.dataTransfer.setData("text/plain", full.join("\n"));
+          }
           e.dataTransfer.effectAllowed = "copyMove";
         }}
         onDragEnd={() => (dragged = [])}
@@ -858,7 +977,9 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
           if (!takes(e)) return void (e.dataTransfer.types.includes(TREE_DRAG) && e.stopPropagation());
           e.preventDefault();
           e.stopPropagation();
-          e.dataTransfer.dropEffect = "move";
+          overDir = dropDir;
+          overMode = modeOf(e, !takesFiles(e, dropDir ?? ""));
+          e.dataTransfer.dropEffect = overMode;
           if (!dropping && entry.isDir) {
             setDropping(true);
             // Resting on a closed folder opens it, to get deeper while dragging
@@ -872,7 +993,10 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
           e.stopPropagation();
           leave();
           if (e.dataTransfer.types.includes(SCRATCH_DRAG)) void moveIntoProject(e.dataTransfer.getData(SCRATCH_DRAG), entry.path);
-          else if (dropDir !== null) moveInTree(JSON.parse(e.dataTransfer.getData(TREE_DRAG)) as string[], dropDir, tree);
+          else if (dropDir !== null && e.dataTransfer.types.includes(TREE_DRAG)) {
+            tookInPage = Date.now();
+            moveInTree(JSON.parse(e.dataTransfer.getData(TREE_DRAG)) as string[], dropDir, tree);
+          }
         }}
         onClick={(e) => {
           // In the pinned group: the entry is chosen in the tree, folders open on the way

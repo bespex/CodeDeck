@@ -123,8 +123,13 @@ pub struct FileApps {
     candidates: Vec<App>,
 }
 
-/// `*.md` for `README.MD`, the whole name for `Makefile` or `.gitignore`.
+/// `*.md` for `README.MD`, the whole name for `Makefile` or `.gitignore`. A presentation
+/// (`*.shoqe.md`) is a kind of its own: a program chosen for Markdown is not chosen for it.
 fn kind_of(path: &Path) -> String {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if name.len() > ".shoqe.md".len() && name.ends_with(".shoqe.md") {
+        return "*.shoqe.md".into();
+    }
     match path.extension() {
         Some(ext) => format!("*.{}", ext.to_string_lossy().to_lowercase()),
         None => path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
@@ -144,7 +149,8 @@ fn mime_of(path: &Path) -> String {
 /// The viewers of be spex (Qiew): program, desktop entry, the file endings each one is made for.
 /// Preferred for viewing where no program was chosen, and driven through their common command line
 /// (`--reuse`, `--line`, `--geometry`, Qiew's `crates/frame/src/launch.rs`); they stay programs of
-/// their own (docs/QIEW.md).
+/// their own (docs/QIEW.md). An ending may have more than one part (`shoqe.md`): the longest one a
+/// file name ends with wins (`qiew_for`).
 const QIEW: &[(&str, &str, &[&str])] = &[
     ("marq", "Marq.desktop", &["md", "markdown"]),
     ("jayq", "Jayq.desktop", &["json"]),
@@ -154,13 +160,27 @@ const QIEW: &[(&str, &str, &[&str])] = &[
     ("dirq", "Dirq.desktop", &["diff", "patch"]),
     ("maiqe", "Maiqe.desktop", &["mmd", "mermaid"]),
     ("trisq", "Trisq.desktop", &["tsx", "jsx"]),
+    ("shoqe", "Shoqe.desktop", &["shoqe.md", "shoqe"]),
 ];
+
+/// The be spex viewer for a file name, among those `installed`: the one with the longest ending the
+/// name ends with (case ignored), so `talk.shoqe.md` goes to Shoqe and, without it, to Marq.
+fn qiew_for(name: &str, installed: impl Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
+    let name = name.to_lowercase();
+    QIEW.iter()
+        .filter(|(program, ..)| installed(program))
+        .filter_map(|(program, desktop, exts)| {
+            let ext = exts.iter().filter(|e| name.len() > e.len() + 1 && name.ends_with(&format!(".{e}"))).max_by_key(|e| e.len())?;
+            Some((ext.len(), *program, *desktop))
+        })
+        .max_by_key(|(len, ..)| *len)
+        .map(|(_, program, desktop)| (program, desktop))
+}
 
 /// The be spex viewer made for this file, if it is installed.
 fn qiew_app(path: &Path) -> Option<gio::AppInfo> {
-    let ext = path.extension()?.to_string_lossy().to_lowercase();
-    let (program, desktop, _) = QIEW.iter().find(|(_, _, exts)| exts.contains(&ext.as_str()))?;
-    viewer(program)?;
+    let name = path.file_name()?.to_string_lossy();
+    let (_, desktop) = qiew_for(&name, |program| viewer(program).is_some())?;
     gio::DesktopAppInfo::new(desktop).map(|app| app.upcast())
 }
 
@@ -173,12 +193,13 @@ fn qiew_program(app: &gio::AppInfo) -> Option<(&'static str, std::path::PathBuf)
 }
 
 /// The options a be spex viewer gets beyond `how`: Marq may write comments on the blocks of a
-/// project file, Hyqe on the elements of an HTML page (`<!-- @ai: … -->`, `--annotate`, for this
+/// project file, Shoqe (since 0.2.0; an older one reads the option and ignores it) on the slides of a
+/// presentation, Hyqe on the elements of an HTML page (`<!-- @ai: … -->`, `--annotate`, for this
 /// file only); CodeDeck finds the `@ai` ones as hints (`markers.rs`). Text shown from standard
 /// input never gets it (`pipe_to`).
 fn own_options(program: &str) -> &'static [&'static str] {
     match program {
-        "marq" | "hyqe" => &["--annotate"],
+        "marq" | "shoqe" | "hyqe" => &["--annotate"],
         _ => &[],
     }
 }
@@ -289,6 +310,12 @@ pub fn diff_viewer() -> Option<std::path::PathBuf> {
 /// The Markdown viewer (Marq), if installed.
 pub fn markdown_viewer() -> Option<std::path::PathBuf> {
     viewer("marq")
+}
+
+/// The presentation viewer (Shoqe), if installed: the start rules then ask for presentations in its
+/// format (`rules.rs`).
+pub fn presentation_viewer() -> Option<std::path::PathBuf> {
+    viewer("shoqe")
 }
 
 /// How Dirq is to show a patch (Qiew `docs/ANNOTATE.md`).
@@ -466,8 +493,33 @@ mod tests {
     }
 
     #[test]
-    fn only_marq_and_hyqe_may_annotate_and_only_the_file_opened() {
+    fn the_longest_ending_wins_and_only_an_installed_viewer() {
+        let all = |_: &str| true;
+        let program = |name: &str, installed: &dyn Fn(&str) -> bool| qiew_for(name, installed).map(|(p, _)| p);
+        assert_eq!(program("talk.shoqe.md", &all), Some("shoqe"));
+        assert_eq!(program("a.SHOQE.MD", &all), Some("shoqe"));
+        assert_eq!(program("a.shoqe", &all), Some("shoqe"));
+        assert_eq!(program("a.md", &all), Some("marq"));
+        assert_eq!(program("README.Markdown", &all), Some("marq"));
+        assert_eq!(program("a.shoqe.md", &|p| p != "shoqe"), Some("marq"));
+        assert_eq!(program("a.md", &|p| p != "marq"), None);
+        // An ending alone is no file of its kind
+        assert_eq!(program(".shoqe.md", &all), Some("marq"));
+        assert_eq!(program("notes.txt", &all), None);
+        assert_eq!(qiew_for("a.shoqe.md", all).map(|(_, d)| d), Some("Shoqe.desktop"));
+    }
+
+    #[test]
+    fn a_presentation_is_a_kind_of_its_own() {
+        assert_eq!(kind_of(Path::new("/p/Talk.Shoqe.MD")), "*.shoqe.md");
+        assert_eq!(kind_of(Path::new("/p/README.MD")), "*.md");
+        assert_eq!(kind_of(Path::new("/p/a.shoqe")), "*.shoqe");
+    }
+
+    #[test]
+    fn only_marq_shoqe_and_hyqe_may_annotate_and_only_the_file_opened() {
         assert_eq!(own_options("marq"), ["--annotate"]);
+        assert_eq!(own_options("shoqe"), ["--annotate"]);
         assert_eq!(own_options("hyqe"), ["--annotate"]);
         for other in ["jayq", "xaq", "cusq", "dirq", "maiqe", "trisq"] {
             assert!(own_options(other).is_empty(), "{other}");

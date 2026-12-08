@@ -47,6 +47,7 @@ ksni = "0.3"
 # setsid for programs CodeDeck starts (apps::detach); already in the tree
 libc = "0.2"
 toml_edit = "0.19"
+gtk = "0.18"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

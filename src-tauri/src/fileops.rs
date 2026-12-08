@@ -90,6 +90,99 @@ pub fn move_into(project: &Project, paths: &[String], dir: &str) -> Result<Vec<(
     Ok(moved)
 }
 
+/// What a drop did: entries of the project moved within it, others newly in it.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Dropped {
+    /// Old and new project-relative path
+    pub moved: Vec<(String, String)>,
+    /// New project-relative paths: copied, or moved in from outside the project
+    pub added: Vec<String>,
+}
+
+/// Whether a drop copies or moves, as the drag says (Ctrl: copy, Shift: move) or by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DropMode {
+    Copy,
+    Move,
+}
+
+/// Files and folders dropped on the folder `dir` (`""`: the top), by their absolute paths, from a
+/// file manager or from the tree itself. Moving keeps the marks of the project's own entries
+/// (`moved`); one from elsewhere leaves its folder. Copying leaves every source where it is. Nothing
+/// is overwritten; everything is checked before the first one is touched.
+pub fn drop_in(project: &Project, paths: &[String], dir: &str, mode: DropMode) -> Result<Dropped, String> {
+    let target = if dir.is_empty() { project.root.clone() } else { changeable(project, dir)? };
+    if !target.is_dir() {
+        return Err(format!("{dir}: not a folder"));
+    }
+    let mut inside = Vec::new();
+    let mut takes: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for path in paths {
+        let source = PathBuf::from(path);
+        let name = source.file_name().ok_or_else(|| format!("{path}: no name"))?.to_owned();
+        // The folder it sits in decides whether it is the project's: a link keeps being a link
+        let parent = source.parent().and_then(|p| p.canonicalize().ok()).ok_or_else(|| format!("{path}: not found"))?;
+        let source = parent.join(&name);
+        if std::fs::symlink_metadata(&source).is_err() {
+            return Err(format!("{path}: not found"));
+        }
+        let own = source.starts_with(&project.root);
+        if own && mode == DropMode::Move {
+            inside.push(source.strip_prefix(&project.root).map_err(|e| e.to_string())?.to_string_lossy().into_owned());
+            continue;
+        }
+        name_ok(&name.to_string_lossy())?;
+        // A folder cannot go into itself, nor one holding the project into it
+        if target.starts_with(&source) {
+            return Err(format!("{path}: cannot go into itself"));
+        }
+        let to = target.join(&name);
+        if to.exists() || takes.iter().any(|(_, t)| t == &to) {
+            return Err(format!("{}: there is one of that name already", name.to_string_lossy()));
+        }
+        takes.push((source, to));
+    }
+    let mut dropped = Dropped { moved: move_into(project, &inside, dir)?, ..Default::default() };
+    for (from, to) in takes {
+        match mode {
+            DropMode::Copy => copy_all(&from, &to),
+            DropMode::Move => move_across(&from, &to),
+        }
+        .map_err(|e| format!("{}: {e}", from.display()))?;
+        dropped.added.push(project.relative(&to).ok_or("outside the project")?);
+    }
+    Ok(dropped)
+}
+
+/// Moves a file or folder, also to another file system (copied, then the source removed, as `mv`).
+fn move_across(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::rename(from, to) {
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            copy_all(from, to)?;
+            if std::fs::symlink_metadata(from)?.is_dir() { std::fs::remove_dir_all(from) } else { std::fs::remove_file(from) }
+        }
+        other => other,
+    }
+}
+
+/// Copies a file, a link (as a link) or a folder with all it holds.
+fn copy_all(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let kind = std::fs::symlink_metadata(from)?.file_type();
+    if kind.is_symlink() {
+        std::os::unix::fs::symlink(std::fs::read_link(from)?, to)
+    } else if kind.is_dir() {
+        std::fs::create_dir(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_all(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(|_| ())
+    }
+}
+
 /// Moves files and folders of the project to the trash, where they can still be brought back.
 pub fn trash(project: &Project, paths: &[String]) -> Result<(), String> {
     use gio::prelude::*;
@@ -187,5 +280,42 @@ mod tests {
         assert!(move_into(&p, &["../x".into()], "src").is_err());
         assert_eq!(move_into(&p, &["src/a.rs".into(), "docs/b.rs".into()], "src").unwrap(), vec![("docs/b.rs".to_string(), "src/b.rs".to_string())]);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_drop_copies_or_moves_as_the_drag_says() {
+        use DropMode::{Copy, Move};
+        let (p, root) = project();
+        let (_, outside) = project();
+        std::fs::create_dir_all(outside.join("pics/deep")).unwrap();
+        std::fs::write(outside.join("pics/deep/x.png"), "x").unwrap();
+        std::fs::write(outside.join("note.txt"), "n").unwrap();
+        std::fs::write(outside.join("away.txt"), "a").unwrap();
+        std::os::unix::fs::symlink("note.txt", outside.join("pics/link")).unwrap();
+        let abs = |base: &PathBuf, rel: &str| base.join(rel).to_string_lossy().into_owned();
+
+        // By default from outside: copied in; from the project, moved
+        let dropped = drop_in(&p, &[abs(&outside, "pics"), abs(&outside, "note.txt"), abs(&root, "src/a.rs")], "", Copy).unwrap();
+        assert_eq!(dropped.added, ["pics", "note.txt", "a.rs"]);
+        assert!(dropped.moved.is_empty());
+        assert!(root.join("pics/deep/x.png").is_file() && outside.join("pics/deep/x.png").is_file(), "copied, not moved");
+        assert!(root.join("a.rs").is_file() && root.join("src/a.rs").is_file(), "an entry of the project copied with Ctrl");
+        assert!(std::fs::symlink_metadata(root.join("pics/link")).unwrap().file_type().is_symlink());
+
+        // Moved: within the project with its marks, from outside out of its folder
+        std::fs::create_dir(root.join("docs")).unwrap();
+        let dropped = drop_in(&p, &[abs(&root, "src/a.rs"), abs(&outside, "away.txt")], "docs", Move).unwrap();
+        assert_eq!(dropped.moved, vec![("src/a.rs".to_string(), "docs/a.rs".to_string())]);
+        assert_eq!(dropped.added, ["docs/away.txt"]);
+        assert!(!outside.join("away.txt").exists() && root.join("docs/away.txt").is_file());
+
+        assert!(drop_in(&p, &[abs(&outside, "note.txt")], "src", Copy).is_ok());
+        assert!(drop_in(&p, &[abs(&outside, "note.txt")], "src", Copy).unwrap_err().contains("already"), "nothing is overwritten");
+        assert!(drop_in(&p, &[abs(&outside, "note.txt")], ".git", Copy).is_err());
+        assert!(drop_in(&p, &[abs(&outside, "gone.txt")], "", Copy).unwrap_err().contains("not found"));
+        assert!(drop_in(&p, &[root.parent().unwrap().to_string_lossy().into_owned()], "", Copy).unwrap_err().contains("itself"));
+        assert!(drop_in(&p, &[abs(&root, "src")], "src", Copy).unwrap_err().contains("itself"));
+        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::remove_dir_all(&outside).unwrap();
     }
 }

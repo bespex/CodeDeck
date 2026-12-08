@@ -1,6 +1,6 @@
 # TODO
 
-<!-- Nächste Kennungen: T64, I11. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T65, I11. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
@@ -28,6 +28,13 @@
   - Siehe: docs/ZEILENWERKZEUGE.md (2, Punkt 1)
 - [ ] T62 „Ablösen“ bei knappem Konto im Alltag prüfen
   - Im Testlauf 5 nicht testbar (kein Konto knapp); dazu die offenen Kästchen in Abschnitt 10 des Bogens, soweit noch nicht gesehen.
+- [ ] T64 Werkbank: neue Scratch-Dateien gehen hinter großen Ordnern verloren
+  - Nutzer, 2026-12-08: ein Git-Worktree in `.scratch/` (gut 60.000 Dateien) verdrängte einen frischen Entwurf aus der Werkbank.
+  - Warum: `scratch::list()` nimmt Dateien während der Tiefensuche nur bis `LISTED` (1000) auf und sortiert erst danach; wer zuerst durchlaufen wird, füllt die Liste, neuere Dateien fallen weg. Der Lauf geht trotzdem durch alle Dateien.
+  - Fertig, wenn: eine neue Datei neben einem Ordner mit mehr als 1000 Dateien in der Werkbank steht und der Scan solche Ordner nicht mehr durchläuft.
+  - [ ] Erst alle Einträge sammeln, nach Änderungszeit sortieren, dann auf `LISTED` kürzen
+  - [ ] Ordner mit `.git` (Datei oder Ordner, also Worktree oder kopiertes Repository) wie Backup-Ordner als einen Eintrag behandeln (`is_backup_dir`, `unit_of`, Ablauf)
+  - [ ] Test in `scratch.rs`: großer Ordner plus neue Datei, die neue Datei steht in der Liste
 
 ## Ideen
 <!-- Entwürfe. Nicht ohne ausdrückliche Freigabe umsetzen. Sortiert nach Kosten/Nutzen, das günstigste zuerst (2026-11-30). -->

@@ -5,9 +5,10 @@
 // rebuilt (E4, E5).
 
 import type { ReactNode } from "react";
-import { Circle, CircleCheck, Ellipsis, Eye, Flag as FlagIcon, Globe, Pin, SquarePen } from "lucide-react";
+import { Circle, CircleCheck, Ellipsis, Eye, Flag as FlagIcon, Globe, LocateFixed, Pin, SquarePen } from "lucide-react";
 import { openInBrowser } from "../backend";
 import { openAs, AppName } from "../apps";
+import { revealInTree } from "../fileView";
 import { hintCountOf, useHintTally, type HintCount } from "../markers";
 import { useSessionMarks } from "../assistant";
 import { sessionsInside, useUncommitted, type FileWork } from "../uncommitted";
@@ -153,7 +154,11 @@ export function FileSigns({ facts }: { facts: FileFacts }) {
  * the double click), edit (also the middle click), the browser for a page, file manager, terminal. `onMore`
  * adds ⋯ where there is no row to right-click (the file card). `first` goes in front, e.g. "Diff" in Changes.
  */
-export function FileTools({ path, isDir, onMore, first, show, open, lean }: { lean?: boolean; path: string; isDir: boolean; onMore?: (e: React.MouseEvent) => void; first?: ReactNode; show?: string; open?: boolean }) {
+/**
+ * `locate`: "Show in tree" as a tool, for rows outside the file list (Workbench, Changes); the same
+ * sign everywhere, and then not in their context menu (user, 2026-12-08).
+ */
+export function FileTools({ path, isDir, onMore, first, show, open, lean, locate }: { lean?: boolean; locate?: boolean; path: string; isDir: boolean; onMore?: (e: React.MouseEvent) => void; first?: ReactNode; show?: string; open?: boolean }) {
   const report = (e: unknown) => console.error(e);
   return (
     <HoverTools show={show} open={open}>
@@ -166,6 +171,7 @@ export function FileTools({ path, isDir, onMore, first, show, open, lean }: { le
           {!lean && <ToolGap />}
         </>
       )}
+      {locate && <Tool icon={LocateFixed} label={t("Show in tree")} says={t("Opens the folders on the way in the file list and lights it up")} onClick={() => revealInTree(path)} />}
       {/* File manager and terminal are not hover tools (user, 2026-12-06): they sit in the context menu under Path */}
       {onMore && <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={onMore} />}
     </HoverTools>

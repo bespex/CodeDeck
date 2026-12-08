@@ -660,10 +660,13 @@ dem Commit), Übergaben an der Sitzungskarte, neue Dateien mit „neu“ am Entw
 CodeDeck gibt jeder verbundenen Sitzung beim Start wenige kurze, feste Regeln mit (`src-tauri/src/rules.rs`):
 Entwürfe und Wegwerfdateien gehören nach `.scratch/`, je Entwurf ein Ordner, und werden gelöscht, sobald sie nicht mehr
 gebraucht werden; ein `@ai`-Kommentar ist eine Anweisung und wird nach dem Erledigen gelöscht; eine veröffentlichte
-Seite wird mit Link genannt; Prompts für spätere Sessions kommen nach `.scratch/prompts/`. Technisch gibt der Hook
+Seite wird mit Link genannt; Prompts für spätere Sessions kommen nach `.scratch/prompts/`; ist Shoqe installiert (der Präsentations-Viewer
+von Qiew), schreibt die KI eine gewünschte Präsentation ohne genanntes Format als `<thema>.shoqe.md` für ihn, und
+CodeDeck öffnet solche Dateien in Shoqe statt in Marq. Technisch gibt der Hook
 „Sitzung beginnt“ den Text aus, sofern CodeDeck läuft; eine fortgesetzte Sitzung (`resume`) bekommt ihn nicht erneut,
 eine geleerte oder verdichtete (`clear`, `compact`) schon. Die Regeln sind immer an und stehen wörtlich unter
-Einstellungen → Coding-Agents („Was jede Session beim Start bekommt“). Damit bleibt der Grundsatz gewahrt: die KI
+Einstellungen → Coding-Agents („Was jede Session beim Start bekommt“); fehlt Shoqe, steht dort, dass die Regel
+für Präsentationen erst mit ihm dazukommt. Damit bleibt der Grundsatz gewahrt: die KI
 bekommt nichts, was du nicht siehst. `CLAUDE.md` und `AGENTS.md` werden dafür nicht angefasst, sie gehören dem Projekt.
 
 ## 4.6 Andere KI-Werkzeuge

@@ -30,6 +30,9 @@ Qiew `crates/frame/src/launch.rs`); alles Zusätzliche wirkt nur, wenn CodeDeck 
   mehrere Zeilen kommt mit seinem ganzen Text. Abgehakte (`@ai#erledigt`) sind keine Hinweise. Der Auftrag an die KI
   sagt, dass ein solcher Kommentar dem folgenden Block gilt und danach entfernt wird (Nutzer, 2026-11-21: nicht
   abhaken, das ließe Unnützes im Text).
+- **Kommentare in Shoqe (`--annotate`, 2026-12-08):** Präsentationen (`*.shoqe.md`, eigene Art in `apps.rs`) öffnet
+  CodeDeck in Shoqe, ebenfalls mit `--annotate`. Shoqe schreibt seit 0.2.0 dieselben Kommentare wie Marq an die Blöcke
+  einer Folie (gemeinsames `md_annotate` in Qiew); `markers.rs` liest sie als Markdown. Shoqe 0.1.0 übergeht den Schalter.
 - **Kommentare in Hyqe (`--annotate`, 2026-11-26):** Ebenso für HTML-Dateien: Hyqe schreibt Kommentare an Elemente
   der Seite (`<!-- @ai: … -->` vor dem Start-Tag; Qiew `apps/hyqe/KOMMENTARE.md`). Beginnt das Tag keine Zeile, steht
   der Kommentar mitten in der Zeile direkt davor (`<li><!-- @ai: … --><p>`); `markers.rs` nimmt ihn in HTML-Dateien

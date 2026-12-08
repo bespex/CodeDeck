@@ -142,6 +142,10 @@ nach. Gelöschte Dateien stehen grau und durchgestrichen im Baum.
 - **„Im Baum zeigen“** im ⋯ jeder Zeile einer Projektdatei (Änderungen, Geschriebene Dokumente, Dateien einer Session,
   Nächster Prompt, @ai-Hinweise): Dateiliste aufklappen, Ordner öffnen, in Sicht scrollen, kurz aufleuchten;
   Ausgeblendetes dabei abgedunkelt zeigen. Werkzeuge in Änderungen auf Büroklammer + ⋯ reduzieren.
+  Stand 2026-12-08 (Nutzer): in Änderungen und Werkbank (Entwürfe, ihre Dateien, lose Dateien) als Werkzeug beim
+  Überfahren mit demselben Zeichen (Fadenkreuz, `FileTools locate`), dafür nicht mehr im Kontextmenü; eine Suche
+  oder ein Filter der Dateiliste weicht dabei dem Baum. Der zuletzt gezeigte Eintrag bleibt im Baum, auch wenn er
+  ausgeblendet ist (`revealed`), bis ein anderer gezeigt wird.
 - **A2/A3:** Art der Änderung gibt es als Buchstaben schon; neu: gelöschte Dateien grau im Baum, Zahl der Änderungen an
   zugeklappten Ordnern (heute nur gefärbter Name). **C3:** Steckbrief beim Überfahren eines Ordners (Dateien, Größe,
   Änderungen, Sessions, Tokens; `path_stats` gibt es).
@@ -157,6 +161,20 @@ das ganze Projekt im Suchfeld (unscharf, Name vor Pfad, höchstens 300 Treffer, 
 Nutzer 2026-11-21: dafür gibt es andere Ansichten, und bei mehreren Sessions wird die Zeile zu eng). Mit Suche oder Chip
 zeigt die Liste flach, was gefunden wurde, mit dem Ordner daneben; „Im Baum zeigen“ führt zurück in den Baum.
 „Diese Runde“ als Chip ist nicht gebaut (die Runde kennt der Baum nicht).
+
+Seit 2026-12-07: Strg+C kopiert die Referenz für die KI der gewählten Einträge (nur die Auswahl, nicht die Zeile
+unter dem Mauszeiger; Nutzer), Strg+Umschalt+C dieselbe mit ihren offenen `@ai`-Kommentaren; markierter Text kopiert
+wie gewohnt. Aus einem Dateimanager auf einen Ordner im Baum oder die freie Fläche darunter gezogen, wird kopiert
+(Einträge des Projekts selbst werden verschoben); ein vorhandener Name wird nicht überschrieben.
+
+Seit 2026-12-08 zieht der Baum die Dateien selbst, wie ein Dateimanager (`dragout.rs`, Befehl `drag_out`): nur
+`text/uri-list` und die Symbol-Liste von Nautilus/Nemo, Kopieren und Verschieben. Der Drag der Seite kam in Nemo als
+`.desktop`-Verknüpfung an und in Teams als nichts. Nemo entscheidet wie bei sich selbst, so weit es die Dateien kennt:
+zeigt es den Ordner gerade, verschiebt es auf derselben Platte, sonst kopiert es (Umschalt: verschieben, Strg:
+kopieren). Innerhalb des Baums kommt der Drag als Drop von Dateien zurück (`path_drop`). Beim Ablegen im Baum gilt
+wie im Dateimanager: Strg kopiert, Umschalt verschiebt, ohne Taste wird von außen kopiert und im Baum verschoben;
+der Mauszeiger zeigt es an (`modeOf`, Modus an `path_drop`). Von außen verschoben verlässt die Datei ihren Ordner. In der
+Vorschau bleibt der Drag der Seite.
 
 ## Leitdateien, gebaut 2026-11-27 (Praxistest offen, Roadmap U8.2)
 

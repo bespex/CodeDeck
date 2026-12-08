@@ -189,6 +189,8 @@ export function Shortcuts() {
     [t("Ctrl+click"), t("On a project or folder: open it in a new window. On a commit or snapshot in Changes: compare with the point shown")],
     [t("Middle click"), t("On a file: edit it. On a project: open it in a new window")],
     [t("Ctrl+Enter"), t("Commit, or save a line comment")],
+    [`${t("Ctrl")}+C`, t("In the file list: copy the reference for the AI of the chosen entries")],
+    [t("Ctrl+Shift+C"), t("In the file list: the same with their open @ai comments")],
     ["Esc", t("Close a menu or dialog")],
     [t("Shift+right click"), t("The web view's own menu (developer tools)")],
   ];
