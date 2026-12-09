@@ -459,8 +459,9 @@ function OpenPrompt({ name, fresh, started, onClose, onRenamed, onTrashed }: { n
           }}
         />
         {started && <Tool icon={Play} label={t("Ready to start again")} says={t("Back to the prompts ready to start")} onClick={() => void promptStarted(name, null)} />}
-        <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={trash} />
         <Tool icon={X} label={t("Close")} says={t("Saved already; it stays in the list")} onClick={onClose} />
+        <ToolGap />
+        <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={trash} />
       </div>
       {text !== null && <PromptEditor text={text} onChange={onChange} placeholderText={t("Write the prompt here. Enter starts a new line; nothing is sent.")} autoFocus={!fresh} />}
       <div className="flex shrink-0 items-center gap-2 border-t border-line px-2 py-0.5 text-[11px] text-slate-500">

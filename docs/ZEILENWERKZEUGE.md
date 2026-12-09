@@ -74,3 +74,20 @@ nicht mit und stellen die Werkzeuge links neben ihre eigenen Zeichen. Kein weich
 Baustein in `RowTools.tsx`; Zeilen in `FilesPanel.tsx`, `ChangeRow.tsx`, `Way.tsx`, `PlanTile.tsx`, `DraftsZone.tsx`,
 danach die übrigen Nutzer von `HoverTools`. Prüfen mit der Vorschau (`tools/shot.mjs`, Zustand „überfahren“) in
 schmaler und breiter Spalte.
+
+## 6. Aussehen der Leiste (2026-12-09)
+
+Die Leiste ist eine schwebende Fläche wie ein Menü (Ton `overlay`, Rand, kleiner Schatten), damit sie als Ort zum
+Handeln erkennbar ist. Drei Arten von Werkzeugen haben eine eigene Farbe, schon in Ruhe: was an eine KI geht (`ai`,
+z. B. „Referenz kopieren“, „Zweite Meinung“), „Im Baum zeigen“ (`find`, im Ton `moved`) und was zerstört oder
+beendet (`danger`, rot; Papierkorb, Beenden). Zerstörendes steht immer zuletzt, hinter einem `ToolGap`
+(`FileTools` hat dafür `last`).
+
+Einheitlich (2026-12-09): „Referenz kopieren“ ist überall `ReferenceTool` (Anführungszeichen in KI-Farbe, Haken nach
+dem Kopieren), Anheften überall `PinTool` (angeheftet: Akzent, bietet Lösen an), das Zeichen für Angeheftetes überall
+`PinMark` rechts in der Zeile. Reihenfolge: eigene Werkzeuge der Liste | Ansehen, Bearbeiten, Im Baum zeigen |
+Anheften | Referenz | Zerstörendes. „Auf diesen Stand …“ zählt als zerstörend. Jede Datei- und Ordnerzeile hat
+„Referenz kopieren“ (Dateibaum, Änderungen, Entwürfe), Dateien und Ordner im Baum auch Anheften.
+
+Überdeckt wird nur, wo der Platz knapp ist (Dateibaum, Änderungen). In den Dateien der Entwürfe und den Aufgaben
+des Plans stehen die Werkzeuge links neben Größe bzw. Chip (`SignsWithTools`, Liste mit `AlignedSigns as="ul"`).

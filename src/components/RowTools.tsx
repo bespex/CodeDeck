@@ -3,8 +3,9 @@
 // and one sees what belongs together. It appears left of what a row always shows (numbers, status,
 // marks) and takes its room from the name only, so nothing that is always there moves.
 
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Pin, PinOff, Quote, type LucideIcon } from "lucide-react";
+import { t } from "../i18n";
 import { Tooltip, ToolTipBody } from "./Tooltip";
 
 /**
@@ -22,7 +23,9 @@ export function HoverTools({ show = "group-hover:flex group-has-[:focus-visible]
       onDoubleClick={(e) => e.stopPropagation()}
       onAuxClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
-      className={`${open ? "flex" : `hidden ${show}`} h-[22px] shrink-0 items-center gap-0.5 rounded-md border border-overlay-line bg-raised px-1`}
+      // A floating surface like a menu (overlay tone, its edge, a small shadow): it must read as the place to
+      // act, not as part of the row (user, 2026-12-09), yet stay smaller than a menu
+      className={`${open ? "flex" : `hidden ${show}`} h-[22px] shrink-0 items-center gap-0.5 rounded-md border border-overlay-line bg-overlay px-1 shadow-[0_1px_4px_var(--sx-shadow,rgb(0_0_0/0.4))]`}
     >
       {children}
     </span>
@@ -43,13 +46,23 @@ export function Tool(props: {
   active?: boolean;
   /** Hands something to an AI (reference, second opinion): the icon in the AI colour */
   ai?: boolean;
-  /** Destroys something: red on hover */
+  /** Finds it elsewhere ("Show in tree"): as easy to spot as the AI tools, in its own tone */
+  find?: boolean;
+  /** Destroys or ends something (trash, stop): red already at rest, last in the box behind a `ToolGap` */
   danger?: boolean;
   disabled?: boolean;
   onClick: (e: React.MouseEvent) => void;
   onAuxClick?: (e: React.MouseEvent) => void;
 }) {
-  const tone = props.active ? "text-brand-soft" : props.ai ? "text-ai" : "text-slate-400";
+  const tone = props.active
+    ? "text-brand-soft hover:text-slate-100"
+    : props.ai
+      ? "text-ai hover:text-slate-100"
+      : props.find
+        ? "text-moved hover:text-slate-100"
+        : props.danger
+          ? "text-problem/75 hover:bg-problem/20 hover:text-problem"
+          : "text-slate-400 hover:text-slate-100";
   return (
     <Tooltip className="flex" content={<ToolTipBody label={props.label} says={props.says ?? ""} hint={props.hint} />}>
       <button
@@ -59,7 +72,7 @@ export function Tool(props: {
         disabled={props.disabled}
         onClick={props.onClick}
         onAuxClick={props.onAuxClick}
-        className={`grid size-5 place-items-center rounded hover:bg-overlay-hover disabled:opacity-40 ${tone} ${props.danger ? "hover:text-problem" : "hover:text-slate-100"}`}
+        className={`grid size-5 place-items-center rounded hover:bg-overlay-hover disabled:opacity-40 ${tone}`}
       >
         <props.icon className="size-3.5" />
       </button>
@@ -67,6 +80,25 @@ export function Tool(props: {
   );
 }
 
+
+/**
+ * "Copy reference": the one look everywhere (user, 2026-12-09), the quote mark in the AI colour, a tick for a
+ * moment once copied. `text` is asked for only on the click.
+ */
+export function ReferenceTool({ text, says }: { text: () => string; says: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const done = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(done);
+  }, [copied]);
+  return <Tool ai icon={copied ? Check : Quote} label={copied ? t("Copied") : t("Copy reference")} says={says} onClick={() => void navigator.clipboard.writeText(text()).then(() => setCopied(true))} />;
+}
+
+/** Pin and unpin: the one look everywhere; pinned it is on (accent) and offers to unpin. */
+export function PinTool({ pinned, says, onClick }: { pinned: boolean; says?: string; onClick: () => void }) {
+  return <Tool icon={pinned ? PinOff : Pin} active={pinned} label={pinned ? t("Unpin") : t("Pin")} says={says} onClick={onClick} />;
+}
 
 /*
  * Tools at a fixed place that cover no sign (docs/ZEILENWERKZEUGE.md, user 2026-12-05). A row puts what it
@@ -137,11 +169,12 @@ export function useAlignedSigns<T extends HTMLElement>(): (list: T | null) => vo
 }
 
 /** A list whose rows' signs line up (`useAlignedSigns`), for lists that have no element of their own to hold it. */
-export function AlignedSigns({ className, children }: { className?: string; children: ReactNode }) {
-  const ref = useAlignedSigns<HTMLDivElement>();
+export function AlignedSigns({ className, children, as = "div" }: { className?: string; children: ReactNode; as?: "div" | "ul" }) {
+  const ref = useAlignedSigns<HTMLElement>();
+  const List = as;
   return (
-    <div ref={ref} className={className}>
+    <List ref={ref} className={className}>
       {children}
-    </div>
+    </List>
   );
 }

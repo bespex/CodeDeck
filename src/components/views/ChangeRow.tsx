@@ -6,7 +6,7 @@
 // diff here, with line comments.
 
 import { useContext, useEffect, useRef, useState } from "react";
-import { Columns2, Trash2, Undo2, Copy } from "lucide-react";
+import { Columns2, Trash2, Undo2, Quote } from "lucide-react";
 import { openFile, type Change, type RepoStatus } from "../../backend";
 import { openAs } from "../../apps";
 import { fileActions, toProject, useGitRun } from "../../history";
@@ -17,7 +17,7 @@ import type { FileDiff } from "../../diff";
 import type { Flag } from "../../flags";
 import { FileTools, FlagMark, HintMark } from "../FileLine";
 import { openHintsOf, type HintCount } from "../../markers";
-import { SignsWithTools, Tool, ToolGap } from "../RowTools";
+import { ReferenceTool, SignsWithTools, Tool, ToolGap } from "../RowTools";
 import { pathItems, useContextMenu, type MenuItem } from "../ContextMenu";
 import { OpinionMark } from "../OpinionMark";
 import { DiffBody, DirqContext, LineCounts, dirqKnown, inUntrackedDir } from "./DiffParts";
@@ -121,8 +121,8 @@ export function ChangeRow(props: {
     // View and Edit are the hover tools, the double and the middle click; the choice of a program stays (user, 2026-12-06)
     ...pathItems(path, false, gone).slice(2),
     ...(dirq ? [{ icon: Columns2, label: t("Its diff in Dirq"), hint: t("double click"), divider: true, run: inDirq }] : []),
-    { icon: Copy, ai: true, label: t("Copy reference"), run: () => void navigator.clipboard.writeText(fileReference(path)) },
-    ...(!gone && openHintsOf(path, false).length > 0 ? [{ icon: Copy, ai: true, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, false).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, false, openHintsOf(path, false))) }] : []),
+    { icon: Quote, ai: true, label: t("Copy reference"), run: () => void navigator.clipboard.writeText(fileReference(path)) },
+    ...(!gone && openHintsOf(path, false).length > 0 ? [{ icon: Quote, ai: true, label: t("Copy reference with comments"), hint: plural(openHintsOf(path, false).length, "open @ai comment"), run: () => void navigator.clipboard.writeText(commentsReference(path, false, openHintsOf(path, false))) }] : []),
     ...(actions?.discard
       ? [{ icon: c.status === "A" && !c.from ? Trash2 : Undo2, label: t("Discard changes"), hint: t("asks first"), divider: true, disabled: running, run: () => setConfirm(true) }]
       : []),
@@ -161,6 +161,7 @@ export function ChangeRow(props: {
               locate={!gone}
               path={path}
               isDir={false}
+              last={<ReferenceTool text={() => fileReference(path)} says={t("Names the file, to paste into a chat")} />}
               first={
                 dirq && !viewer ? (
                   <>

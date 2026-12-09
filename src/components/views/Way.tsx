@@ -5,7 +5,7 @@
 // a snapshot or a comparison opens in place: the view does not switch.
 
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Anchor, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, Columns2, Copy, ExternalLink, Flag, FolderGit2, GitBranch, GitCompareArrows, Layers, Pencil, RefreshCw, ScanSearch, Undo2 } from "lucide-react";
+import { Anchor, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, Columns2, ScrollText, Flag, FolderGit2, GitBranch, GitCompareArrows, Layers, Pencil, RefreshCw, ScanSearch, Undo2 } from "lucide-react";
 import {
   gitCommitDiff,
   gitRestoreSnapshot,
@@ -35,7 +35,7 @@ import { known, LOCALE, snapshotLabel, t } from "../../i18n";
 import { SessionBadge, otherLine } from "../SessionBadge";
 import { DialogueBadge } from "../ReviewOutcome";
 import { Tooltip } from "../Tooltip";
-import { AlignedSigns, HoverTools, SignsWithTools, Tool, ToolGap, useAlignedSigns } from "../RowTools";
+import { AlignedSigns, HoverTools, ReferenceTool, SignsWithTools, Tool, ToolGap, useAlignedSigns } from "../RowTools";
 import { useFold } from "../blocks";
 import { Commands, DirqContext, LineCounts, useDirq, type DirqTarget } from "./DiffParts";
 import { LookList, useFlagOpen, type Found } from "./LookCard";
@@ -123,9 +123,10 @@ export function CommandLine({ preview, done, running }: { preview: Steps | null;
 }
 
 /** A framed text button, for the few actions that stand in a head or an opened point. */
-function LineButton({ onClick, children, title }: { onClick: () => void; children: ReactNode; title?: string }) {
+function LineButton({ onClick, children, title, danger }: { onClick: () => void; children: ReactNode; title?: string; danger?: boolean }) {
+  const tone = danger ? "border-problem/40 text-problem/90 hover:bg-problem/15 hover:text-problem" : "border-line text-slate-300 hover:bg-raised hover:text-slate-100";
   return (
-    <button type="button" title={title} onClick={onClick} className="flex shrink-0 items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[12px] text-slate-300 hover:bg-raised hover:text-slate-100">
+    <button type="button" title={title} onClick={onClick} className={`flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[12px] ${tone}`}>
       {children}
     </button>
   );
@@ -426,7 +427,6 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
   const marq = useMarq();
   const dirq = useDirq();
   const [failed, setFailed] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const turns = useUncommitted().turns.filter((x) => x.session === session && x.repo === repo.path);
   const reports = turns.filter((x) => x.report);
   const title = mark?.title ?? t("Session {id}", { id: shortId(session) });
@@ -472,21 +472,10 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
       count={files.length}
       tools={
         <HoverTools>
-          {marq && reports.length > 0 && <Tool icon={ExternalLink} label={t("Report in Marq")} says={t("What you asked and what it said at the end of each turn since the commit")} onClick={report} />}
+          {marq && reports.length > 0 && <Tool icon={ScrollText} label={t("Report in Marq")} says={t("What you asked and what it said at the end of each turn since the commit")} onClick={report} />}
           {dirq && props.patch && <Tool icon={Columns2} label={t("Its files in Dirq")} onClick={toDirq} />}
           {(marq && reports.length > 0) || (dirq && props.patch) ? <ToolGap /> : null}
-          <Tool
-            ai
-            icon={copied ? Check : Copy}
-            label={t("Copy reference")}
-            says={t("Names the session and its files, to paste into a chat")}
-            onClick={() =>
-              void navigator.clipboard.writeText(reference).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1200);
-              })
-            }
-          />
+          <ReferenceTool text={() => reference} says={t("Names the session and its files, to paste into a chat")} />
           {live && <Tool ai icon={ScanSearch} label={t("Second opinion")} says={t("Let another AI look at this work, only reading")} onClick={() => askReview({ kind: "session", session: live })} />}
         </HoverTools>
       }
@@ -978,8 +967,11 @@ function SnapshotRow(props: WayProps & { snapshot: Snapshot }) {
           <>
           <HoverTools>
             <Tool icon={GitCompareArrows} label={t("Compare")} says={t("With the point shown; without one, this one is shown and the next “Compare” compares with it")} hint={t("Also: Ctrl+click")} onClick={() => props.onCompare(repo.path, s.hash)} />
+            {/* Overwrites the files: marked like the trash, last behind a gap (user, 2026-12-09) */}
+            <ToolGap />
             <Tool
               icon={Undo2}
+              danger
               label={t("Go back to here…")}
               says={t("Puts the files back as they were at this point; asks first")}
               onClick={() => {
@@ -1051,7 +1043,7 @@ function SnapshotDetail(props: WayProps & { snapshot: Snapshot; asking: boolean;
           <span className="ml-auto flex items-center gap-1.5">
             <DirqButton />
             {!props.asking && changed > 0 && (
-              <LineButton onClick={() => props.onAsking(true)}>
+              <LineButton danger onClick={() => props.onAsking(true)}>
                 <Undo2 className="size-3" />
                 {t("Go back to here…")}
               </LineButton>

@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpToLine, CircleCheck, CircleDashed, CircleDot, GripVertical, Layers, Lightbulb, ListChecks, Check, Quote } from "lucide-react";
-import { useCopy } from "../GitLog";
+import { ArrowUpToLine, CircleCheck, CircleDashed, CircleDot, GripVertical, Layers, Lightbulb, ListChecks } from "lucide-react";
 import { planReference } from "../../reference";
 import { openFile, roadmapReorder, type Plan, type PlanEntry, type PlanStage, type PlanState } from "../../backend";
 import { currentStage, stageWord, stepKey, useWantedStep } from "../../plan";
 import { plural, t } from "../../i18n";
 import { Tooltip } from "../Tooltip";
-import { HoverTools, Tool } from "../RowTools";
+import { HoverTools, ReferenceTool, SignsWithTools, Tool, ToolGap, useAlignedSigns } from "../RowTools";
 
 const DOT: Record<PlanState, string> = { done: "bg-added", active: "bg-changed", open: "bg-slate-700" };
 const STATE_ICON: Record<PlanState, ReactNode> = {
@@ -203,24 +202,17 @@ interface PlanRef {
   stage?: string;
 }
 
-/** Copies the entry as a reference for the chat (D29): on hover in a row, as text at the next step. */
-function Clip({ item, label }: { item: PlanRef; label?: string }) {
-  const [copied, copy] = useCopy();
+/**
+ * Copies the entry as a reference for the chat (D29): the same box and sign as everywhere. Its room is kept
+ * while hidden, so the text beside it (two lines at most) does not reflow on hover.
+ */
+function Clip({ item }: { item: PlanRef }) {
   return (
-    <button
-      type="button"
-      title={t("Copy reference")}
-      onClick={() => copy(planReference(item.path, item.text, item.stage, item.id))}
-      // With a label it is text to click like the others (`action-text`); bare, the tool of a row
-      className={
-        label
-          ? `action-text flex shrink-0 items-center gap-1 text-[12px] whitespace-nowrap ${copied ? "text-added" : "text-slate-300"}`
-          : `flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] hover:bg-raised ${copied ? "text-added" : "text-slate-500 opacity-0 group-hover:opacity-100 hover:text-slate-100 focus:opacity-100"}`
-      }
-    >
-      {copied ? <Check className="size-3.5" /> : <Quote className="size-3.5" />}
-      {label && (copied ? t("Copied") : label)}
-    </button>
+    <span className="invisible shrink-0 group-hover:visible group-has-[:focus-visible]:visible">
+      <HoverTools open>
+        <ReferenceTool text={() => planReference(item.path, item.text, item.stage, item.id)} says={t("Names the entry, to paste into a chat")} />
+      </HoverTools>
+    </span>
   );
 }
 
@@ -293,6 +285,7 @@ function StageSteps({ path, stage }: { path: string; stage: PlanStage }) {
   const [dragged, setDragged] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const box = useRef<HTMLUListElement>(null);
+  const align = useAlignedSigns<HTMLUListElement>();
   const shown = order?.key === key ? order.order : stage.steps.map((_, i) => i);
   const steps = shown.map((i) => stage.steps[i]);
   const next = stage.ordered ? steps.findIndex((s) => s.state !== "done") : steps.findIndex((s) => s.state === "open");
@@ -334,7 +327,12 @@ function StageSteps({ path, stage }: { path: string; stage: PlanStage }) {
 
   return (
     <>
-      <ul ref={box} className={`mt-1.5 ${STEPS_HEIGHT} overflow-y-auto`} onDragLeave={(e) => e.currentTarget === e.target && setOver(null)}>
+      <ul
+        ref={(list) => {
+          box.current = list;
+          align(list);
+        }}
+        className={`mt-1.5 ${STEPS_HEIGHT} overflow-y-auto`} onDragLeave={(e) => e.currentTarget === e.target && setOver(null)}>
         {steps.map((s, i) => (
           <StepRow
             key={s.id ?? s.line}
@@ -385,7 +383,6 @@ function StepRow(props: {
   onDrop: () => void;
 }) {
   const { step: s, path, stage } = props;
-  const [copied, copy] = useCopy();
   const stageName = [stage.id, stage.title].filter(Boolean).join(" ");
   const done = s.state === "done";
   return (
@@ -412,13 +409,18 @@ function StepRow(props: {
           {s.text}
         </button>
       </Tooltip>
-      {props.isNext ? <NextChip /> : s.state === "active" ? <span className="shrink-0 text-[11px] text-changed">{t("in progress")}</span> : done ? <span className="shrink-0 text-[11px] text-slate-600">{t("done")}</span> : null}
-      <span className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2">
-        <HoverTools>
-          {props.onMakeNext && <Tool icon={ArrowUpToLine} label={t("Make it next")} says={t("Moves it before the other open tasks of the stage, in the roadmap")} onClick={props.onMakeNext} />}
-          <Tool ai icon={copied ? Check : Quote} label={copied ? t("Copied") : t("Copy reference")} says={t("Names the task and its stage, to paste into a chat")} onClick={() => copy(planReference(s.path ?? path, s.text, stageName, s.id))} />
-        </HoverTools>
-      </span>
+      {/* The tools left of the chip ("next", "in progress"): it stays in sight (user, 2026-12-09) */}
+      <SignsWithTools
+        tools={
+          <HoverTools>
+            {props.onMakeNext && <Tool icon={ArrowUpToLine} label={t("Make it next")} says={t("Moves it before the other open tasks of the stage, in the roadmap")} onClick={props.onMakeNext} />}
+            {props.onMakeNext && <ToolGap />}
+            <ReferenceTool text={() => planReference(s.path ?? path, s.text, stageName, s.id)} says={t("Names the task and its stage, to paste into a chat")} />
+          </HoverTools>
+        }
+      >
+        {props.isNext ? <NextChip /> : s.state === "active" ? <span className="shrink-0 text-[11px] text-changed">{t("in progress")}</span> : done ? <span className="shrink-0 text-[11px] text-slate-600">{t("done")}</span> : null}
+      </SignsWithTools>
     </li>
   );
 }

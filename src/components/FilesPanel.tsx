@@ -56,7 +56,7 @@ import type { AssistantState, GitState } from "../backend";
 import { aheadBehind, stateMeaning, stateSymbol, type GitView } from "../git";
 import { Tooltip } from "./Tooltip";
 import { FileSigns, FileTools, PinMark, useFileFacts, ViewedCircle } from "./FileLine";
-import { AlignedSigns, SignsWithTools, useAlignedSigns } from "./RowTools";
+import { AlignedSigns, HoverTools, PinTool, ReferenceTool, SignsWithTools, ToolGap, useAlignedSigns } from "./RowTools";
 import { FileCard } from "./FileCard";
 import { useUncommitted } from "../uncommitted";
 import { useReviewed } from "../reviewed";
@@ -1103,7 +1103,7 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
         {/* The tools at the left edge of the signs, over the end of the name: at the same place in every row,
             never over a sign, so the pin, the circle and their tooltips stay in reach (docs/ZEILENWERKZEUGE.md).
             No "⋯": the right mouse button opens the same menu (user, 2026-12-03) */}
-        <SignsWithTools className="gap-1.5" aligned={!repo} tools={renaming || entry.isDir ? undefined : <FileTools lean path={entry.path} isDir={entry.isDir} />}>
+        <SignsWithTools className="gap-1.5" aligned={!repo} tools={renaming ? undefined : <TreeTools path={entry.path} isDir={entry.isDir} pinned={pinned} onPin={() => tree.setMark("pinned", entry.path, !pinned)} />}>
           {repo && <RepoBadge repo={repo} tree={tree} />}
           {/* In the group "Pinned" every row has its pin: there it stands rightmost, as what is always there
               stands right of what only sometimes is (user, 2026-12-05) */}
@@ -1648,4 +1648,20 @@ function RepoBadge({ repo, tree }: { repo: RepoStatus; tree: TreeState }) {
       </button>
     </Tooltip>
   );
+}
+
+/**
+ * The hover tools of a tree row. Every file and folder can be pinned and handed to the AI from here ("Copy
+ * reference", as easy to find as in the other lists) (user, 2026-12-09). The rest stays in the context menu.
+ */
+function TreeTools({ path, isDir, pinned, onPin }: { path: string; isDir: boolean; pinned: boolean; onPin: () => void }) {
+  const mine = (
+    <>
+      <PinTool pinned={pinned} says={pinned ? undefined : t("Shown in the group “Pinned” above the tree")} onClick={onPin} />
+      <ToolGap />
+      <ReferenceTool text={() => fileReference(path, isDir)} says={isDir ? t("Names the folder, to paste into a chat") : t("Names the file, to paste into a chat")} />
+    </>
+  );
+  if (!isDir) return <FileTools lean path={path} isDir={false} last={mine} />;
+  return <HoverTools>{mine}</HoverTools>;
 }

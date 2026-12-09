@@ -156,9 +156,10 @@ export function FileSigns({ facts }: { facts: FileFacts }) {
  */
 /**
  * `locate`: "Show in tree" as a tool, for rows outside the file list (Workbench, Changes); the same
- * sign everywhere, and then not in their context menu (user, 2026-12-08).
+ * sign everywhere, and then not in their context menu (user, 2026-12-08). `last` goes at the end, after a
+ * gap: what destroys (the trash) always stands there.
  */
-export function FileTools({ path, isDir, onMore, first, show, open, lean, locate }: { lean?: boolean; locate?: boolean; path: string; isDir: boolean; onMore?: (e: React.MouseEvent) => void; first?: ReactNode; show?: string; open?: boolean }) {
+export function FileTools({ path, isDir, onMore, first, last, show, open, lean, locate }: { lean?: boolean; locate?: boolean; path: string; isDir: boolean; onMore?: (e: React.MouseEvent) => void; first?: ReactNode; last?: ReactNode; show?: string; open?: boolean }) {
   const report = (e: unknown) => console.error(e);
   return (
     <HoverTools show={show} open={open}>
@@ -171,9 +172,15 @@ export function FileTools({ path, isDir, onMore, first, show, open, lean, locate
           {!lean && <ToolGap />}
         </>
       )}
-      {locate && <Tool icon={LocateFixed} label={t("Show in tree")} says={t("Opens the folders on the way in the file list and lights it up")} onClick={() => revealInTree(path)} />}
+      {locate && <Tool find icon={LocateFixed} label={t("Show in tree")} says={t("Opens the folders on the way in the file list and lights it up")} onClick={() => revealInTree(path)} />}
       {/* File manager and terminal are not hover tools (user, 2026-12-06): they sit in the context menu under Path */}
       {onMore && <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={onMore} />}
+      {last && (
+        <>
+          <ToolGap />
+          {last}
+        </>
+      )}
     </HoverTools>
   );
 }

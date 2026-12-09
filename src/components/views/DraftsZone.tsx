@@ -6,7 +6,7 @@
 // session makes in the end, so they stay until they expire as a whole or are moved into the project.
 
 import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Brush, ChevronDown, ChevronRight, Check, Copy, ExternalLink, FolderInput, FolderSearch, Globe, LocateFixed, PencilRuler, Pin, PinOff, Quote, Trash2, X } from "lucide-react";
+import { Brush, ChevronDown, ChevronRight, Check, Copy, ExternalLink, FolderInput, FolderSearch, Globe, LocateFixed, PencilRuler, Trash2, X } from "lucide-react";
 import { forgetFound, openPath, openUrl, scratchThumbnail, scratchTitles, scratchTrash, showInFileManager, type AssistantState, type OutsideFile, type PublishedPage, type WorkFile } from "../../backend";
 import { TidyPanel } from "./TidyPanel";
 import { OutsideFiles } from "./FoundTiles";
@@ -20,7 +20,7 @@ import { revealInTree } from "../../fileView";
 import { fileReference } from "../../reference";
 import { openAs, AppName } from "../../apps";
 import { FileTools, PinMark } from "../FileLine";
-import { HoverTools, Tool, ToolGap } from "../RowTools";
+import { AlignedSigns, HoverTools, PinTool, ReferenceTool, SignsWithTools, Tool, ToolGap } from "../RowTools";
 import { NewsTag, newsClass } from "../News";
 import { SessionBadge } from "../SessionBadge";
 import { useFold } from "../blocks";
@@ -273,7 +273,6 @@ function DraftCard({ draft, title, session, ask, pages }: { draft: Draft; title:
   // A draft goes as a whole, by the days of drafts, from its newest change
   const expires = keptHere || !rules.on || rules.days.draft <= 0 ? null : draft.modified + rules.days.draft * DAY;
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [allEntries, setAllEntries] = useState(false);
   const [moving, setMoving] = useState(false);
   const folders = assetFolders(draft);
@@ -287,7 +286,6 @@ function DraftCard({ draft, title, session, ask, pages }: { draft: Draft; title:
       {moving && <MoveDialog draft={draft} title={title} onClose={() => setMoving(false)} />}
       <div className="min-w-0 flex-1">
         <div className="flex min-h-[22px] min-w-0 items-center gap-2">
-          {keptHere && <PinMark onUnpin={() => pinDraft(draft, false, kept, keep)} />}
           <span className="min-w-0 truncate text-[13.5px] font-medium text-slate-100" title={draft.path}>
             {title}
           </span>
@@ -297,33 +295,25 @@ function DraftCard({ draft, title, session, ask, pages }: { draft: Draft; title:
               ↗ {t("published")}
             </button>
           ))}
-          <span className="ml-auto flex shrink-0 items-center">
+          {/* In the flow at the right, where there is room: the tools cover nothing; the pin stands rightmost, as in
+              the file tree (user, 2026-12-09) */}
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
             <HoverTools show="group-hover/draft:flex group-has-[:focus-visible]/draft:flex">
-              <Tool
-                icon={keptHere ? PinOff : Pin}
-                active={keptHere}
-                label={keptHere ? t("Unpin") : t("Pin")}
+              <Tool find icon={LocateFixed} label={t("Show in tree")} says={t("Opens the folders on the way in the file list and lights it up")} onClick={() => revealInTree(draft.path)} />
+              <Tool icon={FolderInput} label={t("Move into the project…")} says={t("The draft goes in as its folder; you choose where")} hint={t("Also: drag it onto a folder of the file list")} onClick={() => setMoving(true)} />
+              <Tool icon={FolderSearch} label={t("Open in file manager")} onClick={() => void openPath(draft.path).catch((e) => setError(String(e)))} />
+              <ToolGap />
+              <PinTool
+                pinned={keptHere}
                 says={keptHere ? t("It goes back among the others and may be tidied up again by the rules") : t("On top of the drafts, and never tidied up")}
                 onClick={() => pinDraft(draft, !keptHere, kept, keep)}
               />
               <ToolGap />
-              <Tool
-                ai
-                icon={copied ? Copy : Quote}
-                label={copied ? t("Copied") : t("Copy reference")}
-                says={t("Names the draft's folder, to paste into a chat")}
-                onClick={() => {
-                  void navigator.clipboard.writeText(fileReference(draft.path, true));
-                  setCopied(true);
-                }}
-              />
-              <ToolGap />
-              <Tool icon={FolderInput} label={t("Move into the project…")} says={t("The draft goes in as its folder; you choose where")} hint={t("Also: drag it onto a folder of the file list")} onClick={() => setMoving(true)} />
-              <Tool icon={LocateFixed} label={t("Show in tree")} says={t("Opens the folders on the way in the file list and lights it up")} onClick={() => revealInTree(draft.path)} />
-              <Tool icon={FolderSearch} label={t("Open in file manager")} onClick={() => void openPath(draft.path).catch((e) => setError(String(e)))} />
+              <ReferenceTool text={() => fileReference(draft.path, true)} says={t("Names the draft's folder, to paste into a chat")} />
               <ToolGap />
               <Tool icon={Trash2} danger label={t("Move to trash")} says={t("The whole draft into the trash, where it can still be brought back")} onClick={() => void scratchTrash([draft.path]).catch((e) => setError(String(e)))} />
             </HoverTools>
+            {keptHere && <PinMark onUnpin={() => pinDraft(draft, false, kept, keep)} />}
           </span>
         </div>
         <From session={session} ask={ask} at={draft.modified}>
@@ -339,11 +329,11 @@ function DraftCard({ draft, title, session, ask, pages }: { draft: Draft; title:
           )}
         </From>
         {error && <p className="selectable text-[12px] text-problem">{error}</p>}
-        <ul className="mt-1">
+        <AlignedSigns as="ul" className="mt-1">
           {(allEntries ? draft.entries : draft.entries.slice(0, ENTRIES)).map((e) => (
             <EntryRow key={e.path} file={e} />
           ))}
-        </ul>
+        </AlignedSigns>
         {draft.entries.length > ENTRIES + 1 && <MoreButton all={allEntries} count={draft.entries.length} onClick={() => setAllEntries(!allEntries)} />}
         {draft.assets.length > 0 && (
           <div className="mt-0.5 pl-6 text-[11px] text-slate-500" title={draft.assets.map((f) => f.path.slice(draft.path.length + 1)).join("\n")}>
@@ -378,11 +368,10 @@ function EntryRow({ file }: { file: WorkFile }) {
       <span className="shrink-0 text-[11px] text-slate-500">
         <AppName path={file.path} role="view" />
       </span>
-      <span className="flex-1" />
-      <span className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2">
-        <FileTools lean locate path={file.path} isDir={false} />
-      </span>
-      <span className="shrink-0 text-[11px] text-slate-500 tabular-nums group-hover:invisible">{size(file.size)}</span>
+      {/* Room enough here: the tools stand left of the size and cover nothing (user, 2026-12-09) */}
+      <SignsWithTools tools={<FileTools lean locate path={file.path} isDir={false} last={<ReferenceTool text={() => fileReference(file.path)} says={t("Names the file, to paste into a chat")} />} />}>
+        <span className="text-[11px] text-slate-500 tabular-nums">{size(file.size)}</span>
+      </SignsWithTools>
     </li>
   );
 }
@@ -446,7 +435,7 @@ function FooterGroup(props: { id: string; title: string; note: string; files: Wo
       </div>
       {props.children && <div className="mt-1 pl-5">{props.children}</div>}
       {fold.open && (
-        <ul className="mb-1 pl-5">
+        <AlignedSigns as="ul" className="mb-1 pl-5">
           {files.map((f) => (
             <li
               key={f.path}
@@ -464,29 +453,37 @@ function FooterGroup(props: { id: string; title: string; note: string; files: Wo
                 <KindIcon path={f.path} />
               </span>
               <span className="min-w-0 truncate font-mono text-[12px] text-slate-300">{f.path.slice(".scratch/".length)}</span>
-              {isKept(f.path, kept) && <PinMark onUnpin={() => keep(f.path, false)} />}
-              <span className="flex-1" />
-              <span className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2">
-                <FileTools
-                  lean
-                  locate
-                  path={f.path}
-                  isDir={false}
-                  first={
-                    <>
-                      {!isKept(f.path, kept) && <Tool icon={Pin} label={t("Pin")} says={t("Never tidied up by itself")} onClick={() => keep(f.path, true)} />}
-                      {props.onTrash && <Tool icon={Trash2} danger label={t("Move to trash")} says={t("Into the trash, where it can still be brought back")} onClick={() => props.onTrash!(f)} />}
-                      {(!isKept(f.path, kept) || props.onTrash) && <ToolGap />}
-                    </>
-                  }
-                />
-              </span>
-              <span className="shrink-0 text-[11px] text-slate-500 tabular-nums group-hover:invisible">
-                {age(f.modified, now)} · {size(f.size)}
-              </span>
+              <SignsWithTools
+                tools={
+                  <FileTools
+                    lean
+                    locate
+                    path={f.path}
+                    isDir={false}
+                    last={
+                      <>
+                        <PinTool pinned={isKept(f.path, kept)} says={isKept(f.path, kept) ? undefined : t("Never tidied up by itself")} onClick={() => keep(f.path, !isKept(f.path, kept))} />
+                        <ToolGap />
+                        <ReferenceTool text={() => fileReference(f.path)} says={t("Names the file, to paste into a chat")} />
+                        {props.onTrash && (
+                          <>
+                            <ToolGap />
+                            <Tool icon={Trash2} danger label={t("Move to trash")} says={t("Into the trash, where it can still be brought back")} onClick={() => props.onTrash!(f)} />
+                          </>
+                        )}
+                      </>
+                    }
+                  />
+                }
+              >
+                <span className="text-[11px] text-slate-500 tabular-nums">
+                  {age(f.modified, now)} · {size(f.size)}
+                </span>
+                {isKept(f.path, kept) && <PinMark onUnpin={() => keep(f.path, false)} />}
+              </SignsWithTools>
             </li>
           ))}
-        </ul>
+        </AlignedSigns>
       )}
     </div>
   );
