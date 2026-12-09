@@ -16,7 +16,9 @@ Qiew `crates/frame/src/launch.rs`); alles Zusätzliche wirkt nur, wenn CodeDeck 
   einem Commit `commit <hash>`. `--id` steht **nach** `-`; ein älteres Dirq ignoriert es dann still (Qiew
   `docs/ANNOTATE.md`, 7). Marq bekommt es nicht.
 - **`--geometry`:** Zum Ansehen öffnet der Betrachter über dem Deck (Rechteck aus dem Frontend, `open_file` `place`,
-  in physische Pixel umgerechnet). Unter Wayland setzt der Fenstermanager die Position nicht; die Größe gilt.
+  in physische Pixel umgerechnet). Unter Wayland setzt der Fenstermanager die Position nicht; die Größe gilt. Shoqe
+  bekommt es nicht (`over_the_deck`): Folien brauchen ein breites Fenster, Shoqe öffnet es selbst mittig mit einem
+  Zehntel des Bildschirms Abstand zu jedem Rand.
 - **`--line`:** `openFile(path, "view", line)`; heute bei den @ai-Hinweisen (Doppelklick auf einen Hinweis).
 - **Dirq bekommt den Zusammenhang:** Vor dem Patch steht ein Kopf wie bei `git format-patch` (`src/dirq.ts`): bei einer
   Runde Runde, Session, Prompt und Schlussworte; bei einem Commit dessen Betreff, Autor, Datum, Nachricht; bei einem

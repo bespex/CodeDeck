@@ -204,6 +204,12 @@ fn own_options(program: &str) -> &'static [&'static str] {
     }
 }
 
+/// Whether the viewer opens over the deck (`--geometry`). Shoqe does not: slides want a wide window,
+/// and Shoqe opens one by itself, centred on the screen with a tenth of it free on every side.
+fn over_the_deck(program: &str) -> bool {
+    program != "shoqe"
+}
+
 /// How a viewer of be spex opens a file: one window reused while stepping through files, at a
 /// line, over a place of CodeDeck's window (physical pixels). Other programs get only the file.
 #[derive(Default)]
@@ -284,7 +290,7 @@ pub fn open(path: &Path, role: Role, how: &Launch) -> Result<bool, String> {
         if let Some(line) = how.line {
             command.args(["--line", &line.to_string()]);
         }
-        if let Some(geometry) = &how.geometry {
+        if let Some(geometry) = how.geometry.as_ref().filter(|_| over_the_deck(name)) {
             command.args(["--geometry", geometry]);
         }
         return detach(command).map(|_| true);
@@ -523,6 +529,14 @@ mod tests {
         assert_eq!(own_options("hyqe"), ["--annotate"]);
         for other in ["jayq", "xaq", "cusq", "dirq", "maiqe", "trisq"] {
             assert!(own_options(other).is_empty(), "{other}");
+        }
+    }
+
+    #[test]
+    fn every_viewer_but_shoqe_opens_over_the_deck() {
+        assert!(!over_the_deck("shoqe"));
+        for other in ["marq", "hyqe", "jayq", "xaq", "cusq", "dirq", "maiqe", "trisq"] {
+            assert!(over_the_deck(other), "{other}");
         }
     }
 
