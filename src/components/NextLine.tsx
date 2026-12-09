@@ -14,6 +14,7 @@ import { BAR_HEIGHT } from "./StatusBar";
 import { HoverTools } from "./RowTools";
 import { Tooltip } from "./Tooltip";
 import { useContextMenu } from "./ContextMenu";
+import { baseName } from "../paths";
 
 /** Up to this many steps show one segment each; more would be too thin to tell apart. */
 const SEGMENTS_MAX = 12;
@@ -29,7 +30,7 @@ export function NextLine({ project }: { project: string | undefined }) {
   const total = stage?.steps.length ?? 0;
   const done = stage?.steps.filter((s) => s.state === "done").length ?? 0;
   const stageName = stage ? [stage.id, stage.title].filter(Boolean).join(" ") : "";
-  const fileName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+  const fileName = (p: string) => baseName(p);
   const reference = () => copy(planReference(file, next.text, stageName, next.id));
   // The task's own entry: in the TODO file when it has one there, else its line in the roadmap
   // Each file with its own sign, as the roadmap and the task list are told apart in the plan

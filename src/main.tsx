@@ -4,6 +4,8 @@ import App from "./App";
 import OverviewApp, { START_PAGE } from "./components/OverviewApp";
 import { isOverview, isSettings, isWelcome, panelView } from "./backend";
 import Welcome from "./components/Welcome";
+import { StoreProblems } from "./components/StoreProblems";
+import { Boundary, Failures } from "./components/Failures";
 import { About, SettingsWindow, Shortcuts } from "./components/Dialogs";
 import { lang, onLang } from "./i18n";
 import "./index.css";
@@ -47,7 +49,19 @@ function Root() {
   if (isSettings) return <SettingsWindow key={current} />;
   if (panelView === "about") return <About key={current} />;
   if (panelView === "shortcuts") return <Shortcuts key={current} />;
-  return isOverview ? <OverviewApp key={current} inWindow={START_PAGE} /> : <App key={current} />;
+  return (
+    <>
+      {isOverview ? (
+        <Boundary name="CodeDeck">
+          <OverviewApp key={current} inWindow={START_PAGE} />
+        </Boundary>
+      ) : (
+        <App key={current} />
+      )}
+      <StoreProblems key={`problems-${current}`} />
+      <Failures key={`failures-${current}`} />
+    </>
+  );
 }
 
 createRoot(document.getElementById("root")!).render(

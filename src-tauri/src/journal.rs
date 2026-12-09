@@ -87,10 +87,23 @@ impl Line {
 pub struct Journal {
     /// Projects whose old lines this process already let go
     pruned: Mutex<HashSet<PathBuf>>,
+    /// Writes nothing: for tests of what calls it, which must not touch the user's state folder
+    #[cfg(test)]
+    quiet: bool,
 }
 
 impl Journal {
+    /// One that writes nothing (see `quiet`).
+    #[cfg(test)]
+    pub fn quiet() -> Self {
+        Self { quiet: true, ..Self::default() }
+    }
+
     pub fn write(&self, root: &Path, line: &Line, now: u64) {
+        #[cfg(test)]
+        if self.quiet {
+            return;
+        }
         let Some(file) = file_for(root) else { return };
         if self.pruned.locked().insert(root.to_path_buf()) {
             prune(&file, now);

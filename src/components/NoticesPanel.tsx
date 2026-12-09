@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Check, ChevronDown, ChevronRight, Minus, X } from "lucide-react";
 import type { AssistantState, Capabilities } from "../backend";
 import { projectHarness, shortId, useSessionMarks } from "../assistant";
@@ -10,6 +9,7 @@ import type { GitView } from "../git";
 import { GitInitButton, lacksGit, WhyGit } from "./GitInit";
 import { usePlatform } from "../platform";
 import { PlatformFacts, platformFacts } from "./PlatformFacts";
+import { useEscape } from "./DialogFrame";
 
 /** Two tips for what is open: what is easy to miss in this view, not what the heading already says. */
 const tips = (view: ViewId, tool: string): string[] =>
@@ -64,11 +64,7 @@ export function NoticesPanel({ assistant, git, view, onClose }: { assistant: Ass
   // Open by itself while something is missing: that is why a button is not there
   const machineFold = useFold("notices.machine", platformFacts(machine).some((f) => !f.ok));
   const MachineFold = machineFold.open ? ChevronDown : ChevronRight;
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, [onClose]);
+  useEscape(onClose);
   return (
     <aside
       aria-label={t("Notices and tips")}

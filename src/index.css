@@ -450,10 +450,11 @@ body {
   animation: ai-pulse 2.4s ease-in-out infinite;
 }
 
+/* Only the opacity moves, here and in every animation that never ends: the glow fades with its dot.
+   A moving `box-shadow` is painted anew in every frame, for as long as a session works. */
 @keyframes ai-pulse {
   50% {
     opacity: 0.45;
-    box-shadow: 0 0 2px 0 color-mix(in srgb, var(--dot, var(--color-ai)) 40%, transparent);
   }
 }
 
@@ -481,11 +482,25 @@ body {
 }
 @keyframes working-breathe {
   50% {
-    background: color-mix(in srgb, var(--color-ai) 32%, transparent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-ai) 18%, transparent);
+    opacity: 1;
   }
 }
+/* The breath (a fuller fill and a ring around the pill) is a layer of its own behind the word, and
+   only its opacity moves: see `ai-pulse` */
 .working-pill {
+  position: relative;
+  isolation: isolate;
+}
+.working-pill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--color-ai) 20%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-ai) 18%, transparent);
+  opacity: 0;
+  pointer-events: none;
   animation: working-breathe 1.8s ease-in-out infinite;
 }
 @keyframes card-in {

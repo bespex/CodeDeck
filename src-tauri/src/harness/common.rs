@@ -61,3 +61,85 @@ pub fn iso_ms(text: &str) -> Option<u64> {
     let days = era * 146_097 + doe - 719_468;
     u64::try_from(((days * 24 + h) * 60 + min) * 60 + s).ok().map(|secs| secs * 1000 + ms as u64)
 }
+
+/// A tool's JSON settings file as it is: an empty or missing file is an empty object; one that is not
+/// valid JSON is an error and is left alone (never overwritten with what CodeDeck would put there).
+pub fn read_json(path: &std::path::Path) -> Result<serde_json::Value, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) if text.trim().is_empty() => Ok(serde_json::json!({})),
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: not valid JSON ({e}); left alone", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::json!({})),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// Writes a tool's JSON settings file in `dir`, unless nothing changed. `before` is the file as it
+/// was; with `keep` it is kept next to it once (`.before-codedeck`). Only into a folder that exists:
+/// a new one would be a configuration the tool never reads. The new file replaces the old in one go.
+pub fn write_json(dir: &std::path::Path, path: &std::path::Path, before: Option<&str>, value: &serde_json::Value, keep: bool) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())? + "\n";
+    if before == Some(text.as_str()) {
+        return Ok(());
+    }
+    if !dir.is_dir() {
+        return Err(format!("{}: no such folder", dir.display()));
+    }
+    if let Some(before) = before.filter(|_| keep) {
+        let backup = path.with_extension("json.before-codedeck");
+        if !backup.exists() {
+            std::fs::write(&backup, before).map_err(|e| format!("{}: {e}", backup.display()))?;
+        }
+    }
+    let tmp = path.with_extension("json.codedeck-tmp");
+    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The program of a hook command CodeDeck wrote, its arguments (`suffix`) taken off: bare, or in
+/// single quotes with `'\''` for a quote, as `hook::command` writes it.
+pub fn program_in(command: &str, suffix: &str) -> std::path::PathBuf {
+    let program = command.trim_end().strip_suffix(suffix).unwrap_or(command).trim();
+    let unquoted = program.strip_prefix('\'').and_then(|p| p.strip_suffix('\'')).map(|p| p.replace(r"'\''", "'")).unwrap_or_else(|| program.to_string());
+    std::path::PathBuf::from(unquoted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn takes_the_program_out_of_a_hook_command() {
+        assert_eq!(program_in("/usr/bin/codedeck hook", " hook"), PathBuf::from("/usr/bin/codedeck"));
+        assert_eq!(program_in(r"'/home/a b/it'\''s/codedeck' hook --harness x", " hook --harness x"), PathBuf::from("/home/a b/it's/codedeck"));
+    }
+
+    #[test]
+    fn writes_settings_only_when_changed_keeps_the_old_once_and_never_makes_a_folder() {
+        let dir = std::env::temp_dir().join(format!("codedeck-common-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("settings.json");
+        // No folder: no configuration to write into
+        assert!(write_json(&dir, &path, None, &json!({"a": 1}), true).is_err());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, "{\"mine\": true}\n").unwrap();
+        let before = std::fs::read_to_string(&path).unwrap();
+        write_json(&dir, &path, Some(&before), &json!({"mine": true, "ours": 1}), true).unwrap();
+        let backup = path.with_extension("json.before-codedeck");
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), before);
+        // A second change keeps the first backup
+        let now = std::fs::read_to_string(&path).unwrap();
+        write_json(&dir, &path, Some(&now), &json!({"ours": 2}), true).unwrap();
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), before);
+        // Unchanged: not written at all
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let now = std::fs::read_to_string(&path).unwrap();
+        write_json(&dir, &path, Some(&now), &json!({"ours": 2}), true).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), modified);
+        // Broken JSON is an error, not an empty object to overwrite
+        std::fs::write(&path, "{broken").unwrap();
+        assert!(read_json(&path).is_err());
+        assert_eq!(read_json(&dir.join("missing.json")).unwrap(), json!({}));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

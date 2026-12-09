@@ -2,7 +2,7 @@
 // weight, unfolded under the session's row in Changes. Each says why it is worth a look; it is done
 // once looked at, asked about (a line comment) or marked fine as it is.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, CircleCheckBig, Eye, EyeOff, Flag as FlagIcon, MessageSquarePlus, type LucideIcon } from "lucide-react";
 import {
   Bug,
@@ -34,6 +34,7 @@ import { toProject } from "../../history";
 import { SessionBadge } from "../SessionBadge";
 import { HoverTools, Tool } from "../RowTools";
 import { plural, t } from "../../i18n";
+import { store } from "../../store";
 
 /** What a group of changed files holds worth a look. */
 export interface Found {
@@ -96,7 +97,7 @@ type Asked = { asked: { path: string; text: string } };
 type Mark = "seen" | "ok" | Asked;
 const isAsked = (m: Mark | null | undefined): m is Asked => typeof m === "object" && m !== null && "asked" in m;
 let marks = new Map<string, Mark>(load());
-const listeners = new Set<() => void>();
+const changed = store(null);
 function load(): [string, Mark][] {
   try {
     const v = JSON.parse(localStorage.getItem(STORE) ?? "[]");
@@ -105,7 +106,15 @@ function load(): [string, Mark][] {
     return [];
   }
 }
+// Every window keeps the marks in the same storage: another one's change is taken over, and each
+// change starts from what is stored, not from this window's older copy
+window.addEventListener("storage", (e) => {
+  if (e.key !== STORE) return;
+  marks = new Map(load());
+  changed.changed();
+});
 function mark(key: string, m: Mark | null) {
+  marks = new Map(load());
   marks.delete(key);
   if (m) marks.set(key, m);
   marks = new Map([...marks].slice(-KEPT));
@@ -114,7 +123,7 @@ function mark(key: string, m: Mark | null) {
   } catch {
     // Remembering is a convenience only
   }
-  listeners.forEach((l) => l());
+  changed.changed();
 }
 /** Takes a question asked about a flag back: its `@ai` comment out of the file, the flag open again. */
 function takeBack(key: string) {
@@ -125,12 +134,7 @@ function takeBack(key: string) {
 }
 
 function useMarks() {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const l = () => setTick((n) => n + 1);
-    listeners.add(l);
-    return () => void listeners.delete(l);
-  }, []);
+  changed.use();
   return marks;
 }
 

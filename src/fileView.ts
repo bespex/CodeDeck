@@ -6,8 +6,10 @@
 // the window asks the file list to bring a file into sight.
 
 import { useEffect, useState } from "react";
-import { fileMarks, machineSettings, onSettingsChanged, setFileMark, setMachineSetting, type FileMarkKind, type FileMarks } from "./backend";
+import { fileMarks, setFileMark, setMachineSetting, type FileMarkKind, type FileMarks } from "./backend";
 import type { ScratchKind } from "./scratch";
+import { store } from "./store";
+import { followMachine } from "./machine";
 
 export interface FileSettings {
   /** What git ignores counts as hidden */
@@ -24,32 +26,18 @@ export interface FileSettings {
   defaults: string[];
 }
 
-export const FILE_DEFAULTS: FileSettings = { gitIgnored: true, look: "dim", keepDots: false, hints: true, sessionMarks: false, defaults: [".scratch"] };
+const FILE_DEFAULTS: FileSettings = { gitIgnored: true, look: "dim", keepDots: false, hints: true, sessionMarks: false, defaults: [".scratch"] };
 
 const KEY = "files";
-let current: FileSettings = FILE_DEFAULTS;
-const listeners = new Set<(s: FileSettings) => void>();
-const publish = (next: FileSettings) => {
-  current = next;
-  listeners.forEach((l) => l(next));
-};
-const load = () =>
-  machineSettings()
-    .then((m) => publish({ ...FILE_DEFAULTS, ...((m[KEY] as Partial<FileSettings> | undefined) ?? {}) }))
-    .catch(() => {});
-void load();
-onSettingsChanged(() => void load());
+const current = store<FileSettings>(FILE_DEFAULTS);
+const publish = current.set;
+followMachine((m) => publish({ ...FILE_DEFAULTS, ...((m[KEY] as Partial<FileSettings> | undefined) ?? {}) }));
 
 /** The file list's settings, and a way to change some of them (kept for this machine, every window). */
 export function useFileSettings(): [FileSettings, (change: Partial<FileSettings>) => void] {
-  const [settings, setSettings] = useState(current);
-  useEffect(() => {
-    listeners.add(setSettings);
-    setSettings(current);
-    return () => void listeners.delete(setSettings);
-  }, []);
+  const settings = current.use();
   const change = (part: Partial<FileSettings>) => {
-    const next = { ...current, ...part };
+    const next = { ...current.get(), ...part };
     publish(next);
     void setMachineSetting(KEY, next);
   };

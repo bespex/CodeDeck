@@ -5,6 +5,7 @@
 //! (a desktop app) come from its adapter, see [`crate::harness::Harness::desktop_command`].
 
 use crate::harness::{Launched, Place};
+use crate::bridge::Status;
 
 /// Opens the session in a terminal: in the background through the tool (`attach`), attached to its
 /// tmux session, or its own terminal window to
@@ -50,45 +51,22 @@ pub fn terminal(place: &Place, attach: Option<Launched>) -> Result<(), String> {
     }
 }
 
-/// Brings the window that holds a process to the front: the first window whose process is the
-/// process itself or one of its ancestors (the terminal emulator the shell runs in).
 /// Brings the window of the terminal `pid` runs in to the front. A terminal program may own several
 /// windows in one process (GNOME Terminal): with `title`, only the window whose title begins with it
 /// counts, and none is raised if no title matches (better a new terminal than the wrong one).
 fn raise_window_of(pid: u32, title: Option<&str>) -> bool {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt, EventMask};
     let line = ancestors(pid);
-    let raise = || -> Option<()> {
-        let (conn, screen) = x11rb::connect(None).ok()?;
-        let root = conn.setup().roots.get(screen)?.root;
-        let atom = |name: &str| conn.intern_atom(false, name.as_bytes()).ok()?.reply().ok().map(|r| r.atom);
-        let (clients, pid_atom, active) = (atom("_NET_CLIENT_LIST")?, atom("_NET_WM_PID")?, atom("_NET_ACTIVE_WINDOW")?);
-        let list = conn.get_property(false, root, clients, AtomEnum::WINDOW, 0, 4096).ok()?.reply().ok()?;
-        let owner = |w: u32| {
-            conn.get_property(false, w, pid_atom, AtomEnum::CARDINAL, 0, 1)
-                .ok()
-                .and_then(|c| c.reply().ok())
-                .and_then(|r| r.value32().and_then(|mut v| v.next()))
-        };
-        let windows: Vec<(u32, u32)> = list.value32()?.filter_map(|w| owner(w).map(|p| (w, p))).collect();
-        let (wm_name, utf8) = (atom("_NET_WM_NAME")?, atom("UTF8_STRING")?);
-        let name_of = |w: u32| {
-            conn.get_property(false, w, wm_name, utf8, 0, 1024).ok().and_then(|c| c.reply().ok()).map(|r| String::from_utf8_lossy(&r.value).into_owned()).unwrap_or_default()
-        };
+    crate::window::activate_x11(|windows| {
         // The nearest ancestor that has a window: the terminal, not something further up
-        let owner_pid = line.iter().copied().find(|p| windows.iter().any(|(_, owner)| owner == p))?;
-        let mut own = windows.iter().filter(|(_, owner)| *owner == owner_pid).map(|(w, _)| *w);
-        let window = match title {
-            Some(title) => own.find(|w| name_of(*w).starts_with(title))?,
-            None => own.next()?,
-        };
-        // As a pager asks (source 2): Cinnamon grants the focus then, see `window::obey`
-        let event = ClientMessageEvent::new(32, window, active, [2, x11rb::CURRENT_TIME, 0, 0, 0]);
-        conn.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, event).ok()?;
-        conn.flush().ok()
-    };
-    raise().is_some()
+        let owner = line.iter().copied().find(|p| windows.iter().any(|w| w.pid == Some(*p)))?;
+        let mut own = windows.iter().filter(|w| w.pid == Some(owner));
+        match title {
+            Some(title) => own.find(|w| w.name.starts_with(title)),
+            None => own.next(),
+        }
+        .map(|w| w.id)
+    })
+    .is_some()
 }
 
 /// The process and its ancestors, nearest first, up to init.
@@ -203,7 +181,7 @@ pub struct Ways {
 /// What [`ways`] looks at.
 pub struct Facts<'a> {
     pub place: Option<&'a Place>,
-    pub status: &'a str,
+    pub status: Status,
     pub alive: Option<bool>,
     pub capabilities: crate::harness::Capabilities,
     /// It went on in the background as another session: continuing it here would split it again
@@ -217,7 +195,7 @@ pub fn ways(f: &Facts, platform: &crate::platform::Platform) -> Ways {
     let terminal = platform.terminal.is_some();
     let background = f.place.and_then(|p| p.background.as_ref()).is_some();
     // Its process is gone, or cannot be known to run (no live status, nothing says it runs)
-    let over = f.status == "ended" || f.alive == Some(false) || (!c.live_status && f.alive != Some(true));
+    let over = f.status == Status::Ended || f.alive == Some(false) || (!c.live_status && f.alive != Some(true));
     let mut w = Ways::default();
     if over {
         let can = if background { c.background && terminal } else { c.launch && platform.tmux.is_some() };
@@ -263,7 +241,7 @@ pub fn ways(f: &Facts, platform: &crate::platform::Platform) -> Ways {
     // Only what CodeDeck started: a tmux session the user made ends with all that runs in it (K3);
     // not while it works
     let ours = place.launched.is_some() && place.tmux.as_ref().is_some_and(|t| t.session.is_some());
-    if ours && f.status != "working" {
+    if ours && f.status != Status::Working {
         if c.launch && platform.tmux.is_some() {
             w.actions.push(Action::Restart);
         }
@@ -294,7 +272,7 @@ mod ways_tests {
         crate::harness::Capabilities { launch: true, background: true, desktop: true, ..crate::harness::fake::Fake.capabilities() }
     }
 
-    fn facts<'a>(place: Option<&'a Place>, status: &'a str, alive: Option<bool>) -> Facts<'a> {
+    fn facts<'a>(place: Option<&'a Place>, status: Status, alive: Option<bool>) -> Facts<'a> {
         Facts { place, status, alive, capabilities: caps(), moved: false }
     }
 
@@ -310,17 +288,17 @@ mod ways_tests {
     #[test]
     fn own_tmux_session_can_be_entered_restarted_and_stopped() {
         let place = Place { remote: Some("https://x".into()), ..tmux_place(true) };
-        let w = ways(&facts(Some(&place), "idle", Some(true)), &machine(true, true, true));
+        let w = ways(&facts(Some(&place), Status::Idle, Some(true)), &machine(true, true, true));
         assert_eq!(w.doors, [Door::Desktop, Door::Tmux]);
         assert_eq!(w.actions, [Action::Restart, Action::Stop]);
         // Not while it works
-        assert!(ways(&facts(Some(&place), "working", Some(true)), &machine(true, true, true)).actions.is_empty());
+        assert!(ways(&facts(Some(&place), Status::Working, Some(true)), &machine(true, true, true)).actions.is_empty());
     }
 
     #[test]
     fn a_tmux_session_of_the_user_is_not_stopped() {
         let place = tmux_place(false);
-        let w = ways(&facts(Some(&place), "idle", Some(true)), &machine(true, true, true));
+        let w = ways(&facts(Some(&place), Status::Idle, Some(true)), &machine(true, true, true));
         assert_eq!(w.doors, [Door::Tmux]);
         assert!(w.actions.is_empty());
     }
@@ -328,7 +306,7 @@ mod ways_tests {
     #[test]
     fn without_terminal_no_terminal_door_and_why() {
         let place = tmux_place(true);
-        let w = ways(&facts(Some(&place), "idle", Some(true)), &machine(true, false, true));
+        let w = ways(&facts(Some(&place), Status::Idle, Some(true)), &machine(true, false, true));
         assert!(w.doors.is_empty());
         assert_eq!(w.no_door, Some(NoDoor::NoTerminal));
     }
@@ -336,41 +314,41 @@ mod ways_tests {
     #[test]
     fn own_terminal_window_only_under_x11() {
         let place = Place { pid: Some(10), ..Default::default() };
-        assert_eq!(ways(&facts(Some(&place), "idle", Some(true)), &machine(true, true, true)).doors, [Door::Window]);
-        let wayland = ways(&facts(Some(&place), "idle", Some(true)), &machine(true, true, false));
+        assert_eq!(ways(&facts(Some(&place), Status::Idle, Some(true)), &machine(true, true, true)).doors, [Door::Window]);
+        let wayland = ways(&facts(Some(&place), Status::Idle, Some(true)), &machine(true, true, false));
         assert!(wayland.doors.is_empty());
         assert_eq!(wayland.no_door, Some(NoDoor::OwnTerminal));
     }
 
     #[test]
     fn a_missing_continue_says_why() {
-        let w = ways(&facts(None, "ended", None), &machine(false, true, true));
+        let w = ways(&facts(None, Status::Ended, None), &machine(false, true, true));
         assert_eq!((w.actions.is_empty(), w.no_continue), (true, Some(NoContinue::NoTmux)));
     }
 
     #[test]
     fn continue_needs_tmux_and_a_tool_that_starts() {
-        assert_eq!(ways(&facts(None, "ended", None), &machine(true, true, true)).actions, [Action::Continue]);
-        assert!(ways(&facts(None, "ended", None), &machine(false, true, true)).actions.is_empty());
-        let fake = Facts { capabilities: crate::harness::fake::Fake.capabilities(), ..facts(None, "ended", None) };
+        assert_eq!(ways(&facts(None, Status::Ended, None), &machine(true, true, true)).actions, [Action::Continue]);
+        assert!(ways(&facts(None, Status::Ended, None), &machine(false, true, true)).actions.is_empty());
+        let fake = Facts { capabilities: crate::harness::fake::Fake.capabilities(), ..facts(None, Status::Ended, None) };
         assert!(ways(&fake, &machine(true, true, true)).actions.is_empty());
-        let moved = Facts { moved: true, ..facts(None, "ended", None) };
+        let moved = Facts { moved: true, ..facts(None, Status::Ended, None) };
         assert!(ways(&moved, &machine(true, true, true)).actions.is_empty());
     }
 
     #[test]
     fn background_session_is_joined_in_a_terminal() {
         let place = Place { pid: Some(10), background: Some("job".into()), ..Default::default() };
-        assert_eq!(ways(&facts(Some(&place), "waiting", Some(true)), &machine(true, true, false)).doors, [Door::Attach]);
+        assert_eq!(ways(&facts(Some(&place), Status::Waiting, Some(true)), &machine(true, true, false)).doors, [Door::Attach]);
         // Its process gone: continuing it means joining it again
-        assert_eq!(ways(&facts(Some(&place), "idle", Some(false)), &machine(false, true, false)).actions, [Action::Continue]);
-        assert!(ways(&facts(Some(&place), "idle", Some(false)), &machine(true, false, true)).actions.is_empty());
+        assert_eq!(ways(&facts(Some(&place), Status::Idle, Some(false)), &machine(false, true, false)).actions, [Action::Continue]);
+        assert!(ways(&facts(Some(&place), Status::Idle, Some(false)), &machine(true, false, true)).actions.is_empty());
     }
 
     #[test]
     fn no_desktop_door_for_a_tool_without_desktop_app() {
         let place = Place { remote: Some("https://x".into()), ..tmux_place(true) };
-        let f = Facts { capabilities: crate::harness::Capabilities { desktop: false, ..caps() }, ..facts(Some(&place), "idle", Some(true)) };
+        let f = Facts { capabilities: crate::harness::Capabilities { desktop: false, ..caps() }, ..facts(Some(&place), Status::Idle, Some(true)) };
         assert_eq!(ways(&f, &machine(true, true, true)).doors, [Door::Tmux]);
     }
 }

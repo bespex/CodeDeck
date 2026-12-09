@@ -1,11 +1,12 @@
-import { Overlay } from "./Overlay";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { HarnessInfo, Session } from "../backend";
 import { giveHandover, openSession, startHandover, type HandoverRequest } from "../backend";
 import { useAccounts } from "../accounts";
 import { GAP, pasteText, reviewFile, reviewPrefs, wholePrompt } from "../review";
 import { t } from "../i18n";
 import { reviewChoices } from "./ReviewPicker";
+import { sessionName } from "../assistant";
+import { DialogFrame } from "./DialogFrame";
 
 /** What a handover dialog is for (docs/ARBEITSMODI.md 3): plan, check a plan, build, accept. */
 export interface HandoverSpec {
@@ -34,7 +35,7 @@ export interface HandoverSpec {
 }
 
 /** The subject from the user's words: their first line, without a leading "Plan this:" and the like. */
-export function subjectOf(text: string): string {
+function subjectOf(text: string): string {
   const line = text.split("\n").map((l) => l.trim()).find((l) => l && !l.includes(GAP)) ?? "";
   return line.replace(/^[^:]{0,40}:\s*/, "").slice(0, 60) || t("Feature");
 }
@@ -55,11 +56,6 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
   const [text, setText] = useState(spec.template);
   const [busy, setBusy] = useState(false);
   const gap = text.includes(GAP);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
   const go = async () => {
     if (!to) return;
     setBusy(true);
@@ -99,9 +95,7 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
   };
   const running = to?.startsWith("s:") ?? false;
   return (
-    <Overlay>
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-      <div role="dialog" aria-modal="true" aria-label={spec.heading} className="surface-overlay flex max-h-full w-[600px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
+    <DialogFrame label={spec.heading} onClose={onClose} className="max-h-full w-[600px] gap-3 overflow-y-auto p-4">
         <h2 className="text-[14px] font-semibold text-slate-100">{spec.heading}</h2>
         <label className="flex flex-col gap-1">
           <span className="flex items-baseline gap-2">
@@ -120,7 +114,7 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
           <select value={to ?? ""} onChange={(e) => setTo(e.target.value)} className="max-w-full rounded-md border border-overlay-line bg-base px-1.5 py-0.5 text-slate-200">
             {spec.running.map((s) => (
               <option key={s.id} value={`s:${s.id}`}>
-                {t("the running session “{who}”", { who: s.title ?? s.short })}
+                {t("the running session “{who}”", { who: sessionName(s) })}
               </option>
             ))}
             {spec.newSession &&
@@ -149,8 +143,6 @@ export function HandoverDialog({ spec, harnesses, project, onClose, onError }: {
             {t("Hand over")}
           </button>
         </div>
-      </div>
-    </div>
-    </Overlay>
+    </DialogFrame>
   );
 }

@@ -5,22 +5,16 @@
 
 import { useEffect } from "react";
 import { onDirqComment, removeAiComment, writeAiComment } from "./backend";
+import { store } from "./store";
 
 /** Dirq's id of a comment → where it was written, to change or take it back. For this window's life. */
 const written = new Map<string, { path: string; text: string }>();
 
 /** What went wrong with the last comment from Dirq, for whoever shows it; `null` when it went well. */
-let failed: string | null = null;
-const listeners = new Set<() => void>();
-const tell = (error: string | null) => {
-  failed = error;
-  listeners.forEach((l) => l());
-};
-export const dirqCommentError = () => failed;
-export function onDirqCommentError(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
+const failed = store<string | null>(null);
+const tell = (error: string | null) => failed.set(error);
+export const dirqCommentError = failed.get;
+export const onDirqCommentError = failed.subscribe;
 
 export function useDirqComments() {
   useEffect(

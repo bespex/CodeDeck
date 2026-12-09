@@ -426,7 +426,31 @@ pub fn line_at(root: &std::path::Path) -> Option<PlanLine> {
     let files: Vec<String> = std::fs::read_dir(root).ok()?.flatten().filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     let names = names(&[]);
     let found = find(&files, &names);
-    let plan = plan_of(&crate::project::Project { root: root.to_path_buf() }, &found);
+    // Asked for every project whenever the overview is told something: parsed again only when one of
+    // the plan's files changed (or another one became the plan)
+    let stamp: Vec<(String, Option<std::time::SystemTime>, u64)> = found
+        .iter()
+        .filter(|g| matches!(g.role, Role::Roadmap | Role::Tasks))
+        .map(|g| {
+            let meta = std::fs::metadata(root.join(&g.path)).ok();
+            (g.path.clone(), meta.as_ref().and_then(|m| m.modified().ok()), meta.map_or(0, |m| m.len()))
+        })
+        .collect();
+    type Known = std::collections::HashMap<std::path::PathBuf, (Vec<(String, Option<std::time::SystemTime>, u64)>, Option<PlanLine>)>;
+    static KNOWN: std::sync::Mutex<Option<Known>> = std::sync::Mutex::new(None);
+    use crate::Locked;
+    if let Some((was, line)) = KNOWN.locked().get_or_insert_with(Default::default).get(root) {
+        if *was == stamp {
+            return line.clone();
+        }
+    }
+    let line = plan_line(root, &found);
+    KNOWN.locked().get_or_insert_with(Default::default).insert(root.to_path_buf(), (stamp, line.clone()));
+    line
+}
+
+fn plan_line(root: &std::path::Path, found: &[Guide]) -> Option<PlanLine> {
+    let plan = plan_of(&crate::project::Project { root: root.to_path_buf() }, found);
     if plan.roadmap.is_none() && plan.tasks.is_none() {
         return None;
     }

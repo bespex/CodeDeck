@@ -53,7 +53,7 @@ fn file() -> Option<PathBuf> {
 }
 
 fn load() -> Vec<Stored> {
-    file().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    file().map(|f| crate::store::read(&f)).unwrap_or_default()
 }
 
 /// Every account of every tool, with what the user set.
@@ -107,20 +107,21 @@ fn default_name(dir: &str) -> String {
 /// null for the default), or `mark` (an object, or null).
 pub fn set(dir: &str, field: &str, value: serde_json::Value) -> Result<(), String> {
     let file = file().ok_or("no config directory")?;
-    let mut stored = load();
-    if !stored.iter().any(|s| s.dir == dir) {
-        stored.push(Stored { dir: dir.to_string(), ..Default::default() });
-    }
-    let entry = stored.iter_mut().find(|s| s.dir == dir).ok_or("no such account")?;
-    let text = value.as_str().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
-    match field {
-        "name" => entry.name = text,
-        "color" => entry.color = text,
-        "desktopProfile" => entry.desktop_profile = text,
-        "mark" => entry.mark = (!value.is_null()).then_some(value),
-        _ => return Err(format!("{field}: no such field")),
-    }
-    crate::config::write(&file, &serde_json::to_vec_pretty(&stored).map_err(|e| e.to_string())?)
+    crate::store::update(&file, |stored: &mut Vec<Stored>| {
+        if !stored.iter().any(|s| s.dir == dir) {
+            stored.push(Stored { dir: dir.to_string(), ..Default::default() });
+        }
+        let entry = stored.iter_mut().find(|s| s.dir == dir).ok_or("no such account")?;
+        let text = value.as_str().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+        match field {
+            "name" => entry.name = text,
+            "color" => entry.color = text,
+            "desktopProfile" => entry.desktop_profile = text,
+            "mark" => entry.mark = (!value.is_null()).then_some(value),
+            _ => return Err(format!("{field}: no such field")),
+        }
+        Ok(())
+    })
 }
 
 /// The desktop app's profile of the account a session runs in, if one is set.

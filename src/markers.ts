@@ -4,6 +4,8 @@
 
 import { useEffect, useState } from "react";
 import { findMarkers, onFsChanged, type Marker } from "./backend";
+import { onlyScratch } from "./scratch";
+import { store } from "./store";
 
 export interface Markers {
   /** `null` until read */
@@ -29,7 +31,7 @@ export interface HintTally {
 let tally: HintTally = { files: new Map(), bySession: new Map() };
 let hintFiles = new Map<string, number>();
 let openOnes: Marker[] = [];
-const hintListeners = new Set<() => void>();
+const hints = store(null);
 function publishHints(found: Marker[]) {
   const files = new Map<string, HintCount>();
   const bySession = new Map<string, number>();
@@ -41,17 +43,10 @@ function publishHints(found: Marker[]) {
   tally = { files, bySession };
   openOnes = found.filter((m) => !m.done);
   hintFiles = new Map([...files].filter(([, c]) => c.open > 0).map(([p, c]) => [p, c.open]));
-  hintListeners.forEach((l) => l());
+  hints.changed();
 }
 
-function useHintsChanged() {
-  const [, redraw] = useState(0);
-  useEffect(() => {
-    const l = () => redraw((n) => n + 1);
-    hintListeners.add(l);
-    return () => void hintListeners.delete(l);
-  }, []);
-}
+const useHintsChanged = () => void hints.use();
 
 /** Project-relative path → number of open @ai comments in it (only files with some). */
 export function useHintFiles(): Map<string, number> {
@@ -94,7 +89,8 @@ export function useMarkers(): Markers {
         .then((m) => (setFound(m), setError(null), publishHints(m)))
         .catch((e) => setError(String(e)));
     load();
-    const stop = onFsChanged(() => {
+    const stop = onFsChanged((change) => {
+      if (onlyScratch(change)) return;
       clearTimeout(timer);
       timer = setTimeout(load, 600);
     });

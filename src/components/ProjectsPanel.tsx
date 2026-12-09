@@ -1,6 +1,7 @@
-import type { AssistantState, ProjectInfo } from "../backend";
+import type { ProjectInfo } from "../backend";
+import { drawn } from "../perf";
 import OverviewApp, { type InWindow } from "./OverviewApp";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { LayoutGrid } from "lucide-react";
 import { Picker, ProjectBar } from "./ProjectBar";
 import { useOverview } from "./OverviewApp";
@@ -12,7 +13,6 @@ import { t } from "../i18n";
 
 interface Props {
   project: ProjectInfo | null;
-  assistant: AssistantState;
   /** Shows a project in this window or a new one (App's `open`) */
   onOpen: InWindow["onOpen"];
   /** The whole project list is unfolded over the window ("Manage projects…") */
@@ -26,7 +26,8 @@ interface Props {
  * the menus at its foot. The project management (group cards, details, adding projects; T44)
  * opens as a dialog over the window from "Manage projects…" in the picker or Ctrl+Shift+P.
  */
-export function ProjectsPanel({ project, assistant, onOpen, managing, onManage }: Props) {
+export const ProjectsPanel = memo(function ProjectsPanel({ project, onOpen, managing, onManage }: Props) {
+  drawn("Projects");
   // Choosing a project closes the list it was chosen in
   const inWindow: InWindow = { current: project?.path ?? null, onOpen: (path, newWindow, view) => (onManage(false), onOpen(path, newWindow, view)) };
   const [projects] = useOverview();
@@ -73,11 +74,11 @@ export function ProjectsPanel({ project, assistant, onOpen, managing, onManage }
         </button>
       </div>
       {picking && <Picker at={picking} projects={projects} inWindow={inWindow} onManage={() => onManage(true)} onClose={() => setPicking(null)} />}
-      <ProjectBar inWindow={inWindow} onManage={() => onManage(true)} assistant={assistant} />
+      <ProjectBar inWindow={inWindow} onManage={() => onManage(true)} />
       {managing && <Manage inWindow={inWindow} onClose={() => onManage(false)} />}
     </aside>
   );
-}
+});
 
 /** The project management as a dialog over the window (T44): the same view as the start page. A
  *  click beside it or Escape (when nothing else is open) closes it. */

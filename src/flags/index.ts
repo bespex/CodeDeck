@@ -12,9 +12,9 @@ import { CODE_WITHOUT_RULES } from "./languages.ts";
 import { RULES } from "./rules/index.ts";
 import { shorten } from "./util.ts";
 
-export type { Flag, FlagInput, FlagOptions, FlagResult, FlagWeight, KindText, Rule } from "./types.ts";
+export type { Flag, FlagInput, FlagOptions, FlagResult, FlagWeight, Rule } from "./types.ts";
 export type { FlagKind } from "./kinds.ts";
-export { KINDS, WEIGHTS, textOf } from "./kinds.ts";
+export { KINDS, textOf } from "./kinds.ts";
 export { LANGUAGES } from "./languages.ts";
 export { RULES } from "./rules/index.ts";
 

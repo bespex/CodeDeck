@@ -8,9 +8,11 @@ import { giveHandover, gitSnapshots, openSession, sessionPrompts, startHandover,
 import { changeRef, changesText, EMPTY_TREE, short, type ChangeRef, type ChangeScope } from "./changes";
 import { t } from "./i18n";
 import { turnsOf, type Turn } from "./turns";
+import { shortId, sessionName } from "./assistant";
+import { store } from "./store";
 
 /** A turn's closing words, word for word, for the reviewer. */
-export interface Report {
+interface Report {
   /** The session and when its turn ended: the same report attached twice is one */
   id: string;
   /** For the assistant (English), e.g. `the session "Rate limiter"` */
@@ -22,7 +24,7 @@ export interface Report {
 
 const quote = (text: string) => text.split("\n").map((l) => (l ? `> ${l}` : ">"));
 
-export function reportsText(list: Report[]): string {
+function reportsText(list: Report[]): string {
   return list.map((r) => [`The closing words of ${r.who}, as it said them:`, "", ...quote(r.text)].join("\n")).join("\n\n");
 }
 
@@ -71,7 +73,7 @@ export function opinionText(scope: ReviewScope, source: ReviewSource, kind: Revi
         ? `the ${source.paths[0].dir ? "folder" : "file"} \`${source.paths[0].path || "."}\``
         : `these files and folders: ${source.paths.map((p) => `\`${p.dir ? `${p.path}/` : p.path}\``).join(", ")}`
       : scope === "turn" && source.kind === "session"
-        ? `the latest turn of the session "${source.session.title ?? source.session.short}"`
+        ? `the latest turn of the session "${sessionName(source.session)}"`
         : scope === "unpushed"
           ? "all changes not pushed yet"
           : "all uncommitted changes";
@@ -87,14 +89,14 @@ export function opinionText(scope: ReviewScope, source: ReviewSource, kind: Revi
 
 /** The request for a second look by the same reviewer. */
 export function recheckText(coder: Session, lastResult: string, look: string): string {
-  const who = coder.title ?? coder.short;
+  const who = sessionName(coder);
   const lines = [`Review what the session "${who}" did since your last review (${lastResult}): which of your findings are still open, and is the new work sound?`];
   if (look.trim()) lines.push("", `Look especially at: ${look.trim()}`);
   return lines.join("\n");
 }
 
 /** Turns of one session that ended together (one per repository it wrote in): its latest turn. */
-export function lastTurnOf(turns: Turn[], session: string): Turn[] {
+function lastTurnOf(turns: Turn[], session: string): Turn[] {
   const ended = turns.filter((tn) => tn.session === session && tn.to);
   if (!ended.length) return [];
   const latest = Math.max(...ended.map((tn) => tn.at));
@@ -106,18 +108,18 @@ const where = (repo: RepoStatus) => (repo.path ? ` in ${repo.name}` : "");
 const whereShown = (repo: RepoStatus) => (repo.path ? ` ${t("in {repo}", { repo: repo.name })}` : "");
 
 /** The change a turn made. */
-export function turnScope(turn: Turn, repo: RepoStatus): ChangeScope {
+function turnScope(turn: Turn, repo: RepoStatus): ChangeScope {
   const what = turn.prompt ? ` (${turn.prompt})` : "";
   return { repo, range: ["diff", short(turn.from), short(turn.to!)], label: `Turn ${turn.n}${what}${where(repo)}`, shown: `${t("Turn {n}", { n: turn.n })}${what}${whereShown(repo)}`, worktree: false };
 }
 
 /** All uncommitted changes of a repository. */
-export function uncommittedScope(repo: RepoStatus): ChangeScope {
+function uncommittedScope(repo: RepoStatus): ChangeScope {
   return { repo, range: ["diff", repo.head ? "HEAD" : EMPTY_TREE], label: `Uncommitted changes${where(repo)}`, shown: `${t("Uncommitted changes")}${whereShown(repo)}`, worktree: true };
 }
 
 /** All a repository has that its upstream has not: its commits since, and what is not committed. */
-export function unpushedScope(repo: RepoStatus): ChangeScope {
+function unpushedScope(repo: RepoStatus): ChangeScope {
   return {
     repo,
     range: ["diff", repo.upstream!],
@@ -172,7 +174,7 @@ export async function gather(project: string, source: ReviewSource, scope: Revie
   const said: Report[] = [];
   for (const [id, since] of involved) {
     const s = sessions.find((x) => x.id === id);
-    const who = s?.title ?? s?.short ?? id.slice(0, 8);
+    const who = s?.title ?? s?.short ?? shortId(id);
     const prompts = await sessionPrompts(project, id, Math.max(0, since - 60_000)).catch(() => [] as string[]);
     if (prompts.length) asked.push({ who, prompts });
     const text = lastTurnOf(turns, id).find((tn) => tn.report)?.report ?? s?.report;
@@ -182,7 +184,7 @@ export async function gather(project: string, source: ReviewSource, scope: Revie
 }
 
 /** Where a handover's file lies, as the backend names it (`.scratch/handovers/<file>.md`, a plain name). */
-export function handoverPath(file: string): string {
+function handoverPath(file: string): string {
   const stem = file.replace(/[^A-Za-z0-9-]/g, "-").toLowerCase().replace(/^-+|-+$/g, "");
   return `.scratch/handovers/${stem || "handover"}.md`;
 }
@@ -205,7 +207,7 @@ export function reviewFile(who: string, at = new Date()): string {
 }
 
 /** The file's text: the user's request first, then what to review (the changes, or files as they are) and the closing words (English, as all the reviewer gets from CodeDeck). */
-export function requestText(request: string, refs: ChangeRef[], said: Report[], paths: ReviewPath[] = [], report = false): string {
+function requestText(request: string, refs: ChangeRef[], said: Report[], paths: ReviewPath[] = [], report = false): string {
   const parts = ["# Review request", "", request.trim()];
   // Nobody is at a report to answer a question: it would end there without findings
   if (report) parts.push("", "You run as a report, without anyone at the terminal: ask nothing, give your whole answer at once.");
@@ -227,8 +229,8 @@ function reviewRequest(source: ReviewSource, request: string, got: Gathered, sco
   const subject =
     source.kind === "session"
       ? scope === "turn"
-        ? (source.session.title ?? source.session.short)
-        : t("uncommitted changes of {who}", { who: source.session.title ?? source.session.short })
+        ? sessionName(source.session)
+        : t("uncommitted changes of {who}", { who: sessionName(source.session) })
       : source.kind === "repo"
         ? scope === "unpushed"
           ? t("changes not pushed yet in {repo}", { repo: source.repo.name })
@@ -258,28 +260,16 @@ function reviewRequest(source: ReviewSource, request: string, got: Gathered, sco
 
 /* ── Asking for a review from anywhere ───────────────────────────────────── */
 
-let asked: ReviewSource | null = null;
-const askListeners = new Set<() => void>();
+const asked = store<ReviewSource | null>(null);
 
 /** Opens the review dialog for `source` (the file list's menu, which has no sessions at hand). */
-export function askReview(source: ReviewSource) {
-  asked = source;
-  askListeners.forEach((l) => l());
-}
+export const askReview = (source: ReviewSource) => asked.set(source);
 
-export function reviewAsked(): ReviewSource | null {
-  return asked;
-}
+export const reviewAsked = asked.get;
 
-export function doneAsking() {
-  asked = null;
-  askListeners.forEach((l) => l());
-}
+export const doneAsking = () => asked.set(null);
 
-export function onReviewAsked(listener: () => void): () => void {
-  askListeners.add(listener);
-  return () => void askListeners.delete(listener);
-}
+export const onReviewAsked = asked.subscribe;
 
 /* ── The review dialogue (docs/ARBEITSMODI.md 10.11) ─────────────────────── */
 
@@ -333,7 +323,7 @@ export function reviewerOf(coder: string, sessions: Session[], handovers: Handov
  * The handover waits until the reviewer's prompt names the file.
  */
 export async function recheck(project: string, reviewer: Session, coder: Session, request: string, got: Gathered): Promise<void> {
-  const subject = coder.title ?? coder.short;
+  const subject = sessionName(coder);
   const file = reviewFile(`${subject}-recheck`);
   // The request is in English, as all the reviewer gets
   const text = requestText(request, got.refs, got.reports);

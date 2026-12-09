@@ -9,7 +9,9 @@
 
 import { createElement, Fragment, type ReactNode } from "react";
 import { de, nouns } from "./i18n.de";
-import { machineSettings, onSettingsChanged, setMachineSetting } from "./backend";
+import { setMachineSetting } from "./backend";
+import { store } from "./store";
+import { followMachine } from "./machine";
 
 export type Lang = "en" | "de";
 
@@ -30,14 +32,15 @@ export let lang: Lang = initial();
 /** For dates and numbers. A live binding: it follows the language. */
 export let LOCALE = lang === "de" ? "de-DE" : "en-GB";
 
-const listeners = new Set<() => void>();
+// Only says that the language changed: `lang` itself is a live binding
+const changed = store(null);
 
 function apply(next: Lang) {
   if (next === lang) return;
   lang = next;
   LOCALE = next === "de" ? "de-DE" : "en-GB";
   localStorage.setItem(KEY, next);
-  listeners.forEach((l) => l());
+  changed.changed();
 }
 
 /** Switches the language and keeps it for this machine, in every window; the interface draws itself again. */
@@ -47,21 +50,17 @@ export function setLang(next: Lang) {
 }
 
 /** The language as the machine settings have it: at start, and when another window changed it. */
-async function follow() {
-  const saved = (await machineSettings().catch(() => ({}) as Record<string, unknown>)).language;
+function follow(settings: Record<string, unknown>) {
+  const saved = settings.language;
   if (saved === "en" || saved === "de") apply(saved);
   // Chosen before the machine settings held it: take it over once
   else if (localStorage.getItem(KEY)) void setMachineSetting("language", lang);
 }
 if (typeof window !== "undefined") {
-  void follow();
-  onSettingsChanged(() => void follow());
+  followMachine(follow);
 }
 
-export function onLang(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
+export const onLang = changed.subscribe;
 
 /** Texts asked for in German that the dictionary does not have, for finding them in the preview. */
 const missing = new Set<string>();

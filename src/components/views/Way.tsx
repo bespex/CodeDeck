@@ -42,7 +42,7 @@ import { LookList, useFlagOpen, type Found } from "./LookCard";
 import { revealChange } from "./ChangeRow";
 import { ChangeRow } from "./ChangeRow";
 
-export const clock = (at: number) => new Date(at * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+const clock = (at: number) => new Date(at * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 function dayLabel(at: number): string {
@@ -95,7 +95,7 @@ export function ScopeProvider(props: { scope: ChangeScope; patch: Patch | null; 
 }
 
 /** What will run, or what ran and what git said. */
-export function CommandLine({ preview, done, running }: { preview: Steps | null; done: Done[]; running: boolean }) {
+function CommandLine({ preview, done, running }: { preview: Steps | null; done: Done[]; running: boolean }) {
   return (
     <div className="selectable max-h-40 overflow-y-auto border-t border-line bg-base px-3 py-1.5 font-mono text-[11px]">
       {preview ? (
@@ -201,7 +201,7 @@ export function RepoWay(props: WayProps) {
           <span className="text-[14px] font-semibold text-slate-100">{repo.name}</span>
           <code className="flex items-center gap-1 rounded bg-panel px-1.5 font-mono text-[11px] text-slate-400">
             <GitBranch className="size-3" />
-            {repo.branch ?? "detached"}
+            {repo.branch ?? t("detached")}
           </code>
           <span className="ml-auto pr-1 text-[12px] text-slate-500">{summary.join(" · ")}</span>
         </button>
@@ -465,7 +465,7 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
           {/* A session's title is often its project's name: say that it is a session, and from where */}
           {mark?.elsewhere && <span className="shrink-0 text-[11px] text-slate-400">{otherLine(mark.elsewhere.name)}</span>}
           {failed && <span className="max-w-48 truncate text-[11px] text-problem" title={failed}>{failed}</span>}
-          {live && props.project && <DialogueBadge session={live} sessions={assistant.sessions} handovers={assistant.handovers} project={props.project} words />}
+          {live && props.project && <DialogueBadge session={live} words />}
           <HintsDone session={session} />
         </>
       }
@@ -509,6 +509,7 @@ function WorkRow(props: WayProps & { file: FileWork }) {
       repo={file.repo}
       change={file.change}
       diff={file.diff}
+      reviewKey={file.key}
       worktree
       flags={file.flags.filter((f) => open(file.repo.path, f))}
       hints={hintCountOf(tally.files, file.path, false)}

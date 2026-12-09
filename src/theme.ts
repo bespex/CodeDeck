@@ -4,17 +4,18 @@
 // `localStorage` keeps what was last put on the page, so that the first picture of the next start is
 // already right (public/theme-early.js).
 
-import { useEffect, useState } from "react";
 import { apply, normalize, resolveStyle, type Appearance, type Axis, type Style } from "@bespex/themes";
-import { machineSettings, onSettingsChanged, setMachineSetting } from "./backend";
+import { setMachineSetting } from "./backend";
+import { store } from "./store";
+import { followMachine } from "./machine";
 
 /** How much events stand out: a session done or asking, work going on, new entries. */
 export type Events = "quiet" | "clear" | "loud";
 export const EVENTS: Events[] = ["quiet", "clear", "loud"];
 
 /** The default: Graphite (the former theme "CodeDeck"), soft corners, tinted regions. */
-export const DEFAULT_APPEARANCE: Appearance = normalize({ theme: "graphite", style: "calm" });
-export const DEFAULT_EVENTS: Events = "clear";
+const DEFAULT_APPEARANCE: Appearance = normalize({ theme: "graphite", style: "calm" });
+const DEFAULT_EVENTS: Events = "clear";
 
 /** The style axes that change something in CodeDeck; the picker offers only these. CodeDeck marks no
  *  bars or emphasis zones and keeps its own density. */
@@ -40,7 +41,7 @@ const CACHE = "codedeck.theme";
 
 let appearance = DEFAULT_APPEARANCE;
 let events: Events = DEFAULT_EVENTS;
-const listeners = new Set<() => void>();
+const choice = store(null);
 
 let applied: string[] = [];
 /** Puts the choice on the page and remembers it for the next start. */
@@ -63,7 +64,7 @@ function put() {
 
 const changed = () => {
   put();
-  listeners.forEach((l) => l());
+  choice.changed();
 };
 
 /** Chooses colour theme and style for this machine, in every window. */
@@ -75,7 +76,7 @@ export function setAppearance(value: Appearance) {
 }
 
 /** Only the colour theme, the style stays (for `tools/shot.mjs`: `eval:theme("paper")`). */
-export function setTheme(id: string) {
+function setTheme(id: string) {
   setAppearance({ ...appearance, theme: LEGACY[id]?.appearance.theme ?? id });
 }
 
@@ -87,17 +88,12 @@ export function setEvents(value: Events) {
 
 /** The choice; draws again when it changes, here or in another window. */
 export function useTheme(): { appearance: Appearance; events: Events } {
-  const [, redraw] = useState(0);
-  useEffect(() => {
-    const listener = () => redraw((n) => n + 1);
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  }, []);
+  choice.use();
   return { appearance, events };
 }
 
 /** The choice from the machine settings; a theme chosen before the kit is translated. */
-export function fromSettings(settings: Record<string, unknown>): { appearance: Appearance; events: Events } {
+function fromSettings(settings: Record<string, unknown>): { appearance: Appearance; events: Events } {
   const legacy = typeof settings.theme === "string" ? LEGACY[settings.theme] : undefined;
   // "focus" (loud only for what needs you) left the choice; it reads as "clear"
   const stored = settings.events === "focus" ? "clear" : settings.events;
@@ -108,8 +104,7 @@ export function fromSettings(settings: Record<string, unknown>): { appearance: A
 }
 
 /** The machine settings at start, and again when another window changed them. */
-async function follow() {
-  const settings = await machineSettings().catch(() => ({}) as Record<string, unknown>);
+function follow(settings: Record<string, unknown>) {
   const next = fromSettings(settings);
   appearance = next.appearance;
   events = next.events;
@@ -119,6 +114,5 @@ async function follow() {
 if (typeof window !== "undefined") {
   // For checking themes in the preview from outside (tools/shot.mjs `eval:`), like `missingTranslations`
   Object.assign(window, { theme: setTheme, look: setAppearance });
-  void follow();
-  onSettingsChanged(() => void follow());
+  followMachine(follow);
 }

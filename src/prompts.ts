@@ -2,49 +2,36 @@
 // file each in `.scratch/prompts/` (`prompts.rs`). Listed at the bottom of the session column ("Ready to start");
 // one at a time is open in its editor there. Handing one over is copy and paste for now.
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useRef } from "react";
 import { onPromptsChanged, promptList, type PreparedPrompt } from "./backend";
+import { sharedReader, store } from "./store";
+import { shownProject } from "./projectMemory";
 
-/** The prepared prompts, last changed first; read again when they change on disk. */
+type Listed = { prompts: PreparedPrompt[] | null; error: string | null };
+
+/** One reader for every part that shows them (the cards, the Workbench's notice, the start field). */
+const listed = sharedReader<Listed>({
+  read: () => promptList().then(
+    (prompts) => ({ prompts, error: null }),
+    (e) => ({ prompts: null, error: String(e) }),
+  ),
+  wait: 300,
+  watch: (again) => onPromptsChanged(again),
+});
+
+/** The prepared prompts of the project shown, last changed first; read again when they change on disk. */
 export function usePreparedPrompts(): { prompts: PreparedPrompt[] | null; error: string | null; reload: () => void } {
-  const [prompts, setPrompts] = useState<PreparedPrompt[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const reload = useCallback(() => {
-    promptList()
-      .then((list) => {
-        setPrompts(list);
-        setError(null);
-      })
-      .catch((e) => setError(String(e)));
-  }, []);
-  useEffect(() => {
-    reload();
-    let timer: ReturnType<typeof setTimeout>;
-    const stop = onPromptsChanged(() => {
-      clearTimeout(timer);
-      timer = setTimeout(reload, 300);
-    });
-    return () => {
-      clearTimeout(timer);
-      stop();
-    };
-  }, [reload]);
-  return { prompts, error, reload };
+  // Panels are made anew for each project: the one shown when this one was made is its project
+  const project = useRef(shownProject() ?? "").current;
+  const got = listed(project);
+  const reload = useCallback(() => listed.reload(project), [project]);
+  return { prompts: got?.prompts ?? null, error: got?.error ?? null, reload };
 }
 
 // "Show them" (the Workbench's notice): the prompts ready to start unfold, come into sight and light up
 // once. A counter, so asking twice lights up twice.
-let wanted = 0;
-const wantedListeners = new Set<() => void>();
+const wanted = store(0);
 
-export function showReadyPrompts() {
-  wanted += 1;
-  wantedListeners.forEach((l) => l());
-}
+export const showReadyPrompts = () => wanted.set((n) => n + 1);
 
-export function useWantedPrompts(): number {
-  return useSyncExternalStore(
-    (l) => (wantedListeners.add(l), () => void wantedListeners.delete(l)),
-    () => wanted,
-  );
-}
+export const useWantedPrompts = (): number => wanted.use();

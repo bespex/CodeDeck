@@ -613,13 +613,7 @@ fn is_ours(command: &str) -> bool {
 
 /// The program a hook command runs, without ` hook` and the quotes `hook::command` may add.
 fn program_of(command: &str) -> PathBuf {
-    let program = command.trim_end().strip_suffix(" hook").unwrap_or(command).trim();
-    let unquoted = program
-        .strip_prefix('\'')
-        .and_then(|p| p.strip_suffix('\''))
-        .map(|p| p.replace(r"'\''", "'"))
-        .unwrap_or_else(|| program.to_string());
-    PathBuf::from(unquoted)
+    super::common::program_in(command, " hook")
 }
 
 /// Whether a hook of ours is left over from this installation, so it may follow along without
@@ -703,12 +697,7 @@ fn commands(settings: &Value, event: &str) -> Vec<String> {
 }
 
 fn read_settings(path: &Path) -> Result<Value, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) if text.trim().is_empty() => Ok(json!({})),
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: not valid JSON ({e}); left alone", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
-        Err(e) => Err(format!("{}: {e}", path.display())),
-    }
+    super::common::read_json(path)
 }
 
 /// Puts CodeDeck's hooks into the settings of one configuration, or takes them out. Everything
@@ -727,25 +716,7 @@ fn set_hooks(dir: &Path, install: bool) -> Result<(), String> {
 /// Writes the settings of a configuration, unless nothing changed: the file as it was is kept
 /// next to it once, and the new one replaces it in one go.
 fn save_settings(dir: &Path, before: Option<String>, settings: &Value) -> Result<(), String> {
-    let path = dir.join("settings.json");
-    let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())? + "\n";
-    if before.as_deref() == Some(text.as_str()) {
-        return Ok(());
-    }
-    // Only an existing configuration: a new folder would be one Claude Code never reads
-    if !dir.is_dir() {
-        return Err(format!("{}: no such folder", dir.display()));
-    }
-    if let Some(before) = &before {
-        let backup = path.with_extension("json.before-codedeck");
-        if !backup.exists() {
-            std::fs::write(&backup, before).map_err(|e| format!("{}: {e}", backup.display()))?;
-        }
-    }
-    let tmp = path.with_extension("json.codedeck-tmp");
-    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(())
+    super::common::write_json(dir, &dir.join("settings.json"), before.as_deref(), settings, true)
 }
 
 /// The words of a command line CodeDeck wrote: bare, or in single quotes with `'\''` for a quote.

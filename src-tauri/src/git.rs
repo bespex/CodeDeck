@@ -5,12 +5,12 @@
 //! in folders below it. Paths that cross the IPC boundary are project-relative, as everywhere.
 
 use crate::Locked;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use serde::Serialize;
 
@@ -68,7 +68,7 @@ pub struct GitRun {
     /// Name of the repository the command ran in
     repo: String,
     /// As one would type it in that directory
-    command: String,
+    pub(crate) command: String,
     ok: bool,
     /// Exit code; `None` when git could not be started or was killed
     code: Option<i32>,
@@ -132,6 +132,13 @@ pub struct FileStatus {
 pub struct Git {
     /// Repositories found for the root they were searched from
     repos: Mutex<Option<(PathBuf, Vec<Repo>)>>,
+    /// The remotes of each repository (by its top folder), asked once: the status is read every few
+    /// seconds, the remotes change a few times in a repository's life. Forgotten with every new search
+    /// for repositories (the window gets the focus) and after CodeDeck's own `git remote`.
+    remotes: Mutex<HashMap<PathBuf, Vec<String>>>,
+    /// What each commit of the history changed (files, lines added, lines removed), by repository
+    /// (top folder and the part of it the project is) and commit: asked once (`history.rs` `with_stats`)
+    pub(crate) stats: Mutex<HashMap<(PathBuf, String), HashMap<String, (u32, u32, u32)>>>,
     /// Commands that changed something, and the many that only read, kept apart: the status
     /// rounds every few seconds must not push the actions out of the log
     changes: Mutex<VecDeque<GitRun>>,
@@ -143,6 +150,8 @@ impl Git {
     pub fn new() -> Self {
         Self {
             repos: Mutex::new(None),
+            remotes: Mutex::new(HashMap::new()),
+            stats: Mutex::new(HashMap::new()),
             changes: Mutex::new(VecDeque::new()),
             reads: Mutex::new(VecDeque::new()),
             count: std::sync::atomic::AtomicU64::new(0),
@@ -175,6 +184,9 @@ impl Git {
     /// Status of every repository in the project. `rescan` searches the folders again.
     /// Also returns the `.git` directories, which are worth watching.
     pub fn status(&self, report: Report, project: &Project, rescan: bool) -> (Vec<RepoStatus>, Vec<PathBuf>) {
+        if rescan {
+            self.remotes.locked().clear();
+        }
         let repos = {
             let mut cache = self.repos.locked();
             match cache.as_ref() {
@@ -206,6 +218,9 @@ impl Git {
         let Some(found) = self.find(project, repo) else { return refuse(format!("{repo}: no repository here")) };
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let (ok, stdout, stderr) = self.execute(report, &found, &args);
+        if args.first() == Some(&"remote") {
+            self.remotes.locked().remove(&found.top);
+        }
         let output = [stdout, stderr].map(|b| String::from_utf8_lossy(&b).trim_end().to_string());
         ActionResult { ok, output: output.into_iter().filter(|o| !o.is_empty()).collect::<Vec<_>>().join("\n") }
     }
@@ -247,11 +262,24 @@ impl Git {
             ignored: Vec::new(),
             error: None,
         };
-        if let (true, out, _) = self.execute_logged(report, repo, &["remote"], &[], Logged::OnFailure) {
-            status.remotes = String::from_utf8_lossy(&out).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
-        }
-        // The status is read every few seconds: only a failure is worth a line in the log
-        match self.execute_logged(report, repo, &["status", "--porcelain=v2", "--branch", "--ignored", "-z"], &[], Logged::OnFailure) {
+        let known = self.remotes.locked().get(&repo.top).cloned();
+        status.remotes = match known {
+            Some(remotes) => remotes,
+            None => match self.execute_logged(report, repo, &["remote"], &[], Logged::OnFailure) {
+                (true, out, _) => {
+                    let remotes: Vec<String> = String::from_utf8_lossy(&out).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+                    self.remotes.locked().insert(repo.top.clone(), remotes.clone());
+                    remotes
+                }
+                _ => Vec::new(),
+            },
+        };
+        // The status is read every few seconds: only a failure is worth a line in the log.
+        // `--ignored=matching`: what an ignore rule names, not every file below it. Plain `--ignored`
+        // walks through each ignored folder (`node_modules`, `target`) to see whether all of it is
+        // ignored, which costs several times the status itself; the list of ignored paths only loses
+        // folders that hold nothing but ignored things (they show, with their ignored content)
+        match self.execute_logged(report, repo, &["status", "--porcelain=v2", "--branch", "--ignored=matching", "-z"], &[], Logged::OnFailure) {
             (true, out, _) => parse_status(&out, repo, &mut status),
             (false, _, err) => status.error = Some(String::from_utf8_lossy(&err).trim().to_string()),
         }
@@ -340,7 +368,7 @@ impl Git {
             ok: ok || (logged == Logged::Question && output.as_ref().is_ok_and(|o| o.status.code() == Some(1))),
             code: output.as_ref().ok().and_then(|o| o.status.code()),
             ms: started.elapsed().as_millis() as u64,
-            at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+            at: crate::now_ms(),
             // A scratch index (own environment) changes nothing real
             changes: env.is_empty() && changes(sub),
             output: match &output {
@@ -349,7 +377,7 @@ impl Git {
             },
         };
         {
-            let mut log = if run.changes { self.changes.lock() } else { self.reads.lock() }.unwrap();
+            let mut log = if run.changes { self.changes.locked() } else { self.reads.locked() };
             if log.len() == LOG_LIMIT {
                 log.pop_front();
             }
@@ -374,7 +402,7 @@ impl Git {
             ok: result.is_ok(),
             code: Some(if result.is_ok() { 0 } else { 1 }),
             ms: 0,
-            at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+            at: crate::now_ms(),
             changes: true,
             output: result.err().unwrap_or_default(),
         };

@@ -11,7 +11,7 @@ interface Manifest {
   dependency: (line: string, hunk: string) => boolean;
 }
 
-export const MANIFESTS: Manifest[] = [
+const MANIFESTS: Manifest[] = [
   {
     file: /(^|\/)package\.json$/,
     dependency: (t) => {

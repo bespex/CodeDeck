@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Copy, ScrollText, Search, X } from "lucide-react";
 import type { GitRun } from "../backend";
 import { LOCALE } from "../i18n";
+import { useGitRuns } from "../git";
 import { t } from "../i18n";
+import { useEscape } from "./DialogFrame";
 
 type Show = "all" | "changes";
 const SHOW_KEY = "codedeck.gitlog.show";
@@ -54,7 +56,8 @@ function group(runs: GitRun[]): Group[] {
  * Commands that changed something stand out. The status check that runs every few seconds is
  * left out unless it fails; reads of the same command in several repos at once share a row.
  */
-export function GitLog({ runs, onClose }: { runs: GitRun[]; onClose: () => void }) {
+export function GitLog({ onClose }: { onClose: () => void }) {
+  const runs = useGitRuns();
   const [show, setShowState] = useState<Show>(() => {
     try {
       return localStorage.getItem(SHOW_KEY) === "changes" ? "changes" : "all";
@@ -92,11 +95,7 @@ export function GitLog({ runs, onClose }: { runs: GitRun[]; onClose: () => void 
     if (atBottom.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [groups]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   const toggle = (key: number, failed: boolean) =>
     setOpen((o) => {

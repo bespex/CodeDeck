@@ -1,7 +1,7 @@
 // The commits of all repositories, merged into one timeline (the way in Changes), running git actions
 // with their visible output, and the file actions of the Changes view.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   gitAction,
   gitHistory,
@@ -93,7 +93,9 @@ export function useSnapshots(repos: RepoStatus[]): { snapshots: Snapshot[]; relo
     // `key` stands for what matters in `repos`
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick]);
-  return { snapshots, reload: () => setTick((t) => t + 1) };
+  // The same function every time: the deck is drawn only when what it is given changes
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { snapshots, reload };
 }
 
 export interface Done {

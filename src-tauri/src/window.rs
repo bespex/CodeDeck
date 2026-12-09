@@ -144,7 +144,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, S
 /// The one global shortcut (Ctrl+Alt+C, show or hide, did nearly the same and is gone, user
 /// 2026-11-20). Brings CodeDeck to the front, or away when it is in front: the project window used last, without
 /// one the start page.
-const SIDEBAR: &str = "Ctrl+Alt+L";
+const TO_FRONT: &str = "Ctrl+Alt+L";
 /// How often the process tries again to hold a shortcut another program holds.
 const RETRY: Duration = Duration::from_secs(15);
 
@@ -283,6 +283,26 @@ fn activate_as_pager(title: &str) -> Option<()> {
     if !crate::platform::get().x11 {
         return None;
     }
+    let me = std::process::id();
+    activate_x11(|windows| {
+        let mine: Vec<&X11Window> = windows.iter().filter(|w| w.pid == Some(me)).collect();
+        // Several windows of this process: the one with the title; one alone needs no title
+        mine.iter().find(|w| w.name == title).or_else(|| (mine.len() == 1).then(|| &mine[0])).map(|w| w.id)
+    })
+}
+
+/// A top-level window as the X11 window manager lists it.
+pub struct X11Window {
+    pub id: u32,
+    /// The process that owns it, if it says
+    pub pid: Option<u32>,
+    /// Its title (`_NET_WM_NAME`)
+    pub name: String,
+}
+
+/// Activates the window `choose` picks from all the window manager lists, as a pager asks (source 2):
+/// Cinnamon grants the focus then, see [`obey`]. X11 only; `None` when nothing was chosen or sent.
+pub fn activate_x11(choose: impl FnOnce(&[X11Window]) -> Option<u32>) -> Option<()> {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt, EventMask};
     let (conn, screen) = x11rb::connect(None).ok()?;
@@ -291,26 +311,16 @@ fn activate_as_pager(title: &str) -> Option<()> {
     let (clients, pid_atom, active) = (atom("_NET_CLIENT_LIST")?, atom("_NET_WM_PID")?, atom("_NET_ACTIVE_WINDOW")?);
     let (name_atom, utf8) = (atom("_NET_WM_NAME")?, atom("UTF8_STRING")?);
     let list = conn.get_property(false, root, clients, AtomEnum::WINDOW, 0, 4096).ok()?.reply().ok()?;
-    let me = std::process::id();
-    let mine: Vec<u32> = list
+    let windows: Vec<X11Window> = list
         .value32()?
-        .filter(|&w| {
-            conn.get_property(false, w, pid_atom, AtomEnum::CARDINAL, 0, 1)
-                .ok()
-                .and_then(|c| c.reply().ok())
-                .and_then(|r| r.value32().and_then(|mut v| v.next()))
-                == Some(me)
+        .map(|id| X11Window {
+            id,
+            pid: conn.get_property(false, id, pid_atom, AtomEnum::CARDINAL, 0, 1).ok().and_then(|c| c.reply().ok()).and_then(|r| r.value32().and_then(|mut v| v.next())),
+            name: conn.get_property(false, id, name_atom, utf8, 0, 1024).ok().and_then(|c| c.reply().ok()).map(|r| String::from_utf8_lossy(&r.value).into_owned()).unwrap_or_default(),
         })
         .collect();
-    // Several windows of this process: the one with the title; one alone needs no title
-    let ours = mine.iter().copied().find(|&w| {
-        conn.get_property(false, w, name_atom, utf8, 0, 1024)
-            .ok()
-            .and_then(|c| c.reply().ok())
-            .is_some_and(|r| r.value == title.as_bytes())
-    });
-    let ours = ours.or_else(|| (mine.len() == 1).then(|| mine[0]))?;
-    let event = ClientMessageEvent::new(32, ours, active, [2, x11rb::CURRENT_TIME, 0, 0, 0]);
+    let window = choose(&windows)?;
+    let event = ClientMessageEvent::new(32, window, active, [2, x11rb::CURRENT_TIME, 0, 0, 0]);
     conn.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, event).ok()?;
     conn.flush().ok()
 }
@@ -318,7 +328,7 @@ fn activate_as_pager(title: &str) -> Option<()> {
 /// The shortcut was pressed: CodeDeck to the front from anywhere, or away when it is in front
 /// (docs/UMSETZUNG.md "Projektliste im Fenster statt Übersicht", step d).
 fn pressed(app: &AppHandle, shortcut: &Shortcut) {
-    if shortcut.id() != parse(SIDEBAR).id() {
+    if shortcut.id() != parse(TO_FRONT).id() {
         return;
     }
     let app = app.clone();
@@ -350,7 +360,7 @@ pub fn claim_shortcuts(app: AppHandle) {
     let wayland = !crate::platform::abilities().global_shortcuts;
     std::thread::spawn(move || loop {
         let mut keys = Vec::new();
-        for (keys_text, action) in [(SIDEBAR, "sidebar")] {
+        for (keys_text, action) in [(TO_FRONT, "toFront")] {
             let shortcut = parse(keys_text);
             let manager = app.global_shortcut();
             let state = if wayland {

@@ -28,6 +28,7 @@ import { age, size } from "./units";
 import { KindIcon, MoreButton, Zone, ZoneEmpty, ZoneHead } from "./zones";
 import { plural, T, t } from "../../i18n";
 import { Tooltip, ToolTipBody } from "../Tooltip";
+import { baseName } from "../../paths";
 
 const DAY = 24 * 3600_000;
 /** How soon counts as "soon" for expiry: said in amber. */
@@ -121,7 +122,7 @@ export function DraftsZone(props: { files: WorkFile[]; pages: PublishedPage[]; o
               title={t("Loose files")}
               note={t("scripts, data and outputs; they expire by the rules")}
               files={loose}
-              onTrash={(f) => void trash([f.path], f.path.slice(f.path.lastIndexOf("/") + 1))}
+              onTrash={(f) => void trash([f.path], baseName(f.path))}
               aside={
                 <>
                   <button type="button" onClick={() => setTidying(!tidying)} aria-pressed={tidying} title={t("Shows what can probably go, what to look at first and what stays; what you tick goes to the trash")} className="action-text flex items-center gap-1 rounded px-1.5 text-[12px] text-slate-400">
@@ -210,7 +211,7 @@ function Thumb({ draft }: { draft: Draft }) {
     <Tooltip
       content={
         <ToolTipBody
-          label={t("View {name}", { name: first.slice(first.lastIndexOf("/") + 1) })}
+          label={t("View {name}", { name: baseName(first) })}
           says={
             <>
               <T text="Opens it in {app}" app={<AppName path={first} role="view" />} />
@@ -353,7 +354,7 @@ function expiresIn(ms: number): string {
 
 /** An entry point: its name and the viewer it opens in; double click views, middle click edits. */
 function EntryRow({ file }: { file: WorkFile }) {
-  const name = file.path.slice(file.path.lastIndexOf("/") + 1);
+  const name = baseName(file.path);
   return (
     <li
       onDoubleClick={() => openAs(file.path, "view")}

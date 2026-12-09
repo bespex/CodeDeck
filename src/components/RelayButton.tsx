@@ -4,23 +4,18 @@
 
 import { useState } from "react";
 import { Repeat } from "lucide-react";
-import type { AccountUsage, Handover, HarnessInfo, RepoStatus, Session } from "../backend";
+import type { AccountUsage, Session } from "../backend";
 import { limitsOf } from "../usage";
 import { changesText } from "../changes";
 import { gather, GAP } from "../review";
 import { t } from "../i18n";
 import { HandoverDialog, type HandoverSpec } from "./HandoverDialog";
+import { sessionName } from "../assistant";
+import { useReviewFacts } from "../windowFacts";
 
-interface Common {
-  sessions: Session[];
-  handovers: Handover[];
-  harnesses: HarnessInfo[];
-  project: string;
-  onError: (e: unknown) => void;
-}
 
 /** Is an account's allowance nearly or wholly used, so that another should take over? */
-export function tight(usage: AccountUsage[], account: string | null | undefined, now: number): boolean {
+function tight(usage: AccountUsage[], account: string | null | undefined, now: number): boolean {
   // By how full it is, not by the pace: "too fast" alone is no reason to hand the work on
   return limitsOf(usage.find((u) => u.account === account), now).some((l) => l.window.used >= 90);
 }
@@ -30,7 +25,9 @@ export function tight(usage: AccountUsage[], account: string | null | undefined,
  * another account goes on with what it was asked, what it said and what is not committed; "Give
  * back" on the relief's card once the first account has its allowance again.
  */
-export function RelayButton({ session, repos, usage, ...props }: Common & { session: Session; repos: RepoStatus[]; usage: AccountUsage[] }) {
+export function RelayButton({ session, onError }: { session: Session; onError: (e: unknown) => void }) {
+  const { repos, usage, ...facts } = useReviewFacts();
+  const props = { ...facts, onError };
   const [spec, setSpec] = useState<HandoverSpec | null>(null);
   const now = Date.now();
   const relieved = props.handovers.filter((h) => h.kind === "relieve" && (h.to === session.id || h.to === session.place?.launched)).sort((a, b) => b.at - a.at)[0];
@@ -41,8 +38,8 @@ export function RelayButton({ session, repos, usage, ...props }: Common & { sess
   const open = () =>
     void gather(props.project, { kind: "session", session }, "uncommitted", repos, props.sessions)
       .then((got) => {
-        const who = `the session "${session.title ?? session.short}"`;
-        const asked = got.asked.find((a) => a.who === (session.title ?? session.short))?.prompts ?? [];
+        const who = `the session "${sessionName(session)}"`;
+        const asked = got.asked.find((a) => a.who === sessionName(session))?.prompts ?? [];
         const report = got.reports.find((r) => r.id === session.id)?.text ?? session.report;
         const extra = relayText(who, asked, report ?? null, got.refs.length ? changesText(got.refs) : "");
         setSpec(back && original ? giveBackSpec(session, original, extra) : relieveSpec(session, extra));
@@ -76,7 +73,7 @@ function relayText(who: string, asked: string[], report: string | null, changes:
 
 /** Another account takes over the work of a session whose allowance runs out. */
 function relieveSpec(session: Session, extra: string): HandoverSpec {
-  const who = session.title ?? session.short;
+  const who = sessionName(session);
   return {
     kind: "relieve",
     role: "relief",
@@ -96,7 +93,7 @@ function relieveSpec(session: Session, extra: string): HandoverSpec {
 
 /** The relieved session takes its work back once its allowance is there again. */
 function giveBackSpec(relief: Session, original: Session, extra: string): HandoverSpec {
-  const who = original.title ?? original.short;
+  const who = sessionName(original);
   return {
     kind: "giveBack",
     role: "",
@@ -105,7 +102,7 @@ function giveBackSpec(relief: Session, original: Session, extra: string): Handov
     subject: who,
     sessionTitle: "{subject}",
     from: relief.id,
-    template: [t("Take your work back: “{relief}” went on with it while your allowance was used up.", { relief: relief.title ?? relief.short }), "", `${t("The next step:")} ${GAP}`].join("\n"),
+    template: [t("Take your work back: “{relief}” went on with it while your allowance was used up.", { relief: sessionName(relief) }), "", `${t("The next step:")} ${GAP}`].join("\n"),
     extra,
     running: [original],
     newSession: false,

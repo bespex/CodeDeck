@@ -14,6 +14,7 @@ import { lang, setLang, t, T } from "../i18n";
 import { EventsChoice, ThemeChoice } from "./ThemeChoice";
 import { useWindowHelp, WindowHelp } from "./WindowHelp";
 import { AttentionChoice, QuietChoice } from "./AttentionChoice";
+import { DialogFrame, useEscape } from "./DialogFrame";
 
 /** The page of the app; bespex.run/codedeck once the website has moved to bespex.run. */
 export const HOME_URL = "https://bespex.github.io/codedeck/";
@@ -32,16 +33,13 @@ export function Dialogs({ assistant }: { assistant: AssistantState }) {
 }
 
 /** Closes the dialog, or its window where it is a window of its own (About, shortcuts from the start page). */
-export const closeHere = () => (panelView ? void closeWindow() : closeDialog());
+const closeHere = () => (panelView ? void closeWindow() : closeDialog());
 
 /** A dialog over a dimmed window; Escape or a click beside it closes it. As a window of its own it
  *  fills the window instead. */
-export function Modal(props: { title: string; width: string; children: ReactNode; bare?: boolean }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeHere();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+function Modal(props: { title: string; width: string; children: ReactNode; bare?: boolean }) {
+  // As a window of its own Escape closes the window; over a window the frame takes care of it
+  useEscape(closeHere, !!panelView);
   if (panelView) {
     return (
       <div role="dialog" aria-label={props.title} className="flex h-screen flex-col overflow-y-auto bg-panel text-[13px] text-slate-300">
@@ -50,8 +48,7 @@ export function Modal(props: { title: string; width: string; children: ReactNode
     );
   }
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && closeDialog()}>
-      <div role="dialog" aria-modal="true" aria-label={props.title} className={`surface-overlay flex max-h-full max-w-full flex-col overflow-hidden rounded-xl text-[13px] text-slate-300 ${props.width}`}>
+    <DialogFrame label={props.title} onClose={closeDialog} className={`max-h-full overflow-hidden ${props.width}`}>
         {!props.bare && (
           <header className="flex shrink-0 items-center border-b border-overlay-line px-4 py-3">
             <h2 className="text-[14px] font-semibold text-slate-100">{props.title}</h2>
@@ -61,8 +58,7 @@ export function Modal(props: { title: string; width: string; children: ReactNode
           </header>
         )}
         {props.children}
-      </div>
-    </div>
+    </DialogFrame>
   );
 }
 
@@ -784,15 +780,9 @@ function ReviewDialog({ harness, account, command, onClose }: { harness: Harness
     const timer = window.setInterval(() => void harnessConnections().then(hooks.update).catch(() => {}), 2000);
     return () => window.clearInterval(timer);
   }, [done, hooks.update]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
   const code = (text: string) => <code className="font-mono text-[12px] text-slate-100">{text}</code>;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Approve the hooks in {tool}", { tool: harness.shortName })} className="surface-overlay flex w-[440px] max-w-full flex-col gap-3 rounded-xl p-4 text-[13px] text-slate-300">
+    <DialogFrame label={t("Approve the hooks in {tool}", { tool: harness.shortName })} onClose={onClose} className="w-[440px] gap-3 p-4">
         <h2 className="text-[14px] font-semibold text-slate-100">{t("Approve the hooks in {tool}", { tool: harness.shortName })}</h2>
         <p>
           <T text="{tool} runs CodeDeck's hooks only once you approved them. Open {tool}, type {where}, approve the hooks that run {command}, and quit it again." tool={harness.shortName} where={code(harness.hookReview ?? "")} command={code(command)} />
@@ -812,8 +802,7 @@ function ReviewDialog({ harness, account, command, onClose }: { harness: Harness
             {done ? t("Done") : t("Later")}
           </button>
         </div>
-      </div>
-    </div>
+    </DialogFrame>
   );
 }
 

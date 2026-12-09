@@ -7,19 +7,20 @@
 // `scratch.rs`, which lets a draft expire as a whole.
 
 import type { WorkFile } from "./backend";
+import { baseName } from "./paths.ts";
 
 const DIR = ".scratch";
 
 /** What a viewer of be spex or the browser shows; the same as `VIEWABLE` in `scratch.rs`. */
 const VIEWABLE = new Set(["html", "htm", "md", "markdown", "txt", "pdf", "tsx", "jsx", "csv", "tsv", "png", "jpg", "jpeg", "gif", "webp", "svg"]);
 /** Folders CodeDeck writes itself; the same as `OWN` in `scratch.rs`. */
-export const OWN_FOLDERS = ["handovers", "reviews"];
+const OWN_FOLDERS = ["handovers", "reviews"];
 
 const extOf = (path: string) => {
-  const name = path.slice(path.lastIndexOf("/") + 1);
+  const name = baseName(path);
   return name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
 };
-export const viewable = (path: string) => VIEWABLE.has(extOf(path));
+const viewable = (path: string) => VIEWABLE.has(extOf(path));
 export const isPicture = (path: string) => ["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(extOf(path));
 const backupName = (name: string) => /backup|\.git$/i.test(name);
 

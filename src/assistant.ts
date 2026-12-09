@@ -4,6 +4,10 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { assistantState, harnessConnections, onAssistantChanged, onConnectionsChanged, type AssistantState, type Connection, type HarnessInfo } from "./backend";
+import { store } from "./store";
+
+/** A session's name as the user sees it: the title it was given or took, else its short name. */
+export const sessionName = (s: { title?: string | null; short: string }): string => s.title ?? s.short;
 
 const EMPTY: AssistantState = { canStart: false, heard: false, usage: [], harnesses: [], harness: "", sessions: [], identities: [], ruled: null, found: { outside: [], pages: [] }, handovers: [] };
 
@@ -19,8 +23,14 @@ const UNKNOWN: HarnessInfo = {
  *  its sessions start with), else the default one. */
 export const projectHarness = (state: AssistantState): HarnessInfo => state.harnesses.find((h) => h.id === state.harness) ?? state.harnesses[0] ?? UNKNOWN;
 
+// The latest state, for a handler that wants it when clicked (the diagnostics) and must not draw
+// with every event for that
+let latestState: AssistantState = EMPTY;
+export const currentAssistant = () => latestState;
+
 export function useAssistant(): AssistantState {
   const [state, setState] = useState<AssistantState>(EMPTY);
+  latestState = state;
   useEffect(() => {
     let alive = true;
     assistantState()
@@ -66,12 +76,8 @@ export interface Connections {
   update: (setups: Connection[]) => void;
 }
 
-let shared: Connection[] | null = null;
-const listeners = new Set<(s: Connection[]) => void>();
-const publish = (setups: Connection[]) => {
-  shared = setups;
-  listeners.forEach((l) => l(setups));
-};
+const shared = store<Connection[] | null>(null);
+const publish = (setups: Connection[]) => shared.set(setups);
 
 // Another window (the settings, the welcome) connected or disconnected a tool: ask again, once per window
 let heard = false;
@@ -82,12 +88,10 @@ const hearOthers = () => {
 };
 
 export function useConnections(): Connections {
-  const [setups, setSetups] = useState<Connection[] | null>(shared);
+  const setups = shared.use();
   useEffect(() => {
-    listeners.add(setSetups);
     hearOthers();
-    if (!shared) harnessConnections().then(publish).catch(() => {});
-    return () => void listeners.delete(setSetups);
+    if (!shared.get()) harnessConnections().then(publish).catch(() => {});
   }, []);
   return { setups, connected: !!setups?.some((s) => s.installed), update: publish };
 }
@@ -161,20 +165,27 @@ export function elsewhereOf(root: string, cwd: string, projects: SubCandidate[])
 export interface SessionMarks {
   /** The mark of a session, also of one no longer listed; `null` for one never heard of */
   of: (id: string | null) => SessionMark | null;
-  /** The session that wrote the file last; for a folder, one that wrote inside it */
-  writer: (path: string, isDir?: boolean) => string | null;
-  /** While set, what belongs to this session stands out and the rest steps back */
-  hovered: string | null;
+  /** The session that wrote the file last; for a folder, one that wrote inside it (`hovered` first) */
+  writer: (path: string, isDir?: boolean, hovered?: string | null) => string | null;
+  /** Sets the session the mouse is on (`useHoveredSession`) */
   hover: (id: string | null) => void;
   /** Whether a session's sign can be changed here: only in a project window, for its own sessions */
   editable: boolean;
 }
 
-const NO_MARKS: SessionMarks = { of: () => null, writer: () => null, hovered: null, hover: () => {}, editable: false };
+// The session the mouse is on in the list: what belongs to it stands out and the rest steps back. Kept
+// apart from the window's state: moving the mouse over the list drew the whole window with every card
+const hovered = store<string | null>(null);
+const hoverSession = (id: string | null) => hovered.set(id);
+
+/** The session the mouse is on in the list, if any; draws only the component that asks. */
+export const useHoveredSession = (): string | null => hovered.use();
+
+const NO_MARKS: SessionMarks = { of: () => null, writer: () => null, hover: () => {}, editable: false };
 export const SessionMarksContext = createContext<SessionMarks>(NO_MARKS);
 export const useSessionMarks = () => useContext(SessionMarksContext);
 
-export function sessionMarks(state: AssistantState, hovered: string | null, hover: (id: string | null) => void, elsewhereIn: (cwd: string) => Elsewhere | null = () => null): SessionMarks {
+export function sessionMarks(state: AssistantState, elsewhereIn: (cwd: string) => Elsewhere | null = () => null): SessionMarks {
   const marks = new Map<string, SessionMark>(
     state.identities.map((i) => [i.id, { id: i.id, styled: i.styled, color: `var(--color-session-${i.color})`, short: i.short, title: i.title }]),
   );
@@ -191,11 +202,11 @@ export function sessionMarks(state: AssistantState, hovered: string | null, hove
       if (t.at > (writers.get(t.path)?.at ?? 0)) writers.set(t.path, { session: s.id, at: t.at });
     }
   }
-  const writer = (path: string, isDir = false) => {
+  const writer = (path: string, isDir = false, hovered: string | null = null) => {
     if (!isDir) return writers.get(path)?.session ?? null;
     // Of those inside, the hovered session first, so that its folders stand out too
     const inside = [...writers].filter(([file]) => file.startsWith(`${path}/`)).map(([, w]) => w);
     return (inside.find((w) => w.session === hovered) ?? inside.sort((a, b) => b.at - a.at)[0])?.session ?? null;
   };
-  return { of: (id) => (id ? (marks.get(id) ?? null) : null), writer, hovered, hover, editable: true };
+  return { of: (id) => (id ? (marks.get(id) ?? null) : null), writer, hover: hoverSession, editable: true };
 }

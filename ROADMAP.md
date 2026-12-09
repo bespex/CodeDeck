@@ -2,7 +2,7 @@
 
 Ziel: CodeDeck zeigt, was der Chat nicht zeigt (Sessions, Dateien, Änderungen, Entwürfe, Plan), und gibt Referenzen statt eigener Abläufe, mit drei Reitern und ruhigen Ansichten; veröffentlicht als 0.6.0 mit passender Hilfe und Webseite.
 
-Stand: 2026-12-05
+Stand: 2026-12-09
 
 Konzept in `docs/ENTSCHLACKEN.md`; Einzelheiten je Etappe, Testläufe und Arbeitsweise in `docs/UMSETZUNG.md` unter „E: CodeDeck entschlacken“.
 
@@ -117,6 +117,42 @@ Ziel: Wayland ist mit KI-Agenten geprüft und beschrieben, die Reste der Veröff
 - [ ] T58 Markenbild `brand/board.png` auf den neuen Stand bringen
 
 Prüfung: Wayland-Test mit Sessions bestanden, Anhang veröffentlicht, AUR-Paket gebaut.
+
+## E16: Weniger Hintergrundlast
+
+Status: erledigt
+
+Ergebnis: Im Leerlauf startet CodeDeck mit der vollen Projektliste 22 statt 386 Programme je Minute (gemessen mit `strace` am 2026-12-09: 10× `tmux list-panes`, einmal je Takt für alle Projekte, 12× `git status` aus der Abfrage des Fensters; diese seither alle 30 statt 5 s).
+
+## E17: Daten sicher speichern
+
+Status: erledigt
+
+Ergebnis: Alle eigenen JSON-Dateien laufen über einen Speicher mit Sperre je Datei, eine unlesbare wird beiseitegelegt und gemeldet; schreibende Befehle laufen neben dem Hauptthread, jede Spalte fängt ihre Fehler selbst, unbehandelte Fehlschläge erscheinen als Hinweis.
+
+## E18: Ruhiges Fenster
+
+Status: erledigt
+
+Ergebnis: Git-Protokoll, überfahrene Session und Ziehen der Trennlinie zeichnen das Fenster nicht mehr neu, die vier Spalten zeichnen nur bei geänderten Eingaben, Prüfregeln und Diff-Schlüssel rechnen je Diff, ein Arbeitsdiff wird nur für das betroffene Repository neu gelesen; `window.perfStats()` zählt die Zeichnungen je Spalte.
+
+## E19: Einmal je Prozess
+
+Status: erledigt
+
+Ergebnis: Ein Takt für alle Brücken statt eines Threads je Projekt, ein Verbrauchsspeicher für den Prozess, die Übersicht liest Projektliste und Konten einmal je Abfrage und parst Pläne nur nach Änderung, „Übersicht geändert“ wird gebündelt, die Brücken entstehen beim Start neben dem Hauptthread.
+
+## E20: Ein Weg statt vieler
+
+Status: erledigt
+
+Ergebnis: Geteilter Zustand im Frontend über `store`/`sharedReader`, ein Dialograhmen mit einem Esc-Stapel, Fensterdaten im Kontext statt durch alle Ebenen, Brücke fest an ihr Projekt, Sitzungsbefehle in `sessions.rs` mit Test der Snapshot-Verbindung, „Wartet auf dich“ nur im Backend, gemeinsames Handwerk der Adapter in `common.rs`.
+
+## E21: Aufräumen
+
+Status: erledigt
+
+Ergebnis: Toter Befehl, tote Bausteine, Übersetzungen und rund 75 Exporte entfernt (`knip` nennt nur noch, was die Tests in `tools/` brauchen), Doppelungen zusammengelegt (`now_ms`/`ms_of`, `window::activate_x11`, `build_overview`, `sessionName`, `src/paths.ts`), Zustand einer Session als `bridge::Status`.
 
 ## Später
 

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { drawn } from "./perf";
 import { FilesPanel } from "./components/FilesPanel";
 import { GitLog } from "./components/GitLog";
 import { Deck } from "./components/Deck";
@@ -20,11 +21,15 @@ import { FilesWidthContext, useLayout } from "./layout";
 import { ProjectsPanel } from "./components/ProjectsPanel";
 import { recentOf, useOverview } from "./components/OverviewApp";
 import { Splitter } from "./components/Splitter";
+import { Boundary } from "./components/Failures";
+import { t } from "./i18n";
 import { useSnapshots } from "./history";
 import { UncommittedContext, useUncommittedReader } from "./uncommitted";
 import { OpinionsContext, useOpinionsReader } from "./opinions";
+import { WindowFactsContext } from "./windowFacts";
 
 export default function App() {
+  drawn("App");
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const git = useGit(project?.path);
@@ -32,14 +37,22 @@ export default function App() {
   useEffect(() => setNewsProject(project?.path ?? null), [project?.path]);
   const assistant = useAssistant();
   // Window title, taskbar and desktop notification for what needs the user while they look elsewhere
-  useAttention(assistant, git.runs, project?.name);
-  // The session the mouse is on in the list: its snapshots and files stand out everywhere
-  const [hoveredSession, setHoveredSession] = useState<string | null>(null);
+  useAttention(assistant, project?.name);
   // Sessions of a project below or above this one (an umbrella) are marked as such
-  const [listedProjects] = useOverview();
+  const [overview] = useOverview();
+  // The overview changes with every event of any project (its sessions, git, workbench); the marks need
+  // only which projects are listed where, by what name and colour. Without this every file row was
+  // drawn again whenever anything happened in any project (2026-12-09)
+  const listedKey = JSON.stringify(overview.map((p) => [p.path, p.listed, p.name, p.color]));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const listedProjects = useMemo(() => overview, [listedKey]);
+  // The marks reach every row of the file list: made anew only when what they are made of changes (the
+  // sessions' signs, folders and written files), not with each event of a working session
+  const marksFrom = JSON.stringify([assistant.identities, assistant.sessions.map((s) => [s.id, s.home, s.cwd, s.color, s.short, s.title, s.touched])]);
   const marks = useMemo(
-    () => sessionMarks(assistant, hoveredSession, setHoveredSession, (cwd) => (project ? elsewhereOf(project.path, cwd, listedProjects) : null)),
-    [assistant, hoveredSession, project, listedProjects],
+    () => sessionMarks(assistant, (cwd) => (project ? elsewhereOf(project.path, cwd, listedProjects) : null)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [marksFrom, project, listedProjects],
   );
   // Snapshots and what is uncommitted: read once here for the file list, its card and the deck
   const { snapshots, reload: reloadSnapshots } = useSnapshots(git.repos);
@@ -156,44 +169,69 @@ export default function App() {
   };
   const opinions = useOpinionsReader(project?.path, assistant, git.repos);
 
+  // The columns are drawn only when what they are given changes (`memo`): what they get must stay the
+  // same object until it says something new. Handlers that read the latest state go through `useStable`
+  const openStable = useStable(open);
+  const openFromList = useStable((path: string, newWindow: boolean, view?: string) => void open(path, newWindow, view));
+  const openActionsStable = useStable(openActions);
+  const showFileStable = useStable(showFile);
+  const toggleLog = useCallback(() => setLogOpen((o) => !o), []);
+  const clearSelection = useCallback(() => setSelected(null), []);
+  // The files the sessions wrote: a new map only when one of them wrote, not with every event
+  const touchedNow = touchedFiles(assistant);
+  const touchedKey = [...touchedNow].map(([path, at]) => `${path}\u0000${at}`).join("\u0001");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const touched = useMemo(() => touchedNow, [touchedKey]);
+
+  // One object while nothing in it changed: every part that reads it would draw again
+  const facts = useMemo(() => ({ project: project?.path ?? null, assistant, git }), [project?.path, assistant, git]);
+
   return (
+    <WindowFactsContext.Provider value={facts}>
     <SessionMarksContext.Provider value={marks}>
     <UncommittedContext.Provider value={uncommitted}>
     <OpinionsContext.Provider value={opinions}>
     <FilesWidthContext.Provider value={filesWidth}>
     <div className="flex h-full flex-col">
       <div data-columns className="grid min-h-0 flex-1" style={{ gridTemplateColumns: layout.columns }}>
-        <ProjectsPanel project={project} assistant={assistant} onOpen={(path, newWindow, view) => void open(path, newWindow, view)} managing={managing} onManage={setManaging} />
+        <Boundary name={t("Projects")} again={project?.path}>
+          <ProjectsPanel project={project} onOpen={openFromList} managing={managing} onManage={setManaging} />
+        </Boundary>
         {/* Made anew for each project, as the deck and the file list: its parts read the project's account
             once (usage, the sessions' tool) and would otherwise keep the old project's */}
-        <SessionsPanel
-          key={`sessions:${project?.path}`}
-          assistant={assistant}
-          onShowFile={showFile}
-          git={git}
-          project={project}
-          onOpenProject={open}
-          onToggleLog={() => setLogOpen((o) => !o)}
-        />
+        <Boundary name={t("Sessions")} again={project?.path}>
+          <SessionsPanel
+            key={`sessions:${project?.path}`}
+            assistant={assistant}
+            onShowFile={showFileStable}
+            git={git}
+            project={project}
+            onOpenProject={openStable}
+            onToggleLog={toggleLog}
+          />
+        </Boundary>
         <Splitter side="right" onResize={layout.resize} />
+        <Boundary name={t("Files")} again={project?.path}>
         <FilesPanel
           key={`files:${project?.path}`}
           project={project}
           git={git}
           selected={selected}
           onSelect={setSelected}
-          onClearSelection={() => setSelected(null)}
-          onOpenProject={open}
-          onToggleLog={() => setLogOpen((o) => !o)}
+          onClearSelection={clearSelection}
+          onOpenProject={openStable}
+          onToggleLog={toggleLog}
           logOpen={logOpen}
-          assistant={assistant}
-          onRepoActions={openActions}
-          touched={touchedFiles(assistant)}
+          onRepoActions={openActionsStable}
+          touched={touched}
         />
+        </Boundary>
         <Splitter side="files" onResize={layout.resize} />
-        <Deck key={`deck:${project?.path}`} git={git} selected={selected} assistant={assistant} snapshots={snapshots} reloadSnapshots={reloadSnapshots} />
+        <Boundary name={t("Changes, Workbench, Activity")} again={project?.path}>
+          <Deck key={`deck:${project?.path}`} git={git} selected={selected} assistant={assistant} snapshots={snapshots} reloadSnapshots={reloadSnapshots} />
+        </Boundary>
       </div>
-      {logOpen && <GitLog runs={git.runs} onClose={() => setLogOpen(false)} />}
+      {logOpen && <GitLog onClose={() => setLogOpen(false)} />}
       <Dialogs assistant={assistant} />
       {actions && actionsRepo && (
         <RepoActions
@@ -209,5 +247,14 @@ export default function App() {
     </OpinionsContext.Provider>
     </UncommittedContext.Provider>
     </SessionMarksContext.Provider>
+    </WindowFactsContext.Provider>
   );
+}
+
+/** A function that stays the same object and always calls the latest `fn`: for handlers given to columns
+ *  that are drawn only when their props change. */
+function useStable<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const latest = useRef(fn);
+  latest.current = fn;
+  return useCallback((...args: A) => latest.current(...args), []);
 }

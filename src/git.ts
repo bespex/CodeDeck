@@ -14,8 +14,12 @@ import {
   type RepoStatus,
 } from "./backend";
 
-/** While the window is visible, the status is read again this often. */
-const POLL_MS = 5000;
+/**
+ * While the window is visible, the status is read again this often. Only a net under the file
+ * watcher and `git_changed`, which read it at once: every 5 s it was 12 of the 22 programs CodeDeck
+ * started per idle minute (user, 2026-12-09)
+ */
+const POLL_MS = 30_000;
 /** Changes on disk arrive in bursts; one status read after the burst is enough. */
 const SETTLE_MS = 300;
 /** Commands kept for display. */
@@ -33,6 +37,24 @@ function keep(runs: GitRun[], run: GitRun): GitRun[] {
   return next.filter((r) => r.id !== drop);
 }
 
+// The commands git ran for this window, kept apart from the status: they come several a second while
+// git works, and only the log and a repository's tooltip show them. In the window's state they drew the
+// whole window anew with each one.
+const runs = store<GitRun[]>([]);
+const newRunListeners = new Set<(run: GitRun) => void>();
+const setRunsNow = runs.set;
+
+/** The latest git commands of this window, oldest first; draws only the component that asks. */
+export function useGitRuns(): GitRun[] {
+  return runs.use();
+}
+
+/** Calls back with each command git runs from now on (not those of before). */
+export function onNewGitRun(callback: (run: GitRun) => void): () => void {
+  newRunListeners.add(callback);
+  return () => void newRunListeners.delete(callback);
+}
+
 export interface GitView {
   repos: RepoStatus[];
   /** Repositories in folders, by project-relative path; not the one the project lies in */
@@ -48,8 +70,6 @@ export interface GitView {
   changesIn: (dir: string) => number;
   /** Changed files over all repositories */
   changed: number;
-  /** Latest commands, oldest first */
-  runs: GitRun[];
   /** Read the status again now, e.g. after an action */
   refresh: () => void;
   /** The first status of this project is in: before that "no repository" would only be a guess */
@@ -58,7 +78,6 @@ export interface GitView {
 
 export function useGit(projectPath: string | undefined): GitView {
   const [repos, setRepos] = useState<RepoStatus[]>([]);
-  const [runs, setRuns] = useState<GitRun[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [refresh, setRefresh] = useState<() => void>(() => () => {});
 
@@ -66,11 +85,12 @@ export function useGit(projectPath: string | undefined): GitView {
     if (!projectPath) return;
     let alive = true;
     setRepos([]);
-    setRuns([]);
+    setRunsNow([]);
     setLoaded(false);
     // One read at a time; asks that arrive meanwhile are folded into one more read afterwards
     const busy = { current: false };
     const again: { current: boolean | null } = { current: null };
+    const shown: { current: string | null } = { current: null };
 
     const refresh = async (rescan: boolean) => {
       if (busy.current) {
@@ -81,7 +101,13 @@ export function useGit(projectPath: string | undefined): GitView {
       try {
         const next = await gitStatus(rescan);
         if (alive) {
-          setRepos(next);
+          // Read every few seconds and mostly the same: the same list is kept, so that nothing that
+          // hangs on it (the whole window) is drawn again for no news
+          const text = JSON.stringify(next);
+          if (text !== shown.current) {
+            shown.current = text;
+            setRepos(next);
+          }
           setLoaded(true);
         }
       } catch {
@@ -105,11 +131,14 @@ export function useGit(projectPath: string | undefined): GitView {
 
     refresh(true);
     setRefresh(() => () => refresh(false));
-    gitLog().then((log) => alive && setRuns((seen) => [...log.filter((r) => !seen.some((s) => s.id === r.id)), ...seen].sort((a, b) => a.id - b.id)));
+    gitLog().then((log) => alive && setRunsNow((now) => [...log.filter((r) => !now.some((s) => s.id === r.id)), ...now].sort((a, b) => a.id - b.id)));
     window.addEventListener("focus", onFocus);
-    const stopFs = onFsChanged(soon);
+    const stopFs = onFsChanged((change) => onlyScratch(change) || soon());
     const stopGit = onGitChanged(soon);
-    const stopRan = onGitRan((run) => setRuns((current) => keep(current, run)));
+    const stopRan = onGitRan((run) => {
+      setRunsNow((now) => keep(now, run));
+      newRunListeners.forEach((l) => l(run));
+    });
     return () => {
       alive = false;
       clearTimeout(settle);
@@ -121,10 +150,10 @@ export function useGit(projectPath: string | undefined): GitView {
     };
   }, [projectPath]);
 
-  return useMemo(() => ({ ...view(repos, runs, refresh), loaded }), [repos, runs, refresh, loaded]);
+  return useMemo(() => ({ ...view(repos, refresh), loaded }), [repos, refresh, loaded]);
 }
 
-function view(repos: RepoStatus[], runs: GitRun[], refresh: () => void): Omit<GitView, "loaded"> {
+function view(repos: RepoStatus[], refresh: () => void): Omit<GitView, "loaded"> {
   const states = new Map<string, GitState>();
   const counts = new Map<string, number>();
   let changed = 0;
@@ -148,7 +177,6 @@ function view(repos: RepoStatus[], runs: GitRun[], refresh: () => void): Omit<Gi
     stateOf: (path) => states.get(path),
     changesIn: (dir) => counts.get(dir) ?? 0,
     changed,
-    runs,
     refresh,
   };
 }
@@ -160,6 +188,8 @@ export function aheadBehind(repo: RepoStatus): string {
 
 // Counting follows the language of the interface
 import { plural, t } from "./i18n";
+import { onlyScratch } from "./scratch";
+import { store } from "./store";
 export { plural };
 
 /** What a status letter means, in a few words. */
@@ -204,7 +234,7 @@ export function syncSummary(repo: RepoStatus): string {
 }
 
 /** An argument as one would type it in a shell; the backend's `quote` does the same. */
-export function quote(arg: string): string {
+function quote(arg: string): string {
   return /^[A-Za-z0-9\-_./=:@+,]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 

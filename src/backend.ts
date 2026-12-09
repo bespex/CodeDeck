@@ -20,6 +20,7 @@ function listen<T>(event: EventName, handler: EventCallback<T>): Promise<Unliste
   return getCurrentWebviewWindow().listen<T>(event, (e) => (counted(String(event)), handler(e)));
 }
 import { project as mockProject, tree as mockTree, plan as mockPlan, type FileNode, type GitState } from "./mock";
+import { baseName } from "./paths";
 
 /** The commit the mock's root repository is on. */
 const MOCK_ROOT_HEAD = "root0".padEnd(40, "0");
@@ -34,7 +35,7 @@ export interface ProjectInfo {
   crumbs: Crumb[];
 }
 
-export interface Crumb {
+interface Crumb {
   label: string;
   path: string;
 }
@@ -178,7 +179,7 @@ export interface FileApps {
 
 /** Opens a file (project-relative) in its program for viewing or editing. */
 /** Where a viewer opens over the deck: its content less a margin, at least the smallest size. */
-export function viewerPlace(deck: { x: number; y: number; width: number; height: number }, margin = 20, least = 800) {
+function viewerPlace(deck: { x: number; y: number; width: number; height: number }, margin = 20, least = 800) {
   const width = Math.max(least, deck.width - 2 * margin);
   const height = Math.max(least, deck.height - 2 * margin);
   return { x: deck.x + (deck.width - width) / 2, y: deck.y + (deck.height - height) / 2, width, height };
@@ -203,7 +204,7 @@ const mockChoices: Record<Role, Record<string, string>> = { view: {}, edit: {} }
 
 export function fileApps(path: string): Promise<FileApps> {
   if (live) return invoke("file_apps", { path });
-  const name = path.split("/").pop() ?? path;
+  const name = baseName(path);
   const kind = name.lastIndexOf(".") > 0 ? `*${name.slice(name.lastIndexOf(".")).toLowerCase()}` : name;
   const pick = (role: Role) => {
     const app = mockApps.find((a) => a.id === mockChoices[role][kind]);
@@ -215,7 +216,7 @@ export function fileApps(path: string): Promise<FileApps> {
 /** Remembers a program for viewing or editing this kind of file; `null`: the system's default. */
 export function chooseFileApp(path: string, role: Role, app: string | null): Promise<void> {
   if (live) return invoke("choose_file_app", { path, role, app });
-  const name = path.split("/").pop() ?? path;
+  const name = baseName(path);
   const kind = name.lastIndexOf(".") > 0 ? `*${name.slice(name.lastIndexOf(".")).toLowerCase()}` : name;
   if (app) mockChoices[role][kind] = app;
   else delete mockChoices[role][kind];
@@ -412,7 +413,7 @@ export interface Dropped {
 export function pathDrop(paths: string[], dir: string, mode: "copy" | "move"): Promise<Dropped> {
   if (live) return invoke("path_drop", { paths, dir, mode });
   console.info(mode, paths, "into", dir || "(top)");
-  const name = (p: string) => p.split("/").pop() ?? p;
+  const name = (p: string) => baseName(p);
   return Promise.resolve({ moved: [], added: paths.map((p) => (dir ? `${dir}/${name(p)}` : name(p))) });
 }
 
@@ -458,7 +459,7 @@ export function pathCreate(dir: string, name: string, folder: boolean): Promise<
 export function pathMove(paths: string[], dir: string): Promise<[from: string, to: string][]> {
   if (live) return invoke("path_move", { paths, dir });
   console.info("move", paths, "into", dir || "(top)");
-  return Promise.resolve(paths.map((p) => [p, dir ? `${dir}/${p.split("/").pop()}` : (p.split("/").pop() ?? p)]));
+  return Promise.resolve(paths.map((p) => [p, dir ? `${dir}/${p.split("/").pop()}` : (baseName(p))]));
 }
 
 /** Moves files or folders of the project to the trash. */
@@ -1033,7 +1034,7 @@ export interface Capabilities {
 /** A way into a session: its desktop app, or a terminal (attached to tmux, joining it in the background, or its own window to the front) */
 export type Door = "desktop" | "tmux" | "attach" | "window";
 /** What can be done to a session's process from CodeDeck */
-export type SessionAction = "continue" | "restart" | "stop";
+type SessionAction = "continue" | "restart" | "stop";
 
 export const isTerminalDoor = (d: Door) => d !== "desktop";
 
@@ -1072,6 +1073,8 @@ export interface Session {
   home?: string | null;
   /** Started in a folder above the project: it may touch it, but never waits for you here */
   above?: boolean;
+  /** It needs you: it asks, or its turn is over (seen or not). Decided by the backend only */
+  needs?: "asks" | "done" | null;
   /** The tool's account it runs in, if it told: the usage is the account's */
   account?: string | null;
   /** working; waiting for an answer or a permission; idle: its turn is over; ended */
@@ -1123,7 +1126,7 @@ export interface Session {
 }
 
 /** Where a session runs. Only observed so far; groundwork for starting and finding sessions (`docs/SITZUNGEN.md`) */
-export interface Place {
+interface Place {
   /** The tool's process */
   pid: number | null;
   /** When that process started (clock ticks since boot), so that a reused process id is not taken for it */
@@ -1182,7 +1185,7 @@ export interface AssistantState {
 }
 
 /** How full a session's context is (docs/ARBEITSMODI.md 4.2). */
-export interface SessionContext {
+interface SessionContext {
   /** Tokens in the context with the latest answer */
   used: number;
   /** Its model's context window, where the tool says it; `null`: not known, then no share is shown */
@@ -1220,7 +1223,7 @@ export interface Handover {
 }
 
 /** Files left outside the project and pages published elsewhere, by the project's sessions. */
-export interface Found {
+interface Found {
   /** Only files that are still there, newest first */
   outside: OutsideFile[];
   pages: PublishedPage[];
@@ -1583,7 +1586,14 @@ export function assistantState(): Promise<AssistantState> {
 function mockWithWays(state: AssistantState): AssistantState {
   const p = mockPlatform();
   // With the second tool the project runs with it, and it cannot start sessions
-  return { ...state, canStart: !!p.tmux && !withMinimal, sessions: state.sessions.map((s) => ({ ...s, ...mockWays(s, p) })) };
+  return { ...state, canStart: !!p.tmux && !withMinimal, sessions: state.sessions.map((s) => ({ ...s, ...mockWays(s, p), needs: mockNeeds(s) })) };
+}
+
+/** The mock's stand-in for `Session::needs` in bridge.rs. */
+function mockNeeds(s: Session): "asks" | "done" | null {
+  if (!s.capabilities.liveStatus) return null;
+  if (s.status === "waiting") return "asks";
+  return s.turnDone != null && (s.status === "idle" || (s.status === "ended" && s.role === "reviewer" && !s.seen)) ? "done" : null;
 }
 
 export function onAssistantChanged(callback: (state: AssistantState) => void): () => void {
@@ -1855,12 +1865,6 @@ export function sessionReport(project: string, session: string): Promise<string 
   return Promise.resolve(
     "## Geprüft\n\nDen Diff der Runde, config.rs mit seinen Aufrufern und die Tests der Konfiguration.\n\n## Befunde\n\n[must] src/config.rs:42 – Ein leerer Wert in der Umgebung überschreibt den alten Standard statt auf ihn zurückzufallen.\n[should] tests/config.rs:18 – Der Test prüft nur den Fall mit gesetzter Variable.\n[could] Die README nennt die neuen Variablen nicht.\n\n## Urteil\n\nFast fertig: erst den leeren Wert abfangen.",
   );
-}
-
-/** The text of single lines of the project's files (`[path, line]`, line from 1); empty where none. */
-export function lineTexts(project: string, places: [string, number][]): Promise<string[]> {
-  if (live) return invoke("line_texts", { project, places });
-  return Promise.resolve(places.map(() => ""));
 }
 
 /** What a session was asked since `since` (Unix ms), word for word from its log, oldest first. */
@@ -2333,6 +2337,29 @@ export function windowHelp(): Promise<boolean> {
   return Promise.resolve(due);
 }
 
+/** A file of CodeDeck's own that could not be read and was moved aside (`store.rs`). */
+export interface StoreProblem {
+  file: string;
+  /** Where its content is now; `null`: it could not be moved, and is not written over */
+  keptAs: string | null;
+  error: string;
+}
+
+/** The files moved aside since CodeDeck started. Preview: one with `?store=broken`. */
+export function storeProblems(): Promise<StoreProblem[]> {
+  if (live) return invoke("store_problems");
+  const broken = new URLSearchParams(location.search).get("store") === "broken";
+  return Promise.resolve(broken ? [{ file: "/home/me/.config/codedeck/projects.json", keptAs: "/home/me/.config/codedeck/projects.json.corrupt", error: "EOF while parsing a list at line 12 column 4" }] : []);
+}
+
+export function onStoreProblem(callback: (p: StoreProblem) => void): () => void {
+  if (live) {
+    const unlisten = listen<StoreProblem>("store_problem", (event) => callback(event.payload));
+    return () => void unlisten.then((stop) => stop());
+  }
+  return () => {};
+}
+
 /** What the computer offers was looked at again (`checkup` with `fresh`). */
 export function onPlatformChanged(callback: (p: Platform) => void): () => void {
   if (live) {
@@ -2522,7 +2549,7 @@ export function overviewState(): Promise<OverviewProject[]> {
   if (live) return invoke("overview_state");
   // `?projects=none`: the first start, an empty list
   if (new URLSearchParams(window.location.search).get("projects") === "none") return Promise.resolve([]);
-  const all = mockOverview().map((p) => ({ ...p, pinned: mockPinned.includes(p.path), recent: mockRecent.indexOf(p.path) >= 0 ? mockRecent.indexOf(p.path) : null }));
+  const all = mockOverview().map((p) => ({ ...p, state: p.state && { ...p.state, sessions: p.state.sessions.map((s) => ({ ...s, needs: mockNeeds(s) })) }, pinned: mockPinned.includes(p.path), recent: mockRecent.indexOf(p.path) >= 0 ? mockRecent.indexOf(p.path) : null }));
   // The preview keeps a dragged or sorted order as the backend would
   const rank = (p: OverviewProject) => (mockOrder.indexOf(p.path) + 1 || Infinity) + (p.listed ? 0 : 1e6);
   return Promise.resolve(mockOrder.length ? [...all].sort((a, b) => rank(a) - rank(b)) : all);
@@ -2728,7 +2755,7 @@ export function onOpenView(callback: (view: string) => void): () => void {
 export interface GlobalShortcut {
   keys: string;
   /** The one global shortcut left (Ctrl+Alt+L) */
-  action: "sidebar";
+  action: "toFront";
   /** here: CodeDeck holds it (for all its windows) · taken: another program · unsupported: Wayland */
   state: "here" | "taken" | "unsupported";
 }
@@ -2737,7 +2764,7 @@ export function globalShortcuts(): Promise<GlobalShortcut[]> {
   if (live) return invoke<{ keys: GlobalShortcut[] }>("global_shortcuts").then((s) => s.keys);
   const state = mockPlatform().wayland ? "unsupported" : "here";
   return Promise.resolve([
-    { keys: "Ctrl+Alt+L", action: "sidebar", state },
+    { keys: "Ctrl+Alt+L", action: "toFront", state },
   ]);
 }
 
@@ -2825,6 +2852,8 @@ export function setMachineSetting(key: string, value: unknown): Promise<void> {
   if (value === null) delete all[key];
   else all[key] = value;
   localStorage.setItem("codedeck.mockSettings", JSON.stringify(all));
+  // As the app does (`window::settings_changed`): whoever shows a setting hears that it changed
+  settingsListeners.forEach((l) => l());
   return Promise.resolve();
 }
 
@@ -2854,12 +2883,15 @@ export function setLayout(project: string, value: Layout | null): Promise<void> 
 }
 
 /** Calls back when another window changed a setting of this machine (language, notifications). */
+const settingsListeners = new Set<() => void>();
+
 export function onSettingsChanged(callback: () => void): () => void {
   if (live) {
     const unlisten = listen("settings_changed", () => callback());
     return () => void unlisten.then((stop) => stop());
   }
-  return () => {};
+  settingsListeners.add(callback);
+  return () => void settingsListeners.delete(callback);
 }
 
 /** A session started in tmux that has not reported yet: it may wait for a question. */

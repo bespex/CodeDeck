@@ -2,9 +2,9 @@
 // between two snapshots of one repository: the one taken before the session's first write and
 // the one taken when it was done. A running turn has no end yet and reaches up to the present.
 
-import { useSyncExternalStore } from "react";
 import { openView } from "./view";
 import { gitCompare, type Change, type RepoStatus, type Session, type Snapshot } from "./backend";
+import { store } from "./store";
 
 export interface Turn {
   /** Stays the same when a running turn ends */
@@ -90,34 +90,21 @@ export const turnPaths = (repo: string, from: string, to: string): Promise<strin
 
 /* A session's latest turn asked for from outside the Changes view (a session's card: "See the
    turn"). The view picks it up when it is there, even if it opens only now, and only once. */
-let wanted: string | null = null;
-const wantedListeners = new Set<() => void>();
+const wanted = store<string | null>(null);
 
 /** Shows the latest turn of a session in Changes. */
 export function showTurnOf(session: string) {
-  wanted = session;
+  wanted.set(session);
   openView("changes");
-  wantedListeners.forEach((l) => l());
 }
 
 /** Shows one turn in Changes, by its key (Activity: a request whose turn is not committed yet). */
 export function showTurn(key: string) {
-  wanted = `key:${key}`;
+  wanted.set(`key:${key}`);
   openView("changes");
-  wantedListeners.forEach((l) => l());
 }
 
 /** The session whose latest turn is asked for (or `key:` and a turn's key), until `turnShown` says it is shown. */
-export const useWantedTurn = () =>
-  useSyncExternalStore(
-    (l) => {
-      wantedListeners.add(l);
-      return () => wantedListeners.delete(l);
-    },
-    () => wanted,
-  );
+export const useWantedTurn = () => wanted.use();
 
-export function turnShown() {
-  wanted = null;
-  wantedListeners.forEach((l) => l());
-}
+export const turnShown = () => wanted.set(null);

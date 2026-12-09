@@ -19,7 +19,7 @@ const AGENT = "agent-";
 let lucide: Lucide | null = null;
 let loading: Promise<Lucide> | null = null;
 
-export function loadLucide(): Promise<Lucide> {
+function loadLucide(): Promise<Lucide> {
   // A file of its own (public/lucide.json, tools/lucide-for-app.mjs): fetched once, not in the app's code
   // With the signs the adapters bring (`Harness::icon`): an account may wear its tool's sign
   loading ??= Promise.all([fetch("/lucide.json").then((r) => r.json() as Promise<Lucide>), harnessList().catch(() => [])]).then(([data, tools]) => {
@@ -37,12 +37,13 @@ export function loadLucide(): Promise<Lucide> {
   return loading;
 }
 
-/** The icons, once loaded; `null` until then (a mark shows its letter meanwhile). */
-export function useLucide(): Lucide | null {
+/** The icons, once loaded; `null` until then (a mark shows its letter meanwhile). Not loaded at all
+ *  while `wanted` is false: a mark that is a letter or an emoji needs none of the 730 kB. */
+export function useLucide(wanted = true): Lucide | null {
   const [data, setData] = useState(lucide);
   useEffect(() => {
-    if (!data) void loadLucide().then(setData);
-  }, [data]);
+    if (!data && wanted) void loadLucide().then(setData);
+  }, [data, wanted]);
   return data;
 }
 
@@ -50,7 +51,7 @@ export function useLucide(): Lucide | null {
 export const MARK_COLORS = ["#7f95ff", "#4fc9bd", "#e391d0", "#c3cf6c", "#62b6ee", "#c08cf5", "#f0a060", "#6cc58e", "#e66a78", "#a9afb5"];
 
 /** Icons that suit projects, shown before anything is typed. */
-export const SUGGESTED = (
+const SUGGESTED = (
   "rocket book-open database server globe code terminal flask-conical leaf sprout brain bot shield layers package puzzle " +
   "palette camera map compass house factory wallet receipt chart-line cpu cloud zap flame star heart anchor feather gem " +
   "key-round landmark mountain trees satellite orbit telescope microscope notebook-pen newspaper graduation-cap briefcase " +
@@ -122,7 +123,7 @@ export function inkOn(hex: string): string {
 export const markOf = (mark: ProjectMarkSpec | null | undefined): ProjectMarkSpec => mark ?? { kind: "letter" };
 
 /** An icon's outline as a whole SVG on transparent, for drawing. */
-export const iconSvg = (inner: string, stroke = "#ffffff", width = 2.2) =>
+const iconSvg = (inner: string, stroke = "#ffffff", width = 2.2) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
 
 /** What waits in a project: how many sessions ask, and whether a turn is done. */
@@ -184,7 +185,7 @@ const DIGITS = [
 ];
 
 /** On square RGBA pixels: the pill with the number of asking sessions, the dot for a finished turn. */
-export function markWaiting(data: Uint8ClampedArray, size: number, asks: number, done: boolean) {
+function markWaiting(data: Uint8ClampedArray, size: number, asks: number, done: boolean) {
   const s = Math.max(1, Math.floor(size / 32));
   const set = (x: number, y: number, px: number[]) => {
     if (x >= 0 && x < size && y >= 0 && y < size) data.set(px, (y * size + x) * 4);

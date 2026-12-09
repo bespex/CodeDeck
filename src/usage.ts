@@ -4,7 +4,7 @@
 // the popup, Activity and the sessions, so it is here once.
 
 import type { AccountUsage, UsageWindow } from "./backend";
-import { plural, t } from "./i18n";
+import { t } from "./i18n";
 
 export type Standing = "fine" | "near" | "pace" | "limit";
 
@@ -29,7 +29,7 @@ export interface Limit {
  * an early burst says little). "near" from 90 % whatever the time (user, 2026-11-24: at 99 % the week
  * looked as calm as at 10 %). Else "fine".
  */
-export function standingOf(used: number, elapsed: number): Standing {
+function standingOf(used: number, elapsed: number): Standing {
   if (used >= 100) return "limit";
   if (used >= 60 && used / Math.max(elapsed, 0.02) >= 100) return "pace";
   return used >= 90 ? "near" : "fine";
@@ -98,4 +98,3 @@ export function blockedUntil(usage: AccountUsage[], account: string | null | und
   return found.length ? Math.max(...found.map((l) => l.window.resetsAt)) : null;
 }
 
-export { plural };

@@ -3,6 +3,8 @@
 // the list (docs/ENTSCHLACKEN.md 3). With a search or a filter the tree gives way to a flat list of
 // what was found; "Also" only lets hidden things into tree and list.
 
+import { baseName } from "./paths";
+
 /** A filter: one kind of file to show; `session:<id>` for the files a session changed since the commit. */
 export type Chip =
   | "changed" | "new" | "deleted" | "unviewed"
@@ -26,9 +28,9 @@ export function groupOf(chip: Chip): ChipGroup | null {
  * How well `path` matches `query` (lower case), higher is better; `null`: not at all. The name
  * counts more than the folders, a run of letters more than letters scattered over the path.
  */
-export function score(path: string, query: string): number | null {
+function score(path: string, query: string): number | null {
   const lower = path.toLowerCase();
-  const name = lower.slice(lower.lastIndexOf("/") + 1);
+  const name = baseName(lower);
   if (name === query) return 1000;
   if (name.startsWith(query)) return 800 - name.length;
   if (name.includes(query)) return 600 - name.length;

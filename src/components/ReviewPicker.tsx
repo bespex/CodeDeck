@@ -1,4 +1,3 @@
-import { Overlay } from "./Overlay";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ScanSearch } from "lucide-react";
 import type { Account, Handover, HarnessInfo, RepoStatus, Session } from "../backend";
@@ -6,6 +5,9 @@ import { useAccounts } from "../accounts";
 import { dialogueOf, doneAsking, gather, keepPrefs, looksLikeDocuments, onReviewAsked, opinionText, recheck, recheckText, reviewAsked, reviewerOf, reviewPrefs, scopesOf, startReview, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource } from "../review";
 import { t } from "../i18n";
 import { AccountMark } from "./ProjectMark";
+import { sessionName } from "../assistant";
+import { DialogFrame } from "./DialogFrame";
+import { useReviewFacts } from "../windowFacts";
 
 /**
  * The accounts a review can be done by, the best suggestion first (docs/ARBEITSMODI.md 6.2): one of
@@ -30,7 +32,8 @@ export interface ReviewProps {
 }
 
 /** "Second opinion": on the card of a finished turn, or in the head of a repository under Changes. */
-export function ReviewButton(props: ReviewProps & { framed?: boolean }) {
+export function ReviewButton(own: Pick<ReviewProps, "source" | "onError"> & { framed?: boolean }) {
+  const props = { ...useReviewFacts(), ...own };
   const [open, setOpen] = useState(false);
   // Reviewed before, and it worked on since: the next step of the dialogue is a second look
   const state = props.source.kind === "session" ? dialogueOf(props.source.session, props.sessions, props.handovers) : null;
@@ -79,16 +82,17 @@ function Choice<T extends string>({ value, options, onChange, label }: { value: 
 const scopeLabel = (s: ReviewScope): string => ({ turn: t("its latest turn"), uncommitted: t("all uncommitted changes"), unpushed: t("all not pushed yet"), files: t("as they are now") })[s];
 
 /** How the second opinion runs: as a report without a window, or as a conversation in its terminal. */
-export type OpinionMode = "report" | "conversation";
+type OpinionMode = "report" | "conversation";
 
 /**
  * Where a review asked for from anywhere opens (`askReview`, e.g. the file list's menu): once in the
  * project window, with what the dialog needs at hand.
  */
-export function ReviewHost(props: Omit<ReviewProps, "source" | "onError"> & { onError?: (e: unknown) => void }) {
+export function ReviewHost(props: { onError?: (e: unknown) => void }) {
+  const facts = useReviewFacts();
   const source = useSyncExternalStore(onReviewAsked, reviewAsked);
   if (!source) return null;
-  return <ReviewDialog {...props} source={source} onError={props.onError ?? ((e) => window.alert(String(e)))} onClose={doneAsking} />;
+  return <ReviewDialog {...facts} source={source} onError={props.onError ?? ((e) => window.alert(String(e)))} onClose={doneAsking} />;
 }
 
 /**
@@ -97,7 +101,7 @@ export function ReviewHost(props: Omit<ReviewProps, "source" | "onError"> & { on
  * CodeDeck knows (what the sessions were asked, what they said, the changes) and goes into a file in
  * .scratch/handovers/ (user, 2026-12-04).
  */
-export function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, onError, onClose }: ReviewProps & { onClose: () => void }) {
+function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, onError, onClose }: ReviewProps & { onClose: () => void }) {
   const accounts = useAccounts();
   const session = source.kind === "session" ? source.session : null;
   const choices = useMemo(
@@ -138,11 +142,6 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
   const start = () => {
     if (!got || !chosen) return;
     setBusy(true);
@@ -160,7 +159,7 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
   };
   const subject =
     source.kind === "session"
-      ? (source.session.title ?? source.session.short)
+      ? sessionName(source.session)
       : source.kind === "repo"
         ? source.repo.name
         : source.paths.length === 1
@@ -173,9 +172,7 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
   const label = "pt-1 text-[12px] text-slate-500";
   const chip = (on: boolean) => `flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[12px] disabled:opacity-40 ${on ? "border-ai/60 bg-ai/15 text-slate-50" : "border-overlay-line text-slate-300 hover:bg-overlay-hover"}`;
   return (
-    <Overlay>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-        <div role="dialog" aria-modal="true" aria-label={title} className="surface-overlay flex max-h-full w-[540px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
+    <DialogFrame label={title} onClose={onClose} className="max-h-full w-[540px] gap-3 overflow-y-auto p-4">
           <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-100">
             <ScanSearch className="size-4 text-ai" />
             {title}
@@ -268,8 +265,6 @@ export function ReviewDialog({ source, sessions, handovers, repos, harnesses, pr
               {same ? t("Copy and open it") : t("Ask for it")}
             </button>
           </div>
-        </div>
-      </div>
-    </Overlay>
+      </DialogFrame>
   );
 }

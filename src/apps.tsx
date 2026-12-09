@@ -11,7 +11,7 @@ import { t } from "./i18n";
 const cache = new Map<string, { at: number; apps: Promise<FileApps> }>();
 const FRESH_MS = 5_000;
 
-export function appsOf(path: string): Promise<FileApps> {
+function appsOf(path: string): Promise<FileApps> {
   const hit = cache.get(path);
   if (hit && Date.now() - hit.at < FRESH_MS) return hit.apps;
   const apps = fileApps(path);

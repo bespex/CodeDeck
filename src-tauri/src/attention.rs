@@ -41,15 +41,12 @@ impl Default for Settings {
 const FILE: &str = "attention.json";
 
 pub fn load() -> Settings {
-    crate::config::file(FILE)
-        .and_then(|f| std::fs::read(f).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    crate::config::file(FILE).map(|f| crate::store::read(&f)).unwrap_or_default()
 }
 
 pub fn save(settings: &Settings) -> Result<(), String> {
     let file = crate::config::file(FILE).ok_or("no config directory")?;
-    crate::config::write(&file, &serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?)
+    crate::store::write(&file, settings)
 }
 
 /// The window's title: the project first, so that a taskbar that cuts it short still tells the
@@ -214,7 +211,7 @@ fn tell_sessions(app: &AppHandle) {
             let session = into.as_deref().filter(|_| action == "open");
             // Into the session: where the user answers or writes the next prompt. If that fails
             // (it has not said where it runs yet), its project in CodeDeck instead
-            if session.is_none_or(|s| crate::enter_session(&app, &root, s, "auto").is_err()) {
+            if session.is_none_or(|s| crate::sessions::enter_session(&app, &root, s, "auto").is_err()) {
                 let _ = crate::windows::show_project(&app, &root);
             }
         });
@@ -251,7 +248,7 @@ fn desktop(key: &str, summary: &str, body: &str, actions: &[(&str, &str)], act: 
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    crate::now_ms()
 }
 
 /// The app's icon as a file next to the sockets: a notification names its icon by path, and

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { drawn } from "../perf";
 import { hintKey, lookingAtWorkbench, outsideKey, pageKey, reportNews, useNews } from "../news";
 import { Bell } from "lucide-react";
 import { ActivityView } from "./views/ActivityView";
@@ -38,7 +39,8 @@ interface Props {
   reloadSnapshots: () => void;
 }
 
-export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: Props) {
+export const Deck = memo(function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: Props) {
+  drawn("Deck");
   const [view, setView] = useView();
   // What is open on the way and the session filter come back with the project (projectMemory)
   const [point, setPoint] = usePerProject<Point>("point", () => ({ kind: "now" }));
@@ -91,8 +93,8 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
   return (
     <main className="deck-stage relative flex min-h-0 min-w-0 flex-col bg-base">
       {/* "Review it" asked for where no sessions are at hand, e.g. the file list's menu */}
-      {projectPath && <ReviewHost sessions={assistant.sessions} handovers={assistant.handovers} repos={git.repos} harnesses={assistant.harnesses} project={projectPath} />}
-      {projectPath && <PassOnHost project={projectPath} harnesses={assistant.harnesses} />}
+      {projectPath && <ReviewHost />}
+      {projectPath && <PassOnHost />}
       <Tooltip
         area
         className="block shrink-0"
@@ -211,7 +213,7 @@ export function Deck({ git, selected, assistant, snapshots, reloadSnapshots }: P
       {notices && <NoticesPanel assistant={assistant} git={git} view={view} onClose={() => setNotices(false)} />}
     </main>
   );
-}
+});
 
 /** A line that is shown only when it fits entirely; measured, because CSS can only cut it off. */
 function WholeOrNothing({ className, children }: { className: string; children: ReactNode }) {

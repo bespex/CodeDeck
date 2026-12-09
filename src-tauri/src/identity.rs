@@ -204,7 +204,7 @@ pub fn save(root: &Path, identities: &mut Identities, now: u64) {
 type Stored = HashMap<String, Identities>;
 
 fn read(file: &Path) -> Stored {
-    std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    crate::store::read(file)
 }
 
 fn load_from(file: &Path, root: &Path) -> Identities {
@@ -212,16 +212,17 @@ fn load_from(file: &Path, root: &Path) -> Identities {
 }
 
 fn save_to(file: &Path, root: &Path, identities: &mut Identities, now: u64) -> Result<(), String> {
-    // Read again: another window may have written its project meanwhile
-    let mut stored = read(file);
-    let ours = Identities { next: identities.next, sessions: identities.sessions.clone(), dirty: false };
-    stored.insert(root.to_string_lossy().into_owned(), ours);
-    for project in stored.values_mut() {
-        project.sessions.retain(|_, i| i.seen + KEPT_MS > now);
-    }
-    stored.retain(|_, project| !project.sessions.is_empty());
-    let text = serde_json::to_vec_pretty(&stored).map_err(|e| e.to_string())?;
-    crate::config::write(file, &text)?;
+    // Read again, under the file's lock: every project keeps its part in this one file, and several
+    // write at the same moment (an event that concerns more than one)
+    crate::store::update(file, |stored: &mut Stored| {
+        let ours = Identities { next: identities.next, sessions: identities.sessions.clone(), dirty: false };
+        stored.insert(root.to_string_lossy().into_owned(), ours);
+        for project in stored.values_mut() {
+            project.sessions.retain(|_, i| i.seen + KEPT_MS > now);
+        }
+        stored.retain(|_, project| !project.sessions.is_empty());
+        Ok(())
+    })?;
     identities.dirty = false;
     Ok(())
 }

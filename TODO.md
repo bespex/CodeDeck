@@ -1,10 +1,18 @@
 # TODO
 
-<!-- Nächste Kennungen: T65, I11. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T101, I11. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
   - Im Dummy gezeigt; berührt D5 (`docs/ENTSCHEIDUNGEN.md`).
+
+- [ ] T100 Eigenes kleines Programm für Hook und Statuszeile?
+  - Warum: `codedeck hook` und `codedeck statusline` laden bei jedem Aufruf die ganze Oberfläche (129 Bibliotheken, 20–30 ms im Release-Build), während die KI wartet; ein Bash-Befehl der KI löst zwei Hooks aus.
+  - Zu klären: zweites Programm im Paket, eigenes Crate oder kleiner Starter unter dem alten Namen (ohne Übergang); bei neuem Hook-Befehl Übergang für verbundene Konten, Codex verlangt eine neue Freigabe unter `/hooks`; AppImage.
+  - Fertig, wenn: Hook und Statuszeile laden keine GUI-Bibliotheken mehr (`ldd`), messbar wenige Millisekunden je Aufruf, verbundene Konten laufen ohne Zutun weiter.
+  - [ ] Messprobe: zweites Programm im selben Paket, Einstellungen unverändert; `ldd` und Zeit vergleichen
+  - [ ] Weg entscheiden (Vorschlag: kleiner Starter)
+  - Siehe: docs/HOOK-PROGRAMM.md, docs/ANALYSE.md (3.3, 5)
 
 ## Aufgaben
 - [ ] T6 Binärdateien in älteren Änderungen ansehen

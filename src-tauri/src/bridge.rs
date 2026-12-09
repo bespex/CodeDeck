@@ -11,7 +11,7 @@ use crate::Locked;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -23,7 +23,7 @@ use crate::identity::{self, Identities, Listed};
 use crate::journal::{self, Journal};
 use crate::rules;
 use crate::snapshot::Origin;
-use crate::{Current, GIT_RAN};
+use crate::{Project, GIT_RAN};
 
 /// Event sent when the sessions changed; payload [`AssistantState`].
 pub const ASSISTANT_CHANGED: &str = "assistant_changed";
@@ -36,6 +36,29 @@ const TOUCHED_KEPT: usize = 200;
 const SESSIONS_KEPT: usize = 20;
 /// A running turn kept for a window started later is given up after this long without news.
 const OPEN_TURN_MS: u64 = 12 * 3600_000;
+
+/// Why a session needs the user.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Need {
+    /// It asks something: an answer or a permission
+    Asks,
+    /// Its turn is over and it waits for the next prompt
+    Done,
+}
+
+/// Where a session stands. Sent to the window as the words it knew before (`working`, …).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    /// Its turn runs
+    Working,
+    /// For an answer or a permission
+    Waiting,
+    /// Its turn is over
+    Idle,
+    Ended,
+}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -58,8 +81,7 @@ pub struct Session {
     color: u8,
     /// A letter or a few characters to tell it apart at a glance
     short: String,
-    /// `working`, `waiting` (for an answer or a permission), `idle` (its turn is over), `ended`
-    status: &'static str,
+    status: Status,
     /// Unix milliseconds: when CodeDeck first heard of it; the list is in this order
     started: u64,
     last: u64,
@@ -108,6 +130,9 @@ pub struct Session {
     /// It was started in a folder above the project (one that holds it): it may touch the project,
     /// but it is not the project's, and never waits for the user here. Worked out with the state
     above: bool,
+    /// Whether it needs you (`Session::needs`): the one place that decides it, the interface only shows
+    /// it. Worked out when the state is asked for
+    needs: Option<Need>,
     /// The ways into it and what can be done to its process, here and now (`doors`, `actions`,
     /// `noDoor`); worked out when the state is asked for, see [`crate::doors::ways`]
     #[serde(flatten)]
@@ -120,18 +145,30 @@ impl Session {
         self.home.as_deref().is_some_and(|h| h.starts_with('/') && root != Path::new(h) && root.starts_with(h))
     }
 
-    /// It waits for the user in the project at `root`: it asks, or its turn is over and not seen
-    /// (`Some(true)` and `Some(false)`), as `waitsForYou` in the interface. One from above does not.
-    fn waits_in(&self, root: &Path) -> Option<bool> {
-        if !self.capabilities.live_status || self.from_above(root) {
+    /// It needs you: it asks, or its turn is over. Only sessions that report count: of one known from
+    /// its log nothing is known but that it was there. Seen or not is the caller's to weigh.
+    fn needs(&self) -> Option<Need> {
+        if !self.capabilities.live_status {
             return None;
         }
         match (self.status, self.turn_done) {
-            ("waiting", _) => Some(true),
-            ("idle", Some(_)) if !self.seen => Some(false),
+            (Status::Waiting, _) => Some(Need::Asks),
+            (Status::Idle, Some(_)) => Some(Need::Done),
             // A second opinion run as a report ends with its answer: that answer still waits for you
-            ("ended", Some(_)) if !self.seen && self.role.as_deref() == Some(crate::rules::REVIEWER) => Some(false),
+            (Status::Ended, Some(_)) if !self.seen && self.role.as_deref() == Some(crate::rules::REVIEWER) => Some(Need::Done),
             _ => None,
+        }
+    }
+
+    /// It waits for the user in the project at `root`: it asks, or its turn is over and not seen
+    /// (`Some(true)` and `Some(false)`), as `waitsForYou` in the interface. One from above does not.
+    fn waits_in(&self, root: &Path) -> Option<bool> {
+        if self.from_above(root) {
+            return None;
+        }
+        match self.needs()? {
+            Need::Asks => Some(true),
+            Need::Done => (!self.seen).then_some(false),
         }
     }
 
@@ -245,8 +282,6 @@ struct Inner {
     open_saved: Option<HashMap<String, Vec<OpenTurn>>>,
     /// Files the project's sessions left outside it, pages they published
     found: Found,
-    /// What the tools last stated about the accounts' allowance
-    usage: crate::usage::Store,
 }
 
 /// How often the logs of sessions that work or wait are looked at for a stopped turn.
@@ -259,7 +294,8 @@ pub struct Bridge {
     /// The window showing this project, if one does: its events go there
     label: Mutex<Option<String>>,
     /// The project, fixed for the bridge's life, and git for it
-    current: Arc<Current>,
+    /// The project it hears, for good
+    project: Arc<Project>,
     git: Arc<Git>,
     /// What happened in the project, kept for a week
     journal: Journal,
@@ -267,32 +303,41 @@ pub struct Bridge {
 
 impl Bridge {
     /// The bridge of one project; it hears from the hub from now on, window or not.
-    pub fn new(app: &AppHandle, current: Arc<Current>) -> Arc<Self> {
-        let mut inner = Inner::default();
-        inner.usage = crate::usage::Store::load();
+    pub fn new(app: &AppHandle, root: &Path) -> Arc<Self> {
         let git = Arc::new(Git::new());
-        let bridge = Arc::new(Self { inner: Mutex::new(inner), snapshotting: Mutex::new(()), label: Mutex::new(None), current, git, journal: Journal::default() });
-        bridge.journal.write(&bridge.current.get().root, &journal::Line::opened(now_ms()), now_ms());
+        // What CodeDeck keeps for the project (identities, handovers, findings, running turns), read once:
+        // a bridge belongs to its project for good (D25)
+        let mut inner = Inner::default();
+        inner.load_kept(root);
+        let project = Arc::new(Project { root: root.to_path_buf() });
+        let bridge = Arc::new(Self { inner: Mutex::new(inner), snapshotting: Mutex::new(()), label: Mutex::new(None), project, git, journal: Journal::default() });
+        bridge.journal.write(&bridge.project.root, &journal::Line::opened(now_ms()), now_ms());
         // From now on every session that asks or finishes a turn is news; there is none yet
-        crate::attention::observe(app, &bridge.current.get().root, Vec::new());
+        crate::attention::observe(app, &bridge.project.root, Vec::new());
         bridge.load_recent(app);
-        // Holds the bridge only weakly: when its window is gone, the loop ends
-        let (watcher, watching) = (Arc::downgrade(&bridge), app.clone());
+        bridge
+    }
+
+    /// What no hook tells, looked at now and then for every project that hears its sessions (see
+    /// [`Self::end_cut_short`], [`Self::look_at_parked`], [`Self::look_at_remote`]). One thread for the
+    /// process: it used to be one per project, 43 of them sleeping side by side. Started once.
+    pub fn watch_all(app: &AppHandle) {
+        let app = app.clone();
         std::thread::spawn(move || {
             for tick in 0u64.. {
                 std::thread::sleep(CUT_SHORT_EVERY);
-                let Some(bridge) = watcher.upgrade() else { return };
-                bridge.end_cut_short(&watching);
-                // What the tool records of its background sessions: a question asked, a session
-                // split off. Its files change rarely, a look now and then is enough
-                if tick % 2 == 1 {
-                    bridge.look_at_parked(&watching);
-                } else {
-                    bridge.look_at_remote(&watching);
+                for bridge in app.state::<crate::windows::Bridges>().all() {
+                    bridge.end_cut_short(&app);
+                    // What the tool records of its background sessions: a question asked, a session
+                    // split off. Its files change rarely, a look now and then is enough
+                    if tick % 2 == 1 {
+                        bridge.look_at_parked(&app);
+                    } else {
+                        bridge.look_at_remote(&app);
+                    }
                 }
             }
         });
-        bridge
     }
 
     /// The project's git, with the log of the commands run for it.
@@ -316,7 +361,7 @@ impl Bridge {
             crate::windows::overview_changed(app);
             // Told here, for every project of the process, not by the window that shows one of them:
             // a session in a project no window shows right now asks just as well
-            crate::attention::observe(app, &self.current.get().root, self.waits());
+            crate::attention::observe(app, &self.project.root, self.waits());
         }
     }
 
@@ -326,10 +371,12 @@ impl Bridge {
     fn look_at_parked(&self, app: &AppHandle) {
         let changed = {
             let mut inner = self.inner.locked();
-            if !inner.loaded {
+            // What the tool records only ever changes a session known here: without one there is nothing
+            // to read its files for (every listed project looks, most have no session)
+            if !inner.loaded || inner.sessions.is_empty() {
                 return;
             }
-            inner.take_parked(&self.current.get().root)
+            inner.take_parked(&self.project.root)
         };
         if changed {
             self.tell(app, ASSISTANT_CHANGED, self.state());
@@ -340,15 +387,19 @@ impl Bridge {
     /// tell it only with the next prompt (user, 2026-12-05). Takes the link from what the tool lists as
     /// running, so the desktop door comes and goes with it; nothing else of the place changes.
     fn look_at_remote(&self, app: &AppHandle) {
-        let root = self.current.get().root.clone();
+        // Asking the tools costs a tmux process and a look through their session files, the same for
+        // every project: only a project with a session that can have a link asks (`take_remote`)
+        if !has_place_to_update(&self.inner.locked().sessions) {
+            return;
+        }
+        let root = self.project.root.clone();
         let running: Vec<(&'static str, String, Option<String>)> = harness::all()
             .into_iter()
             .flat_map(|h| h.launcher().map(|l| l.running(&root)).unwrap_or_default().into_iter().map(move |(id, place)| (h.id(), id, place.remote)))
             .collect();
         let changed = {
             let mut inner = self.inner.locked();
-            // Read for this project: the window may have moved on to another one meanwhile
-            if !inner.loaded || inner.project.as_deref() != Some(root.as_path()) {
+            if !inner.loaded {
                 return;
             }
             take_remote(&mut inner.sessions, running)
@@ -364,7 +415,7 @@ impl Bridge {
             inner
                 .sessions
                 .values()
-                .filter(|s| matches!(s.status, "working" | "waiting"))
+                .filter(|s| matches!(s.status, Status::Working | Status::Waiting))
                 .filter_map(|s| Some((s.id.clone(), s.harness, inner.logs.get(&s.id)?.clone(), s.last)))
                 .collect()
         };
@@ -401,7 +452,7 @@ impl Bridge {
     /// or one whose turn is over. Only sessions that report count; of one known from its log nothing
     /// is known but that it was there.
     pub fn waits(&self) -> Vec<crate::attention::Wait> {
-        let root = self.current.get().root.clone();
+        let root = self.project.root.clone();
         let inner = self.inner.locked();
         inner
             .sessions
@@ -423,25 +474,30 @@ impl Bridge {
 
     /// Writes a line of CodeDeck's own into the project's journal (e.g. scratch files that expired).
     pub fn note(&self, line: &journal::Line) {
-        self.journal.write(&self.current.get().root, line, now_ms());
+        self.journal.write(&self.project.root, line, now_ms());
     }
 
     pub fn state(&self) -> AssistantState {
+        self.state_with(&mut crate::projects::Starts::read())
+    }
+
+    /// The state, with the list and accounts read already (the overview asks for every project at once).
+    pub fn state_with(&self, starts: &mut crate::projects::Starts) -> AssistantState {
+        let start = starts.of(&self.project.root);
         let inner = self.inner.locked();
         let harnesses = harness::all().iter().map(|h| HarnessInfo::of(*h)).collect();
-        let root = self.current.get().root.clone();
+        let root = self.project.root.clone();
         let mut sessions = inner.listed();
         for s in &mut sessions {
             s.above = s.from_above(&root);
         }
-        let start = crate::projects::start_with(&root);
         let newest = sessions.iter().max_by_key(|s| s.last).map(|s| s.harness);
         let harness = start.as_ref().ok().map(|(t, _)| t.id()).or(newest).or_else(|| harness::all().first().map(|h| h.id())).unwrap_or_default();
         AssistantState {
             can_start: crate::platform::get().tmux.is_some() && start.is_ok(),
             harness,
             heard: inner.heard,
-            usage: inner.usage.list(),
+            usage: crate::usage::list(),
             harnesses,
             sessions,
             identities: inner.identity_list(),
@@ -456,7 +512,7 @@ impl Bridge {
     fn load_recent(self: &Arc<Self>, app: &AppHandle) {
         let (me, app) = (self.clone(), app.clone());
         std::thread::spawn(move || {
-            let root = me.current.get().root.clone();
+            let root = me.project.root.clone();
             let found: Vec<(&dyn Harness, SessionInfo)> = harness::all()
                 .iter()
                 .filter(|h| h.capabilities().past_sessions)
@@ -467,10 +523,6 @@ impl Bridge {
                 // Oldest first, so that colours and letters follow the order the sessions came in
                 found.sort_by_key(|(_, info)| info.last);
                 let mut inner = me.inner.locked();
-                if me.current.get().root != root {
-                    return; // the project changed meanwhile
-                }
-                inner.use_project(&root);
                 for (harness, info) in found {
                     inner.take_log(harness, info, &root);
                 }
@@ -511,7 +563,6 @@ impl Bridge {
     pub fn rename(&self, app: &AppHandle, id: &str, title: Option<&str>, short: Option<&str>) {
         {
             let mut inner = self.inner.locked();
-            inner.use_project(&self.current.get().root);
             inner.rename(id, title, short);
             inner.save_identities();
         }
@@ -522,7 +573,6 @@ impl Bridge {
     pub fn restyle(&self, app: &AppHandle, id: &str, color: Option<u8>, short: Option<&str>, reset: bool) {
         {
             let mut inner = self.inner.locked();
-            inner.use_project(&self.current.get().root);
             inner.restyle(id, color, short, reset);
             inner.save_identities();
         }
@@ -532,9 +582,8 @@ impl Bridge {
     /// Copies a file a session left outside into the scratch folder; its project-relative path.
     pub fn fetch_outside(&self, app: &AppHandle, path: &str) -> Result<String, String> {
         let copy = {
-            let project = self.current.get();
+            let project = self.project.clone();
             let mut inner = self.inner.locked();
-            inner.use_project(&project.root);
             let copy = inner.found.fetch(&project, path);
             inner.save_found();
             copy
@@ -552,7 +601,6 @@ impl Bridge {
     pub fn forget_found(&self, app: &AppHandle, key: &str) {
         {
             let mut inner = self.inner.locked();
-            inner.use_project(&self.current.get().root);
             inner.found.forget(key);
             inner.save_found();
         }
@@ -581,7 +629,7 @@ impl Bridge {
     pub fn resume_info(&self, id: &str) -> Result<(&'static str, Option<String>), String> {
         let inner = self.inner.locked();
         let s = inner.sessions.get(id).ok_or("this session is not known (any more)")?;
-        if s.status != "ended" && s.place.as_ref().and_then(crate::place::alive) == Some(true) {
+        if s.status != Status::Ended && s.place.as_ref().and_then(crate::place::alive) == Some(true) {
             return Err("it still runs: go into it instead".into());
         }
         Ok((s.harness, s.account.clone()))
@@ -597,8 +645,7 @@ impl Bridge {
     pub fn add_handover(&self, app: &AppHandle, handover: crate::handovers::Handover) {
         {
             let mut inner = self.inner.locked();
-            let root = self.current.get().root.clone();
-            inner.use_project(&root);
+            let root = self.project.root.clone();
             inner.handovers.retain(|h| h.id != handover.id);
             inner.handovers.push(handover);
             crate::handovers::save(&root, &inner.handovers);
@@ -615,8 +662,7 @@ impl Bridge {
     pub fn change_handover(&self, app: &AppHandle, id: &str, change: impl FnOnce(&mut crate::handovers::Handover)) -> Result<(), String> {
         {
             let mut inner = self.inner.locked();
-            let root = self.current.get().root.clone();
-            inner.use_project(&root);
+            let root = self.project.root.clone();
             let handover = inner.handovers.iter_mut().find(|h| h.id == id).ok_or("that handover is not known (any more)")?;
             change(handover);
             handover.changed = now_ms();
@@ -630,7 +676,6 @@ impl Bridge {
     pub fn forget(&self, app: &AppHandle, id: &str) {
         {
             let mut inner = self.inner.locked();
-            inner.use_project(&self.current.get().root);
             inner.forget(id);
             inner.save_identities();
         }
@@ -644,12 +689,11 @@ impl Bridge {
         let panes: Vec<String> = crate::place::tmux_panes().into_iter().map(|p| p.pane).collect();
         let done = {
             let mut inner = self.inner.locked();
-            inner.use_project(&self.current.get().root);
             let mut done = Tidied::default();
             for id in ids {
                 let verdict = inner.sessions.get(id).map(|s| {
                     // A newer conversation in its process or pane (after `/clear`): what lives there is that one's
-                    if s.status == "ended" && inner.superseded(s) {
+                    if s.status == Status::Ended && inner.superseded(s) {
                         return true;
                     }
                     let alive = s.place.as_ref().and_then(crate::place::alive);
@@ -687,9 +731,9 @@ impl Bridge {
         let now = now_ms();
         let alive = |s: &Session| s.place.as_ref().and_then(crate::place::alive);
         let running = inner.sessions.values().any(|s| {
-            s.status != "ended" && alive(s).unwrap_or_else(|| matches!(s.status, "working" | "waiting") && now.saturating_sub(s.last) < 5 * 60_000)
+            s.status != Status::Ended && alive(s).unwrap_or_else(|| matches!(s.status, Status::Working | Status::Waiting) && now.saturating_sub(s.last) < 5 * 60_000)
         });
-        let resume = inner.sessions.values().filter(|s| s.status != "ended" && alive(s) != Some(true)).max_by_key(|s| s.last).map(|s| s.id.clone());
+        let resume = inner.sessions.values().filter(|s| s.status != Status::Ended && alive(s) != Some(true)).max_by_key(|s| s.last).map(|s| s.id.clone());
         (running, resume)
     }
 
@@ -724,7 +768,7 @@ impl Bridge {
             (inner.logs.get(id)?.clone(), harness::by_id(Some(session.harness))?)
         };
         let info = harness.read_log(&log)?;
-        let root = self.current.get().root.clone();
+        let root = self.project.root.clone();
         let known = {
             let mut inner = self.inner.locked();
             inner.apply(id, info, harness, &root);
@@ -770,7 +814,7 @@ impl Bridge {
     /// there). Ids, not numbers: a session in a subfolder is heard by the project above too, and
     /// counts once.
     pub fn waiting(&self, now: u64, done_for: u64) -> (Vec<String>, Vec<String>) {
-        let root = self.current.get().root.clone();
+        let root = self.project.root.clone();
         let inner = self.inner.locked();
         let (mut asks, mut done) = (Vec::new(), Vec::new());
         for s in inner.sessions.values() {
@@ -794,11 +838,11 @@ impl Bridge {
         inner.sessions.get(id).map(|s| (s.harness, s.account.clone(), s.place.clone()))
     }
 
-    /// The usage a tool's status line stated; the window hears of it when it changed anything.
-    pub fn take_usage(&self, app: &AppHandle, usage: crate::usage::Usage) {
-        let changed = self.inner.locked().usage.take(usage, now_ms());
-        if changed {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+    /// The usage changed (`usage::take`): the project's window, if it has one, shows it. The overview
+    /// is told once by whoever took it in, not per project.
+    pub fn usage_changed(&self, app: &AppHandle) {
+        if let Some(label) = self.label.locked().clone() {
+            let _ = app.emit_to(label.as_str(), ASSISTANT_CHANGED, self.state());
         }
     }
 
@@ -817,13 +861,20 @@ impl Bridge {
         }
     }
 
+    /// Whether the event is this project's: the hub asks before it hands it over, so that an event wakes
+    /// only the projects it is about, not every one on the list.
+    pub fn concerns(&self, e: &Event) -> bool {
+        self.inner.locked().concerns(e, &self.project.root)
+    }
+
     /// Takes in one event; the text to hand to the assistant, if any.
     pub fn handle(&self, app: &AppHandle, e: &Event) -> Option<String> {
         let harness = harness::by_id(Some(&e.harness))?;
         // A session just started says nothing more until its first prompt, but its log soon has
-        // its name and, once Remote Control connects, its link: read it again a little later
-        if e.kind == EventKind::SessionStarted {
-            let (app, root, id) = (app.clone(), self.current.get().root.clone(), e.session.clone());
+        // its name and, once Remote Control connects, its link: read it again a little later. Only
+        // where the session belongs: every other project would wait and read for nothing
+        if e.kind == EventKind::SessionStarted && self.concerns(e) {
+            let (app, root, id) = (app.clone(), self.project.root.clone(), e.session.clone());
             std::thread::spawn(move || {
                 for wait in [4, 12, 30] {
                     std::thread::sleep(std::time::Duration::from_secs(wait));
@@ -834,16 +885,28 @@ impl Bridge {
                 }
             });
         }
-        let project = self.current.get();
-        let root = &project.root;
+        let root = &self.project.root;
         // A repository inside another project that hears its sessions is that project's to save:
         // saved by every project above it too, each turn left two or three snapshots (user, 2026-11-23)
         let inner_roots: Vec<PathBuf> = app.state::<crate::windows::Bridges>().roots().into_iter().filter(|r| r != root && r.starts_with(root)).collect();
+        let taken = self.take_event(e, harness, &inner_roots, &|run| self.tell(app, GIT_RAN, run.clone()))?;
+        if taken.snapshot {
+            self.tell(app, SNAPSHOT_TAKEN, ());
+        }
+        self.tell(app, ASSISTANT_CHANGED, self.state());
+        taken.context
+    }
+
+    /// What an event does to the project, without a window to tell: the session's state, the journal,
+    /// and the snapshots before the first write and at the end of a turn (the promise CodeDeck makes).
+    /// `ran` hears each git command. `None` when the event is not this project's.
+    fn take_event(&self, e: &Event, harness: &dyn Harness, inner_roots: &[PathBuf], ran: &(dyn Fn(&GitRun) + Sync)) -> Option<Taken> {
+        let project = self.project.clone();
+        let root = &project.root;
         let repos = || self.git.repos(&project).iter().map(|r| r.top.clone()).filter(|top| !inner_roots.iter().any(|r| top.starts_with(r))).collect();
         let asked;
         let todo = {
             let mut inner = self.inner.locked();
-            inner.use_project(root);
             let todo = inner.take_in(e, harness, root, repos, now_ms());
             inner.save_identities();
             inner.save_open_turns();
@@ -876,7 +939,8 @@ impl Bridge {
         self.inner.locked().save_found();
 
         let git = &self.git;
-        let report = |run: &GitRun| self.tell(app, GIT_RAN, run.clone());
+        let report = |run: &GitRun| ran(run);
+        let mut snapshot = false;
         if !todo.ends.is_empty() {
             let _one = self.snapshotting.locked();
             let mut taken = false;
@@ -885,9 +949,7 @@ impl Bridge {
                 let origin = Origin { from: Some(&start.hash), report: said.as_deref(), ..Origin::before(&todo.end_label, Some(&e.session), None) };
                 taken |= matches!(git.end_turn(&report, &repo, &origin), Ok(Some(_)));
             }
-            if taken {
-                self.tell(app, SNAPSHOT_TAKEN, ());
-            }
+            snapshot |= taken;
         }
 
         if !todo.snapshot_repos.is_empty() {
@@ -909,13 +971,18 @@ impl Bridge {
                     inner.save_open_turns();
                 }
             }
-            if taken {
-                self.tell(app, SNAPSHOT_TAKEN, ());
-            }
+            snapshot |= taken;
         }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
-        todo.context
+        Some(Taken { context: todo.context, snapshot })
     }
+}
+
+/// What [`Bridge::take_event`] did.
+struct Taken {
+    /// Text for the session's prompt
+    context: Option<String>,
+    /// A snapshot was taken: the window shows it
+    snapshot: bool,
 }
 
 /// What the window has to do after an event was taken in.
@@ -954,16 +1021,15 @@ impl Inner {
         })
     }
 
-    /// Reads the identities kept for the project, unless they are the ones at hand.
-    fn use_project(&mut self, root: &Path) {
-        if self.project.as_deref() != Some(root) {
-            self.identities = identity::load(root);
-            self.handovers = crate::handovers::load(root, now_ms());
-            self.found = findings::load(root);
-            self.project = Some(root.to_path_buf());
-            let open = open_turns_file().map(|f| load_open(&f, root, now_ms())).unwrap_or_default();
-            self.resume(open);
-        }
+    /// Reads what CodeDeck keeps for the project: identities, handovers, findings, running turns. Once,
+    /// when the bridge is made (`Bridge::new`).
+    fn load_kept(&mut self, root: &Path) {
+        self.identities = identity::load(root);
+        self.handovers = crate::handovers::load(root, now_ms());
+        self.found = findings::load(root);
+        self.project = Some(root.to_path_buf());
+        let open = open_turns_file().map(|f| load_open(&f, root, now_ms())).unwrap_or_default();
+        self.resume(open);
     }
 
     /// Running turns an earlier window left: a session takes its own back when it shows up.
@@ -1062,11 +1128,12 @@ impl Inner {
     fn listed(&self) -> Vec<Session> {
         // A background session nobody asked anything yet is one the tool keeps ready (a spare of
         // Claude Code's daemon): nothing to show until it gets its first prompt
-        let spare = |s: &Session| s.place.as_ref().is_some_and(|p| p.background.is_some()) && s.prompts == 0 && s.status != "working";
+        let spare = |s: &Session| s.place.as_ref().is_some_and(|p| p.background.is_some()) && s.prompts == 0 && s.status != Status::Working;
         let mut sessions: Vec<Session> = self.sessions.values().filter(|s| !spare(s)).cloned().collect();
         for s in &mut sessions {
             s.alive = s.place.as_ref().and_then(crate::place::alive);
             s.ways = s.ways();
+            s.needs = s.needs();
         }
         sessions.sort_by(|a, b| b.started.cmp(&a.started).then_with(|| a.id.cmp(&b.id)));
         sessions
@@ -1087,7 +1154,7 @@ impl Inner {
     fn session(&mut self, id: &str, now: u64, harness: &dyn Harness) -> &mut Session {
         if !self.sessions.contains_key(id) {
             let listed: Vec<Listed> =
-                self.sessions.values().map(|s| Listed { color: s.color, short: &s.short, active: s.status != "ended" }).collect();
+                self.sessions.values().map(|s| Listed { color: s.color, short: &s.short, active: s.status != Status::Ended }).collect();
             let identity = self.identities.of(id, now, &listed);
             let mut session = new_session(id, harness);
             (session.renamed, session.title) = (identity.name.is_some(), identity.shown_title());
@@ -1142,7 +1209,7 @@ impl Inner {
             session.prompt = seen.prompt.as_deref().map(shorten);
         }
         // Of a session known from its log: how its last turn ended, to tell which one to continue
-        if session.report.is_none() && session.status != "working" {
+        if session.report.is_none() && session.status != Status::Working {
             session.report = seen.report.as_deref().map(report_shown);
         }
         for (file, at) in seen.writes {
@@ -1184,21 +1251,27 @@ impl Inner {
         }
     }
 
+    /// Whether an event is about the project at `root`: its file or its folder lies in the project (or
+    /// the project in its folder), or its session is one the project already knows.
+    fn concerns(&self, e: &Event, root: &Path) -> bool {
+        if e.session.is_empty() {
+            return false;
+        }
+        let inside = |p: &Path| p.starts_with(root);
+        e.file.as_deref().map(Path::new).is_some_and(inside)
+            || e.cwd.as_deref().map(Path::new).is_some_and(|c| inside(c) || root.starts_with(c))
+            || self.sessions.contains_key(&e.session)
+    }
+
     /// Takes in one event of a session of `harness`; `None` when it does not concern the
     /// project at `root`. `repos` gives the top-level paths of the project's repositories.
     /// Free of the window and of git, so that it can be tested with any adapter.
     fn take_in(&mut self, e: &Event, harness: &dyn Harness, root: &Path, repos: impl FnOnce() -> Vec<PathBuf>, now: u64) -> Option<Todo> {
-        if e.session.is_empty() {
+        if !self.concerns(e, root) {
             return None;
         }
         let file = e.file.as_deref().map(PathBuf::from);
-        let inside = |p: &Path| p.starts_with(root);
         let cwd = e.cwd.as_deref().map(PathBuf::from);
-        let concerns = file.as_deref().is_some_and(inside)
-            || cwd.as_deref().is_some_and(|c| inside(c) || root.starts_with(c));
-        if !concerns && !self.sessions.contains_key(&e.session) {
-            return None;
-        }
         self.heard = true;
         let capabilities = harness.capabilities();
         let session = self.session(&e.session, now, harness);
@@ -1243,9 +1316,9 @@ impl Inner {
         // `/clear`, or sent to the background, the terminal goes on with a new conversation)
         let process = e.place.as_ref().and_then(|p| Some((p.pid?, p.since?)));
         if let Some(process) = process {
-            for other in self.sessions.values_mut().filter(|o| o.id != e.session && o.status != "ended") {
+            for other in self.sessions.values_mut().filter(|o| o.id != e.session && o.status != Status::Ended) {
                 if other.place.as_ref().and_then(|p| Some((p.pid?, p.since?))) == Some(process) {
-                    other.status = "ended";
+                    other.status = Status::Ended;
                     other.message = None;
                 }
             }
@@ -1259,9 +1332,9 @@ impl Inner {
             None => "After the assistant's changes".to_string(),
         };
         match e.kind {
-            EventKind::SessionStarted => session.status = "idle",
+            EventKind::SessionStarted => session.status = Status::Idle,
             EventKind::PromptSubmitted => {
-                session.status = "working";
+                session.status = Status::Working;
                 session.prompts += 1;
                 session.prompt = e.prompt.as_deref().map(shorten);
                 session.message = None;
@@ -1270,7 +1343,7 @@ impl Inner {
                 session.report = None;
             }
             EventKind::BeforeWrite | EventKind::AfterWrite => {
-                session.status = "working";
+                session.status = Status::Working;
                 session.message = None;
                 session.turn_done = None;
                 session.step = match (&e.tool, file.as_deref()) {
@@ -1284,13 +1357,13 @@ impl Inner {
                 };
             }
             EventKind::Waiting => {
-                session.status = "waiting";
+                session.status = Status::Waiting;
                 session.message = e.message.clone();
             }
             // Not every write is followed by an "after" (a shell command is not), so after an
             // allowed command nothing else clears the permission question: the end of the turn must
             EventKind::TurnDone => {
-                session.status = "idle";
+                session.status = Status::Idle;
                 session.message = None;
                 // Said twice (the end of the turn, then "waiting for your input"): the first counts
                 if session.turn_done.is_none() {
@@ -1299,7 +1372,7 @@ impl Inner {
                 }
             }
             EventKind::SessionEnded => {
-                session.status = "ended";
+                session.status = Status::Ended;
                 session.message = None;
             }
         }
@@ -1426,10 +1499,16 @@ fn moved_to(before: Option<Place>, now: &Place) -> Place {
 
 /// The Remote Control links of running sessions as their tools list them (harness, session, link), taken
 /// into the sessions CodeDeck knows that run; whether one changed. A session of another tool keeps its own.
+/// Whether any session could take a new link from what its tool lists as running: one that has not
+/// ended and has a place. The others [`take_remote`] passes over.
+fn has_place_to_update(sessions: &HashMap<String, Session>) -> bool {
+    sessions.values().any(|s| s.status != Status::Ended && s.place.is_some())
+}
+
 fn take_remote(sessions: &mut HashMap<String, Session>, running: Vec<(&'static str, String, Option<String>)>) -> bool {
     let mut changed = false;
     for (harness, id, remote) in running {
-        let Some(session) = sessions.get_mut(&id).filter(|s| s.harness == harness && s.status != "ended") else { continue };
+        let Some(session) = sessions.get_mut(&id).filter(|s| s.harness == harness && s.status != Status::Ended) else { continue };
         let Some(place) = session.place.as_mut() else { continue };
         if place.remote != remote {
             place.remote = remote;
@@ -1452,8 +1531,8 @@ fn apply_parked(sessions: &mut HashMap<String, Session>, parked: Parked) {
     // Its turn ended with a question (the tool tells it apart from a turn that is simply done):
     // it waits for an answer as much as one that asks for a permission
     if let Some(question) = parked.question {
-        if session.capabilities.live_status && session.status == "idle" && session.turn_done.is_some() {
-            session.status = "waiting";
+        if session.capabilities.live_status && session.status == Status::Idle && session.turn_done.is_some() {
+            session.status = Status::Waiting;
             session.message = Some(question);
         }
     }
@@ -1473,7 +1552,7 @@ fn new_session(id: &str, harness: &dyn Harness) -> Session {
         account: None,
         color: 0,
         short: String::new(),
-        status: "idle",
+        status: Status::Idle,
         started: 0,
         last: 0,
         prompt: None,
@@ -1496,6 +1575,7 @@ fn new_session(id: &str, harness: &dyn Harness) -> Session {
         place: None,
         alive: None,
         above: false,
+        needs: None,
         ways: Default::default(),
     }
 }
@@ -1514,8 +1594,8 @@ pub struct Tidied {
 /// (`None`: not known); `pane`: its tmux pane is still there (`None`: it ran outside tmux). What
 /// cannot be told stays: a reporting session without a process id, or a log-only one of a tool
 /// that cannot say what runs.
-fn tidy_verdict(status: &str, alive: Option<bool>, pane: Option<bool>, from_log: bool) -> bool {
-    let over = alive == Some(false) || ((status == "ended" || from_log) && alive != Some(true));
+fn tidy_verdict(status: Status, alive: Option<bool>, pane: Option<bool>, from_log: bool) -> bool {
+    let over = alive == Some(false) || ((status == Status::Ended || from_log) && alive != Some(true));
     over && pane != Some(true)
 }
 
@@ -1566,7 +1646,7 @@ fn open_turns_file() -> Option<PathBuf> {
 }
 
 fn read_open(file: &Path) -> OpenTurns {
-    std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    crate::store::read(file)
 }
 
 /// The running turns kept for the project, without those not heard of for too long.
@@ -1576,28 +1656,76 @@ fn load_open(file: &Path, root: &Path, now: u64) -> HashMap<String, Vec<OpenTurn
     open
 }
 
-fn save_open(file: &Path, root: &Path, open: &HashMap<String, Vec<OpenTurn>>, now: u64) -> std::io::Result<()> {
-    // Read again: windows of other projects keep theirs in the same file
-    let mut all = read_open(file);
-    all.insert(root.to_string_lossy().into_owned(), open.clone());
-    for project in all.values_mut() {
-        project.retain(|_, turns| turns.iter().any(|t| t.at + OPEN_TURN_MS > now));
-    }
-    all.retain(|_, project| !project.is_empty());
-    let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(&all)?)?;
-    std::fs::rename(&tmp, file)
+fn save_open(file: &Path, root: &Path, open: &HashMap<String, Vec<OpenTurn>>, now: u64) -> Result<(), String> {
+    // Read again, under the file's lock: the other projects keep theirs in the same file
+    crate::store::update(file, |all: &mut OpenTurns| {
+        all.insert(root.to_string_lossy().into_owned(), open.clone());
+        for project in all.values_mut() {
+            project.retain(|_, turns| turns.iter().any(|t| t.at + OPEN_TURN_MS > now));
+        }
+        all.retain(|_, project| !project.is_empty());
+        Ok(())
+    })
 }
 
-pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}
+pub use crate::now_ms;
 
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::harness::fake::Fake;
+
+    /// The promise put together, as a hook event drives it: a snapshot before the session's first write
+    /// in a turn, none before its second, and one at the end of the turn with what it changed.
+    #[test]
+    fn snapshots_before_the_first_write_and_at_the_end_of_the_turn() {
+        let dir = std::env::temp_dir().join(format!("codedeck-turn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let o = std::process::Command::new("git").args(args).current_dir(&dir).output().unwrap();
+            assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).into_owned()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.name", "Ada"]);
+        git(&["config", "user.email", "ada@x.org"]);
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "start"]);
+        let root = dir.canonicalize().unwrap();
+
+        // No project in the core: identities, findings and running turns are not saved anywhere
+        let bridge = Bridge {
+            inner: Mutex::new(Inner::default()),
+            snapshotting: Mutex::new(()),
+            label: Mutex::new(None),
+            project: Arc::new(Project { root: root.clone() }),
+            git: Arc::new(Git::new()),
+            journal: Journal::quiet(),
+        };
+        let event = |raw: serde_json::Value| Fake.translate(&raw).unwrap();
+        let at = root.display().to_string();
+        let file = root.join("a.txt").display().to_string();
+        let take = |raw: serde_json::Value| bridge.take_event(&event(raw), &Fake, &[], &|_| {}).expect("the project's event");
+        let snapshots = || git(&["for-each-ref", "--format=%(refname)", "refs/codedeck/snapshots/"]).lines().count();
+
+        take(serde_json::json!({"who": "a1", "did": "asked", "in": at, "text": "Change a"}));
+        assert_eq!(snapshots(), 0, "a prompt alone saves nothing");
+        assert!(take(serde_json::json!({"who": "a1", "did": "will-write", "in": at, "path": file, "with": "Edit"})).snapshot);
+        assert_eq!(snapshots(), 1, "before the first write");
+        std::fs::write(root.join("a.txt"), "two\n").unwrap();
+        take(serde_json::json!({"who": "a1", "did": "wrote", "in": at, "path": file, "with": "Edit"}));
+        assert!(!take(serde_json::json!({"who": "a1", "did": "will-write", "in": at, "path": file, "with": "Edit"})).snapshot);
+        assert_eq!(snapshots(), 1, "once per turn");
+        assert!(take(serde_json::json!({"who": "a1", "did": "done", "in": at, "said": "Changed a."})).snapshot);
+        assert_eq!(snapshots(), 2, "at the end of the turn");
+        // The end holds what the turn changed, and names where it began
+        let end = git(&["for-each-ref", "--sort=-refname", "--count=1", "--format=%(objectname)", "refs/codedeck/snapshots/"]);
+        assert_eq!(git(&["show", &format!("{}:a.txt", end.trim())]), "two\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// The core without any real tool: sessions come from the test adapter's logs and from its
     /// raw messages, and what the window is told to do follows its capabilities.
@@ -1674,14 +1802,14 @@ mod tests {
         step(&mut inner, r#"{"who":"d4","did":"started","in":"/p"}"#, daemon(21), 21);
         step(&mut inner, r#"{"who":"c3","did":"asked","in":"/p","text":"Port it"}"#, daemon(20), 22);
         step(&mut inner, r#"{"who":"b2","did":"started","in":"/p"}"#, terminal, 30);
-        assert_eq!(inner.sessions["a1"].status, "ended");
+        assert_eq!(inner.sessions["a1"].status, Status::Ended);
         let listed: Vec<String> = inner.listed().into_iter().map(|s| s.id).collect();
         assert!(listed.contains(&"c3".to_string()) && !listed.contains(&"d4".to_string()), "the spare is not listed: {listed:?}");
         // What the daemon records: where it came from, and the question it ended its turn with
         step(&mut inner, r#"{"who":"c3","did":"done","in":"/p"}"#, daemon(20), 40);
         apply_parked(&mut inner.sessions, Parked { id: "c3".into(), job: "job20".into(), question: Some("Commit now?".into()), continues: Some("a1".into()) });
         let (c3, a1) = (&inner.sessions["c3"], &inner.sessions["a1"]);
-        assert_eq!((c3.status, c3.message.as_deref(), c3.continues.as_deref()), ("waiting", Some("Commit now?"), Some("a1")));
+        assert_eq!((c3.status, c3.message.as_deref(), c3.continues.as_deref()), (Status::Waiting, Some("Commit now?"), Some("a1")));
         assert_eq!(a1.moved_to.as_deref(), Some("c3"));
     }
 
@@ -1693,6 +1821,9 @@ mod tests {
         event.place = Some(Place { pid: Some(10), since: Some(1), ..Default::default() });
         inner.take_in(&event, &Fake, root, Vec::new, 10);
         let link = Some("https://remote.example/session_01Ab".to_string());
+        // Only a project with such a session asks its tools at all
+        assert!(has_place_to_update(&inner.sessions));
+        assert!(!has_place_to_update(&Inner::default().sessions));
         // Switched on: the tool lists the link at once
         assert!(take_remote(&mut inner.sessions, vec![(Fake.id(), "a1".into(), link.clone())]));
         assert_eq!(inner.sessions["a1"].place.as_ref().unwrap().remote, link);
@@ -1702,6 +1833,9 @@ mod tests {
         assert!(!take_remote(&mut inner.sessions, vec![("other", "a1".into(), None)]));
         assert!(take_remote(&mut inner.sessions, vec![(Fake.id(), "a1".into(), None)]));
         assert_eq!(inner.sessions["a1"].place.as_ref().unwrap().remote, None);
+        // Ended, it can take no link any more
+        inner.sessions.get_mut("a1").unwrap().status = Status::Ended;
+        assert!(!has_place_to_update(&inner.sessions));
     }
 
     #[test]
@@ -1797,7 +1931,7 @@ mod tests {
         assert!(!inner.superseded(&inner.sessions["old"]));
         // After `/clear` the same process (and pane) goes on with a new one: the old one ended there
         hear(&mut inner, r#"{"who":"new","did":"asked","in":"/p","text":"Next"}"#, here, 20);
-        assert_eq!(inner.sessions["old"].status, "ended");
+        assert_eq!(inner.sessions["old"].status, Status::Ended);
         assert!(inner.superseded(&inner.sessions["old"]));
         assert!(!inner.superseded(&inner.sessions["new"]));
     }
@@ -1832,7 +1966,7 @@ mod tests {
             inner.take_log(&Fake, info, root);
         }
         let old = &inner.sessions["old"];
-        assert_eq!((old.harness, old.status, old.title.as_deref(), old.cwd.as_str()), ("fake", "idle", Some("Earlier work"), "docs"));
+        assert_eq!((old.harness, old.status, old.title.as_deref(), old.cwd.as_str()), ("fake", Status::Idle, Some("Earlier work"), "docs"));
         assert_eq!(old.touched.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(), ["docs/notes.md"]);
         // Its account from the folder its log is in, and its model: shown on its card under "Earlier"
         assert_eq!((old.account.as_deref(), old.model.as_deref()), (Some("/fake/account"), Some("fake-1")));
@@ -1855,7 +1989,7 @@ mod tests {
         let command = step(&mut inner, r#"{"who":"a1","did":"will-write","in":"/p","with":"shell"}"#, 50).unwrap();
         assert_eq!(command.snapshot_repos, [PathBuf::from("/p")]);
         step(&mut inner, r#"{"who":"a1","did":"asks","in":"/p","text":"May I?"}"#, 60).unwrap();
-        assert_eq!((inner.sessions["a1"].status, inner.sessions["a1"].message.as_deref()), ("waiting", Some("May I?")));
+        assert_eq!((inner.sessions["a1"].status, inner.sessions["a1"].message.as_deref()), (Status::Waiting, Some("May I?")));
         // What the window does after the snapshots: it notes where the turn began
         let start = TurnStart { repo: "sub".into(), hash: "abc1234".into(), top: PathBuf::from("/p/sub") };
         inner.turn_began("a1", start.clone());
@@ -1868,11 +2002,11 @@ mod tests {
         step(&mut inner, r#"{"who":"old","did":"asked","in":"/p/docs","text":"More"}"#, 80).unwrap();
 
         let a1 = &inner.sessions["a1"];
-        assert_eq!((a1.harness, a1.status, a1.prompts, a1.message.as_deref(), a1.last), ("fake", "idle", 1, None, 70));
+        assert_eq!((a1.harness, a1.status, a1.prompts, a1.message.as_deref(), a1.last), ("fake", Status::Idle, 1, None, 70));
         assert_eq!(a1.touched.iter().map(|t| (t.path.as_str(), t.at)).collect::<Vec<_>>(), [("sub/a.rs", 30)]);
         assert_eq!(a1.capabilities, Fake.capabilities());
         let old = &inner.sessions["old"];
-        assert!(old.capabilities.live_status && old.status == "working" && old.title.as_deref() == Some("Earlier work"));
+        assert!(old.capabilities.live_status && old.status == Status::Working && old.title.as_deref() == Some("Earlier work"));
         assert!(inner.heard && inner.sessions.len() == 2);
     }
 
@@ -1992,7 +2126,7 @@ mod tests {
         // The end of the turn said once more a minute later: it is still the turn that ended at 40
         step(&mut inner, r#"{"who":"a1","did":"done","in":"/p"}"#, 100);
         let a1 = &inner.sessions["a1"];
-        assert_eq!((a1.status, a1.turn_done, a1.step.as_deref()), ("idle", Some(40), Some("shell")));
+        assert_eq!((a1.status, a1.turn_done, a1.step.as_deref()), (Status::Idle, Some(40), Some("shell")));
 
         // Taken off the list: not read from the log again, but back with its next step, as it was
         inner.take_log(&Prompting, Fake.past_sessions(root).remove(0), root);
@@ -2101,29 +2235,29 @@ mod tests {
     #[test]
     fn tidying_takes_off_only_what_is_shown_to_be_over() {
         // Over and outside tmux, or its pane gone
-        assert!(tidy_verdict("ended", None, None, false));
-        assert!(tidy_verdict("idle", Some(false), None, false));
-        assert!(tidy_verdict("ended", Some(false), Some(false), false));
+        assert!(tidy_verdict(Status::Ended, None, None, false));
+        assert!(tidy_verdict(Status::Idle, Some(false), None, false));
+        assert!(tidy_verdict(Status::Ended, Some(false), Some(false), false));
         // Known from its log only, and its tool did not name it among the running ones
-        assert!(tidy_verdict("idle", None, None, true));
+        assert!(tidy_verdict(Status::Idle, None, None, true));
         // Its tmux pane is still there: the user may go back to it
-        assert!(!tidy_verdict("ended", Some(false), Some(true), false));
-        assert!(!tidy_verdict("ended", None, Some(true), false));
-        assert!(!tidy_verdict("idle", None, Some(true), true));
+        assert!(!tidy_verdict(Status::Ended, Some(false), Some(true), false));
+        assert!(!tidy_verdict(Status::Ended, None, Some(true), false));
+        assert!(!tidy_verdict(Status::Idle, None, Some(true), true));
         // Its process runs
-        assert!(!tidy_verdict("idle", Some(true), None, false));
-        assert!(!tidy_verdict("ended", Some(true), None, false));
-        assert!(!tidy_verdict("idle", Some(true), None, true));
+        assert!(!tidy_verdict(Status::Idle, Some(true), None, false));
+        assert!(!tidy_verdict(Status::Ended, Some(true), None, false));
+        assert!(!tidy_verdict(Status::Idle, Some(true), None, true));
         // Not known whether it runs: it stays
-        assert!(!tidy_verdict("idle", None, None, false));
-        assert!(!tidy_verdict("waiting", None, Some(false), false));
+        assert!(!tidy_verdict(Status::Idle, None, None, false));
+        assert!(!tidy_verdict(Status::Waiting, None, Some(false), false));
     }
 }
 
 /// The step a waiting session asks about: only when the question names that step's tool (as
 /// `askedAbout` in the frontend); another question (a choice) has nothing to do with it.
 fn asked_about(s: &Session) -> Option<String> {
-    if s.status != "waiting" {
+    if s.status != Status::Waiting {
         return None;
     }
     let step = s.step.as_deref()?;

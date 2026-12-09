@@ -13,7 +13,6 @@ import { ProjectMark, recentOf, relevant, reportOf, statusOf, useOverview, type 
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
 import { useContextMenu } from "./ContextMenu";
 import { AppMenu, QuickSettings } from "./HeaderBar";
-import type { AssistantState } from "../backend";
 import { plural, t } from "../i18n";
 
 const HEADING = "px-1.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase";
@@ -33,7 +32,7 @@ function usePinsStarted(projects: OverviewProject[]) {
   }, [projects]);
 }
 
-export function ProjectBar({ inWindow, onManage, assistant }: { inWindow: InWindow; onManage: () => void; assistant: AssistantState }) {
+export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManage: () => void }) {
   const [projects] = useOverview();
   const now = useNow();
   usePinsStarted(projects);
@@ -86,7 +85,7 @@ export function ProjectBar({ inWindow, onManage, assistant }: { inWindow: InWind
           (user, 2026-12-09), both opening upwards. Inside the bar, so a right click here opens every project too */}
       <div className={`zone-bar flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center gap-0.5 border-t border-line bg-panel`}>
         <div className="relative">
-          <AppMenu assistant={assistant} below />
+          <AppMenu below />
         </div>
         <div className="relative">
           <QuickSettings below />

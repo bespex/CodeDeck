@@ -11,7 +11,6 @@
 //! trash: nothing else would bring a draft back.
 
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use gio::prelude::*;
 use serde::Serialize;
@@ -65,7 +64,7 @@ fn backup_entry(project: &Project, dir: &Path) -> Option<WorkFile> {
             } else if meta.is_file() {
                 files += 1;
                 size += meta.len();
-                modified = modified.max(meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64));
+                modified = modified.max(meta.modified().map_or(0, crate::ms_of));
                 if files >= BACKUP_WALK {
                     return Some(WorkFile { path, size, modified, files: Some(files) });
                 }
@@ -150,7 +149,7 @@ pub fn list(project: &Project) -> (Vec<WorkFile>, Vec<PathBuf>) {
                 }
             } else if meta.is_file() && files.len() < LISTED {
                 let Some(path) = project.relative(&entry.path()) else { continue };
-                let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+                let modified = meta.modified().map_or(0, crate::ms_of);
                 files.push(WorkFile { path, size: meta.len(), modified, files: None });
             }
         }
@@ -530,7 +529,7 @@ mod tests {
     }
 
     fn rand_part() -> u128 {
-        std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     }
 
     #[test]

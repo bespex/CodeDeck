@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::git::{Git, Report, Repo};
 use crate::project::Project;
+use crate::Locked;
 
 /// Commits read per repository.
 const LOG_LIMIT: &str = "60";
@@ -145,10 +146,12 @@ impl Git {
 
     fn repo_history(&self, report: Report, repo: &Repo) -> RepoLog {
         let mut log = RepoLog { path: repo.path.clone(), commits: Vec::new(), error: None };
-        // Fields split by \x1f, records started by \x1e; --shortstat follows each record
+        // Fields split by \x1f, records started by \x1e. Without --shortstat: diffing every commit
+        // takes fifty times as long as listing them, and what a commit changed never changes
+        // (`with_stats` asks once per commit)
         let format = "--format=%x1e%H%x1f%h%x1f%at%x1f%an%x1f%ae%x1f%P%x1f%s%x1f%b%x1f\
                       %(trailers:key=Co-authored-by,valueonly,separator=%x1d)";
-        let mut args = vec!["log", "-n", LOG_LIMIT, "--shortstat", format];
+        let mut args = vec!["log", "-n", LOG_LIMIT, format];
         if !repo.prefix.is_empty() {
             args.extend(["--", &repo.prefix]);
         }
@@ -169,10 +172,38 @@ impl Git {
             .unwrap_or_default();
         let (has_remote, unpushed) = self.unpushed(report, repo);
         log.commits = parse_log(&String::from_utf8_lossy(&out), &me, &unpushed);
+        self.with_stats(report, repo, &mut log.commits);
         if !has_remote {
             log.commits.iter_mut().for_each(|c| c.local = true);
         }
         log
+    }
+
+    /// Fills in what each commit changed (files, lines added and removed). Git is asked only for the
+    /// commits not seen before: after the first history of a repository that is the new ones.
+    fn with_stats(&self, report: Report, repo: &Repo, commits: &mut [Commit]) {
+        let key = (repo.top.clone(), repo.prefix.clone());
+        let mut known = self.stats.locked().get(&key).cloned().unwrap_or_default();
+        let unknown: Vec<String> = commits.iter().map(|c| c.hash.clone()).filter(|h| !known.contains_key(h)).collect();
+        if !unknown.is_empty() {
+            let mut args = vec!["log", "--no-walk=unsorted", "--shortstat", "--format=%x1e%H"];
+            args.extend(unknown.iter().map(String::as_str));
+            if !repo.prefix.is_empty() {
+                args.extend(["--", &repo.prefix]);
+            }
+            let out = self.run(report, repo, &args).unwrap_or_default();
+            // One that says nothing (a merge) changed nothing of its own: known as that, not asked again
+            known.extend(unknown.iter().map(|h| (h.clone(), (0, 0, 0))));
+            known.extend(parse_stats(&String::from_utf8_lossy(&out)));
+        }
+        for c in commits.iter_mut() {
+            if let Some(&(files, insertions, deletions)) = known.get(&c.hash) {
+                (c.files, c.insertions, c.deletions) = (files, insertions, deletions);
+            }
+        }
+        // Only what the history shows is kept
+        known.retain(|hash, _| commits.iter().any(|c| &c.hash == hash));
+        self.stats.locked().insert(key, known);
     }
 
     /// The latest commits that changed one file (repository-relative `path`), newest first: the
@@ -427,6 +458,16 @@ fn strip_trailers(body: &str) -> String {
 }
 
 /// ` 3 files changed, 10 insertions(+), 2 deletions(-)`
+/// `git log --shortstat --format=%x1e%H`: each commit's hash with what it changed.
+fn parse_stats(text: &str) -> Vec<(String, (u32, u32, u32))> {
+    text.split('\x1e')
+        .filter_map(|record| {
+            let (hash, stat) = record.split_once('\n').unwrap_or((record, ""));
+            (!hash.trim().is_empty()).then(|| (hash.trim().to_string(), parse_shortstat(stat)))
+        })
+        .collect()
+}
+
 fn parse_shortstat(stat: &str) -> (u32, u32, u32) {
     let mut result = (0, 0, 0);
     for part in stat.trim().split(", ") {
@@ -480,10 +521,17 @@ mod tests {
         fs::write(base.join("new.txt"), "fresh").unwrap();
 
         let project = Project::open(&base).unwrap();
-        let report = |_: &crate::git::GitRun| {};
+        // Which git commands ran, to see that a commit's numbers are asked for once
+        let ran = Mutex::new(Vec::new());
+        let report = |run: &crate::git::GitRun| ran.lock().unwrap().push(run.command.clone());
+        let stats_asked = || ran.lock().unwrap().iter().filter(|c| c.contains("--shortstat")).count();
         let g = Git::new();
         g.status(&report, &project, true);
         let logs = g.history(&report, &project, &[String::new()]);
+        assert_eq!(stats_asked(), 1);
+        let again = g.history(&report, &project, &[String::new()]);
+        assert_eq!(stats_asked(), 1, "known commits are not asked about again");
+        assert_eq!((again[0].commits[0].files, again[0].commits[0].insertions), (1, 2));
         let working = g.working_diff(&report, &project, "").unwrap();
         let hash = logs[0].commits[0].hash.clone();
         let shown = g.commit_diff(&report, &project, "", &hash).unwrap();
@@ -491,6 +539,7 @@ mod tests {
 
         let c = &logs[0].commits[0];
         assert_eq!((c.subject.as_str(), c.assistant.as_deref(), c.by_you, c.unpushed), ("First", Some("Claude"), true, false));
+        assert_eq!((c.files, c.insertions, c.deletions), (1, 2, 0));
         assert!(working.text.contains("-two\n+TWO"), "{}", working.text);
         assert!(working.text.contains("+++ b/new.txt\n@@ -0,0 +1 @@\n+fresh\n\\ No newline"), "{}", working.text);
         assert!(shown.text.contains("+++ b/a.txt"));

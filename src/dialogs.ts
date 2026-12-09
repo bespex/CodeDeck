@@ -2,25 +2,14 @@
 // window of their own, `openSettings`). One at a time; any
 // component can open one, `Dialogs` in `App` shows it.
 
-import { useSyncExternalStore } from "react";
+import { store } from "./store";
 
 export type SettingsSection = "general" | "interface" | "theme" | "notifications" | "files" | "tools";
 export type DialogState = { kind: "about" } | { kind: "shortcuts" } | { kind: "windowHelp" } | null;
 
-let current: DialogState = null;
-const listeners = new Set<() => void>();
+const dialog = store<DialogState>(null);
 
-export function openDialog(next: DialogState) {
-  current = next;
-  listeners.forEach((l) => l());
-}
+export const openDialog = (next: DialogState) => dialog.set(next);
 export const closeDialog = () => openDialog(null);
 
-export const useDialog = () =>
-  useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => current,
-  );
+export const useDialog = dialog.use;

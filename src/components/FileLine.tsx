@@ -10,7 +10,7 @@ import { openInBrowser } from "../backend";
 import { openAs, AppName } from "../apps";
 import { revealInTree } from "../fileView";
 import { hintCountOf, useHintTally, type HintCount } from "../markers";
-import { useSessionMarks } from "../assistant";
+import { useSessionMarks, sessionName } from "../assistant";
 import { sessionsInside, useUncommitted, type FileWork } from "../uncommitted";
 import { changedSinceViewed, toggleReviewed, useReviewed } from "../reviewed";
 import { textOf, type Flag } from "../flags";
@@ -20,7 +20,7 @@ import { HoverTools, Tool, ToolGap } from "./RowTools";
 import { plural, T, t } from "../i18n";
 
 /** Pages a browser shows: they get the tool "Browser". */
-export const forBrowser = (path: string) => /\.(html?|svg)$/i.test(path);
+const forBrowser = (path: string) => /\.(html?|svg)$/i.test(path);
 
 /** What CodeDeck knows of a file or folder beyond git's letter, for its row and its card. */
 export interface FileFacts {
@@ -83,7 +83,7 @@ export function SessionSigns({ sessions }: { sessions: string[] }) {
   if (known.length === 0) return null;
   const shown = known.length > 2 ? known.slice(-1) : known;
   return (
-    <span className="flex shrink-0 items-center gap-0.5" title={`${t("Changed since the commit by")} ${known.map((m) => m.title ?? m.short).join(", ")}`}>
+    <span className="flex shrink-0 items-center gap-0.5" title={`${t("Changed since the commit by")} ${known.map((m) => sessionName(m)).join(", ")}`}>
       {shown.map((m, i) => (
         <SessionBadge key={i} mark={m} titled={false} />
       ))}

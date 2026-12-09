@@ -117,20 +117,31 @@ impl Store {
 
     fn save(&self) {
         let Some(file) = &self.file else { return };
-        let Ok(text) = serde_json::to_string(&self.list()) else { return };
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        // Replaced in one go: another window may write at the same time
-        let tmp = file.with_extension(format!("json.{}", std::process::id()));
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, file);
-        }
+        // The last figures, not a record: whoever writes last is right, and a file from an earlier
+        // form is simply replaced (so it is not read through `store.rs`, which would keep it aside)
+        let Ok(text) = serde_json::to_vec(&self.list()) else { return };
+        let _ = crate::config::write(file, &text);
     }
 }
 
 fn file() -> Option<PathBuf> {
     Some(crate::journal::state_dir()?.join("usage.json"))
+}
+
+/// The figures of every account, one store for the process: usage belongs to an account, not to a
+/// project. Each project kept a copy before, and a statement was taken, written and told once per project.
+static STORE: std::sync::Mutex<Option<Store>> = std::sync::Mutex::new(None);
+
+/// Takes in what a tool stated; whether anything differs from before (see [`Store::take`]).
+pub fn take(usage: Usage) -> bool {
+    use crate::Locked;
+    STORE.locked().get_or_insert_with(Store::load).take(usage, crate::bridge::now_ms())
+}
+
+/// Every account's last figures, in the order of their names.
+pub fn list() -> Vec<Seen> {
+    use crate::Locked;
+    STORE.locked().get_or_insert_with(Store::load).list()
 }
 
 #[cfg(test)]

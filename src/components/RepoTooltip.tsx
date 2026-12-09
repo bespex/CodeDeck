@@ -1,10 +1,11 @@
-import type { GitRun, RepoStatus } from "../backend";
-import { ago, changeSummary, syncSummary } from "../git";
+import type { RepoStatus } from "../backend";
+import { ago, changeSummary, syncSummary, useGitRuns } from "../git";
 import { TooltipHint } from "./Tooltip";
 import { T, t } from "../i18n";
 
 /** What a repository's branch badge says on hover: facts first, then the quiet hints. */
-export function RepoTooltip({ repo, runs }: { repo: RepoStatus; runs: GitRun[] }) {
+export function RepoTooltip({ repo }: { repo: RepoStatus }) {
+  const runs = useGitRuns();
   const last = [...runs].reverse().find((run) => run.repo === repo.name);
   return (
     <>

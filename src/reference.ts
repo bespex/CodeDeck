@@ -3,6 +3,7 @@
 // copied. The text goes to the AI and is therefore not translated.
 
 import type { Session } from "./backend";
+import { shortId } from "./assistant";
 
 /** A file or folder by its path in the project. */
 export function fileReference(path: string, isDir = false): string {
@@ -36,7 +37,7 @@ export const filesReference = (entries: { path: string; isDir?: boolean }[]) => 
 /** What a session wrote, by its title and the files it touched (newest first). Another session knows
  *  nothing of this name: the files are what it can act on, so without any there is no reference. */
 export function sessionReference(s: Pick<Session, "title" | "id" | "touched">, shortName?: string): string {
-  const name = s.title ? `"${s.title}"` : `${s.id.slice(0, 8)}`;
+  const name = s.title ? `"${s.title}"` : shortId(s.id);
   const who = shortName ? `session ${shortName} ${name}` : `session ${name}`;
   const files = [...new Map([...s.touched].sort((a, b) => b.at - a.at).map((t) => [t.path, t])).keys()];
   if (!files.length) return "";

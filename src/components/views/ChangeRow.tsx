@@ -5,7 +5,7 @@
 // 2026-12-03). With Dirq a double click opens the file's diff there; without it a click unfolds the
 // diff here, with line comments.
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Columns2, Trash2, Undo2, Quote } from "lucide-react";
 import { openFile, type Change, type RepoStatus } from "../../backend";
 import { openAs } from "../../apps";
@@ -63,12 +63,15 @@ export function ChangeRow(props: {
   /** Selected in the file list: comes into view */
   selected?: boolean;
   onDone?: () => void;
+  /** What "viewed" hangs on, when it is known already (`FileWork.key`): saves hashing the diff again */
+  reviewKey?: string;
 }) {
   const { repo, change: c, diff } = props;
   const dirq = useContext(DirqContext);
   const scope = useChangeScope();
   const reviewed = useReviewed();
-  const key = reviewKey(repo.path, c.path, diff, `${c.status}:${c.added}:${c.removed}`);
+  // Hashing a diff costs with its size: once per diff, not per drawing
+  const key = useMemo(() => props.reviewKey ?? reviewKey(repo.path, c.path, diff, `${c.status}:${c.added}:${c.removed}`), [props.reviewKey, repo.path, c, diff]);
   const slot = reviewSlot(scope, key);
   const looked = reviewed(key);
   const since = !looked && changedSinceViewed(key, slot);

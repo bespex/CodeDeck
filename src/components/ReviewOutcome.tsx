@@ -1,12 +1,13 @@
-import { Overlay } from "./Overlay";
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, ListChecks } from "lucide-react";
 import { giveHandover, handoverStage, handoverText, keepHandoverResult, openFile, openSession, sessionReport, type Handover, type Session } from "../backend";
 import { dialogueOf, handoversTo, pasteText, wholePrompt } from "../review";
 import { parseReview, weighOf, type Finding, type ReviewResult, type Weight } from "../reviewResult";
 import { plural, t, T } from "../i18n";
-import { useSessionMarks } from "../assistant";
+import { useSessionMarks, sessionName } from "../assistant";
 import { SessionBadge } from "./SessionBadge";
+import { DialogFrame } from "./DialogFrame";
+import { useReviewFacts } from "../windowFacts";
 
 type Group = Weight | "other";
 const GROUPS: Group[] = ["must", "should", "could", "other"];
@@ -21,7 +22,7 @@ function WeightChip({ group }: { group: Group }) {
 const placeOf = (f: Finding) => (f.path ? `${f.path}${f.line ? `:${f.line}` : f.section ? `#${f.section}` : ""}` : null);
 
 /** A reviewer's answer as it said it, and read, again when its turn ends. */
-export function useResult(project: string, session: Session | null): { text: string; result: ReviewResult } | null {
+function useResult(project: string, session: Session | null): { text: string; result: ReviewResult } | null {
   const [got, setGot] = useState<{ text: string; result: ReviewResult } | null>(null);
   const id = session?.id ?? null;
   const done = session?.turnDone ?? null;
@@ -42,7 +43,8 @@ export function useResult(project: string, session: Session | null): { text: str
  * On the card of a reviewer whose turn ended: its verdict in the tooltip, how many findings and how
  * heavy, and the way to its result (docs/ARBEITSMODI.md 10.9–10.10).
  */
-export function ReviewOutcome({ session, sessions, handovers, project, onError }: { session: Session; sessions: Session[]; handovers: Handover[]; project: string; onError: (e: unknown) => void }) {
+export function ReviewOutcome({ session, onError }: { session: Session; onError: (e: unknown) => void }) {
+  const { sessions, handovers, project } = useReviewFacts();
   const got = useResult(project, session);
   // The handover it answered: where its result is kept, and whose work it was
   const handover = handoversTo(session, handovers).find((h) => h.stage !== "given" && h.stage !== "pasting") ?? null;
@@ -69,7 +71,7 @@ export function ReviewOutcome({ session, sessions, handovers, project, onError }
 }
 
 /** The instruction for the session whose work it was, as offered: the chosen findings, the report as background if wanted. */
-export function instructionFor(chosen: Finding[], background: string | null = null): string {
+function instructionFor(chosen: Finding[], background: string | null = null): string {
   // Only the findings the user chose: a pointer to the whole report had the session take on all of
   // them (practice test 2026-11-29)
   const lines = [t("Work through these findings of the second opinion, only these:"), ""];
@@ -85,7 +87,7 @@ export function instructionFor(chosen: Finding[], background: string | null = nu
  * clipboard and opens that session (CodeDeck never types into a session); its first line names the
  * handover's file, by which CodeDeck knows when it was pasted.
  */
-export function ResultDialog({ session, sessions, handover, project, text, result, onError, onClose }: { session: Session; sessions: Session[]; handover: Handover | null; project: string; text: string; result: ReviewResult; onError: (e: unknown) => void; onClose: () => void }) {
+function ResultDialog({ session, sessions, handover, project, text, result, onError, onClose }: { session: Session; sessions: Session[]; handover: Handover | null; project: string; text: string; result: ReviewResult; onError: (e: unknown) => void; onClose: () => void }) {
   const path = handover ? `.scratch/handovers/${handover.id}-result.md` : null;
   const known = (handover?.from ? sessions.find((s) => s.id === handover.from) : undefined);
   // Without a session whose work it was (a repository's or files' review): the user picks one that
@@ -95,7 +97,7 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
     .sort((a, b) => b.last - a.last);
   const [target, setTarget] = useState<string>(() => known?.id ?? candidates[0]?.id ?? "");
   const coder = known ?? candidates.find((s) => s.id === target);
-  const coderName = coder ? (coder.title ?? coder.short) : null;
+  const coderName = coder ? sessionName(coder) : null;
   const marks = useSessionMarks();
   const coderMark = coder ? marks.of(coder.id) : undefined;
   const [report, setReport] = useState(text);
@@ -111,11 +113,6 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
   const said = instruction ?? offered;
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
   const toggle = (i: number) => setChosen((s) => (s.has(i) ? new Set([...s].filter((x) => x !== i)) : new Set([...s, i])));
   const toggleGroup = (g: Group, on: boolean) =>
     setChosen((s) => {
@@ -147,7 +144,7 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
           role: null,
           readOnly: false,
           // What the session that goes on works through: this reviewer's findings
-          subject: session.title ?? session.short,
+          subject: sessionName(session),
           title: null,
           purpose: handover.purpose,
           from: session.id,
@@ -184,11 +181,9 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
     </span>
   );
   return (
-    <Overlay>
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Findings of “{who}”", { who: session.title ?? session.short })} className="surface-overlay flex max-h-full w-[720px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
+    <DialogFrame label={t("Findings of “{who}”", { who: sessionName(session) })} onClose={onClose} className="max-h-full w-[720px] gap-3 overflow-y-auto p-4">
         <h2 className="text-[14px] font-semibold text-slate-100">
-          {t("Findings of “{who}”", { who: session.title ?? session.short })}
+          {t("Findings of “{who}”", { who: sessionName(session) })}
         </h2>
         {result.verdict && (
           <p className="rounded-md border border-overlay-line px-2.5 py-1.5">
@@ -283,7 +278,7 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
             <select value={target} onChange={(e) => setTarget(e.target.value)} className="max-w-full rounded-md border border-overlay-line bg-base px-1.5 py-0.5 text-slate-200">
               {candidates.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.title ?? s.short}
+                  {sessionName(s)}
                 </option>
               ))}
               <option value="">{t("nobody: only copy the instruction")}</option>
@@ -337,9 +332,7 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
             )}
           </button>
         </div>
-      </div>
-    </div>
-    </Overlay>
+    </DialogFrame>
   );
 }
 
@@ -348,17 +341,18 @@ export function ResultDialog({ session, sessions, handover, project, text, resul
  * reviewed; reviewed, with what is left that must be done; or changed since, so that a second look
  * is due. Nothing for a session nobody reviewed.
  */
-export function DialogueBadge({ session, sessions, handovers, project, words = false }: { session: Session; sessions: Session[]; handovers: Handover[]; project: string; words?: boolean }) {
+export function DialogueBadge({ session, words = false }: { session: Session; words?: boolean }) {
+  const { sessions, handovers, project } = useReviewFacts();
   const state = dialogueOf(session, sessions, handovers);
   const reviewer = state.kind === "none" ? null : state.reviewer;
   if (!reviewer) return null;
-  if (state.kind === "reviewing") return <Badge words={words} tone="text-ai" title={t("“{who}” reviews its work", { who: reviewer.title ?? reviewer.short })} text={t("being reviewed")} />;
+  if (state.kind === "reviewing") return <Badge words={words} tone="text-ai" title={t("“{who}” reviews its work", { who: sessionName(reviewer) })} text={t("being reviewed")} />;
   return <Reviewed session={session} reviewer={reviewer} project={project} since={state.kind === "reviewed" && state.since} words={words} />;
 }
 
 function Reviewed({ reviewer, project, since, words }: { session: Session; reviewer: Session; project: string; since: boolean; words: boolean }) {
   const got = useResult(project, reviewer);
-  const who = reviewer.title ?? reviewer.short;
+  const who = sessionName(reviewer);
   if (since) return <Badge words={words} tone="text-changed" title={t("It worked on after the review by “{who}”: let it look again", { who })} text={t("changed since the review")} />;
   if (!got) return null;
   // The reviewer's own weights, all of them: "nothing important" hid two "should" (practice test)
@@ -388,7 +382,8 @@ const doing = (kind: string) =>
  * the request one click away; while its request waits on the clipboard, that it does, with a way to
  * copy it again; once its result went on or was let go, that.
  */
-export function HandoverLine({ session, sessions, handovers, project }: { session: Session; sessions: Session[]; handovers: Handover[]; project?: string }) {
+export function HandoverLine({ session }: { session: Session }) {
+  const { sessions, handovers, project } = useReviewFacts();
   const h = handoversTo(session, handovers)[0];
   const [copied, setCopied] = useState(false);
   // Read beforehand: the clipboard takes text only at the click, not after a wait
@@ -457,7 +452,7 @@ export function HandoverLine({ session, sessions, handovers, project }: { sessio
           )}
         </span>
       )}
-      {h.stage === "returned" && <span className="text-slate-400">{t("Result handed over to “{who}”", { who: to ? (to.title ?? to.short) : "?" })}</span>}
+      {h.stage === "returned" && <span className="text-slate-400">{t("Result handed over to “{who}”", { who: to ? sessionName(to) : "?" })}</span>}
       {h.stage === "dropped" && <span className="text-slate-500">{t("Result let go")}</span>}
     </span>
   );

@@ -2,7 +2,7 @@
 // event, kept for a week. Nothing here is guessed: a block runs from the prompt to the end of the
 // turn as the tool reported them.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { journalLines, type AssistantState, type JournalLine, type Session } from "./backend";
 import { plural, t } from "./i18n";
 
@@ -15,14 +15,37 @@ export interface Day {
   offset: number;
 }
 
+/** While a session works, its events come several a second: the journal is read this often at most. */
+const JOURNAL_EVERY = 5000;
+
 /**
- * What the journal holds for a day (or, without one, the last 24 hours); read again whenever a
- * session reports.
+ * What the journal holds for a day (or, without one, the last 24 hours). Read again at once when a
+ * session changes its state (a prompt, a question, the end of a turn: what the views are made of),
+ * and for what happens in between (the files a turn writes) every few seconds at most: the whole
+ * journal of the week is read each time, not what is new.
  */
 export function useJournal(assistant: AssistantState, day?: Day): JournalLine[] {
   const [lines, setLines] = useState<JournalLine[]>([]);
-  // Every event moves `last` or `status` of its session: that is when the journal has something new
-  const stamp = assistant.sessions.map((s) => `${s.id}:${s.last}:${s.status}`).join("|");
+  const states = assistant.sessions.map((s) => `${s.id}:${s.status}`).join("|");
+  // Every event moves `last` of its session
+  const last = assistant.sessions.reduce((max, s) => Math.max(max, s.last), 0);
+  const [beat, setBeat] = useState(0);
+  const due = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    // One read is on its way already: it will see this event too
+    if (due.current !== undefined) return;
+    due.current = setTimeout(() => {
+      due.current = undefined;
+      setBeat((b) => b + 1);
+    }, JOURNAL_EVERY);
+  }, [last]);
+  useEffect(
+    () => () => {
+      clearTimeout(due.current);
+      due.current = undefined;
+    },
+    [],
+  );
   const from = day?.from;
   const to = day?.to;
   useEffect(() => {
@@ -35,11 +58,11 @@ export function useJournal(assistant: AssistantState, day?: Day): JournalLine[] 
     return () => {
       alive = false;
     };
-  }, [stamp, from, to]);
+  }, [states, beat, from, to]);
   return lines;
 }
 
-export interface Block {
+interface Block {
   from: number;
   to: number;
   /**
@@ -57,7 +80,7 @@ export interface Block {
 }
 
 /** How long a background stretch of unknown end is drawn, fading out. */
-export const FADE_MS = 12 * 60_000;
+const FADE_MS = 12 * 60_000;
 
 export interface Lane {
   session: string;
@@ -170,7 +193,7 @@ export function spanOf(lanes: Lane[], now: number, day?: Day): { from: number; t
 }
 
 /** The shortest stretch one can zoom in to. */
-export const MIN_SPAN = 10 * MIN;
+const MIN_SPAN = 10 * MIN;
 
 /**
  * A view of `full` that starts at `from` and is `len` long, moved back inside it; `null` when it

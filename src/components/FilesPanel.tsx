@@ -1,4 +1,5 @@
-import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { drawn } from "../perf";
 import { FILE_WIDTHS, FilesWidthContext } from "../layout";
 import {
   Braces,
@@ -52,7 +53,7 @@ import { openView } from "../view";
 import { usePopover } from "./ProjectHeader";
 import { Heading, Panel } from "./HeaderBar";
 import { size } from "./views/units";
-import type { AssistantState, GitState } from "../backend";
+import type { GitState } from "../backend";
 import { aheadBehind, stateMeaning, stateSymbol, type GitView } from "../git";
 import { Tooltip } from "./Tooltip";
 import { FileSigns, FileTools, PinMark, useFileFacts, ViewedCircle } from "./FileLine";
@@ -64,7 +65,7 @@ import { useFlagOpen } from "./views/LookCard";
 import { SessionBadge } from "./SessionBadge";
 import { pathItems, useContextMenu, type MenuItem } from "./ContextMenu";
 import { openAs } from "../apps";
-import { useSessionMarks } from "../assistant";
+import { useHoveredSession, useSessionMarks, sessionName } from "../assistant";
 import { RepoTooltip } from "./RepoTooltip";
 import { type OpenProject } from "./ProjectHeader";
 import { BAR_HEIGHT, FilesFoot, GitGroup } from "./StatusBar";
@@ -72,6 +73,7 @@ import { usePerProject } from "../projectMemory";
 import { inScratch, moveIntoProject, scratchKind, SCRATCH_DRAG, type ScratchKind } from "../scratch";
 import { plural, t } from "../i18n";
 import { commentsReference, fileReference, filesReference } from "../reference";
+import { baseName, parentOf } from "../paths";
 
 /** Entries of the tree being dragged to another folder of it: their paths, as JSON. */
 const TREE_DRAG = "application/x-codedeck-paths";
@@ -85,7 +87,6 @@ let dragged: string[] = [];
 let draggingOut = false;
 /** A `file://` URI of an absolute path, each part percent-encoded as other programs expect. */
 const fileUri = (path: string) => `file://${path.split("/").map(encodeURIComponent).join("/")}`;
-const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 /** A drag from the tree may go into `dir`: not into itself or below, not where it already is. */
 const treeTakes = (e: DragEvent, dir: string) =>
   (e.dataTransfer.types.includes(TREE_DRAG) || (draggingOut && e.dataTransfer.types.includes("text/uri-list"))) &&
@@ -153,7 +154,7 @@ function ChangedBy({ says, sessions, className, children }: { says: string; sess
               {known.map((m, i) => (
                 <div key={i} className="flex items-center gap-1.5">
                   <SessionBadge mark={m} titled={false} />
-                  <span>{m.title ?? m.short}</span>
+                  <span>{sessionName(m)}</span>
                 </div>
               ))}
             </>
@@ -179,7 +180,7 @@ const folderDot = (files: number): CSSProperties => {
 const RECENT_MS = 5 * 60 * 1000;
 
 /** The three status tones, see index.css. */
-export const stateColor: Record<GitState, string> = {
+const stateColor: Record<GitState, string> = {
   M: "text-changed",
   R: "text-moved",
   A: "text-added",
@@ -206,7 +207,6 @@ interface Props {
   onOpenProject: OpenProject;
   onToggleLog: () => void;
   logOpen: boolean;
-  assistant: AssistantState;
   /** Open the Git actions of a repository at the given element */
   onRepoActions: (repo: string, at: HTMLElement, above: boolean) => void;
   /** Files an assistant wrote, with the time (ms) of its latest write */
@@ -216,7 +216,8 @@ interface Props {
 /** Listings by directory path. Only directories that were opened are in here. */
 type Listings = Record<string, Entry[]>;
 
-export function FilesPanel(props: Props) {
+export const FilesPanel = memo(function FilesPanel(props: Props) {
+  drawn("Files");
   const [listings, setListings] = useState<Listings>({});
   // Open folders and the filter come back with the project (projectMemory)
   const [open, setOpen] = usePerProject<Set<string>>("openFolders", () => new Set());
@@ -389,7 +390,7 @@ export function FilesPanel(props: Props) {
       return [...files]
         .filter((p) => inScratch(p) && scratchKind(p) === kindFilter)
         .sort()
-        .map((path): Entry => ({ name: path.slice(path.lastIndexOf("/") + 1), path, isDir: false, size: 0 }));
+        .map((path): Entry => ({ name: baseName(path), path, isDir: false, size: 0 }));
     }
     const universe = new Set<string>([...files, ...gitFiles.filter((f) => f.state === "D").map((f) => f.path), ...marks.pinned]);
     const changed = (path: string) => state.has(path) || untrackedDirs.some((d) => under(path, d));
@@ -429,7 +430,7 @@ export function FilesPanel(props: Props) {
     const passes = (path: string) => groups.every((on) => on.some((chip) => test(chip, path)));
     const kept = [...universe].filter(passes).filter((path) => !(fileSettings.look === "hide" && hiddenWith(path, fileSettings, marks, ignored, also)));
     const found = needle ? search(kept, needle) : kept.sort().slice(0, 300);
-    return found.map((path): Entry => ({ name: path.slice(path.lastIndexOf("/") + 1), path, isDir: !files.has(path) && !state.has(path) ? true : !!state.get(path)?.dir, size: 0 }));
+    return found.map((path): Entry => ({ name: baseName(path), path, isDir: !files.has(path) && !state.has(path) ? true : !!state.get(path)?.dir, size: 0 }));
   }, [listMode, needle, chips, kindFilter, allFiles, props.git.repos, marks, hints, fileSettings, ignored, uncommitted, reviewed, flagOpen, guides]);
   // Changed on disk recently, or written by an assistant recently; with "keep the dots" every file
   // that is still uncommitted
@@ -562,7 +563,7 @@ export function FilesPanel(props: Props) {
       handled();
       if (here.isDir && open.has(here.path)) toggle(here.path);
       else {
-        const parent = here.path.includes("/") ? here.path.slice(0, here.path.lastIndexOf("/")) : "";
+        const parent = parentOf(here.path);
         if (parent) go(list.findIndex((x) => x.path === parent));
       }
     } else if (e.key === "Enter") {
@@ -736,7 +737,7 @@ export function FilesPanel(props: Props) {
         pinned={marks.pinned}
         onPin={(path, on) => setMark("pinned", path, on)}
         onMore={(e, path) => {
-          const entry: Entry = { path, name: path.slice(path.lastIndexOf("/") + 1), isDir: false, size: 0 };
+          const entry: Entry = { path, name: baseName(path), isDir: false, size: 0 };
           contextMenu.open(e, "", entryMenu(entry, tree));
         }}
         onClear={props.onClearSelection}
@@ -796,7 +797,7 @@ export function FilesPanel(props: Props) {
       </FilesFoot>
     </aside>
   );
-}
+});
 
 const KIND_LABEL: Record<ScratchKind, string> = { draft: "drafts", image: "images", script: "scripts", data: "data files", backup: "backups", other: "other files" };
 
@@ -858,7 +859,7 @@ function Rows({ dir, depth, tree }: { dir: string; depth: number; tree: TreeStat
   if (entries.length === 0 && depth > 0) {
     return (
       <div style={{ paddingLeft: 26 + depth * 14 }} className="h-[26px] text-slate-500 italic">
-        empty
+        {t("empty")}
       </div>
     );
   }
@@ -902,9 +903,10 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
   const marks = useSessionMarks();
   const facts = useFileFacts(entry.path, entry.isDir);
   // The session that wrote here: its colour on the dot; hovered in the list, its files stand out
-  const writer = marks.writer(entry.path, entry.isDir);
+  const hovered = useHoveredSession();
+  const writer = marks.writer(entry.path, entry.isDir, hovered);
   const dot = marks.of(writer)?.color;
-  const faded = marks.hovered !== null && writer !== marks.hovered;
+  const faded = hovered !== null && writer !== hovered;
   const isOpen = !flat && !pin && entry.isDir && tree.open.has(entry.path);
   const isSelected = !pin && (tree.chosen.size > 0 ? tree.chosen.has(entry.path) : tree.selected === entry.path);
   const isCursor = !pin && tree.cursor === entry.path;
@@ -1073,7 +1075,7 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
             onDone={(name) => {
               tree.setEditing(null);
               if (name === entry.name) return;
-              const parent = entry.path.includes("/") ? entry.path.slice(0, entry.path.lastIndexOf("/")) : "";
+              const parent = parentOf(entry.path);
               pathRename(entry.path, name)
                 .then((to) => {
                   tree.reload(parent);
@@ -1264,7 +1266,7 @@ function entryMenu(entry: Entry, tree: TreeState): MenuItem[] {
 function manyMenu(paths: string[], tree: TreeState): MenuItem[] {
   const report = (e: unknown) => tree.fail(String(e));
   const absolute = (path: string) => (tree.project ? `${tree.project.path}/${path}` : path);
-  const entries = paths.map((path): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), isDir: !!tree.listings[path], size: 0 }));
+  const entries = paths.map((path): Entry => ({ path, name: baseName(path), isDir: !!tree.listings[path], size: 0 }));
   return [
     { icon: Quote, ai: true, label: t("Copy reference for the AI"), run: () => void navigator.clipboard.writeText(filesReference(entries)) },
     { icon: ScanSearch, ai: true, label: t("Second opinion…"), hint: t("only reading"), run: () => askReview({ kind: "files", paths: entries.map((e) => ({ path: e.path, dir: e.isDir })) }) },
@@ -1493,7 +1495,7 @@ function NewRow({ dir, folder, depth, tree }: { dir: string; folder: boolean; de
 
 /** A file deleted and not committed: grey where it was, so the tree shows what went. */
 function GhostRow({ path, depth, tree }: { path: string; depth: number; tree: TreeState }) {
-  const name = path.slice(path.lastIndexOf("/") + 1);
+  const name = baseName(path);
   return (
     <div
       data-tree-path={path}
@@ -1630,7 +1632,7 @@ function RepoBadge({ repo, tree }: { repo: RepoStatus; tree: TreeState }) {
   const sync = aheadBehind(repo);
   const dirty = repo.files.length > 0;
   return (
-    <Tooltip content={<RepoTooltip repo={repo} runs={tree.git.runs} />}>
+    <Tooltip content={<RepoTooltip repo={repo} />}>
       <button
         type="button"
         aria-label={t("Git actions for {repo}, branch {branch}", { repo: repo.name, branch: repo.branch ?? t("detached") })}

@@ -80,20 +80,13 @@ fn file_for(root: &Path) -> Option<PathBuf> {
 /// The project's handovers, oldest first; those older than a month are left out.
 pub fn load(root: &Path, now: u64) -> Vec<Handover> {
     let Some(file) = file_for(root) else { return Vec::new() };
-    let list: Vec<Handover> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let list: Vec<Handover> = crate::store::read(&file);
     list.into_iter().filter(|h| h.changed + KEPT_MS > now).collect()
 }
 
 pub fn save(root: &Path, list: &[Handover]) {
     let Some(file) = file_for(root) else { return };
-    if let Some(dir) = file.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let Ok(text) = serde_json::to_vec_pretty(list) else { return };
-    let tmp = file.with_extension("json.tmp");
-    if std::fs::write(&tmp, text).is_ok() {
-        let _ = std::fs::rename(&tmp, &file);
-    }
+    let _ = crate::store::write(&file, list);
 }
 
 /// A session reported a prompt: if it names the file of a handover that waits, the session took it on.

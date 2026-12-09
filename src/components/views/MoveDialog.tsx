@@ -10,6 +10,8 @@ import { foldersOf, suggestedDir, type Draft } from "../../drafts";
 import { moveIntoProject } from "../../scratch";
 import { revealInTree } from "../../fileView";
 import { T, t } from "../../i18n";
+import { baseName, parentOf } from "../../paths";
+import { DialogFrame } from "../DialogFrame";
 
 export function MoveDialog({ draft, title, onClose }: { draft: Draft; title: string; onClose: () => void }) {
   const [files, setFiles] = useState<string[] | null>(null);
@@ -20,16 +22,11 @@ export function MoveDialog({ draft, title, onClose }: { draft: Draft; title: str
   useEffect(() => {
     void projectFiles().then(setFiles, (e) => setError(String(e)));
   }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const folders = useMemo(() => foldersOf(files ?? []), [files]);
   const clean = target.trim().replace(/^\.?\/+/, "").replace(/\/+$/, "");
-  const parent = clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/")) : "";
-  const name = clean.slice(clean.lastIndexOf("/") + 1);
+  const parent = parentOf(clean);
+  const name = baseName(clean);
   // Said before the click, not only after: taken, the scratch folder itself, or nothing named
   const taken = !!files && (folders.includes(clean) || files.includes(clean));
   const problem = !name ? t("Name the folder it goes into.") : clean === ".scratch" || clean.startsWith(".scratch/") ? t("That is the scratch folder itself.") : taken ? t("{path} is there already: choose another name.", { path: clean }) : null;
@@ -45,8 +42,7 @@ export function MoveDialog({ draft, title, onClose }: { draft: Draft; title: str
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Move into the project")} className="surface-overlay flex max-h-[85vh] w-[480px] max-w-full flex-col gap-3 rounded-xl p-4 text-[13px] text-slate-300">
+    <DialogFrame label={t("Move into the project")} onClose={onClose} className="max-h-[85vh] w-[480px] gap-3 p-4">
         <h2 className="text-[14px] font-semibold text-slate-100">{t("Move into the project")}</h2>
         <p className="text-[12px] text-slate-400">
           <T text="{draft} goes in as its folder, with everything in it. Git sees it from then on; the Workbench no longer shows it." draft={<b className="font-medium text-slate-200">{title}</b>} />
@@ -89,8 +85,7 @@ export function MoveDialog({ draft, title, onClose }: { draft: Draft; title: str
             {t("Move")}
           </button>
         </div>
-      </div>
-    </div>
+    </DialogFrame>
   );
 }
 
@@ -107,7 +102,7 @@ function FolderTree({ folders, chosen, suggested, onChoose }: { folders: string[
     const isOpen = open.has(dir);
     const Chevron = isOpen ? ChevronDown : ChevronRight;
     const Icon = isOpen ? FolderOpen : Folder;
-    const name = dir.slice(dir.lastIndexOf("/") + 1);
+    const name = baseName(dir);
     const on = chosen === dir;
     return (
       <li key={dir}>

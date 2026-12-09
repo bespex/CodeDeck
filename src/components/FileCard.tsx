@@ -27,6 +27,7 @@ import { LOCALE } from "../i18n";
 import type { GitState } from "../backend";
 import { useCopy } from "./GitLog";
 import { plural, t } from "../i18n";
+import { baseName } from "../paths";
 
 /** The card's height as dragged, in pixels, for this machine; `null`: the default share of the column. */
 const HEIGHT_KEY = "codedeck.fileCardHeight";
@@ -177,7 +178,7 @@ function Card({ path, git, pinned, onPin, onMore }: Props & { path: string }) {
   const work = facts.work;
   const where = repoOf(git.repos, path);
   const state = git.stateOf(path);
-  const name = path.slice(path.lastIndexOf("/") + 1);
+  const name = baseName(path);
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
   const isPinned = pinned.includes(path);
   const [copied, copy] = useCopy();
@@ -389,7 +390,7 @@ function History({ path, work, repo, inRepo, onRestored }: { path: string; work:
                 <button
                   type="button"
                   className="action-text flex items-center gap-0.5"
-                  title={t("Puts {file} back as it was before this turn; the present is kept as a snapshot", { file: path.slice(path.lastIndexOf("/") + 1) })}
+                  title={t("Puts {file} back as it was before this turn; the present is kept as a snapshot", { file: baseName(path) })}
                   onClick={() => setAsking(turn.key)}
                 >
                   <Undo2 className="size-3" />

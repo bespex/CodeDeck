@@ -5,7 +5,7 @@ import { GENERATED, TEST_PATH } from "../context.ts";
 import { MANIFEST } from "./manifests.ts";
 import { VERSION_LINE } from "../util.ts";
 
-export const BUILD = /(^|\/)(\.github\/workflows\/|\.gitlab-ci\.yml$|Jenkinsfile$|azure-pipelines\.yml$|\.circleci\/|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|compose\.ya?ml$|Makefile$|justfile$|build\.rs$|vite\.config\.[cm]?[jt]s$|webpack\.config\.[cm]?[jt]s$|tsconfig[^/]*\.json$|tauri\.conf\.json$|settings\.gradle(\.kts)?$|gradle\.properties$|gradle\/wrapper\/)/;
+const BUILD = /(^|\/)(\.github\/workflows\/|\.gitlab-ci\.yml$|Jenkinsfile$|azure-pipelines\.yml$|\.circleci\/|Dockerfile[^/]*$|docker-compose[^/]*\.ya?ml$|compose\.ya?ml$|Makefile$|justfile$|build\.rs$|vite\.config\.[cm]?[jt]s$|webpack\.config\.[cm]?[jt]s$|tsconfig[^/]*\.json$|tauri\.conf\.json$|settings\.gradle(\.kts)?$|gradle\.properties$|gradle\/wrapper\/)/;
 
 export const deleted: Rule = {
   id: "deleted",

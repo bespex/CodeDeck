@@ -1,6 +1,7 @@
 //! Files in `~/.config/codedeck/`, shared by all CodeDeck instances.
 //!
-//! Each write replaces the file in one rename, so no instance reads a half-written file.
+//! Each write replaces the file in one rename, so no instance reads a half-written file. JSON files
+//! are read and changed through `store.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,10 @@ pub fn file(name: &str) -> Option<PathBuf> {
 pub fn write(file: &Path, bytes: &[u8]) -> Result<(), String> {
     let dir = file.parent().ok_or("no config directory")?;
     let name = file.file_name().map_or_else(|| "config".into(), |n| n.to_string_lossy());
-    let temp = dir.join(format!(".{name}.{}", std::process::id()));
+    // A name of its own for every write: two threads writing the same file must not share one
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = dir.join(format!(".{name}.{}.{n}", std::process::id()));
     let written = fs::create_dir_all(dir).and_then(|_| fs::write(&temp, bytes)).and_then(|_| fs::rename(&temp, file));
     if written.is_err() {
         let _ = fs::remove_file(&temp);
@@ -28,25 +32,23 @@ pub fn write(file: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// Settings of this machine that every window shares (`settings.json`): one JSON object, each key
 /// set on its own. The start of the settings store (docs/PROZESSMODELL.md, review B2).
-pub fn machine_settings() -> serde_json::Map<String, serde_json::Value> {
-    file("settings.json")
-        .and_then(|f| fs::read(f).ok())
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+pub fn machine_settings() -> Object {
+    file("settings.json").map(|f| crate::store::read(&f)).unwrap_or_default()
 }
+
+type Object = serde_json::Map<String, serde_json::Value>;
 
 /// Sets one machine setting; `null` removes it. Read again first: another window may have written.
 pub fn set_machine_setting(key: &str, value: serde_json::Value) -> Result<(), String> {
     let file = file("settings.json").ok_or("no config directory")?;
-    let mut all = machine_settings();
-    if value.is_null() {
-        all.remove(key);
-    } else {
-        all.insert(key.to_string(), value);
-    }
-    let text = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
-    write(&file, &text)
+    crate::store::update(&file, |all: &mut Object| {
+        if value.is_null() {
+            all.remove(key);
+        } else {
+            all.insert(key.to_string(), value);
+        }
+        Ok(())
+    })
 }
 
 /// How the window of a project is divided (`layouts.json`): one JSON object per project path, so
@@ -58,17 +60,14 @@ pub fn layout(project: &str) -> serde_json::Value {
 /// Stores the division of one project; read again first, another window may have written.
 pub fn set_layout(project: &str, value: serde_json::Value) -> Result<(), String> {
     let file = file("layouts.json").ok_or("no config directory")?;
-    let all = with_layout(layouts(), project, value);
-    let text = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
-    write(&file, &text)
+    crate::store::update(&file, |all: &mut Object| {
+        *all = with_layout(std::mem::take(all), project, value);
+        Ok(())
+    })
 }
 
-fn layouts() -> serde_json::Map<String, serde_json::Value> {
-    file("layouts.json")
-        .and_then(|f| fs::read(f).ok())
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+fn layouts() -> Object {
+    file("layouts.json").map(|f| crate::store::read(&f)).unwrap_or_default()
 }
 
 /// Only objects are kept: anything else (`null`) forgets the project, back to the default division.

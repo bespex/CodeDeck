@@ -2,7 +2,7 @@
 // per window from the reports of the reviews whose result is there and not let go, newest first, and
 // looked up by a file's project-relative path in Changes and the file card.
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { sessionReport, type AssistantState, type RepoStatus, type Session } from "./backend";
 import { repoOf } from "./components/FileCard";
 import { takerOf } from "./review";
@@ -61,8 +61,9 @@ export function useOpinionsReader(project: string | undefined, state: AssistantS
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, key]);
-  return {
-    of: (path) => {
+  // One object until the findings change: every file row reads it from the context
+  return useMemo(() => ({
+    of: (path: string) => {
       // A reviewer writes paths as git shows them: relative to the repository, which in a nested
       // repository (or a project inside a bigger one) is not the project's path
       const inRepo = repoOf(repos, path)?.inRepo;
@@ -71,7 +72,7 @@ export function useOpinionsReader(project: string | undefined, state: AssistantS
         .map((f) => ({ ...f, path }))
         .sort((a, b) => (ORDER[a.weight ?? "could"] ?? 3) - (ORDER[b.weight ?? "could"] ?? 3) || b.at - a.at);
     },
-  };
+  }), [found, repos, now]);
 }
 
 /** A reviewer writes paths as it likes: `./src/a.rs`, `src/a.rs`, a trailing slash for a folder. */

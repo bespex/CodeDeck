@@ -4,7 +4,7 @@
 // (`AttentionSettings`, in the project menu).
 
 import { setWindowWaits } from "./windowIcon";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   attentionSettings,
   onSettingsChanged,
@@ -18,24 +18,21 @@ import {
   type Session,
 } from "./backend";
 import { t } from "./i18n";
+import { onNewGitRun } from "./git";
+import { store } from "./store";
 
 /**
  * A session needs you when it asks something, or when its turn is over and it waits for the next
- * prompt. Only sessions that report count: of one known from its log nothing is known but that it
- * was there.
+ * prompt. The backend decides (`Session::needs` in bridge.rs, also for the tray and the desktop
+ * notice); the interface only reads it.
  */
-export function needsYou(s: Session): "asks" | "done" | null {
-  if (!s.capabilities.liveStatus) return null;
-  if (s.status === "waiting") return "asks";
-  // A second opinion run as a report ends with its answer: that answer still waits for you
-  return s.turnDone != null && (s.status === "idle" || (s.status === "ended" && s.role === "reviewer" && !s.seen)) ? "done" : null;
-}
+export const needsYou = (s: Session): "asks" | "done" | null => s.needs ?? null;
 
 /**
  * A finished turn waits until the user saw it (went into the session, opened the turn, put it
  * aside), but no longer than this: by then its session is under "Earlier" anyway. As `tray.rs`.
  */
-export const DONE_SHOWN_MS = 6 * 3600_000;
+const DONE_SHOWN_MS = 6 * 3600_000;
 
 /** It waits for you now: it asks, or its turn is over and you have not seen it yet. Not one started
  *  above the project: that one waits in its own project (user, 2026-11-22). */
@@ -75,27 +72,15 @@ export function useWaiting(state: AssistantState): Session[] {
 }
 
 /* The settings, read once and shared by every component */
-let settings: AttentionSettings | null = null;
-const settingsListeners = new Set<() => void>();
-const load = () =>
-  attentionSettings().then((s) => {
-    settings = s;
-    settingsListeners.forEach((l) => l());
-  });
+const settings = store<AttentionSettings | null>(null);
+const load = () => attentionSettings().then(settings.set);
 void load();
 // Changed in another window: what is told, and how, is the same in all of them
 onSettingsChanged(() => void load());
 export function useAttentionSettings(): [AttentionSettings | null, (next: AttentionSettings) => void] {
-  const current = useSyncExternalStore(
-    (l) => {
-      settingsListeners.add(l);
-      return () => settingsListeners.delete(l);
-    },
-    () => settings,
-  );
+  const current = settings.use();
   const update = (next: AttentionSettings) => {
-    settings = next;
-    settingsListeners.forEach((l) => l());
+    settings.set(next);
     void setAttentionSettings(next);
   };
   return [current, update];
@@ -112,9 +97,8 @@ const unseen = () => document.hidden || !document.hasFocus();
  * not looking: questions and finished turns of the sessions, failed git commands, each as chosen.
  * What is already there when the window opens is not news.
  */
-export function useAttention(state: AssistantState, runs: GitRun[], project: string | undefined) {
+export function useAttention(state: AssistantState, project: string | undefined) {
   const waiting = useWaiting(state);
-  const lastRun = useRef<number | null>(null);
   const pending = useRef<{ failed: GitRun[] }>({ failed: [] });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -148,15 +132,16 @@ export function useAttention(state: AssistantState, runs: GitRun[], project: str
   };
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  // Failed git commands, if wanted
-  const last = runs.at(-1);
-  useEffect(() => {
-    if (!last) return;
-    const seen = lastRun.current;
-    lastRun.current = last.at;
-    if (seen === null || last.at <= seen || last.ok || !settings?.gitFailed || !unseen()) return;
-    pending.current.failed.push(last);
-    gather();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [last?.at]);
+  // Failed git commands, if wanted: heard as they run, without drawing the window for each
+  const gatherNow = useRef(gather);
+  gatherNow.current = gather;
+  useEffect(
+    () =>
+      onNewGitRun((run) => {
+        if (run.ok || !settings.get()?.gitFailed || !unseen()) return;
+        pending.current.failed.push(run);
+        gatherNow.current();
+      }),
+    [],
+  );
 }

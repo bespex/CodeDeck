@@ -10,7 +10,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
@@ -140,7 +139,7 @@ impl Found {
             .iter()
             .filter_map(|o| {
                 let meta = std::fs::metadata(&o.path).ok().filter(|m| m.is_file())?;
-                let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+                let modified = meta.modified().map_or(0, crate::ms_of);
                 Some(OutsideFile { found: o.clone(), size: meta.len(), modified })
             })
             .collect();
@@ -223,7 +222,7 @@ fn file() -> Option<PathBuf> {
 }
 
 fn read(file: &Path) -> Stored {
-    std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    crate::store::read(file)
 }
 
 pub fn load(root: &Path) -> Found {
@@ -233,17 +232,17 @@ pub fn load(root: &Path) -> Found {
 /// Writes the project's findings down if they changed; other projects' stay as they are.
 pub fn save(root: &Path, found: &mut Found, now: u64) {
     let Some(file) = file().filter(|_| found.dirty) else { return };
-    // Read again: another window may have written its project meanwhile
-    let mut stored = read(&file);
     found.outside.retain(|o| o.at + KEPT_MS > now);
     found.pages.retain(|p| p.at + KEPT_MS > now);
-    stored.insert(root.to_string_lossy().into_owned(), Found { outside: found.outside.clone(), pages: found.pages.clone(), dirty: false });
-    stored.retain(|_, f| !f.outside.is_empty() || !f.pages.is_empty());
-    if let Ok(text) = serde_json::to_vec_pretty(&stored) {
-        // A failed write only costs the findings after the next restart
-        if crate::config::write(&file, &text).is_ok() {
-            found.dirty = false;
-        }
+    // Read again, under the file's lock: every project keeps its part in this one file
+    let written = crate::store::update(&file, |stored: &mut Stored| {
+        stored.insert(root.to_string_lossy().into_owned(), Found { outside: found.outside.clone(), pages: found.pages.clone(), dirty: false });
+        stored.retain(|_, f| !f.outside.is_empty() || !f.pages.is_empty());
+        Ok(())
+    });
+    // A failed write only costs the findings after the next restart
+    if written.is_ok() {
+        found.dirty = false;
     }
 }
 

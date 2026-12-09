@@ -8,7 +8,6 @@
 //! running session is copy and paste: CodeDeck types nothing into a chat.
 
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use gio::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -70,31 +69,35 @@ fn started_file(project: &Project) -> PathBuf {
 }
 
 fn started_of(project: &Project) -> BTreeMap<String, Started> {
-    std::fs::read_to_string(started_file(project)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    crate::store::read(&started_file(project))
 }
 
-fn store_started(project: &Project, map: &BTreeMap<String, Started>) -> Result<(), String> {
+/// Changes what is noted as started, under the file's lock: two windows giving prompts at once must
+/// not drop each other's note. Without any note the file goes, so that a fresh folder stays clean.
+fn change_started<R>(project: &Project, change: impl FnOnce(&mut BTreeMap<String, Started>) -> R) -> Result<R, String> {
     let path = started_file(project);
-    if map.is_empty() {
-        return match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{STARTED}: {e}")),
-            _ => Ok(()),
-        };
+    let (result, empty) = crate::store::update(&path, |map: &mut BTreeMap<String, Started>| {
+        let result = change(map);
+        Ok((result, map.is_empty()))
+    })?;
+    if empty {
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{STARTED}: {e}")),
+            _ => {}
+        }
     }
-    std::fs::create_dir_all(folder(project)).map_err(|e| format!("{DIR}: {e}"))?;
-    let text = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
-    std::fs::write(&path, text).map_err(|e| format!("{STARTED}: {e}"))
+    Ok(result)
 }
 
 /// Remembers that a prompt went to a session; `None` makes it ready again.
 pub fn set_started(project: &Project, name: &str, started: Option<Started>) -> Result<(), String> {
     let name = checked(name)?;
-    let mut map = started_of(project);
-    match started {
-        Some(s) => map.insert(name, s),
-        None => map.remove(&name),
-    };
-    store_started(project, &map)
+    change_started(project, |map| {
+        match started {
+            Some(s) => map.insert(name, s),
+            None => map.remove(&name),
+        };
+    })
 }
 
 fn preview_of(text: &str) -> String {
@@ -129,7 +132,7 @@ pub fn list(project: &Project) -> (Vec<Prompt>, Option<PathBuf>) {
                 return None;
             }
             let name = path.file_stem()?.to_str()?.to_string();
-            let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+            let modified = meta.modified().map_or(0, crate::ms_of);
             let preview = std::fs::read_to_string(&path).map(|text| preview_of(&text)).unwrap_or_default();
             let started = started.get(&name).cloned();
             Some(Prompt { path: format!("{DIR}/{name}.{EXT}"), name, size: meta.len(), modified, preview, by: None, started })
@@ -203,11 +206,12 @@ pub fn rename(project: &Project, from: &str, to: &str) -> Result<String, String>
     }
     std::fs::rename(&source, &target).map_err(|e| format!("{from} → {to}: {e}"))?;
     // Started or not goes along with the name
-    let mut map = started_of(project);
-    if let Some(s) = map.remove(&checked(from)?) {
-        map.insert(to.clone(), s);
-        store_started(project, &map)?;
-    }
+    let from = checked(from)?;
+    change_started(project, |map| {
+        if let Some(s) = map.remove(&from) {
+            map.insert(to.clone(), s);
+        }
+    })?;
     Ok(to)
 }
 
@@ -215,11 +219,10 @@ pub fn rename(project: &Project, from: &str, to: &str) -> Result<String, String>
 pub fn trash(project: &Project, name: &str) -> Result<(), String> {
     let path = file(project, name)?;
     gio::File::for_path(&path).trash(None::<&gio::Cancellable>).map_err(|e| format!("{name}: {e}"))?;
-    let mut map = started_of(project);
-    if map.remove(&checked(name)?).is_some() {
-        store_started(project, &map)?;
-    }
-    Ok(())
+    let name = checked(name)?;
+    change_started(project, |map| {
+        map.remove(&name);
+    })
 }
 
 /// The prompts whose time is over, by the days of drafts in the scratch folder's expiry: a started one
@@ -245,7 +248,7 @@ mod tests {
     use super::*;
 
     fn project() -> (Project, PathBuf) {
-        let nanos = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let dir = std::env::temp_dir().join(format!("codedeck-prompts-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let root = dir.canonicalize().unwrap();

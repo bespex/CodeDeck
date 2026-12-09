@@ -23,6 +23,7 @@ use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::harness::Event;
+use crate::Locked;
 
 /// A second start of this program asks the running one to open a folder.
 #[derive(Serialize, Deserialize)]
@@ -134,7 +135,11 @@ fn serve(app: &AppHandle, mut stream: UnixStream) {
     }
     // The usage a tool's status line states
     if let Ok(message) = serde_json::from_str::<crate::usage::Message>(&text) {
-        bridges.iter().for_each(|b| b.take_usage(app, message.usage.clone()));
+        // Taken in once for the process; only the windows hear of it, and the overview once
+        if crate::usage::take(message.usage) {
+            bridges.iter().for_each(|b| b.usage_changed(app));
+            crate::windows::overview_changed(app);
+        }
         return;
     }
     // How full a session's context is, as its status line states
@@ -143,11 +148,16 @@ fn serve(app: &AppHandle, mut stream: UnixStream) {
         return;
     }
     let Ok(event) = serde_json::from_str::<Event>(&text) else { return };
-    // Every project at once: one taking a snapshot does not hold up the others
-    let contexts: Vec<String> = std::thread::scope(|scope| {
-        let asked: Vec<_> = bridges.iter().map(|b| scope.spawn(|| b.handle(app, &event))).collect();
-        asked.into_iter().filter_map(|h| h.join().ok().flatten()).collect()
-    });
+    // Only the projects the event is about (the one it happens in, and those above it); they take it
+    // at once: one taking a snapshot does not hold up the others. Mostly it is one, and needs no thread
+    let concerned: Vec<_> = bridges.iter().filter(|b| b.concerns(&event)).collect();
+    let contexts: Vec<String> = match concerned.as_slice() {
+        [one] => one.handle(app, &event).into_iter().collect(),
+        many => std::thread::scope(|scope| {
+            let asked: Vec<_> = many.iter().map(|b| scope.spawn(|| b.handle(app, &event))).collect();
+            asked.into_iter().filter_map(|h| h.join().ok().flatten()).collect()
+        }),
+    };
     // Two windows on one project both give the start rules: once is enough
     let mut seen = std::collections::HashSet::new();
     let contexts: Vec<String> = contexts.into_iter().filter(|t| seen.insert(t.clone())).collect();
@@ -202,7 +212,7 @@ const DIRQ_DOCS_KEPT: usize = 64;
 
 /// Notes which project and repository a patch shown in Dirq belongs to, by the id it was given.
 pub fn remember_dirq_doc(id: &str, root: &Path, repo: &str) {
-    let mut docs = DIRQ_DOCS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut docs = DIRQ_DOCS.locked();
     docs.retain(|(known, ..)| known != id);
     docs.push((id.to_string(), root.to_path_buf(), repo.to_string()));
     let extra = docs.len().saturating_sub(DIRQ_DOCS_KEPT);
@@ -210,7 +220,7 @@ pub fn remember_dirq_doc(id: &str, root: &Path, repo: &str) {
 }
 
 fn dirq_docs() -> Vec<DirqDoc> {
-    DIRQ_DOCS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    DIRQ_DOCS.locked().clone()
 }
 
 const MAX_COMMENT: usize = 10_000;

@@ -3,7 +3,7 @@
 
 import type { Rule } from "../types.ts";
 
-export const SECRETS: RegExp[] = [
+const SECRETS: RegExp[] = [
   /\bsk-(live|proj|ant|test)?-?[A-Za-z0-9_-]{16,}/,
   /\bgh[pousr]_[A-Za-z0-9]{30,}/,
   /\bgithub_pat_[A-Za-z0-9_]{30,}/,
@@ -22,7 +22,7 @@ function mask(line: string, value: string): string {
   return line.replace(value, `${value.slice(0, keep)}…`);
 }
 
-export function secretIn(text: string): string | null {
+function secretIn(text: string): string | null {
   for (const re of SECRETS) {
     const m = text.match(re);
     if (m) return mask(text, m[0]);

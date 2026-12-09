@@ -2,18 +2,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectMarkSpec } from "../backend";
 import { EMOJI, inkOn, MARK_COLORS, markOf, searchIcons, useLucide } from "../marks";
 import { t } from "../i18n";
+import { useEscape } from "./DialogFrame";
 
 /** The shape tells what a mark stands for: a project is a circle, an account a hexagon (sessions
  *  have rounded squares, `SessionBadge`). */
 export type MarkShape = "circle" | "hexagon" | "bare";
 
-export { inkOn } from "../marks";
 const HEXAGON = "polygon(25% 3%, 75% 3%, 100% 50%, 75% 97%, 25% 97%, 0 50%)";
 
 /** A project's or account's mark: its icon, emoji or first letter on its colour (docs/UEBERSICHT.md). */
 export function ProjectMark({ mark, color, name, size = 20, shape = "circle", ink: inkAs }: { mark: ProjectMarkSpec | null | undefined; color: string; name: string; size?: number; shape?: MarkShape; ink?: string }) {
   const m = markOf(mark);
-  const lucide = useLucide();
+  const lucide = useLucide(m.kind === "icon");
   const fill = m.color ?? color;
   const inner = m.kind === "icon" && m.value ? lucide?.icons[m.value] : undefined;
   // Bare: no shape, only the sign itself, large, in the ink that suits the colour it stands on
@@ -95,11 +95,7 @@ export function MarkPicker(props: {
   useEffect(() => {
     if (tab === "icon") search.current?.focus();
   }, [tab]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onCancel();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [props]);
+  useEscape(props.onCancel);
   const color = mark.color ?? props.color;
   const cell = (on: boolean) => `flex h-9 items-center justify-center rounded-md text-[18px] ${on ? "bg-ai text-white" : "text-slate-300 hover:bg-overlay-hover"}`;
   return (

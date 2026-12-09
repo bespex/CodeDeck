@@ -70,9 +70,30 @@ pub struct Pane {
     pub title: String,
 }
 
+/// How long one look at tmux serves every caller. The bridges' tick asks for each project with a
+/// session, one right after the other, and the list is the same for all of them: measured
+/// 2026-12-09, six `tmux list-panes -a` every six seconds where one does
+const PANES_FRESH: Duration = Duration::from_secs(1);
+
 /// Every pane of the tmux server, with the title its program set; empty without tmux. Like
-/// [`tmux_session`], it gives up after a second rather than hold a hook up.
+/// [`tmux_session`], it gives up after a second rather than hold a hook up. A look less than
+/// [`PANES_FRESH`] old is given again.
 pub fn tmux_panes() -> Vec<Pane> {
+    use std::sync::Mutex;
+    static LAST: Mutex<Option<(Instant, Vec<Pane>)>> = Mutex::new(None);
+    if let Some((at, panes)) = LAST.lock().ok().and_then(|l| l.clone()) {
+        if at.elapsed() < PANES_FRESH {
+            return panes;
+        }
+    }
+    let panes = read_tmux_panes();
+    if let Ok(mut last) = LAST.lock() {
+        *last = Some((Instant::now(), panes.clone()));
+    }
+    panes
+}
+
+fn read_tmux_panes() -> Vec<Pane> {
     let Some(out) = tmux_output(&["list-panes", "-a", "-F", "#{pane_id}\t#{pane_pid}\t#{session_name}\t#{pane_title}"]) else { return Vec::new() };
     out.lines()
         .filter_map(|line| {

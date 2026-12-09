@@ -78,15 +78,27 @@ pub fn bridge_for(app: &AppHandle, root: &Path) -> Arc<Bridge> {
         return bridge.clone();
     }
     // Made outside the lock: it starts reading the tools' logs in the background
-    let made = Bridge::new(app, Arc::new(Current(RwLock::new(Arc::new(Project { root: root.to_path_buf() })))));
+    let made = Bridge::new(app, root);
     bridges.0.locked().entry(root.to_path_buf()).or_insert(made).clone()
 }
 
-/// A bridge for each project on my list, at the start.
+/// The bridge of a project that has one: on my list or shown in a window. For commands that only
+/// read: a path from a window is no reason to start hearing a folder (`bridge_for` would make one,
+/// with its threads, for any path, and keep it).
+pub fn known_bridge(app: &AppHandle, root: &Path) -> Option<Arc<Bridge>> {
+    app.state::<Bridges>().0.locked().get(root).cloned()
+}
+
+/// A bridge for each project on my list, at the start. Off the main thread: each reads its project's
+/// journal and identities, and the first window would wait for all of them. A window or the overview
+/// that asks for a project before its turn makes that one at once (`bridge_for`).
 pub fn listen_to_my_projects(app: &AppHandle) {
-    for project in crate::projects::list() {
-        bridge_for(app, &project.path);
-    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for project in crate::projects::list() {
+            bridge_for(&app, &project.path);
+        }
+    });
 }
 
 /// Lets a project go that is neither on my list nor shown in a window.
@@ -231,14 +243,15 @@ pub fn overview_state(app: &AppHandle) -> Vec<OverviewProject> {
     open.sort_by_key(|w| w.label.trim_start_matches('w').parse::<u32>().unwrap_or(0));
     let listed = crate::projects::list();
     let recent = crate::recent::order();
-    let entry = |root: &Path, win: Option<&Arc<Win>>, listed: Option<&crate::projects::Listed>| {
+    let mut starts = crate::projects::Starts::read();
+    let mut entry = |root: &Path, win: Option<&Arc<Win>>, listed: Option<&crate::projects::Listed>| {
         let [r, g, b] = crate::icon::project_color(root);
         OverviewProject {
             label: win.map(|w| w.label.clone()),
             name: root.file_name().map_or_else(|| "/".into(), |n| n.to_string_lossy().into_owned()),
             path: root.display().to_string(),
             color: format!("#{r:02x}{g:02x}{b:02x}"),
-            state: Some(bridge_for(app, root).state()),
+            state: Some(bridge_for(app, root).state_with(&mut starts)),
             summary: win.map_or(serde_json::Value::Null, |w| w.summary.locked().clone()),
             front: win.is_some_and(|w| last.as_deref() == Some(w.label.as_str())),
             listed: listed.is_some(),
@@ -279,11 +292,23 @@ fn open_project(app: &AppHandle, path: &Path) -> Result<(), String> {
 
 /// Tells the overview that something it shows changed; it asks for the state again.
 pub fn overview_changed(app: &AppHandle) {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tauri::Emitter;
-    // Every window: the overview, and the project list of every project window
-    let _ = app.emit("overview_changed", ());
-    // What waits shows in the tray too
-    crate::tray::refresh(app);
+    // Told once for what comes together: a working session reports several times a second, and each
+    // telling makes every window ask for the state of every project (`overview_state`)
+    static DUE: AtomicBool = AtomicBool::new(false);
+    if DUE.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        DUE.store(false, Ordering::Release);
+        // Every window: the overview, and the project list of every project window
+        let _ = app.emit("overview_changed", ());
+        // What waits shows in the tray too
+        crate::tray::refresh(&app);
+    });
 }
 
 /// The tray and `Ctrl+Alt+L` (docs/UMSETZUNG.md "Projektliste im Fenster statt Übersicht", step d): the project
@@ -318,21 +343,26 @@ fn bring(app: &AppHandle, away: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Shows the overview, or hides it when it is shown; opens it the first time. Off the main thread.
+/// The start page's window, shown at once or not (`visible`). Made in one place: hidden at login, shown
+/// when first asked for.
+fn build_overview(app: &AppHandle, visible: bool) -> Result<tauri::WebviewWindow, String> {
+    WebviewWindowBuilder::new(app, OVERVIEW, WebviewUrl::App("index.html?view=overview".into()))
+        .title(crate::tray::overview_title())
+        .inner_size(OVERVIEW_SIZE.0, OVERVIEW_SIZE.1)
+        .min_inner_size(560.0, 400.0)
+        .background_color(tauri::window::Color(2, 6, 23, 255))
+        .visible(visible)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
 /// The overview, made but not shown (CodeDeck started at login): its page runs, so it hears what
 /// happens, and the tray shows it in the middle of the start monitor the first time.
 pub fn hidden_overview(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window(OVERVIEW).is_some() {
         return Ok(());
     }
-    WebviewWindowBuilder::new(app, OVERVIEW, WebviewUrl::App("index.html?view=overview".into()))
-        .title(crate::tray::overview_title())
-        .inner_size(OVERVIEW_SIZE.0, OVERVIEW_SIZE.1)
-        .min_inner_size(560.0, 400.0)
-        .background_color(tauri::window::Color(2, 6, 23, 255))
-        .visible(false)
-        .build()
-        .map_err(|e| e.to_string())?;
+    build_overview(app, false)?;
     crate::tray::refresh(app);
     Ok(())
 }
@@ -348,15 +378,16 @@ pub fn closing(window: &tauri::Window) {
     }
 }
 
-/// Shows the start page after the last project window closed, on that window's monitor.
 /// Whether the start page has been shown since CodeDeck started.
 static OVERVIEW_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Shows the start page after the last project window closed, on that window's monitor.
 pub fn start_page_after_close(app: &AppHandle) -> Result<(), String> {
     let monitor = CLOSED_ON.lock().ok().and_then(|mut m| m.take());
     show_overview(app, monitor)
 }
 
+/// Shows the overview, or hides it when it is shown; opens it the first time.
 pub fn toggle_overview(app: &AppHandle) -> Result<(), String> {
     show_overview(app, None)
 }
@@ -391,13 +422,7 @@ fn show_overview(app: &AppHandle, monitor: Option<tauri::Monitor>) -> Result<(),
         }
         return Ok(());
     }
-    let window = WebviewWindowBuilder::new(app, OVERVIEW, WebviewUrl::App("index.html?view=overview".into()))
-        .title(crate::tray::overview_title())
-        .inner_size(OVERVIEW_SIZE.0, OVERVIEW_SIZE.1)
-        .min_inner_size(560.0, 400.0)
-        .background_color(tauri::window::Color(2, 6, 23, 255))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let window = build_overview(app, true)?;
     OVERVIEW_SHOWN.store(true, Ordering::Relaxed);
     crate::window::center(&window, OVERVIEW_SIZE.0, OVERVIEW_SIZE.1, monitor.or_else(|| crate::window::start_monitor(app))).map_err(|e| e.to_string())?;
     crate::tray::refresh(app);

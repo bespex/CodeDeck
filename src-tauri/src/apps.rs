@@ -44,6 +44,8 @@ fn shared_file() -> Option<PathBuf> {
 
 impl Stored {
     fn read(file: &Path) -> Option<Self> {
+        // The file of all be spex apps: another app may write it in a form of its own time, so one
+        // that cannot be read is left alone here, not moved aside (`store.rs` is for CodeDeck's own)
         fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok())
     }
 

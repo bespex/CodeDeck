@@ -1,8 +1,9 @@
 import { AccountMark } from "./ProjectMark";
+import { drawn } from "../perf";
 import { SessionsFoot } from "./StatusBar";
 import { HintsDone } from "./views/Way";
 import { accountLook, useAccounts } from "../accounts";
-import { useRef, useState, type ReactNode } from "react";
+import { memo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Check,
@@ -27,7 +28,7 @@ import {
 } from "lucide-react";
 import { HookPanel } from "./AssistantStatus";
 import { Tooltip, ToolTipBody } from "./Tooltip";
-import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, resumeSession, stopSession, renameSession, type AssistantState, type AccountUsage, type Handover, type HarnessInfo, type ProjectInfo, type RepoStatus, type Session } from "../backend";
+import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, resumeSession, stopSession, renameSession, type AssistantState, type ProjectInfo, type Session } from "../backend";
 import { ReviewButton } from "./ReviewPicker";
 import { RoleChip, roleWorking } from "./RoleChip";
 import { DialogueBadge, HandoverLine, ReviewOutcome } from "./ReviewOutcome";
@@ -55,6 +56,7 @@ import { givePrompt, PROMPT_DRAG, ReadyToStart, StartedPrompt } from "./Prepared
 import { usePreparedPrompts } from "../prompts";
 import type { PreparedPrompt } from "../backend";
 import { usePerProject } from "../projectMemory";
+import { useReviewFacts } from "../windowFacts";
 
 interface Props {
   assistant: AssistantState;
@@ -72,7 +74,8 @@ interface Props {
  * short summary of what file list and views show; it also feeds the project's row in the
  * overview of all projects (docs/UEBERSICHT.md).
  */
-export function SessionsPanel(props: Props) {
+export const SessionsPanel = memo(function SessionsPanel(props: Props) {
+  drawn("Sessions");
   // The prepared prompt open in its editor, kept per project
   const [openPrompt, setOpenPrompt] = usePerProject<string | null>("openPrompt", () => null);
   // Read once here: the cards below the sessions, and those that went to a session under "Earlier"
@@ -81,20 +84,21 @@ export function SessionsPanel(props: Props) {
     <aside data-tour="sessions" className={`zone-side grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto_auto] border-r border-line bg-panel`}>
       <HeaderBar project={props.project} />
       <SidebarSummary git={props.git} assistant={props.assistant} project={props.project} />
-      <Sessions state={props.assistant} repos={props.git.repos} onShowFile={props.onShowFile} started={(prepared.prompts ?? []).filter((p) => p.started)} onOpenPrompt={setOpenPrompt} onPromptsChanged={prepared.reload} />
+      <Sessions state={props.assistant} onShowFile={props.onShowFile} started={(prepared.prompts ?? []).filter((p) => p.started)} onOpenPrompt={setOpenPrompt} onPromptsChanged={prepared.reload} />
       <Prompts openPrompt={openPrompt} onOpenPrompt={setOpenPrompt} prepared={prepared} project={props.project} assistant={props.assistant} />
       <SessionsFoot assistant={props.assistant} />
     </aside>
   );
-}
+});
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 
 /** What a reviewer offers once it answered: its findings (planning and building went with D29). */
-function Outcome({ session: s, review, project, onError }: { session: Session; review: { sessions: Session[]; handovers: Handover[] }; project: string; onError: (e: unknown) => void }) {
-  const answered = handoversTo(s, review.handovers).find((h) => h.stage !== "given" && h.stage !== "pasting");
+function Outcome({ session: s, onError }: { session: Session; onError: (e: unknown) => void }) {
+  const { handovers } = useReviewFacts();
+  const answered = handoversTo(s, handovers).find((h) => h.stage !== "given" && h.stage !== "pasting");
   return (answered && answered.kind !== "build" && answered.kind !== "return") || s.role === "reviewer" ? (
-    <ReviewOutcome session={s} sessions={review.sessions} handovers={review.handovers} project={project} onError={onError} />
+    <ReviewOutcome session={s} onError={onError} />
   ) : null;
 }
 
@@ -220,7 +224,7 @@ function headline(s: Session): { text: string; from: "step" | "prompt" | "messag
   return s.prompt ? prompt : { text: t("Nothing written"), from: "result" };
 }
 
-function Sessions({ state, repos, onShowFile, started, onOpenPrompt, onPromptsChanged }: { state: AssistantState; repos: RepoStatus[]; onShowFile: (path: string) => void; started: PreparedPrompt[]; onOpenPrompt: (name: string) => void; onPromptsChanged: () => void }) {
+function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }: { state: AssistantState; onShowFile: (path: string) => void; started: PreparedPrompt[]; onOpenPrompt: (name: string) => void; onPromptsChanged: () => void }) {
   const look = useProjectLook(undefined);
   const mine = useProjectAccount(state, look);
   const hooks = useConnections();
@@ -267,7 +271,6 @@ function Sessions({ state, repos, onShowFile, started, onOpenPrompt, onPromptsCh
         projectPath={look?.path}
         projectTool={mine.harness.id}
         starting={pending.some((p) => p.id === s.id)}
-        review={{ sessions: state.sessions, handovers: state.handovers, repos, harnesses: state.harnesses, usage: state.usage }}
       />
     );
   };
@@ -449,7 +452,8 @@ function TidyEarlier({ sessions, onDone }: { sessions: Session[]; onDone: (said:
   );
 }
 
-function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, starting, review }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; starting: boolean; review?: { sessions: Session[]; handovers: Handover[]; repos: RepoStatus[]; harnesses: HarnessInfo[]; usage: AccountUsage[] } }) {
+function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, starting }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; starting: boolean }) {
+  const { handovers } = useReviewFacts();
   const [open, setOpen] = useState(false);
   // Two lines until opened under "Earlier"
   const folded = earlier && !open;
@@ -642,12 +646,12 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           {/* What counts now, in full width: the question and what it is about; the turn's last words; the step.
               Under "Earlier" a card is two lines until it is opened: ten old sessions must not fill the column */}
           {/* What it does for a handover, and where that stands (docs/ARBEITSMODI.md 5) */}
-          {review && !folded && <HandoverLine session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} />}
+          {!folded && <HandoverLine session={s} />}
           {/* Where its review stands is a state, not an action: up here, not among the buttons below
               (user, 2026-11-30: the foot grew too wide) */}
-          {s.role !== "reviewer" && review && projectPath && !folded && (
+          {s.role !== "reviewer" && projectPath && !folded && (
             <span className="-ml-1 flex">
-              <DialogueBadge session={s} sessions={review.sessions} handovers={review.handovers} project={projectPath} words />
+              <DialogueBadge session={s} words />
             </span>
           )}
           {folded ? null : s.status === "waiting" ? (
@@ -706,15 +710,15 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               </button>
             )}
             {/* A reviewer whose turn ended: its findings, and the way back with them */}
-            {s.turnDone != null && (s.status === "idle" || s.role === "reviewer") && review && projectPath && <Outcome session={s} review={review} project={projectPath} onError={fail} />}
+            {s.turnDone != null && (s.status === "idle" || s.role === "reviewer") && projectPath && <Outcome session={s} onError={fail} />}
             {/* The relay: its account runs out, or it may give the work back (docs/ARBEITSMODI.md 4) */}
-            {review && projectPath && (
-              <RelayButton session={s} repos={review.repos} usage={review.usage} sessions={review.sessions} handovers={review.handovers} harnesses={review.harnesses} project={projectPath} onError={fail} />
+            {projectPath && (
+              <RelayButton session={s} onError={fail} />
             )}
             {/* Where its review dialogue stands, if anyone reviewed its work */}
             {/* A reviewer's own turn is reviewed by nobody: its findings go back instead */}
             {/* At every finished turn, not only one CodeDeck saw files in: a turn may write with the shell alone */}
-            {s.status === "idle" && s.turnDone != null && review && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} sessions={review.sessions} handovers={review.handovers} repos={review.repos} harnesses={review.harnesses} project={projectPath} onError={fail} />}
+            {s.status === "idle" && s.turnDone != null && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} onError={fail} />}
             <span className="flex-1" />
             {/* On the card's top edge, a small toolbar over its frame: in the row of buttons it was cut
                 off or covered "Turn" and "Second opinion" (test run 4; user, 2026-12-04). Placed by
@@ -810,7 +814,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 >
                   {door === "desktop" ? <Monitor className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
                   {/* A second opinion as a report has nobody at its terminal: one only reads along there */}
-                  <span className="hidden @[17rem]/card:inline">{door === "desktop" ? t("Desktop") : review && s.status !== "ended" && handoversTo(s, review.handovers).some((h) => h.report) ? t("Read along") : t("Terminal")}</span>
+                  <span className="hidden @[17rem]/card:inline">{door === "desktop" ? t("Desktop") : s.status !== "ended" && handoversTo(s, handovers).some((h) => h.report) ? t("Read along") : t("Terminal")}</span>
                 </button>
               )
             )}

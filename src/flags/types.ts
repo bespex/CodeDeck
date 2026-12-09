@@ -57,7 +57,7 @@ export interface FlagResult {
 }
 
 /** Where a flag points and what it shows; `separate` keeps flags with another detail apart instead of counting them. */
-export interface EmitOptions {
+interface EmitOptions {
   at?: DiffLine | number;
   snippet?: string;
   detail?: string;

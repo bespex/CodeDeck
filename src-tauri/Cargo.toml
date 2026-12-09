@@ -24,6 +24,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # image-png: the tray draws on the app icon's PNGs (src/tray.rs)
+# Never "tracing": it makes eval_script wait for the main thread, which then waits for itself when
+# it emits (tauri-runtime-wry 2.12; froze the window on a project switch, 2026-12-09)
 tauri = { version = "2", features = ["image-png"] }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: Claude Code's settings keep their order when CodeDeck adds its hooks

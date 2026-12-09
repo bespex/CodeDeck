@@ -1,4 +1,5 @@
 import { Tooltip, ToolTipBody } from "./Tooltip";
+import { currentAssistant } from "../assistant";
 import { lastSwitch } from "../projectMemory";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -16,7 +17,7 @@ import {
   Stethoscope,
   X,
 } from "lucide-react";
-import { appInfo, diagnostics, openSettings, openUrl, openWelcome, type AssistantState, type ProjectInfo, closeWindow } from "../backend";
+import { appInfo, diagnostics, openSettings, openUrl, openWelcome, type ProjectInfo, closeWindow } from "../backend";
 import { useAttentionSettings } from "../attention";
 import { openDialog } from "../dialogs";
 import { lang, t } from "../i18n";
@@ -65,7 +66,7 @@ export function HeaderBar({ project }: { project: ProjectInfo | null }) {
   );
 }
 
-export const iconButton = (on: boolean, onColor = false) =>
+const iconButton = (on: boolean, onColor = false) =>
   onColor
     ? // On the project's colour: the bar's ink, a darkening for hover
       `relative flex items-center gap-0.5 rounded-md p-1.5 text-current opacity-80 hover:bg-black/15 hover:opacity-100 ${on ? "bg-black/15 opacity-100" : ""}`
@@ -96,7 +97,7 @@ export const Heading = ({ children }: { children: ReactNode }) => (
   <div className="px-3 pt-2.5 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">{children}</div>
 );
 
-export function Item(props: { icon: ReactNode; label: string; aside?: ReactNode; onClick: () => void; strong?: boolean }) {
+function Item(props: { icon: ReactNode; label: string; aside?: ReactNode; onClick: () => void; strong?: boolean }) {
   return (
     <button
       type="button"
@@ -181,11 +182,12 @@ export async function reportProblem() {
 }
 
 /** @param below the bottom of the project bar (user, 2026-12-09): opens upwards */
-export function AppMenu({ assistant, onColor = false, below = false }: { assistant: AssistantState; onColor?: boolean; below?: boolean }) {
+export function AppMenu({ onColor = false, below = false }: { onColor?: boolean; below?: boolean }) {
   const menu = usePopover<HTMLDivElement>();
   const [copied, setCopied] = useState(false);
   // What the backend knows, and what only the window knows; for a bug report or a chat
   const copy = async () => {
+    const assistant = currentAssistant();
     const count = (status: string) => assistant.sessions.filter((s) => s.status === status).length;
     const sessions = `Sessions: ${assistant.sessions.length} (working ${count("working")}, waiting ${count("waiting")}, idle ${count("idle")}, ended ${count("ended")}), heard: ${assistant.heard}`;
     const found = `Found: ${assistant.found.outside.length} left elsewhere, ${assistant.found.pages.length} pages`;

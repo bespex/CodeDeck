@@ -47,7 +47,7 @@ export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
  * The command that shows the change, run from the project root. A nested repository is reached
  * with `-C`; when the project lies inside its repository, paths are given from the repository's top.
  */
-export function changeCommand(scope: ChangeScope, path?: string): string {
+function changeCommand(scope: ChangeScope, path?: string): string {
   const where = scope.repo.path ? ["-C", quote(scope.repo.path)] : [];
   const file = path === undefined ? [] : ["--", quote(scope.repo.prefix ? `:/${path}` : path)];
   return ["git", ...where, ...scope.range, ...file].join(" ");

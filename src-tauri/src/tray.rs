@@ -71,7 +71,7 @@ pub fn start(app: &AppHandle) {
 pub fn refresh(app: &AppHandle) {
     let Some(state) = app.try_state::<Tray>() else { return };
     let Some(handle) = state.handle.locked().clone() else { return };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let now = crate::now_ms();
     // A session is heard by its project and by every project above it: each counts once
     let (mut asks, mut done) = (std::collections::HashSet::new(), std::collections::HashSet::new());
     for (a, d) in app.state::<crate::windows::Bridges>().all().iter().map(|b| b.waiting(now, DONE_SHOWN_MS)) {

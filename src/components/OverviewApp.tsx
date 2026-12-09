@@ -59,7 +59,7 @@ import {
   type PlanLine,
   type Session,
 } from "../backend";
-import { elsewhereOf, type SessionMark } from "../assistant";
+import { elsewhereOf, shortId, type SessionMark } from "../assistant";
 import { accountLook, useAccounts } from "../accounts";
 import { usePending } from "../pending";
 import { AccountMark, MarkPicker, ProjectMark as SharedMark } from "./ProjectMark";
@@ -71,6 +71,7 @@ import { plural, t } from "../i18n";
 import { loadCollapsed, markName, nameIn, saveCollapsed, sectionsOf, shortNameOf, type Section } from "../groups";
 import { HOME_URL, manualUrl } from "./Dialogs";
 import { copyDiagnostics, reportProblem } from "./HeaderBar";
+import { store } from "../store";
 
 // The project management (T44, user 2026-12-04; draft in .scratch/projektverwaltung, variant B): my
 // projects as cards, one card per group. The groups come from the folders the projects lie in
@@ -123,14 +124,11 @@ export function recentOf(projects: OverviewProject[], current: string | null): O
  * its own (2026-12-04: three times per event in every window). A hidden window asks again only when
  * it shows (the start page waits in the tray).
  */
-let shared: OverviewProject[] = [];
-const subscribers = new Set<(projects: OverviewProject[]) => void>();
+const shared = store<OverviewProject[]>([]);
+/** How many components show it: with none, nothing is asked for */
+let users = 0;
 let stopShared: (() => void) | null = null;
-
-function publish(projects: OverviewProject[]) {
-  shared = projects;
-  subscribers.forEach((f) => f(projects));
-}
+const publish = (projects: OverviewProject[]) => shared.set(projects);
 
 /**
  * Each project with only the sessions that run in it: an umbrella project (~/projects/bespex) hears
@@ -152,7 +150,13 @@ function startShared(): () => void {
     if (document.visibilityState === "hidden") return void (stale = true);
     stale = false;
     overviewState()
-      .then((p) => subscribers.size > 0 && publish(ownOnly(p)))
+      // Asked for after each change anywhere, mostly in another project: the same list is kept when
+      // nothing in it changed, so that what shows it is not drawn again for nothing
+      .then((p) => {
+        if (users === 0) return;
+        const next = ownOnly(p);
+        shared.set((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+      })
       .catch(() => {});
   };
   const shown = () => document.visibilityState === "visible" && stale && load();
@@ -172,14 +176,13 @@ function startShared(): () => void {
 
 /** Keeps the state of every project, asked again whenever the backend says it changed. */
 export function useOverview(): [OverviewProject[], (p: OverviewProject[]) => void] {
-  const [projects, setProjects] = useState<OverviewProject[]>(shared);
+  const projects = shared.use();
   useEffect(() => {
-    subscribers.add(setProjects);
+    users++;
     if (!stopShared) stopShared = startShared();
-    else setProjects(shared);
     return () => {
-      subscribers.delete(setProjects);
-      if (subscribers.size === 0 && stopShared) {
+      users--;
+      if (users === 0 && stopShared) {
         stopShared();
         stopShared = null;
       }
@@ -200,7 +203,7 @@ function moved(paths: string[], from: string, to: string, line: "before" | "afte
   return next.join("\n") === paths.join("\n") ? null : next;
 }
 
-const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: s.id.slice(0, 8) });
+const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortId(s.id) });
 const markOf = (s: Session, elsewhere: ReturnType<typeof elsewhereOf> = null): SessionMark => ({ color: `var(--color-session-${s.color})`, short: s.short, title: s.title, elsewhere });
 
 /** What a session is doing, in one word and its colour. */
@@ -429,7 +432,7 @@ function useColumns(area: React.RefObject<HTMLDivElement | null>): number {
  * (CSS columns put most cards into the first column and carried a card's margin to the top of the
  * next, user 2026-12-04). A card is as high as its head and its rows.
  */
-export function columnsOf<T>(cards: T[], count: number, rows: (card: T) => number): T[][] {
+function columnsOf<T>(cards: T[], count: number, rows: (card: T) => number): T[][] {
   const columns: T[][] = Array.from({ length: Math.max(1, count) }, () => []);
   const heights = columns.map(() => 0);
   for (const card of cards) {
@@ -1204,7 +1207,7 @@ function Details({ project: p, name, all, onPick, onClose }: { project: Overview
 
         {p.listed && (
           <div className="mt-5 border-t border-line/60 pt-2">
-            <button type="button" onClick={() => void removeProject(p.path).catch((e) => tell(String(e)))} className="flex items-center gap-2 py-1.5 text-left text-[12px] text-problem hover:underline">
+            <button type="button" onClick={() => void removeProject(p.path).catch((e) => tell(String(e)))} className="action-text flex items-center gap-2 py-1.5 text-left text-[12px] text-problem hover:text-problem!">
               <ListX className="size-3.5 shrink-0" />
               {t("Take off my list (nothing on disk changes)")}
             </button>

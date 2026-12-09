@@ -39,15 +39,32 @@ pub fn list() -> Vec<Listed> {
 /// of the project's account, else the only tool CodeDeck can start. A tool without accounts starts
 /// with none (`account` stays `None`: its default configuration).
 pub fn start_with(root: &Path) -> Result<(&'static dyn Harness, Option<String>), String> {
-    let account = list().into_iter().find(|p| p.path == root).and_then(|p| p.account);
-    let tools = crate::harness::all();
-    // With one tool every account is its: no need to read them all on each state
-    let accounts: Vec<(String, &'static str)> = if tools.len() > 1 && account.is_some() {
-        crate::accounts::list().into_iter().map(|a| (a.dir, a.harness)).collect()
-    } else {
-        Vec::new()
-    };
-    pick_tool(account, &accounts, tools)
+    Starts::read().of(root)
+}
+
+/// What decides the tool of every project, read once: the list and, with more than one tool, the
+/// accounts. The overview asks for all projects at once and read both for each before.
+pub struct Starts {
+    listed: Vec<Listed>,
+    accounts: Option<Vec<(String, &'static str)>>,
+}
+
+impl Starts {
+    pub fn read() -> Self {
+        Self { listed: list(), accounts: None }
+    }
+
+    pub fn of(&mut self, root: &Path) -> Result<(&'static dyn Harness, Option<String>), String> {
+        let account = self.listed.iter().find(|p| p.path == root).and_then(|p| p.account.clone());
+        let tools = crate::harness::all();
+        // With one tool every account is its: no need to read them at all
+        let accounts: &[(String, &'static str)] = if tools.len() > 1 && account.is_some() {
+            self.accounts.get_or_insert_with(|| crate::accounts::list().into_iter().map(|a| (a.dir, a.harness)).collect())
+        } else {
+            &[]
+        };
+        pick_tool(account, accounts, tools)
+    }
 }
 
 fn pick_tool(account: Option<String>, accounts: &[(String, &'static str)], tools: &[&'static dyn Harness]) -> Result<(&'static dyn Harness, Option<String>), String> {
@@ -91,20 +108,23 @@ pub fn remove(root: &Path) -> Result<(), String> {
 }
 
 fn load(file: &Path) -> Vec<Listed> {
-    std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    crate::store::read(file)
 }
 
-fn save(file: &Path, list: &[Listed]) -> Result<(), String> {
-    crate::config::write(file, &serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?)
+/// Changes the list; a list that cannot be read is kept aside, never written over (`store.rs`).
+fn change<R>(file: &Path, change: impl FnOnce(&mut Vec<Listed>) -> Result<R, String>) -> Result<R, String> {
+    crate::store::update(file, change)
 }
 
 fn add_in(file: &Path, root: &Path) -> bool {
-    let mut list = load(file);
-    if list.iter().any(|p| p.path == root) {
-        return false;
-    }
-    list.push(Listed { path: root.to_path_buf(), ..Default::default() });
-    save(file, &list).is_ok()
+    change(file, |list| {
+        if list.iter().any(|p| p.path == root) {
+            return Ok(false);
+        }
+        list.push(Listed { path: root.to_path_buf(), ..Default::default() });
+        Ok(true)
+    })
+    .unwrap_or(false)
 }
 
 /// Changes one field of a project on the list: `pinned` (bool), `account` (string or null),
@@ -114,15 +134,16 @@ pub fn set(root: &Path, field: &str, value: serde_json::Value) -> Result<(), Str
 }
 
 fn set_in(file: &Path, root: &Path, field: &str, value: serde_json::Value) -> Result<(), String> {
-    let mut list = load(file);
-    let project = list.iter_mut().find(|p| p.path == root).ok_or("not one of my projects")?;
-    match field {
-        "pinned" => project.pinned = value.as_bool().unwrap_or(false),
-        "account" => project.account = value.as_str().map(String::from),
-        "mark" => project.mark = (!value.is_null()).then_some(value),
-        _ => return Err(format!("{field}: no such field")),
-    }
-    save(file, &list)
+    change(file, |list| {
+        let project = list.iter_mut().find(|p| p.path == root).ok_or("not one of my projects")?;
+        match field {
+            "pinned" => project.pinned = value.as_bool().unwrap_or(false),
+            "account" => project.account = value.as_str().map(String::from),
+            "mark" => project.mark = (!value.is_null()).then_some(value),
+            _ => return Err(format!("{field}: no such field")),
+        }
+        Ok(())
+    })
 }
 
 /// Puts the list in the order the user dragged it into. Projects `order` does not name (a folder
@@ -138,26 +159,26 @@ pub fn sort_by_name() -> Result<(), String> {
 }
 
 fn reorder_in(file: &Path, order: &[PathBuf]) -> Result<(), String> {
-    let mut list = load(file);
-    let rank = |p: &Listed| order.iter().position(|o| *o == p.path).unwrap_or(usize::MAX);
-    // Stable: the projects not named stay in their order
-    list.sort_by_key(rank);
-    save(file, &list)
+    change(file, |list| {
+        let rank = |p: &Listed| order.iter().position(|o| *o == p.path).unwrap_or(usize::MAX);
+        // Stable: the projects not named stay in their order
+        list.sort_by_key(rank);
+        Ok(())
+    })
 }
 
 fn sort_in(file: &Path) -> Result<(), String> {
-    let mut list = load(file);
-    // The path, not the folder's name: the overview groups projects by the folder they lie in, so the
-    // groups come in the order of their names too, each with its projects by name
-    let name = |p: &Listed| p.path.to_string_lossy().to_lowercase();
-    list.sort_by(|a, b| name(a).cmp(&name(b)).then_with(|| a.path.cmp(&b.path)));
-    save(file, &list)
+    change(file, |list| {
+        // The path, not the folder's name: the overview groups projects by the folder they lie in, so the
+        // groups come in the order of their names too, each with its projects by name
+        let name = |p: &Listed| p.path.to_string_lossy().to_lowercase();
+        list.sort_by(|a, b| name(a).cmp(&name(b)).then_with(|| a.path.cmp(&b.path)));
+        Ok(())
+    })
 }
 
 fn remove_in(file: &Path, root: &Path) -> Result<(), String> {
-    let mut list = load(file);
-    list.retain(|p| p.path != root);
-    save(file, &list)
+    change(file, |list| Ok(list.retain(|p| p.path != root)))
 }
 
 #[cfg(test)]

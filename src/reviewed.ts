@@ -2,9 +2,9 @@
 // file changes again its diff is another one and the mark is gone by itself. Viewing is a
 // review aid only; it never decides what goes into a commit.
 
-import { useEffect, useState } from "react";
 import type { FileDiff } from "./diff";
 import type { ChangeScope } from "./changes";
+import { store } from "./store";
 
 const STORE_KEY = "codedeck.reviewed";
 const SEEN_KEY = "codedeck.reviewed.seen";
@@ -20,13 +20,27 @@ function load<T>(key: string, fallback: T, valid: (v: unknown) => boolean): T {
   }
 }
 
-let ticked = new Set<string>(load<string[]>(STORE_KEY, [], Array.isArray).filter((k) => typeof k === "string"));
+const loadTicked = () => new Set<string>(load<string[]>(STORE_KEY, [], Array.isArray).filter((k) => typeof k === "string"));
+const loadSeen = () => new Map<string, string>(Object.entries(load<Record<string, string>>(SEEN_KEY, {}, (v) => typeof v === "object" && v !== null && !Array.isArray(v))));
+let ticked = loadTicked();
 // Where a file was viewed (scope and path) and the change it was viewed at. Lets a file that
 // changed afterwards say so instead of only losing its mark without a word
-let seen = new Map<string, string>(
-  Object.entries(load<Record<string, string>>(SEEN_KEY, {}, (v) => typeof v === "object" && v !== null && !Array.isArray(v))),
-);
-const listeners = new Set<() => void>();
+let seen = loadSeen();
+const marks = store(null);
+
+/**
+ * What another window marked meanwhile: every window of CodeDeck keeps the marks in the same storage.
+ * Read again before each change, so that a window does not write its older copy over the other's.
+ */
+function reread() {
+  ticked = loadTicked();
+  seen = loadSeen();
+}
+window.addEventListener("storage", (e) => {
+  if (e.key !== STORE_KEY && e.key !== SEEN_KEY) return;
+  reread();
+  marks.changed();
+});
 
 /** A short fingerprint of a text. */
 function hash(text: string): string {
@@ -66,13 +80,12 @@ function save() {
   } catch {
     // Remembering across restarts is a convenience only
   }
-  listeners.forEach((l) => l());
+  marks.changed();
 }
 
 /** Marks or unmarks a file's change as viewed; `slot` from `reviewSlot`. */
 export function toggleReviewed(key: string, slot: string) {
-  ticked = new Set(ticked);
-  seen = new Map(seen);
+  reread();
   if (ticked.delete(key)) {
     seen.delete(slot);
   } else {
@@ -88,8 +101,7 @@ export function toggleReviewed(key: string, slot: string) {
  * one who looked at them all at once (in Dirq, say). `files` with `key` and `slot` as above.
  */
 export function setReviewed(files: { key: string; slot: string }[], on: boolean) {
-  ticked = new Set(ticked);
-  seen = new Map(seen);
+  reread();
   for (const { key, slot } of files) {
     seen.delete(slot);
     if (on) {
@@ -101,12 +113,7 @@ export function setReviewed(files: { key: string; slot: string }[], on: boolean)
 }
 
 export function useReviewed(): (key: string) => boolean {
-  const [, redraw] = useState(0);
-  useEffect(() => {
-    const listener = () => redraw((n) => n + 1);
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  }, []);
+  marks.use();
   return (key) => ticked.has(key);
 }
 

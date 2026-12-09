@@ -6,10 +6,11 @@ import { ListChecks } from "lucide-react";
 import { openFile } from "../backend";
 import { plural, t } from "../i18n";
 import { useOpinions, type Placed } from "../opinions";
+import { sessionName } from "../assistant";
 
 const weightName = (f: Placed) => (f.weight === "must" ? t("Must") : f.weight === "should" ? t("Should") : f.weight === "could" ? t("Could") : t("Other"));
 const where = (f: Placed) => (f.line ? `:${f.line}` : f.section ? `#${f.section}` : "");
-const who = (f: Placed) => f.reviewer.title ?? f.reviewer.short;
+const who = (f: Placed) => sessionName(f.reviewer);
 
 /** Opens the file in its editor at the finding's line. */
 const show = (f: Placed) => void openFile(f.path!, "edit", f.line ?? undefined).catch((e) => console.error(e));

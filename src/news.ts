@@ -12,7 +12,7 @@
 // they click on. During a look the marks stay, so they help finding; what comes during it is new as well.
 // On the first look ever only what is younger than FIRST_LOOK_MS counts as new, else everything would.
 
-import { useEffect, useState } from "react";
+import { store } from "./store";
 
 export type News = "new" | "changed";
 
@@ -38,8 +38,9 @@ let seen: Seen | null = null;
 let baseline: Seen | null = null;
 let lookStart: number | null = null;
 const sources = new Map<string, NewsItem[]>();
-const listeners = new Set<() => void>();
-const changed = () => listeners.forEach((l) => l());
+// What is new is worked out when asked: the store only says that something changed
+const news = store(null);
+const changed = news.changed;
 
 const storeKey = (path: string) => `codedeck.seen:${path}`;
 function read(path: string): Seen | null {
@@ -111,7 +112,7 @@ export function lookingAtWorkbench(on: boolean) {
 }
 
 /** How many entries are new or changed. */
-export function newsCount(): number {
+function newsCount(): number {
   let n = 0;
   for (const items of sources.values()) for (const i of items) if (newsOf(i)) n++;
   return n;
@@ -119,12 +120,7 @@ export function newsCount(): number {
 
 /** Draws again when what is new changes. */
 export function useNews(): { count: number; of: (item: NewsItem) => News | null } {
-  const [, redraw] = useState(0);
-  useEffect(() => {
-    const l = () => redraw((n) => n + 1);
-    listeners.add(l);
-    return () => void listeners.delete(l);
-  }, []);
+  news.use();
   return { count: newsCount(), of: newsOf };
 }
 

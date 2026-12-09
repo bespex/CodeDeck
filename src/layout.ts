@@ -4,7 +4,7 @@ import { layoutOf, setLayout, type Layout } from "./backend";
 export type Side = "files" | "right";
 
 /** How far each column may be dragged; the deck between them keeps `DECK_MIN`. */
-export const LIMITS: Record<Side, { min: number; max: number }> = {
+const LIMITS: Record<Side, { min: number; max: number }> = {
   files: { min: 200, max: 600 }, // 600: room for long paths (user, 2026-12-05); 200 minimum (user, 2026-12-06)
   right: { min: 250, max: 600 },
 };
@@ -14,10 +14,10 @@ export const FILE_WIDTHS = [
   { id: "standard", label: "Standard", width: 400 },
   { id: "roomy", label: "Roomy", width: 600 },
 ] as const;
-export const DECK_MIN = 420;
+const DECK_MIN = 420;
 /** The project bar at the left (E8): marks with a short name; the start page keeps the old width of the
  *  list (`OVERVIEW_WIDTH` in src-tauri/src/windows.rs) */
-export const BAR = 64;
+const BAR = 64;
 
 const clamp = (side: Side, width: number) => Math.round(Math.min(LIMITS[side].max, Math.max(LIMITS[side].min, width)));
 
@@ -62,9 +62,7 @@ export function useLayout(project: string | undefined) {
     [update],
   );
 
-  // A fixed maximum with a lower minimum: in a narrow window the columns give way before the deck does
-  const track = (side: Side, fallback: string) =>
-    layout[side] === undefined ? fallback : `minmax(${LIMITS[side].min}px,${layout[side]}px)`;
+  const track = (side: Side, fallback: string) => (layout[side] === undefined ? fallback : trackOf(side, layout[side]));
   // Always open: the user moves mostly between the session list and the files beside it
   // (docs/ENTSCHLACKEN.md 1); folding it went (user, 2026-12-03)
   const files = track("files", "minmax(240px,22%)");
@@ -75,6 +73,15 @@ export function useLayout(project: string | undefined) {
   const columns = `${projects} ${track("right", "minmax(300px,25%)")} 0px ${files} 0px minmax(${DECK_MIN}px,1fr)`;
   return { columns, resize, files: layout.files };
 }
+
+/** A column's track in the grid at a width the user chose. A fixed maximum with a lower minimum: in a
+ *  narrow window the columns give way before the deck does. */
+export function trackOf(side: Side, width: number): string {
+  return `minmax(${LIMITS[side].min}px,${clamp(side, width)}px)`;
+}
+
+/** Where a column's track stands in the grid: projects, sessions, line, files, line, deck. */
+export const TRACK_INDEX: Record<Side, number> = { right: 1, files: 3 };
 
 /** The file list's width and how to set it, for the quick settings far from the grid; missing outside a project window */
 export const FilesWidthContext = createContext<{ width: number | undefined; set: (width: number) => void } | null>(null);

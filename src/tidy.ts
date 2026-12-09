@@ -34,7 +34,7 @@ const OUTPUT = /\.(log|out|tmp|bak|csv|tsv|jsonl|ndjson|png|jpe?g|webp|gif|bmp|p
 const DRAFT = /\.(md|markdown|html?|txt|py|sh|js|mjs|ts|tsx|rs|java|kt|go|rb|sql|ya?ml|toml|json)$/i;
 
 /** One file's group and why; the first rule that applies decides. */
-export function tidyOf(file: WorkFile, facts: TidyFacts): TidyItem {
+function tidyOf(file: WorkFile, facts: TidyFacts): TidyItem {
   const age = facts.now - file.modified;
   const old = age > 7 * DAY;
   const writer = facts.writer(file.path);

@@ -1,5 +1,4 @@
-import { Overlay } from "./Overlay";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { Forward } from "lucide-react";
 import { startHandover, type HarnessInfo } from "../backend";
 import { useAccounts } from "../accounts";
@@ -7,26 +6,27 @@ import { reviewFile, wholePrompt } from "../review";
 import { reviewChoices } from "./ReviewPicker";
 import { AccountMark } from "./ProjectMark";
 import { t } from "../i18n";
+import { baseName } from "../paths";
+import { DialogFrame } from "./DialogFrame";
+import { store } from "../store";
+import { useReviewFacts } from "../windowFacts";
 
 // "Pass on to …" (E7, T33; docs/ENTSCHLACKEN.md 7): a file (a plan, a concept, a list of findings)
 // goes to a new session as its task: the session starts with the file named in its first prompt.
 // Checking the work afterwards is a second opinion against the same file.
 
-let asked: string | null = null;
-const listeners = new Set<() => void>();
-const tell = () => listeners.forEach((l) => l());
+const asked = store<string | null>(null);
 
 /** Opens the dialog for a project-relative file (the file list's menu). */
 export function askPassOn(path: string) {
-  asked = path;
-  tell();
+  asked.set(path);
 }
 
-const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
 
 /** Where the dialog opens, once in the project window. */
-export function PassOnHost({ project, harnesses }: { project: string; harnesses: HarnessInfo[] }) {
-  const path = useSyncExternalStore(subscribe, () => asked);
+export function PassOnHost() {
+  const { project, harnesses } = useReviewFacts();
+  const path = asked.use();
   if (!path) return null;
   return (
     <PassOnDialog
@@ -34,8 +34,7 @@ export function PassOnHost({ project, harnesses }: { project: string; harnesses:
       path={path}
       harnesses={harnesses}
       onClose={() => {
-        asked = null;
-        tell();
+        asked.set(null);
       }}
     />
   );
@@ -49,12 +48,7 @@ function PassOnDialog({ project, path, harnesses, onClose }: { project: string; 
   const [what, setWhat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  const name = baseName(path);
   const start = () => {
     if (!chosen) return;
     setBusy(true);
@@ -81,9 +75,7 @@ function PassOnDialog({ project, path, harnesses, onClose }: { project: string; 
   const chip = (on: boolean) => `flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[12px] disabled:opacity-40 ${on ? "border-ai/60 bg-ai/15 text-slate-50" : "border-overlay-line text-slate-300 hover:bg-overlay-hover"}`;
   const title = t("Pass on “{file}”", { file: name });
   return (
-    <Overlay>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-        <div role="dialog" aria-modal="true" aria-label={title} className="surface-overlay flex max-h-full w-[500px] max-w-full flex-col gap-3 overflow-y-auto rounded-xl p-4 text-[13px] text-slate-300">
+    <DialogFrame label={title} onClose={onClose} className="max-h-full w-[500px] gap-3 overflow-y-auto p-4">
           <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-100">
             <Forward className="size-4 text-ai" />
             {title}
@@ -114,8 +106,6 @@ function PassOnDialog({ project, path, harnesses, onClose }: { project: string; 
               {t("Start")}
             </button>
           </div>
-        </div>
-      </div>
-    </Overlay>
+      </DialogFrame>
   );
 }

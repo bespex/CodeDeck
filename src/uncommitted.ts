@@ -13,9 +13,10 @@ import { toProject } from "./history";
 import { turnPaths, turnsOf, type Turn } from "./turns";
 import { useGuides } from "./guides";
 import { EMPTY_TREE, type ChangeScope } from "./changes";
+import { onlyScratch } from "./scratch";
 
 /** The working diff of one repository. */
-export interface RepoWork {
+interface RepoWork {
   patch: Patch | null;
   error: string | null;
   files: FileDiff[];
@@ -56,6 +57,16 @@ const NOTHING: Uncommitted = { repos: new Map(), files: new Map(), turns: [], se
 export const UncommittedContext = createContext<Uncommitted>(NOTHING);
 export const useUncommitted = () => useContext(UncommittedContext);
 
+/** The repository a project-relative path lies in: the deepest whose folder holds it; `null` for none. */
+function repoOf(repos: string[], path: string): string | null {
+  let best: string | null = null;
+  for (const r of repos) {
+    const inside = r === "" || path === r || path.startsWith(`${r}/`);
+    if (inside && (best === null || r.length > best.length)) best = r;
+  }
+  return best;
+}
+
 /** The scope of a repository's uncommitted changes, as Changes names it. */
 export function worktreeScope(repo: RepoStatus, label = "", shown = ""): ChangeScope {
   return { repo, range: ["diff", repo.head ? "HEAD" : EMPTY_TREE], label, shown, worktree: true };
@@ -76,12 +87,26 @@ export function sessionsInside(work: Uncommitted, dir: string): string[] {
  * a file already modified change the disk only). Called once, in the project window.
  */
 export function useUncommittedReader(project: string | undefined, repos: RepoStatus[], snapshots: Snapshot[], sessions: Session[]): Uncommitted {
-  const [tick, setTick] = useState(0);
+  // A count per repository: a file saved in one repository reads only that one's diff again (six git
+  // commands each), not those of every other repository with changes
+  const [ticks, setTicks] = useState<Record<string, number>>({});
+  const repoPaths = useRef<string[]>([]);
+  repoPaths.current = repos.map((r) => r.path);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
-    const stop = onFsChanged(() => {
+    const touched = new Set<string>();
+    const stop = onFsChanged((change) => {
+      if (onlyScratch(change)) return;
+      for (const path of change.paths) {
+        const repo = repoOf(repoPaths.current, path);
+        if (repo !== null) touched.add(repo);
+      }
       clearTimeout(timer);
-      timer = setTimeout(() => setTick((t) => t + 1), 400);
+      timer = setTimeout(() => {
+        const now = [...touched];
+        touched.clear();
+        setTicks((old) => Object.fromEntries([...Object.entries(old), ...now.map((r) => [r, (old[r] ?? 0) + 1] as const)]));
+      }, 400);
     });
     return () => {
       clearTimeout(timer);
@@ -93,7 +118,7 @@ export function useUncommittedReader(project: string | undefined, repos: RepoSta
   const [diffs, setDiffs] = useState<Map<string, RepoWork>>(new Map());
   const asked = useRef(new Map<string, string>());
   const dirty = repos.filter((r) => r.files.length > 0);
-  const keys = dirty.map((r) => [r.path, `${JSON.stringify(r.files)}:${r.head}:${tick}`] as const);
+  const keys = dirty.map((r) => [r.path, `${JSON.stringify(r.files)}:${r.head}:${ticks[r.path] ?? 0}`] as const);
   const keyText = keys.map(([p, k]) => `${p}\u0000${k}`).join("\u0001");
   useEffect(() => {
     const wanted = new Map(keys);
@@ -132,23 +157,12 @@ export function useUncommittedReader(project: string | undefined, repos: RepoSta
   }, [endedKey]);
 
   const guides = useGuides(project);
-  return useMemo(() => {
+  // What depends on the diffs alone: the rules of "Look at this" and the keys of "viewed" (a hash of
+  // each file's diff). Not again when only a session reports, which is often
+  const perDiff = useMemo(() => {
     const byRepo = new Map(repos.map((r) => [r.path, r]));
-    // Project-relative path → sessions, oldest first
-    const writers = new Map<string, string[]>();
-    const add = (path: string, session: string) => {
-      const list = writers.get(path) ?? [];
-      if (!list.includes(session)) writers.set(path, [...list, session]);
-    };
-    for (const e of ended) {
-      const repo = byRepo.get(e.repo);
-      if (repo) for (const p of e.paths) add(toProject(repo, p), e.session);
-    }
-    for (const s of sessions) if (s.turn.length) for (const t of s.touched) add(t.path, s.id);
-
-    const files = new Map<string, FileWork>();
+    const files = new Map<string, Omit<FileWork, "sessions">>();
     const looks = new Map<string, FlagResult>();
-    const order: string[] = [];
     for (const [path, work] of diffs) {
       const repo = byRepo.get(path);
       if (!repo || !work.patch) continue;
@@ -166,8 +180,6 @@ export function useUncommittedReader(project: string | undefined, repos: RepoSta
         const diff = diffOf.get(change.path);
         const key = reviewKey(repo.path, change.path, diff, `${change.status}:${change.added}:${change.removed}`);
         const at = toProject(repo, change.path);
-        const sessionsHere = writers.get(at) ?? [];
-        for (const s of sessionsHere) if (!order.includes(s)) order.push(s);
         files.set(at, {
           path: at,
           repo,
@@ -177,10 +189,34 @@ export function useUncommittedReader(project: string | undefined, repos: RepoSta
           key,
           slot: reviewSlot(scope, key),
           flags: result.flags.filter((f) => f.path === change.path),
-          sessions: sessionsHere,
         });
       }
     }
-    return { repos: diffs, files, turns, sessions: order, looks };
-  }, [diffs, repos, ended, sessions, turns, guides]);
+    return { files, looks };
+  }, [diffs, repos, guides]);
+
+  // Who changed each file: this follows the sessions
+  return useMemo(() => {
+    const byRepo = new Map(repos.map((r) => [r.path, r]));
+    // Project-relative path → sessions, oldest first
+    const writers = new Map<string, string[]>();
+    const add = (path: string, session: string) => {
+      const list = writers.get(path) ?? [];
+      if (!list.includes(session)) writers.set(path, [...list, session]);
+    };
+    for (const e of ended) {
+      const repo = byRepo.get(e.repo);
+      if (repo) for (const p of e.paths) add(toProject(repo, p), e.session);
+    }
+    for (const s of sessions) if (s.turn.length) for (const t of s.touched) add(t.path, s.id);
+
+    const files = new Map<string, FileWork>();
+    const order: string[] = [];
+    for (const [at, file] of perDiff.files) {
+      const sessionsHere = writers.get(at) ?? [];
+      for (const s of sessionsHere) if (!order.includes(s)) order.push(s);
+      files.set(at, { ...file, sessions: sessionsHere });
+    }
+    return { repos: diffs, files, turns, sessions: order, looks: perDiff.looks };
+  }, [diffs, repos, ended, sessions, turns, perDiff]);
 }

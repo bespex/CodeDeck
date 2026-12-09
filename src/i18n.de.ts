@@ -53,6 +53,15 @@ export const nouns: Record<string, [string, string]> = {
 };
 
 export const de: Record<string, string> = {
+  "empty": "leer",
+  "This part could not be shown: {part}": "Dieser Teil ließ sich nicht anzeigen: {part}",
+  "Try again": "Noch einmal versuchen",
+  "Changes, Workbench, Activity": "Änderungen, Werkbank, Aktivität",
+  "That did not work: {error}": "Das hat nicht geklappt: {error}",
+  "CodeDeck could not read {file}. Nothing is lost: its content is kept as {kept}, and CodeDeck goes on with an empty one.":
+    "CodeDeck konnte {file} nicht lesen. Es geht nichts verloren: Der Inhalt liegt jetzt in {kept}, CodeDeck macht mit einer leeren Datei weiter.",
+  "CodeDeck could not read {file} and could not move it aside. Changes to it are not saved.":
+    "CodeDeck konnte {file} nicht lesen und nicht beiseitelegen. Änderungen daran werden nicht gespeichert.",
   "finished": "fertig",
   "for {n} min": "seit {n} min",
   "The number: {what}.": "Die Zahl: {what}.",
@@ -177,7 +186,6 @@ export const de: Record<string, string> = {
   "{changes} inside": "{changes} darin",
   "Changed on disk just now, somewhere inside": "Gerade auf der Platte geändert, irgendwo darin",
   "Changed on disk just now": "Gerade auf der Platte geändert",
-  "written by session {short}": "geschrieben von Session {short}",
   "New folder: nothing in it is in Git yet": "Neuer Ordner: nichts darin ist schon in Git",
   "Opens it in {app}": "Öffnet sie in {app}",
   "Also: double-click the file": "Auch: Doppelklick auf die Datei",
@@ -1393,7 +1401,6 @@ export const de: Record<string, string> = {
   "Drag the tasks of the plan into a new order. Pin a draft to keep it, or move it into the project.": "Zieh die Aufgaben des Plans in eine neue Reihenfolge. Hefte einen Entwurf an, um ihn zu behalten, oder verschiebe ihn ins Projekt.",
   "Open a project…": "Projekt öffnen …",
   "Right click on a free place: all projects": "Rechtsklick auf eine freie Stelle: alle Projekte",
-  "Your projects at hand": "Deine Projekte griffbereit",
   "Manage projects…": "Projekte verwalten …",
   "Not pinned: here until you looked at it": "Nicht angeheftet: steht hier, bis du es angesehen hast",
   "Not pinned: here while it is shown": "Nicht angeheftet: steht hier, solange es gezeigt wird",
@@ -1632,7 +1639,6 @@ export const de: Record<string, string> = {
   "A double click on a project opens it.": "Ein Doppelklick auf ein Projekt öffnet es.",
   "A comment on a line of a diff goes into the file as an @ai comment. Ask {tool} to take care of the comments in that file.": "Ein Kommentar an einer Zeile des Diffs landet als @ai-Kommentar in der Datei. Bitte {tool}, sich um die Kommentare in dieser Datei zu kümmern.",
   "Drag a task in the plan to change its place in ROADMAP.md; “Next up” above the tabs follows.": "Zieh eine Aufgabe im Plan, um ihren Platz in der ROADMAP.md zu ändern; „Als Nächstes“ über den Reitern folgt.",
-  "Uncommitted changes in {repos}": "Nicht committete Änderungen in {repos}",
   "400 or more new lines in one file (lock files and generated files left out)": "400 oder mehr neue Zeilen in einer Datei (ohne Lockfiles und erzeugte Dateien)",
   "At the foot of the bar, the CodeDeck menu: settings, welcome, this tour, keyboard shortcuts, manual, close project": "Am Fuß der Leiste das CodeDeck-Menü: Einstellungen, Willkommen, diese Führung, Tastenkürzel, Handbuch, Projekt schließen",
   "The button under the logo lists every project in its groups: search, open, pin to the bar, manage projects": "Der Knopf unter dem Logo listet alle Projekte in ihren Gruppen: suchen, öffnen, an die Leiste heften, Projekte verwalten",

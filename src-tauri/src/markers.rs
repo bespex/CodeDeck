@@ -23,12 +23,11 @@ use serde::{Deserialize, Serialize};
 use crate::git::{Git, Report};
 use crate::project::Project;
 
-/// A first cut for `git grep`: blanks, maybe some punctuation (also the quote and list markers of
-/// Markdown before a comment: `> - <!--`, `1. <!--`), then `@ai`. [`marker_text`] decides.
-const PATTERN: &str = r"^[[:space:]]*(([0-9]{1,9}[.)]|[^[:alnum:][:space:]]+)[[:space:]]*){0,6}@[aA][iI]";
-/// A second cut, for HTML: a comment with `@ai` anywhere in the line. [`html_marker_text`] decides
-/// (in any other file, [`marker_text`] still wants it at the start).
-const HTML_PATTERN: &str = r"<!--[[:space:]]*@[aA][iI]";
+/// A first cut for `git grep`: every line that has `@ai` at all. Whether it is a marker,
+/// [`marker_text`], [`markdown_marker_text`] and [`html_marker_text`] decide (`parse`). Kept this
+/// plain on purpose: a pattern that tried to tell the comment forms apart (blanks, list and quote
+/// markers, then `@ai`) made the search eight times slower and decided nothing.
+const PATTERN: &str = "@[aA][iI]";
 /// More than this is a sign of something else than notes for the assistant.
 const LIMIT: usize = 500;
 
@@ -68,14 +67,14 @@ impl Git {
             }
         }
         let file = tally_file(&project.root);
-        let mut tally: Tally = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let stored = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok());
+        let mut tally: Tally = stored.as_deref().and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
         let shown = tally.step(&heads, found, crate::bridge::now_ms(), wrote);
-        if let Some(file) = file {
-            if let Some(dir) = file.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            if let Ok(text) = serde_json::to_string(&tally) {
-                let _ = std::fs::write(file, text);
+        // Written only when it says something new: this runs after every change of a file, and in a
+        // project without markers nothing changes
+        if let (Some(file), Ok(text)) = (file, serde_json::to_string(&tally)) {
+            if stored.as_deref() != Some(text.as_str()) {
+                let _ = crate::config::write(&file, text.as_bytes());
             }
         }
         shown
@@ -84,7 +83,7 @@ impl Git {
     /// The markers of one repository as they stand in its files, ticked ones marked done.
     fn markers_in(&self, report: Report, repo: &crate::git::Repo) -> Vec<Marker> {
         let mut all = Vec::new();
-        let mut args = vec!["grep", "-n", "-I", "--untracked", "--null", "--no-color", "-E", "-e", PATTERN, "-e", HTML_PATTERN];
+        let mut args = vec!["grep", "-n", "-I", "--untracked", "--null", "--no-color", "-E", "-e", PATTERN];
         if !repo.prefix.is_empty() {
             args.extend(["--", repo.prefix.as_str()]);
         }
@@ -665,22 +664,21 @@ mod tests {
                 })
                 .is_ok_and(|s| s.success())
         };
-        for line in ["- <!-- @ai: x -->", "> > - <!-- @ai: x -->", "12. <!-- @ai: x -->", "<!-- @ai: x -->", "@ai x", "  // @ai x"] {
+        // Every form a marker has: in code, in Markdown's lists and quotes, in the middle of an HTML line, ticked
+        for line in [
+            "- <!-- @ai: x -->",
+            "> > - <!-- @ai: x -->",
+            "12. <!-- @ai: x -->",
+            "<!-- @ai: x -->",
+            "@ai x",
+            "  // @ai x",
+            "<li><!-- @ai: x --><p>",
+            "  <td>a</td><!--@AI x -->",
+            "<!-- @ai#erledigt: done -->",
+        ] {
             assert!(re(line), "{line}");
         }
-        let html = |line: &str| {
-            std::process::Command::new("grep")
-                .args(["-E", "-q", "-e", HTML_PATTERN])
-                .stdin(std::process::Stdio::piped())
-                .spawn()
-                .and_then(|mut c| {
-                    use std::io::Write;
-                    c.stdin.take().unwrap().write_all(format!("{line}\n").as_bytes())?;
-                    c.wait()
-                })
-                .is_ok_and(|s| s.success())
-        };
-        assert!(html("<li><!-- @ai: x --><p>") && html("  <td>a</td><!--@AI x -->"));
+        assert!(!re("// a note for the AI"));
     }
 
     #[test]

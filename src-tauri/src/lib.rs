@@ -33,6 +33,7 @@ mod projects;
 mod recent;
 mod rules;
 mod snapshot;
+mod store;
 mod terminal;
 mod tmux;
 mod tray;
@@ -41,6 +42,7 @@ mod usage;
 mod watch;
 mod scratch;
 mod prompts;
+mod sessions;
 mod settings;
 mod welcome;
 mod window;
@@ -62,6 +64,16 @@ use git::{ActionResult, GitRun, RepoStatus};
 use history::{Commit, Patch, RepoLog};
 use project::{Entry, PathStats, Project, ProjectInfo};
 use windows::{Win, Windows};
+
+/// Now, in Unix milliseconds: how CodeDeck keeps every point in time it remembers or sends.
+pub fn now_ms() -> u64 {
+    ms_of(std::time::SystemTime::now())
+}
+
+/// A point in time (a file's modification, say) in Unix milliseconds; 0 before 1970.
+pub fn ms_of(t: std::time::SystemTime) -> u64 {
+    t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
 
 /// Locks that survive a panic elsewhere: with one process for all windows, a thread that panicked
 /// while holding a lock must not take every window down with it (D25).
@@ -120,14 +132,15 @@ fn set_title_status(status: String, asks: Option<u32>, done: Option<u32>, app: A
 
 // Commands that read files or start programs run off the main thread (`async`): in Tauri 2 a plain
 // command runs on the main thread, which also carries the window's events and every other call, so
-// one slow read held up clicks (2026-12-04). Commands that write the config files stay plain: on the
-// main thread they run one after the other and cannot overwrite each other's changes.
+// one slow read held up clicks (2026-12-04). So do those that write: changing a file goes through
+// `store.rs`, which holds a lock per file (it used to be the main thread that kept two writes apart).
+// Plain stay only the commands that handle windows (title, icon, open, close, shortcuts).
 #[tauri::command(async)]
 fn attention_settings() -> attention::Settings {
     attention::load()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_attention_settings(settings: attention::Settings, app: AppHandle) -> Result<(), String> {
     attention::save(&settings)?;
     window::settings_changed(&app);
@@ -141,7 +154,7 @@ fn machine_settings() -> serde_json::Map<String, serde_json::Value> {
 }
 
 /// Sets one of them; the other windows are told.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_machine_setting(key: String, value: serde_json::Value, app: AppHandle) -> Result<(), String> {
     config::set_machine_setting(&key, value)?;
     window::settings_changed(&app);
@@ -155,7 +168,7 @@ fn layout(project: String) -> serde_json::Value {
 }
 
 /// Remembers it for the next start; only this project's windows care, so no one is told.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_layout(project: String, value: serde_json::Value) -> Result<(), String> {
     config::set_layout(&project, value)
 }
@@ -184,6 +197,13 @@ fn platform() -> platform::Abilities {
     platform::abilities()
 }
 
+/// CodeDeck's own files that could not be read since the start and were moved aside (`store.rs`);
+/// each new one is also told to every window as `store_problem`.
+#[tauri::command(async)]
+fn store_problems() -> Vec<store::Problem> {
+    store::problems()
+}
+
 /// What CodeDeck looked for on this computer, for the welcome; `fresh` looks again first (the user
 /// may have installed something meanwhile) and tells every window what changed.
 #[tauri::command(async)]
@@ -209,7 +229,7 @@ fn welcome_at_start() -> bool {
 }
 
 /// The welcome was closed; `off`: not at the next starts.
-#[tauri::command]
+#[tauri::command(async)]
 fn welcome_done(off: bool) -> Result<(), String> {
     welcome::done(off)
 }
@@ -344,7 +364,7 @@ fn open_in_browser(path: String, app: AppHandle, window: WebviewWindow) -> Resul
 }
 
 /// Copies a file a session left outside the project into the scratch folder.
-#[tauri::command]
+#[tauri::command(async)]
 fn fetch_outside(path: String, app: AppHandle, window: WebviewWindow) -> Result<String, String> {
     windows::of(&window)?.bridge().fetch_outside(&app, &path)
 }
@@ -365,7 +385,7 @@ fn open_outside(path: String, role: Option<Role>, app: AppHandle, window: Webvie
 }
 
 /// Forgets a file left outside or a published page.
-#[tauri::command]
+#[tauri::command(async)]
 fn forget_found(key: String, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     windows::of(&window)?.bridge().forget_found(&app, &key);
     Ok(())
@@ -458,7 +478,7 @@ fn file_apps(path: &str, window: WebviewWindow) -> Result<FileApps, String> {
 }
 
 /// Remembers a program for viewing or editing this kind of file; `None` goes back to the system's.
-#[tauri::command]
+#[tauri::command(async)]
 fn choose_file_app(path: &str, role: Role, app: Option<String>, window: WebviewWindow) -> Result<(), String> {
     apps::choose(&project_of(&window)?.resolve(path)?, role, app)
 }
@@ -541,7 +561,7 @@ fn file_marks(window: WebviewWindow) -> Result<filemarks::FileMarks, String> {
 }
 
 /// Marks a path of the project (`hidden`, `shown`, `important`) or takes the mark off.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_file_mark(kind: String, path: String, on: bool, window: WebviewWindow) -> Result<filemarks::FileMarks, String> {
     filemarks::set(&project_of(&window)?.root, &kind, &path, on)
 }
@@ -559,7 +579,7 @@ async fn guide_plan(window: WebviewWindow) -> Result<guides::Plan, String> {
 }
 
 /// Renames a file or folder of the project in place; its new path.
-#[tauri::command]
+#[tauri::command(async)]
 fn path_rename(path: String, name: String, window: WebviewWindow) -> Result<String, String> {
     let project = project_of(&window)?;
     let to = fileops::rename(&project, &path, &name)?;
@@ -571,14 +591,14 @@ fn path_rename(path: String, name: String, window: WebviewWindow) -> Result<Stri
 }
 
 /// Makes an empty file or folder in a folder of the project; its path.
-#[tauri::command]
+#[tauri::command(async)]
 fn path_create(dir: String, name: String, folder: bool, window: WebviewWindow) -> Result<String, String> {
     fileops::create(&*project_of(&window)?, &dir, &name, folder)
 }
 
 /// Moves files or folders of the project into another of its folders; what moved, old and new path.
 /// Their marks in the file list go along.
-#[tauri::command]
+#[tauri::command(async)]
 fn path_move(paths: Vec<String>, dir: String, window: WebviewWindow) -> Result<Vec<(String, String)>, String> {
     let project = project_of(&window)?;
     let moved = fileops::move_into(&project, &paths, &dir)?;
@@ -605,7 +625,7 @@ fn drag_out(paths: Vec<String>, window: WebviewWindow) -> Result<(), String> {
 /// Files and folders dropped on a folder of the tree, by their absolute paths: from a file manager,
 /// or the tree's own drag, which runs as the files themselves (`drag_out`); copied or moved as the
 /// drag says (`mode`). Entries of the project that move keep their marks.
-#[tauri::command]
+#[tauri::command(async)]
 fn path_drop(paths: Vec<String>, dir: String, mode: fileops::DropMode, window: WebviewWindow) -> Result<fileops::Dropped, String> {
     let project = project_of(&window)?;
     let dropped = fileops::drop_in(&project, &paths, &dir, mode)?;
@@ -616,7 +636,7 @@ fn path_drop(paths: Vec<String>, dir: String, mode: fileops::DropMode, window: W
 }
 
 /// Moves files or folders of the project to the trash.
-#[tauri::command]
+#[tauri::command(async)]
 fn path_trash(paths: Vec<String>, window: WebviewWindow) -> Result<(), String> {
     fileops::trash(&*project_of(&window)?, &paths)
 }
@@ -624,7 +644,7 @@ fn path_trash(paths: Vec<String>, window: WebviewWindow) -> Result<(), String> {
 /// Writes a comment as `@ai` over a line of a file (E6: from the diff, Dirq and "Ask about it"), in the
 /// comment form of its language; `code` is the line's text as seen, to find it if it moved. Returns
 /// the comment's line.
-#[tauri::command]
+#[tauri::command(async)]
 fn write_ai_comment(path: String, line: u32, code: String, text: String, window: WebviewWindow) -> Result<u32, String> {
     let project = project_of(&window)?;
     let full = fileops::changeable(&project, &path)?;
@@ -635,7 +655,7 @@ fn write_ai_comment(path: String, line: u32, code: String, text: String, window:
 }
 
 /// Takes an open `@ai` comment with this text out of a file again (withdrawn or changed in Dirq).
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_ai_comment(path: String, text: String, window: WebviewWindow) -> Result<(), String> {
     let project = project_of(&window)?;
     let full = fileops::changeable(&project, &path)?;
@@ -687,7 +707,7 @@ fn open_terminal_in(path: String, window: WebviewWindow) -> Result<(), String> {
 }
 
 /// Moves files of the scratch folder to the trash.
-#[tauri::command]
+#[tauri::command(async)]
 fn scratch_trash(paths: Vec<String>, window: WebviewWindow) -> Result<(), String> {
     scratch::trash(&*project_of(&window)?, &paths)
 }
@@ -728,7 +748,7 @@ async fn file_image(path: String, window: WebviewWindow) -> Result<Option<String
 
 /// Moves a file or draft folder of the scratch folder into the project; the new project-relative path.
 /// Its marks go along; a pin of the Workbench stays behind (`filemarks::moved_out_of_scratch`).
-#[tauri::command]
+#[tauri::command(async)]
 fn scratch_move(from: String, to: String, window: WebviewWindow) -> Result<String, String> {
     let project = project_of(&window)?;
     let moved = scratch::move_into(&project, &from, &to)?;
@@ -755,7 +775,7 @@ fn prompt_list(window: WebviewWindow) -> Result<Vec<prompts::Prompt>, String> {
 
 /// Remembers that a prepared prompt went to a session (a new one in tmux, or a running one it was
 /// given to); with neither it is ready to start again.
-#[tauri::command]
+#[tauri::command(async)]
 fn prompt_started(name: String, tmux: Option<String>, session: Option<String>, window: WebviewWindow) -> Result<(), String> {
     let started = (tmux.is_some() || session.is_some()).then(|| prompts::Started { at: bridge::now_ms(), tmux, session });
     prompts::set_started(&*project_of(&window)?, &name, started)
@@ -768,25 +788,25 @@ fn prompt_read(name: String, window: WebviewWindow) -> Result<String, String> {
 }
 
 /// Saves a prepared prompt's text.
-#[tauri::command]
+#[tauri::command(async)]
 fn prompt_write(name: String, text: String, window: WebviewWindow) -> Result<(), String> {
     prompts::write(&*project_of(&window)?, &name, &text)
 }
 
 /// A new, empty prepared prompt; its name, made unique.
-#[tauri::command]
+#[tauri::command(async)]
 fn prompt_create(name: String, window: WebviewWindow) -> Result<String, String> {
     prompts::create(&*project_of(&window)?, &name)
 }
 
 /// Renames a prepared prompt; the new name.
-#[tauri::command]
+#[tauri::command(async)]
 fn prompt_rename(from: String, to: String, window: WebviewWindow) -> Result<String, String> {
     prompts::rename(&*project_of(&window)?, &from, &to)
 }
 
 /// Moves a prepared prompt to the trash.
-#[tauri::command]
+#[tauri::command(async)]
 fn prompt_trash(name: String, window: WebviewWindow) -> Result<(), String> {
     prompts::trash(&*project_of(&window)?, &name)
 }
@@ -997,7 +1017,7 @@ fn start_rules() -> StartRules {
 }
 
 /// The user's title and short name for a session; an empty title brings the tool's back.
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_session(id: String, title: Option<String>, short: Option<String>, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     windows::of(&window)?.bridge().rename(&app, &id, title.as_deref(), short.as_deref());
     Ok(())
@@ -1005,14 +1025,14 @@ fn rename_session(id: String, title: Option<String>, short: Option<String>, app:
 
 /// The user's colour (index into the session colours) and short name for a session's sign;
 /// `reset` gives it back the ones it had by itself (T5).
-#[tauri::command]
+#[tauri::command(async)]
 fn restyle_session(id: String, color: Option<u8>, short: Option<String>, reset: bool, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     windows::of(&window)?.bridge().restyle(&app, &id, color, short.as_deref(), reset);
     Ok(())
 }
 
 /// Takes a session off the list of this project until it reports again.
-#[tauri::command]
+#[tauri::command(async)]
 fn forget_session(id: String, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     windows::of(&window)?.bridge().forget(&app, &id);
     Ok(())
@@ -1020,13 +1040,13 @@ fn forget_session(id: String, app: AppHandle, window: WebviewWindow) -> Result<(
 
 /// Takes the given sessions off the list where they no longer run and no tmux pane of them is left;
 /// what runs, or cannot be told, stays.
-#[tauri::command]
+#[tauri::command(async)]
 fn tidy_sessions(ids: Vec<String>, app: AppHandle, window: WebviewWindow) -> Result<bridge::Tidied, String> {
     Ok(windows::of(&window)?.bridge().tidy(&app, &ids))
 }
 
 /// The user saw a session's finished turn: it waits no longer (until its next turn).
-#[tauri::command]
+#[tauri::command(async)]
 fn session_seen(id: String, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     windows::of(&window)?;
     // Every project that hears the session (its own, and those above it): seen is seen everywhere
@@ -1044,7 +1064,7 @@ fn harness_connections() -> Vec<Connection> {
 
 /// Puts CodeDeck on the status line of one account to hear the usage, or takes it off; the state
 /// of all afterwards.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_usage_connection(harness: String, account: String, install: bool) -> Result<Vec<Connection>, String> {
     let tool = harness::by_id(Some(&harness)).ok_or_else(|| format!("{harness}: not a tool CodeDeck knows"))?;
     let allowance = tool.allowance().ok_or("this tool states no usage")?;
@@ -1057,7 +1077,7 @@ fn set_usage_connection(harness: String, account: String, install: bool) -> Resu
 }
 
 /// Makes the tool of one account report to CodeDeck, or stops that; the state of all afterwards.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_harness_connection(harness: String, account: String, install: bool, app: AppHandle) -> Result<Vec<Connection>, String> {
     let tool = harness::by_id(Some(&harness)).ok_or_else(|| format!("{harness}: not a tool CodeDeck knows"))?;
     tool.connect(&account, install)?;
@@ -1069,7 +1089,7 @@ fn set_harness_connection(harness: String, account: String, install: bool, app: 
 
 /// Opens the tool of one account in a new terminal, where the user approves CodeDeck's hooks (its
 /// `hook_review`, e.g. `/hooks` in Codex).
-#[tauri::command]
+#[tauri::command(async)]
 fn review_hooks(harness: String, account: String) -> Result<(), String> {
     let tool = harness::by_id(Some(&harness)).ok_or_else(|| format!("{harness}: not a tool CodeDeck knows"))?;
     // Only for a tool that asks for it: a new session of its own is started for nothing else
@@ -1086,7 +1106,7 @@ fn overview_state(app: AppHandle) -> Vec<windows::OverviewProject> {
 }
 
 /// What a project window tells the overview about its project (git, workbench).
-#[tauri::command]
+#[tauri::command(async)]
 fn report_summary(summary: serde_json::Value, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let win = windows::of(&window)?;
     let changed = *win.summary.locked() != summary;
@@ -1098,7 +1118,7 @@ fn report_summary(summary: serde_json::Value, app: AppHandle, window: WebviewWin
 }
 
 /// Puts a project on my list without opening a window (from the overview's ＋).
-#[tauri::command]
+#[tauri::command(async)]
 fn add_project(path: String, app: AppHandle) -> Result<(), String> {
     let project = Project::open(Path::new(&path))?;
     projects::add(&project.root);
@@ -1110,7 +1130,7 @@ fn add_project(path: String, app: AppHandle) -> Result<(), String> {
 
 /// Puts every folder inside `path` on my list (from the overview's `⋯`): how many were new, and how
 /// many were there already.
-#[tauri::command]
+#[tauri::command(async)]
 fn add_projects_in(path: String, app: AppHandle) -> Result<(usize, usize), String> {
     let (mut added, mut known) = (0, 0);
     for folder in projects::subfolders(Path::new(&path))? {
@@ -1128,7 +1148,7 @@ fn add_projects_in(path: String, app: AppHandle) -> Result<(usize, usize), Strin
 }
 
 /// Takes a project off my list; its window, if open, stays.
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_project(path: String, app: AppHandle) -> Result<(), String> {
     projects::remove(Path::new(&path))?;
     windows::forget_bridge(&app, Path::new(&path));
@@ -1137,7 +1157,7 @@ fn remove_project(path: String, app: AppHandle) -> Result<(), String> {
 }
 
 /// Puts my projects in the order they were dragged into in the overview.
-#[tauri::command]
+#[tauri::command(async)]
 fn reorder_projects(paths: Vec<String>, app: AppHandle) -> Result<(), String> {
     projects::reorder(&paths.into_iter().map(PathBuf::from).collect::<Vec<_>>())?;
     windows::overview_changed(&app);
@@ -1145,7 +1165,7 @@ fn reorder_projects(paths: Vec<String>, app: AppHandle) -> Result<(), String> {
 }
 
 /// Sorts my projects once by name (groups by their folder's name, in each the projects by name).
-#[tauri::command]
+#[tauri::command(async)]
 fn sort_projects(app: AppHandle) -> Result<(), String> {
     projects::sort_by_name()?;
     windows::overview_changed(&app);
@@ -1154,7 +1174,7 @@ fn sort_projects(app: AppHandle) -> Result<(), String> {
 
 /// Changes one setting of one of my projects: `pinned`, `account` or `mark`. Pinning a project
 /// whose window is open but that is not on the list puts it on the list first.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_project(path: String, field: String, value: serde_json::Value, app: AppHandle) -> Result<(), String> {
     if field == "pinned" && value == serde_json::json!(true) {
         projects::add(Path::new(&path));
@@ -1238,7 +1258,7 @@ fn accounts_list() -> Vec<accounts::Account> {
 }
 
 /// Changes an account's `name`, `color` or `desktopProfile`; every window hears of it.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_account(dir: String, field: String, value: serde_json::Value, app: AppHandle) -> Result<(), String> {
     accounts::set(&dir, &field, value)?;
     let _ = app.emit("accounts_changed", ());
@@ -1246,7 +1266,7 @@ fn set_account(dir: String, field: String, value: serde_json::Value, app: AppHan
 }
 
 /// Moves a configuration folder that looks like a backup, or was never used, to the trash.
-#[tauri::command]
+#[tauri::command(async)]
 fn trash_account(dir: String, app: AppHandle) -> Result<(), String> {
     accounts::trash(&dir)?;
     let _ = app.emit("accounts_changed", ());
@@ -1255,7 +1275,7 @@ fn trash_account(dir: String, app: AppHandle) -> Result<(), String> {
 
 /// Makes a new profile of the tool's desktop app for an account: starts the app with a folder of
 /// its own, so the user can sign in there, and keeps it as the account's profile.
-#[tauri::command]
+#[tauri::command(async)]
 fn create_desktop_profile(dir: String, app: AppHandle) -> Result<String, String> {
     let account = accounts::list().into_iter().find(|a| a.dir == dir).ok_or("unknown account")?;
     let tool = harness::by_id(Some(&account.harness)).ok_or("unknown tool")?;
@@ -1276,354 +1296,6 @@ fn desktop_profiles() -> Vec<String> {
     all
 }
 
-/// How the message begins when a session CodeDeck started earlier has not reported yet.
-const SILENT_START: &str = "A session started earlier";
-
-/// Starts a session of a project in tmux (docs/SITZUNGEN.md B2), with the project's AI
-/// configuration and Remote Control. `fresh`: a new conversation; else the latest one that did not
-/// end is continued, and nothing starts while one runs already. The tmux session's name.
-fn start_in(app: &AppHandle, root: &Path, fresh: bool, with: &tmux::StartWith) -> Result<Option<String>, String> {
-    let bridge = windows::bridge_for(app, root);
-    let (running, resume) = bridge.start_info();
-    if running && !fresh {
-        return Ok(None);
-    }
-    // Started by CodeDeck earlier and silent so far: the tool probably waits for a question, e.g.
-    // whether to trust the folder. Another one would only wait beside it (user, 2026-11-18: eight)
-    if !fresh {
-        let ours = tmux::started_for(root);
-        // One of them reported: it runs, even if its log says nothing of it yet
-        if ours.iter().any(|s| bridge.knows(&s.id)) {
-            return Ok(None);
-        }
-        if let Some(silent) = ours.first() {
-            let name = &silent.name;
-            return Err(format!("{SILENT_START} ({name}) has not reported yet. It probably waits for a question, e.g. whether to trust this folder: open it with  tmux attach -t {name}"));
-        }
-    }
-    // The project's tool, not simply the first one (docs/SITZUNGEN-PRUEFUNG.md K6)
-    let (tool, account) = projects::start_with(root)?;
-    let (_, name, _) = tmux::start(root, tool, account.as_deref(), if fresh { None } else { resume.as_deref() }, with)?;
-    started(app);
-    Ok(Some(name))
-}
-
-/// Writes a handover's file (`.scratch/handovers/<file>.md`: a request, or a result), where the user
-/// sees it in the Workbench. Its project-relative path.
-fn write_handover(root: &Path, file: &str, text: &str) -> Result<String, String> {
-    // A plain name, inside the folder: it comes from the interface, still it names a path
-    let stem: String = file.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '-' }).collect();
-    let stem = stem.trim_matches('-');
-    let relative = format!("{}/handovers/{}.md", scratch::DIR, if stem.is_empty() { "handover" } else { stem });
-    let path = root.join(&relative);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(relative)
-}
-
-/// A handover as the interface asks for it (docs/ARBEITSMODI.md 3).
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct HandoverRequest {
-    /// `review`, `recheck`, `plan`, `checkPlan`, `build`, `accept`, `relieve`, `return`
-    kind: String,
-    /// The role of the session that takes it, if any
-    role: Option<String>,
-    /// Start it only reading (where its tool can)
-    read_only: bool,
-    /// What it is about, for the interface; also the new session's title
-    subject: String,
-    /// The title the new session gets, e.g. `Review: Config defaults`
-    title: Option<String>,
-    /// What the work is for, in the user's words
-    purpose: Option<String>,
-    /// The session whose work it is
-    from: Option<String>,
-    /// Its first prompt (a sentence in the user's language), `{file}` standing for the request's file
-    prompt: String,
-    /// The request's text, for the file
-    text: String,
-    /// The file's name, without folder and `.md`
-    file: String,
-    /// The new session runs as a report, without a window ([`harness::Capabilities::report`])
-    #[serde(default)]
-    report: bool,
-}
-
-fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stage) -> handovers::Handover {
-    let now = bridge::now_ms();
-    handovers::Handover {
-        id: Path::new(file).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-        at: now,
-        kind: r.kind.clone(),
-        role: r.role.clone(),
-        subject: r.subject.clone(),
-        purpose: r.purpose.clone().map(|p| p.chars().take(200).collect()),
-        from: r.from.clone(),
-        to: Some(to.to_string()),
-        file: file.to_string(),
-        result: None,
-        stage,
-        returned_to: None,
-        changed: now,
-        report: r.report,
-    }
-}
-
-/// Starts a session that takes a handover (docs/ARBEITSMODI.md 3): in the account the user chose,
-/// in its role (with the role's brief after the start rules), only reading where asked and its tool
-/// can, titled after the handover, at once with its first prompt, which names the request's file in
-/// `.scratch/handovers/`: a long text has no room in a tmux command. The handover's id.
-#[tauri::command]
-async fn start_handover(project: String, account: String, request: HandoverRequest, app: AppHandle) -> Result<String, String> {
-    if request.text.trim().is_empty() || !request.prompt.contains("{file}") {
-        return Err("say what is to be done".into());
-    }
-    let root = Project::open(Path::new(&project))?.root;
-    let harness = accounts::list().into_iter().find(|a| a.dir == account).map(|a| a.harness).ok_or("that account is not known")?;
-    let tool = harness::by_id(Some(harness)).ok_or("the account belongs to an unknown tool")?;
-    let capabilities = tool.capabilities();
-    if !capabilities.launch {
-        return Err(format!("CodeDeck cannot start sessions of {}", tool.name()));
-    }
-    let relative = write_handover(&root, &request.file, &request.text)?;
-    let first = request.prompt.trim().replace("{file}", &relative);
-    let bridge = windows::bridge_for(&app, &root);
-    let id = tmux::new_id()?;
-    let title = request.title.clone().unwrap_or_else(|| request.subject.clone());
-    if let Some(role) = request.role.as_deref() {
-        bridge.expect_role(&id, role, Some(&title));
-    }
-    let with = tmux::StartWith {
-        role: request.role.as_deref(),
-        read_only: request.read_only && capabilities.read_only,
-        prompt: Some(&first),
-        id: Some(&id),
-        model: None,
-        subject: Some(&title),
-        report: request.report && capabilities.report,
-    };
-    tmux::start(&root, tool, Some(&account), None, &with)?;
-    let handover = handover_of(&request, &relative, &id, handovers::Stage::Given);
-    let hid = handover.id.clone();
-    bridge.add_handover(&app, handover);
-    started(&app);
-    Ok(hid)
-}
-
-/// Gives a handover to a session that runs already: its request goes into a file, and what to paste
-/// there (its first prompt, naming the file) comes back for the clipboard. CodeDeck never types into
-/// a session; the handover waits until a prompt of that session names the file.
-#[tauri::command]
-async fn give_handover(project: String, session: String, request: HandoverRequest, app: AppHandle) -> Result<String, String> {
-    if request.text.trim().is_empty() || !request.prompt.contains("{file}") {
-        return Err("say what is to be done".into());
-    }
-    let root = Project::open(Path::new(&project))?.root;
-    let relative = write_handover(&root, &request.file, &request.text)?;
-    let bridge = windows::bridge_for(&app, &root);
-    bridge.add_handover(&app, handover_of(&request, &relative, &session, handovers::Stage::Pasting));
-    Ok(request.prompt.trim().replace("{file}", &relative))
-}
-
-/// Keeps a handover's result as the user edited it, next to its request (`<id>-result.md`). Its
-/// project-relative path.
-#[tauri::command]
-async fn keep_handover_result(project: String, id: String, text: String, app: AppHandle) -> Result<String, String> {
-    let root = Project::open(Path::new(&project))?.root;
-    let relative = write_handover(&root, &format!("{id}-result"), &text)?;
-    let kept = relative.clone();
-    windows::bridge_for(&app, &root).change_handover(&app, &id, |h| h.result = Some(kept))?;
-    Ok(relative)
-}
-
-/// The text of a handover's request, to paste it whole into the session that takes it.
-#[tauri::command]
-async fn handover_text(project: String, id: String, app: AppHandle) -> Result<String, String> {
-    let root = Project::open(Path::new(&project))?.root;
-    let file = windows::bridge_for(&app, &root).state_handover_file(&id).ok_or("that handover is not known (any more)")?;
-    // Only a handover's own file, inside the project
-    if !file.starts_with(&format!("{}/handovers/", scratch::DIR)) || file.contains("..") {
-        return Err("not a handover's file".into());
-    }
-    std::fs::read_to_string(root.join(&file)).map_err(|e| format!("{file}: {e}"))
-}
-
-/// A handover moves on by the user's hand: its result went on to `to`, or it is let go (`dropped`).
-#[tauri::command]
-async fn handover_stage(project: String, id: String, stage: handovers::Stage, to: Option<String>, app: AppHandle) -> Result<(), String> {
-    let root = Project::open(Path::new(&project))?.root;
-    windows::bridge_for(&app, &root).change_handover(&app, &id, |h| {
-        h.stage = stage;
-        if to.is_some() {
-            h.returned_to = to;
-        }
-    })
-}
-
-/// What a session said at the end of its latest turn, in full (a reviewer's findings).
-#[tauri::command]
-async fn session_report(project: String, session: String, app: AppHandle) -> Option<String> {
-    windows::bridge_for(&app, Path::new(&project)).full_report(&session)
-}
-
-/// The text of single lines of files in the project (`path` project-relative, `line` from 1), for
-/// line comments made elsewhere (a reviewer's findings): empty where there is no such line. Never a
-/// file outside the project.
-#[tauri::command]
-async fn line_texts(project: String, places: Vec<(String, usize)>) -> Vec<String> {
-    let root = Path::new(&project);
-    let Ok(root) = root.canonicalize() else { return vec![String::new(); places.len()] };
-    places
-        .iter()
-        .map(|(path, line)| {
-            let file = root.join(path);
-            let inside = file.canonicalize().is_ok_and(|f| f.starts_with(&root));
-            let text = if inside { std::fs::read_to_string(&file).unwrap_or_default() } else { String::new() };
-            text.lines().nth(line.saturating_sub(1)).unwrap_or_default().to_string()
-        })
-        .collect()
-}
-
-/// What a session was asked since `since` (Unix milliseconds), word for word from its log, oldest
-/// first: the task its reviewer checks the work against.
-#[tauri::command]
-async fn session_prompts(project: String, session: String, since: u64, app: AppHandle) -> Vec<String> {
-    windows::bridge_for(&app, Path::new(&project)).prompts_of(&session, since)
-}
-
-/// Tells every window that a session was started in tmux: its "Starting…" row shows at once, not
-/// at the next look at tmux.
-fn started(app: &AppHandle) {
-    let _ = app.emit("sessions_started", ());
-}
-
-/// Starts a session in one project: `fresh` a new conversation, else the last one continues.
-/// `None` when one runs there already (and `fresh` is false). A new one may get its first prompt and
-/// start only reading (the start field of the session column, U13.0).
-#[tauri::command]
-async fn start_session(project: String, fresh: bool, prompt: Option<String>, read_only: Option<bool>, app: AppHandle) -> Result<Option<String>, String> {
-    let root = Project::open(Path::new(&project))?.root;
-    let prompt = prompt.filter(|p| fresh && !p.trim().is_empty());
-    let with = tmux::StartWith { prompt: prompt.as_deref(), read_only: fresh && read_only.unwrap_or(false), ..Default::default() };
-    start_in(&app, &root, fresh, &with)
-}
-
-/// Continues one conversation of a project in tmux, the one the user picked (not, as
-/// [`start_session`] does, the latest): in its own tool and account, else the project's.
-#[tauri::command]
-async fn resume_session(project: String, session: String, app: AppHandle) -> Result<String, String> {
-    let root = Project::open(Path::new(&project))?.root;
-    let bridge = windows::bridge_for(&app, &root);
-    if !bridge.ways_of(&session).unwrap_or_default().actions.contains(&doors::Action::Continue) {
-        return Err("this session cannot be continued from here".into());
-    }
-    // Already being continued: a second process of the same conversation would only get in the
-    // way. Most likely the first waits for an answer before it reports, so show it instead
-    if let Some(running) = tmux::started_for(&root).into_iter().find(|s| s.id == session) {
-        let place = harness::Place { tmux: Some(harness::Tmux { pane: String::new(), session: Some(running.name.clone()) }), ..Default::default() };
-        doors::terminal(&place, None)?;
-        return Ok(running.name);
-    }
-    // One the tool keeps in the background goes on there: joining it brings it back
-    if let Some((tool, account, Some(place))) = bridge.session_place(&session).filter(|(_, _, p)| p.as_ref().is_some_and(|p| p.background.is_some())) {
-        let job = place.background.clone().unwrap_or_default();
-        let attach = harness::by_id(Some(tool)).and_then(|t| Some(t.background()?.attach(&job, account.as_deref())));
-        doors::terminal(&place, attach)?;
-        return Ok(job);
-    }
-    let (tool, account) = bridge.resume_info(&session)?;
-    let tool = harness::by_id(Some(tool)).ok_or("unknown tool")?;
-    let account = account.or_else(|| projects::list().into_iter().find(|p| p.path == root).and_then(|p| p.account));
-    let (_, name, _) = tmux::start(&root, tool, account.as_deref(), Some(&session), &tmux::StartWith::default())?;
-    started(&app);
-    Ok(name)
-}
-
-/// Stops a session CodeDeck started in tmux; its conversation is kept. With `restart`, the same
-/// conversation starts again in a fresh process (B6). A session in a tmux session the user made is
-/// refused by [`tmux::stop`]: ending it would end the user's other work there.
-#[tauri::command]
-async fn stop_session(project: String, session: String, restart: bool, app: AppHandle) -> Result<(), String> {
-    let root = Project::open(Path::new(&project))?.root;
-    let bridge = windows::bridge_for(&app, &root);
-    let (harness_id, account, place) = bridge.session_place(&session).ok_or("this session is not known (any more)")?;
-    // Only what the interface offers: sessions CodeDeck started, not while they work
-    let actions = bridge.ways_of(&session).unwrap_or_default().actions;
-    if !actions.contains(if restart { &doors::Action::Restart } else { &doors::Action::Stop }) {
-        return Err("CodeDeck did not start this session: end it where it runs".into());
-    }
-    let name = place
-        .and_then(|p| p.tmux)
-        .and_then(|t| t.session)
-        .ok_or("it does not run in tmux: end it where it runs")?;
-    tmux::stop(&name)?;
-    if restart {
-        std::thread::sleep(std::time::Duration::from_millis(600));
-        let tool = harness::by_id(Some(harness_id)).ok_or("unknown tool")?;
-        let account = projects::list().into_iter().find(|p| p.path == root).and_then(|p| p.account).or(account);
-        tmux::start(&root, tool, account.as_deref(), Some(&session), &tmux::StartWith::default())?;
-        started(&app);
-    }
-    Ok(())
-}
-
-/// A session CodeDeck started in tmux that has not reported yet: it may wait for a question (e.g.
-/// whether to trust the folder), and without a report it would not be seen at all.
-#[derive(serde::Serialize)]
-struct Pending {
-    /// The tmux session's name
-    name: String,
-    /// The id of the session it will become
-    id: String,
-    /// When it was started, Unix milliseconds: at first it is starting, later it probably waits
-    since: u64,
-    /// The command it was started with, if CodeDeck kept it
-    command: Option<String>,
-    /// It can be opened in a terminal here (a terminal program was found)
-    door: bool,
-    /// Its tool started and waits for the first prompt, before which it reports nothing
-    ready: bool,
-    /// The role it was started in and the title CodeDeck gave it, for a handover: its card says
-    /// what it is for from the start
-    role: Option<String>,
-    subject: Option<String>,
-}
-
-/// The sessions started in tmux for a project that nothing was heard of yet.
-// Async: asked every few seconds, and tmux and /proc must not hold up the window
-#[tauri::command]
-async fn pending_sessions(project: String, app: AppHandle) -> Vec<Pending> {
-    let root = Path::new(&project);
-    let bridge = windows::bridge_for(&app, root);
-    tmux::started_for(root)
-        .into_iter()
-        // Not `knows`: a continued conversation keeps its id, and its new process may wait for an
-        // answer (trust the folder?) while the card still shows the ended one
-        .filter(|s| !bridge.heard_since(&s.id, s.since))
-        .map(|s| {
-            let tool = harness::all().iter().find(|h| h.id() == s.harness);
-            let ready = tool.and_then(|h| h.launcher()).is_some_and(|l| l.waits_for_prompt(&s.title));
-            Pending { command: tmux::command_of(&s.name), name: s.name, id: s.id, since: s.since, door: platform::get().terminal.is_some(), ready, role: s.role, subject: s.subject }
-        })
-        .collect()
-}
-
-/// Opens such a session in a terminal (to see its question and answer it), or ends it.
-#[tauri::command]
-async fn pending_session(project: String, name: String, end: bool) -> Result<(), String> {
-    // Only what CodeDeck started for this project: never an arbitrary tmux session
-    if !tmux::started_for(Path::new(&project)).iter().any(|s| s.name == name) {
-        return Err("that session is not one CodeDeck started here (any more)".into());
-    }
-    if end {
-        return tmux::stop(&name);
-    }
-    doors::terminal(&harness::Place { tmux: Some(harness::Tmux { pane: String::new(), session: Some(name) }), ..Default::default() }, None)
-}
-
 /// Whether CodeDeck starts at login (in the tray), and with which program.
 #[tauri::command(async)]
 fn autostart_state() -> autostart::State {
@@ -1631,87 +1303,12 @@ fn autostart_state() -> autostart::State {
 }
 
 /// Starts CodeDeck at login with this program, or no longer.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_autostart(on: bool) -> Result<autostart::State, String> {
     autostart::set(on)?;
     Ok(autostart::state())
 }
 
-/// How a session CodeDeck started in tmux was started, and how it is ended (nothing happens out of
-/// sight, docs/SITZUNGEN.md A3). `None` for a session CodeDeck did not start.
-#[derive(serde::Serialize)]
-struct Commands {
-    /// `None` when CodeDeck started it before it kept the command
-    start: Option<String>,
-    /// The tool's part of it, to be read at a glance
-    tool: Option<String>,
-    stop: String,
-}
-
-#[tauri::command]
-async fn session_commands(project: String, name: String) -> Option<Commands> {
-    // Only what CodeDeck started for this project: never an arbitrary tmux session
-    if !tmux::started_for(Path::new(&project)).iter().any(|s| s.name == name) {
-        return None;
-    }
-    Some(Commands { start: tmux::command_of(&name), tool: tmux::tool_command_of(&name), stop: tmux::stop_command(&name) })
-}
-
-/// Goes into a session of a project: `door` is "desktop" (the tool's desktop app) or "terminal".
-// Async, so not on the main thread: it may read the session's log first and starts programs
-#[tauri::command]
-async fn open_session(project: String, session: String, door: String, app: AppHandle) -> Result<(), String> {
-    enter_session(&app, Path::new(&project), &session, &door)
-}
-
-/// Goes into a session, from the list or from a click on its notification: see [`open_session`].
-pub(crate) fn enter_session(app: &AppHandle, project: &Path, session: &str, door: &str) -> Result<(), String> {
-    let bridge = windows::bridge_for(app, project);
-    // Going into it is looking at it: a finished turn waits no longer
-    bridge.seen(app, session);
-    // A fresh session has not told its link yet: its log may have it already
-    if door != "terminal" {
-        bridge.discover_remote(app, session);
-    }
-    let (harness, account, place) = bridge.session_place(session).ok_or("this session is not known (any more)")?;
-    let place = place.ok_or("this session has not said where it runs yet")?;
-    // The same decision the interface shows (docs/SITZUNGEN-PRUEFUNG.md K2); `auto` (a double
-    // click) takes the first: the desktop app where the session is reachable there, else its terminal
-    let ways = bridge.ways_of(session).unwrap_or_default();
-    let chosen = match door {
-        "auto" => ways.doors.first().copied(),
-        "terminal" => ways.doors.iter().copied().find(|d| d.is_terminal()),
-        "desktop" => ways.doors.iter().copied().find(|d| *d == doors::Door::Desktop),
-        _ => return Err(format!("{door}: no such way in")),
-    };
-    let Some(chosen) = chosen else {
-        return Err(match (door, ways.no_door) {
-            ("desktop", _) => "not reachable from the desktop app: Remote Control is off or not connected",
-            (_, Some(doors::NoDoor::NoTerminal)) => "no terminal program was found on this computer",
-            (_, Some(doors::NoDoor::OwnTerminal)) => "its terminal window cannot be brought to the front on this desktop",
-            _ => "there is no way into this session from here",
-        }
-        .into());
-    };
-    match if chosen.is_terminal() { "terminal" } else { "desktop" } {
-        "terminal" => {
-            // A session in the background is opened by its tool, in its account
-            let attach = place.background.as_deref().and_then(|job| Some(harness::by_id(Some(harness))?.background()?.attach(job, account.as_deref())));
-            doors::terminal(&place, attach)
-        }
-        "desktop" => {
-            let remote = place.remote.as_deref().ok_or("not reachable from the desktop app: Remote Control is off or not connected")?;
-            let tool = harness::by_id(Some(harness)).ok_or("unknown tool")?;
-            // The app's data folder for the session's account, as set under Settings → Accounts
-            let profile = account.as_deref().and_then(accounts::desktop_profile);
-            let command = tool.desktop().and_then(|d| d.command(remote, profile.as_deref())).ok_or("this tool has no desktop app to open it in")?;
-            let mut start = std::process::Command::new(&command[0]);
-            start.args(&command[1..]);
-            apps::detach(start)
-        }
-        _ => Err(format!("{door}: no such way in")),
-    }
-}
 
 /// Brings a project's window to the front; with `view`, that tab opens there.
 #[tauri::command]
@@ -1839,6 +1436,11 @@ pub fn run() {
         })
         .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
+            // A file of CodeDeck's that cannot be read is kept aside: every window says so
+            let teller = app.handle().clone();
+            store::on_problem(move |problem| {
+                let _ = teller.emit("store_problem", problem);
+            });
             // Without the socket CodeDeck works on, only without hearing from assistants
             match hub::Hub::start(app.handle().clone()) {
                 Ok(hub) => {
@@ -1848,6 +1450,7 @@ pub fn run() {
             }
             // Every project on my list hears its sessions, window or not
             windows::listen_to_my_projects(app.handle());
+            bridge::Bridge::watch_all(app.handle());
             tray::start(app.handle());
             if let Some(project) = project {
                 windows::open(app.handle(), project)?;
@@ -1883,6 +1486,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             project_info,
+            store_problems,
             journal_lines,
             read_dir,
             open_path,
@@ -1948,18 +1552,17 @@ pub fn run() {
             forget_session,
             tidy_sessions,
             session_seen,
-            resume_session,
+            sessions::resume_session,
             harness_connections,
             set_harness_connection,
             review_hooks,
-            start_handover,
-            give_handover,
-            keep_handover_result,
-            handover_stage,
-            handover_text,
-            session_prompts,
-            session_report,
-            line_texts,
+            sessions::start_handover,
+            sessions::give_handover,
+            sessions::keep_handover_result,
+            sessions::handover_stage,
+            sessions::handover_text,
+            sessions::session_prompts,
+            sessions::session_report,
             set_usage_connection,
             git_log,
             set_title_status,
@@ -1998,19 +1601,19 @@ pub fn run() {
             set_project,
             my_project,
             set_window_icon,
-            open_session,
-            pending_sessions,
-            pending_session,
-            session_commands,
+            sessions::open_session,
+            sessions::pending_sessions,
+            sessions::pending_session,
+            sessions::session_commands,
             autostart_state,
             set_autostart,
-            start_session,
+            sessions::start_session,
             accounts_list,
             set_account,
             trash_account,
             desktop_profiles,
             create_desktop_profile,
-            stop_session,
+            sessions::stop_session,
             remove_project,
             add_projects_in,
             reorder_projects,
@@ -2041,9 +1644,12 @@ mod registration {
         let handler = &handler[..handler.find(']').unwrap()];
         let listed: std::collections::HashSet<&str> = handler.trim_start_matches("generate_handler![").split(',').map(|n| n.trim().rsplit("::").next().unwrap_or("")).collect();
         let mut missing = Vec::new();
-        let mut lines = src.lines().peekable();
+        // Commands live here and in the modules that hold a whole area of them
+        let all = [src, include_str!("sessions.rs")].concat();
+        let mut lines = all.lines().peekable();
         while let Some(line) = lines.next() {
-            if line.trim() != "#[tauri::command]" {
+            // Plain or `(async)`: both are commands
+            if !line.trim().starts_with("#[tauri::command") {
                 continue;
             }
             let Some(next) = lines.peek() else { break };
@@ -2087,6 +1693,49 @@ mod registration {
         let registered = registered();
         let unknown: Vec<_> = invoked().into_iter().filter(|n| !registered.contains(n)).collect();
         assert!(unknown.is_empty(), "invoked in backend.ts but not registered: {unknown:?}");
+    }
+
+    /// A wrapper in backend.ts nobody calls keeps its command alive in the test above: every exported
+    /// function there that invokes a command is used somewhere else in the frontend.
+    #[test]
+    fn every_wrapper_is_used() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");
+        let backend = std::fs::read_to_string(dir.join("backend.ts")).unwrap();
+        // Exported functions whose body calls `invoke`: up to the next top-level closing brace
+        let mut wrappers = Vec::new();
+        for (at, _) in backend.match_indices("\nexport ") {
+            let head = &backend[at + 8..];
+            let head = head.strip_prefix("async ").unwrap_or(head);
+            let Some(name) = head.strip_prefix("function ").and_then(|r| r.split(['(', '<']).next()) else { continue };
+            let body = &head[..head.find("\n}\n").unwrap_or(head.len())];
+            if body.contains("invoke(") || body.contains("invoke<") {
+                wrappers.push(name.to_string());
+            }
+        }
+        let mut others = String::new();
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "ts" || x == "tsx") && p.file_name().is_some_and(|n| n != "backend.ts") {
+                    others.push_str(&std::fs::read_to_string(&p).unwrap_or_default());
+                }
+            }
+        }
+        // Used inside backend.ts by another wrapper counts too (a wrapper made of two calls)
+        let used = |name: &str| {
+            let word = |text: &str| text.match_indices(name).any(|(i, _)| {
+                let before = text[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_');
+                let after = text[i + name.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_');
+                before && after
+            });
+            word(&others) || backend.matches(name).count() > 1 && word(&backend.replace(&format!("function {name}"), ""))
+        };
+        let unused: Vec<_> = wrappers.iter().filter(|n| !used(n)).collect();
+        assert!(!wrappers.is_empty(), "no wrappers found: the parser no longer fits backend.ts");
+        assert!(unused.is_empty(), "wrappers in backend.ts nobody calls: {unused:?}");
     }
 
     /// A command nobody calls is dead code that still answers (left behind by a removed feature).

@@ -29,7 +29,7 @@ pub struct FileMarks {
 type All = BTreeMap<String, FileMarks>;
 
 fn load_from(file: &Path) -> All {
-    std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    crate::store::read(file)
 }
 
 /// The marks of the project at `root`.
@@ -51,32 +51,31 @@ fn set_in(file: &Path, root: &Path, kind: &str, path: &str, on: bool) -> Result<
     if path.starts_with('/') || path.split('/').any(|p| p == "..") {
         return Err(format!("{path}: not a path in the project"));
     }
-    let mut all = load_from(file);
-    let key = root.display().to_string();
-    let marks = all.entry(key.clone()).or_default();
-    let (list, other) = match kind {
-        "hidden" => (&mut marks.hidden, Some(&mut marks.shown)),
-        "shown" => (&mut marks.shown, Some(&mut marks.hidden)),
-        // `important` is the old name, from windows still open across an update
-        "pinned" | "important" => (&mut marks.pinned, None),
-        "kept" => (&mut marks.kept, None),
-        _ => return Err(format!("{kind}: no such mark")),
-    };
-    list.retain(|p| p != path);
-    if on {
-        list.push(path.to_string());
-        list.sort();
-    }
-    if let Some(other) = other {
-        other.retain(|p| p != path);
-    }
-    let result = marks.clone();
-    if result == FileMarks::default() {
-        all.remove(&key);
-    }
-    let bytes = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
-    crate::config::write(file, &bytes)?;
-    Ok(result)
+    crate::store::update(file, |all: &mut All| {
+        let key = root.display().to_string();
+        let marks = all.entry(key.clone()).or_default();
+        let (list, other) = match kind {
+            "hidden" => (&mut marks.hidden, Some(&mut marks.shown)),
+            "shown" => (&mut marks.shown, Some(&mut marks.hidden)),
+            // `important` is the old name, from windows still open across an update
+            "pinned" | "important" => (&mut marks.pinned, None),
+            "kept" => (&mut marks.kept, None),
+            _ => return Err(format!("{kind}: no such mark")),
+        };
+        list.retain(|p| p != path);
+        if on {
+            list.push(path.to_string());
+            list.sort();
+        }
+        if let Some(other) = other {
+            other.retain(|p| p != path);
+        }
+        let result = marks.clone();
+        if result == FileMarks::default() {
+            all.remove(&key);
+        }
+        Ok(result)
+    })
 }
 
 /// A draft or file moved out of the scratch folder into the project (T23): its marks go along like
@@ -88,15 +87,12 @@ pub fn moved_out_of_scratch(root: &Path, from: &str, to: &str) -> Result<(), Str
 
 fn moved_out_of_scratch_in(file: &Path, root: &Path, from: &str, to: &str) -> Result<(), String> {
     moved_in(file, root, &[(from.to_string(), to.to_string())])?;
-    let mut all = load_from(file);
-    let Some(marks) = all.get_mut(&root.display().to_string()) else { return Ok(()) };
-    let before = marks.kept.len();
-    marks.kept.retain(|k| k != to && !k.starts_with(&format!("{to}/")));
-    if marks.kept.len() == before {
-        return Ok(());
-    }
-    let bytes = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
-    crate::config::write(file, &bytes)
+    crate::store::update(file, |all: &mut All| {
+        if let Some(marks) = all.get_mut(&root.display().to_string()) {
+            marks.kept.retain(|k| k != to && !k.starts_with(&format!("{to}/")));
+        }
+        Ok(())
+    })
 }
 
 /// Files and folders moved or renamed in the project (`from` → `to`, project-relative): their marks,
@@ -106,29 +102,24 @@ pub fn moved(root: &Path, moves: &[(String, String)]) -> Result<(), String> {
 }
 
 fn moved_in(file: &Path, root: &Path, moves: &[(String, String)]) -> Result<(), String> {
-    let mut all = load_from(file);
-    let Some(marks) = all.get_mut(&root.display().to_string()) else { return Ok(()) };
-    let relocate = |path: &String| {
-        moves.iter().fold(path.clone(), |path, (from, to)| match path.strip_prefix(from.as_str()) {
-            Some("") => to.clone(),
-            Some(rest) if rest.starts_with('/') => format!("{to}{rest}"),
-            _ => path,
-        })
-    };
-    let mut changed = false;
-    for list in [&mut marks.hidden, &mut marks.shown, &mut marks.pinned, &mut marks.kept] {
-        let next: Vec<String> = list.iter().map(relocate).collect();
-        if next != *list {
-            *list = next;
-            list.sort();
-            changed = true;
+    crate::store::update(file, |all: &mut All| {
+        let Some(marks) = all.get_mut(&root.display().to_string()) else { return Ok(()) };
+        let relocate = |path: &String| {
+            moves.iter().fold(path.clone(), |path, (from, to)| match path.strip_prefix(from.as_str()) {
+                Some("") => to.clone(),
+                Some(rest) if rest.starts_with('/') => format!("{to}{rest}"),
+                _ => path,
+            })
+        };
+        for list in [&mut marks.hidden, &mut marks.shown, &mut marks.pinned, &mut marks.kept] {
+            let next: Vec<String> = list.iter().map(relocate).collect();
+            if next != *list {
+                *list = next;
+                list.sort();
+            }
         }
-    }
-    if !changed {
-        return Ok(());
-    }
-    let bytes = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
-    crate::config::write(file, &bytes)
+        Ok(())
+    })
 }
 
 #[cfg(test)]

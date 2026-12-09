@@ -458,9 +458,7 @@ fn is_ours(command: &str) -> bool {
 
 /// The program a hook command of ours runs, without its arguments and the quotes `hook` may add.
 fn program_of(command: &str) -> PathBuf {
-    let program = command.trim_end().strip_suffix(&format!(" hook --harness {ID}")).unwrap_or(command).trim();
-    let unquoted = program.strip_prefix('\'').and_then(|p| p.strip_suffix('\'')).map(|p| p.replace(r"'\''", "'")).unwrap_or_else(|| program.to_string());
-    PathBuf::from(unquoted)
+    super::common::program_in(command, &format!(" hook --harness {ID}"))
 }
 
 fn status_of(dir: &Path) -> Connection {
@@ -530,12 +528,7 @@ fn commands(hooks: &Value) -> Vec<String> {
 }
 
 fn read_hooks(path: &Path) -> Result<Value, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) if text.trim().is_empty() => Ok(json!({})),
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: not valid JSON ({e}); left alone", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
-        Err(e) => Err(format!("{}: {e}", path.display())),
-    }
+    super::common::read_json(path)
 }
 
 /// Puts CodeDeck's hooks into an account's `hooks.json`, or takes them out. The user's own hooks
@@ -548,24 +541,9 @@ fn set_hooks(dir: &Path, install: bool) -> Result<(), String> {
         return Err(format!("{}: not a JSON object; left alone", path.display()));
     }
     change_hooks(&mut hooks, install.then(command).as_deref());
-    let text = serde_json::to_string_pretty(&hooks).map_err(|e| e.to_string())? + "\n";
-    if before.as_deref() == Some(text.as_str()) {
-        return Ok(());
-    }
-    if !dir.is_dir() {
-        return Err(format!("{}: no such folder", dir.display()));
-    }
     // Only the user's own state is worth keeping: not a file with nothing but CodeDeck's hooks in it
     let mine_only = before.as_deref().and_then(|b| serde_json::from_str::<Value>(b).ok()).is_some_and(|v| commands(&v).iter().all(|c| is_ours(c)));
-    if let Some(before) = before.as_ref().filter(|_| !mine_only) {
-        let backup = path.with_extension("json.before-codedeck");
-        if !backup.exists() {
-            std::fs::write(&backup, before).map_err(|e| format!("{}: {e}", backup.display()))?;
-        }
-    }
-    let tmp = path.with_extension("json.codedeck-tmp");
-    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))
+    super::common::write_json(dir, &path, before.as_deref(), &hooks, !mine_only)
 }
 
 /// Removes every CodeDeck hook, then adds ours for `command` if given. Ours go last in each event,

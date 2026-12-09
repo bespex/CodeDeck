@@ -1,10 +1,10 @@
 import { ArrowDown, ArrowUp, ChevronDown, FilePen, GitBranch, GitFork, Plug, ScrollText } from "lucide-react";
 import type { ReactNode } from "react";
-import type { GitView } from "../git";
+import { useGitRuns, type GitView } from "../git";
 import { Tooltip, TooltipHint } from "./Tooltip";
 import { RepoTooltip } from "./RepoTooltip";
 import { GitInitButton, lacksGit } from "./GitInit";
-import { openSettings, type AssistantState, type GitRun, type ProjectInfo, type RepoStatus } from "../backend";
+import { openSettings, type AssistantState, type ProjectInfo, type RepoStatus } from "../backend";
 import { useProjectAccount, useProjectLook, type ProjectAccount } from "../projectLook";
 import { UsageSummary } from "./UsagePanel";
 import { NewSession } from "./NewSession";
@@ -31,11 +31,11 @@ interface FootProps {
  * uncommitted changes; a click opens the git actions below it.
  */
 
-export function BranchButton({ git, onRepoActions }: { git: GitView; onRepoActions: (repo: string, at: HTMLElement, above: boolean) => void }) {
+function BranchButton({ git, onRepoActions }: { git: GitView; onRepoActions: (repo: string, at: HTMLElement, above: boolean) => void }) {
   const root = git.rootRepo;
   if (!root) return null;
   return (
-    <Tooltip className="flex min-w-0" content={<RepoTooltip repo={root} runs={git.runs} />}>
+    <Tooltip className="flex min-w-0" content={<RepoTooltip repo={root} />}>
       <button
         type="button"
         data-git-actions
@@ -67,7 +67,7 @@ export function GitGroup({ git, onRepoActions, logOpen, onToggleLog }: { git: Gi
   return (
     <span className="flex h-7 min-w-0 items-center rounded-md border border-line">
       <BranchButton git={git} onRepoActions={onRepoActions} />
-      <GitCommands runs={git.runs} open={logOpen} onToggle={onToggleLog} grouped={!!git.rootRepo} />
+      <GitCommands open={logOpen} onToggle={onToggleLog} grouped={!!git.rootRepo} />
     </span>
   );
 }
@@ -77,7 +77,7 @@ export function GitGroup({ git, onRepoActions, logOpen, onToggleLog }: { git: Gi
  * files with uncommitted changes, the least safe work, so in the colour of changes; the arrows for
  * commits not pushed (↑) or not pulled (↓), quiet. The repository's tooltip says it in words.
  */
-export function RepoCounts({ repo, stacked = false }: { repo: RepoStatus; stacked?: boolean }) {
+function RepoCounts({ repo, stacked = false }: { repo: RepoStatus; stacked?: boolean }) {
   const changed = repo.files.length;
   // Stacked in the folded rail only the numbers stand, one below the other, without signs; there
   // only the commits to push count, the ones to pull would be a third number nobody could tell apart
@@ -151,14 +151,16 @@ export function AssistantLine({ project, assistant }: { project: ProjectInfo | n
 export const BAR_HEIGHT = "h-9";
 
 /** How everything clickable in the status bar looks, apart from its colour. */
-export const CLICKABLE = "-mx-1 flex shrink-0 items-center gap-1.5 rounded px-1 font-medium hover:bg-raised";
+const CLICKABLE = "-mx-1 flex shrink-0 items-center gap-1.5 rounded px-1 font-medium hover:bg-raised";
 
 /**
  * The git commands CodeDeck ran: one short word in the bar, red when the last one failed; the
  * command itself is in the tooltip, as one would type it. The same command in several repos within
  * a moment (one status round) counts once, with the number of repos.
  */
-export function GitCommands({ runs, open, onToggle, grouped = false }: { runs: GitRun[]; open: boolean; onToggle: () => void; grouped?: boolean }) {
+function GitCommands({ open, onToggle, grouped = false }: { open: boolean; onToggle: () => void; grouped?: boolean }) {
+  // Its own reader: only this button draws anew with each command git runs
+  const runs = useGitRuns();
   const last = runs.at(-1);
   const round = last ? runs.filter((r) => r.command === last.command && last.at - r.at < 1000) : [];
   const where = round.length > 1 ? plural(round.length, "repository") : last?.repo;

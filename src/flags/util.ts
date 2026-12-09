@@ -34,7 +34,6 @@ export function runs(h: Hunk): [DiffLine[], DiffLine[]][] {
   return out;
 }
 
-export const added = (h: Hunk) => h.lines.filter((l) => l.kind === "add");
 export const removed = (h: Hunk) => h.lines.filter((l) => l.kind === "del");
 
 /** Normalised path: `a/./b/../c` → `a/c`. */
