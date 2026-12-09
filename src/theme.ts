@@ -32,7 +32,6 @@ const LEGACY: Record<string, { appearance: Appearance; events: Events }> = {
   forest: { appearance: look("forest", { shape: "round" }), events: "clear" },
   elegance: { appearance: look("elegance", { shape: "round", effects: "subtle" }), events: "clear" },
   fancy: { appearance: look("neon", { color: "neutral", effects: "rich" }), events: "loud" },
-  terminal: { appearance: look("terminal", { shape: "sharp", structure: "lines", color: "neutral" }), events: "clear" },
   contrast: { appearance: look("contrast", { shape: "sharp", structure: "lines", color: "neutral" }), events: "loud" },
 };
 

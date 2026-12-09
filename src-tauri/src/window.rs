@@ -126,7 +126,7 @@ pub fn center(window: &WebviewWindow, width: f64, height: f64, monitor: Option<t
     let x = area.position.x + (area.size.width.saturating_sub(w + frame_w) / 2) as i32;
     let y = area.position.y + (area.size.height.saturating_sub(h + frame_h) / 2) as i32;
     let landed = place(window, x, y, w, h)?;
-    eprintln!("codedeck: start page in the middle: {w}x{h} at {x},{y}; landed at {landed}");
+    eprintln!("codedeck: {} in the middle: {w}x{h} at {x},{y}; landed at {landed}", window.label());
     Ok(())
 }
 

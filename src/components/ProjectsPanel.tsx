@@ -1,7 +1,11 @@
 import type { AssistantState, ProjectInfo } from "../backend";
 import OverviewApp, { type InWindow } from "./OverviewApp";
-import { ProjectBar } from "./ProjectBar";
-import { AppMenu } from "./HeaderBar";
+import { useEffect, useRef, useState } from "react";
+import { LayoutGrid } from "lucide-react";
+import { Picker, ProjectBar } from "./ProjectBar";
+import { useOverview } from "./OverviewApp";
+import { checkup, openWelcome } from "../backend";
+import { usePlatform } from "../platform";
 import { BAR_HEIGHT } from "./StatusBar";
 import { Tooltip, ToolTipBody } from "./Tooltip";
 import { t } from "../i18n";
@@ -17,32 +21,59 @@ interface Props {
 }
 
 /**
- * The left column of a project window (E8, docs/ENTSCHLACKEN.md 2): the logo with the menus, then the
- * project bar (`ProjectBar`). The project management (group cards, details, adding projects; T44)
- * opens as a dialog over the window from "Manage projects…", Ctrl+Shift+P or a click on the logo.
+ * The left column of a project window (E8, docs/ENTSCHLACKEN.md 2): the logo (welcome and computer check),
+ * under it the button for every project (`Picker`, user 2026-12-09), then the project bar (`ProjectBar`) with
+ * the menus at its foot. The project management (group cards, details, adding projects; T44)
+ * opens as a dialog over the window from "Manage projects…" in the picker or Ctrl+Shift+P.
  */
 export function ProjectsPanel({ project, assistant, onOpen, managing, onManage }: Props) {
   // Choosing a project closes the list it was chosen in
   const inWindow: InWindow = { current: project?.path ?? null, onOpen: (path, newWindow, view) => (onManage(false), onOpen(path, newWindow, view)) };
+  const [projects] = useOverview();
+  const missing = useMissing();
+  const button = useRef<HTMLButtonElement>(null);
+  const [picking, setPicking] = useState<{ x: number; y: number } | null>(null);
+  // Beside the button, to the right of the column, top edge with the button
+  const pick = () => {
+    const r = button.current?.getBoundingClientRect();
+    setPicking(picking || !r ? null : { x: r.right + 8, y: r.top });
+  };
   return (
     <aside data-tour="projects" className="zone-bar relative flex min-h-0 min-w-0 flex-col items-center border-r border-line bg-panel">
-      <Tooltip area className="block w-full shrink-0" content={<ToolTipBody says={t("Your projects at hand")} hint={t("A click on the logo opens the project management")} />}>
+      <Tooltip
+        area
+        className="block w-full shrink-0"
+        content={<ToolTipBody says={missing.length ? t("CodeDeck needs something that is missing: {names}.", { names: missing.join(", ") }) : t("Welcome and computer check")} hint={t("What CodeDeck found on this computer, and what it is for")} />}
+      >
         <header className="zone-tabs flex h-11 w-full items-center justify-center border-b border-line bg-panel">
-          <button type="button" aria-label={t("Manage projects…")} aria-pressed={managing} onClick={() => onManage(!managing)}
+          {/* The logo is CodeDeck itself: the welcome with the computer check (user, 2026-12-09); the project
+              management moved to the picker below and Ctrl+Shift+P. A dot when something essential is missing */}
+          <button type="button" aria-label={t("Welcome and computer check")} onClick={() => void openWelcome()}
             // It opens something, so it answers the mouse like every other button: a raised ground, and the logo a little larger
-            className={`group/logo rounded-md p-1 transition-colors hover:bg-raised focus-visible:bg-raised ${managing ? "bg-raised" : ""}`}
+            className="group/logo relative rounded-md p-1 transition-colors hover:bg-raised focus-visible:bg-raised"
           >
             <img src="/codedeck.svg" alt="" className="size-6 transition-transform duration-150 group-hover/logo:scale-110" />
+            {missing.length > 0 && <span className="absolute top-0.5 right-0.5 size-2 rounded-full border border-panel bg-problem" />}
           </button>
         </header>
       </Tooltip>
-      {/* `relative`: the menu hangs under its button and moves inside the window by itself */}
       <div className={`flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center border-b border-line`}>
-        <div className="relative">
-          <AppMenu assistant={assistant} />
-        </div>
+        <button
+          ref={button}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={picking !== null}
+          title={t("All projects: search, open, pin to the bar")}
+          // Mouse down, not click: the picker closes at a mouse down outside it, and this one should not open it again
+          onMouseDown={(e) => (e.stopPropagation(), pick())}
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pick())}
+          className={`rounded-md p-1.5 transition-colors hover:bg-raised hover:text-slate-100 ${picking ? "bg-raised text-slate-100" : "text-slate-400"}`}
+        >
+          <LayoutGrid className="size-4" />
+        </button>
       </div>
-      <ProjectBar inWindow={inWindow} onManage={() => onManage(true)} />
+      {picking && <Picker at={picking} projects={projects} inWindow={inWindow} onManage={() => onManage(true)} onClose={() => setPicking(null)} />}
+      <ProjectBar inWindow={inWindow} onManage={() => onManage(true)} assistant={assistant} />
       {managing && <Manage inWindow={inWindow} onClose={() => onManage(false)} />}
     </aside>
   );
@@ -62,4 +93,16 @@ function Manage({ inWindow, onClose }: { inWindow: InWindow; onClose: () => void
       </div>
     </div>
   );
+}
+
+/** The essentials the computer check misses (names), asked again when what the computer offers changes. */
+function useMissing(): string[] {
+  const machine = usePlatform();
+  const [missing, setMissing] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    void checkup(false).then((checks) => live && setMissing(checks.filter((c) => c.urgency === "essential" && c.status !== "found").map((c) => c.name)));
+    return () => void (live = false);
+  }, [machine]);
+  return missing;
 }

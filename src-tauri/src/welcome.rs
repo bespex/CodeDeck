@@ -66,6 +66,7 @@ const VIEWERS: &[(&str, &str)] = &[
     ("Cusq", "cusq"),
     ("Maiqe", "maiqe"),
     ("Trisq", "trisq"),
+    ("Shoqe", "shoqe"),
 ];
 
 /// Everything CodeDeck looks for, in the order shown: essential first.
@@ -186,35 +187,48 @@ pub fn done(off: bool) -> Result<(), String> {
     crate::config::set_machine_setting(SETTING, value)
 }
 
+/// The size of the first page (logical pixels), as far as the screen has room.
+const FIRST: (f64, f64) = (660.0, 800.0);
+/// The welcome is never lower than this, unless the screen is.
+const LOWEST: f64 = 620.0;
+
 /// Opens the welcome, or brings it to the front.
 pub fn open(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.unminimize();
         return window.set_focus().map_err(|e| e.to_string());
     }
+    // High enough for the whole list of what was found where the screen allows it; only that list scrolls
+    // when it does not fit, the page never (user, 2026-12-09: "not too low")
     WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=welcome".into()))
         .title("CodeDeck")
-        .inner_size(660.0, 800.0)
-        .min_inner_size(480.0, 400.0)
-        .center()
+        .inner_size(FIRST.0, FIRST.1)
+        .min_inner_size(480.0, LOWEST)
         .background_color(tauri::window::Color(2, 6, 23, 255))
         .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    fit(app, FIRST.0, FIRST.1)
 }
 
 /// Gives the welcome the size its page needs (logical pixels), never more than the screen has, and
 /// centres it again: the page on the project list is wider and as high as its text (user, 2026-11-21).
 pub fn fit(app: &AppHandle, width: f64, height: f64) -> Result<(), String> {
     let Some(window) = app.get_webview_window(LABEL) else { return Ok(()) };
-    let (mut width, mut height) = (width.max(480.0), height.max(400.0));
-    if let Ok(Some(monitor)) = window.current_monitor() {
-        let room = monitor.size().to_logical::<f64>(monitor.scale_factor());
-        width = width.min(room.width - 40.0);
-        height = height.min(room.height - 80.0);
-    }
-    window.set_size(tauri::LogicalSize::new(width, height)).map_err(|e| e.to_string())?;
-    window.center().map_err(|e| e.to_string())
+    // In the middle of the screen (user, 2026-12-09): the window manager's own `center` left it
+    // elsewhere, as it did the start page, so it is placed as the start page is (`window::center`, with
+    // the work area and the frame); never larger than the work area leaves room for
+    crate::window::center(&window, width.max(480.0), height.max(LOWEST), monitor_for(app, &window)).map_err(|e| e.to_string())
+}
+
+/// The screen the welcome belongs on: the one of the CodeDeck window it was opened from, else the one
+/// it stands on, else the start monitor.
+fn monitor_for(app: &AppHandle, welcome: &tauri::WebviewWindow) -> Option<tauri::Monitor> {
+    app.webview_windows()
+        .values()
+        .find(|w| w.label() != LABEL && w.is_focused().unwrap_or(false))
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .or_else(|| welcome.current_monitor().ok().flatten())
+        .or_else(|| crate::window::start_monitor(app))
 }
 
 /// At a start with a window: opens the welcome when it is due. Off the main thread: looking for the

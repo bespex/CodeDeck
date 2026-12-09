@@ -2256,6 +2256,7 @@ export function checkup(fresh: boolean): Promise<Check[]> {
     viewer("Cusq", "cusq", true),
     viewer("Maiqe", "maiqe", false),
     viewer("Trisq", "trisq", false),
+    viewer("Shoqe", "shoqe", false),
   ]);
 }
 

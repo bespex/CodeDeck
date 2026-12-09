@@ -1,18 +1,19 @@
-// The project bar (E8, docs/ENTSCHLACKEN.md 2): a narrow column of the projects one keeps at hand. A right
-// click on a free place of it lists every project in its groups (search, pin, "Manage projects…"; user,
-// 2026-12-03: no button for it); the bar holds the pinned projects with mark and short name, and under a line, for a while, the projects that are not pinned but report: a session asks or
+// The project bar (E8, docs/ENTSCHLACKEN.md 2): a narrow column of the projects one keeps at hand. The
+// button at the top of the column (`ProjectsPanel`) and a right click on a free place of the bar list every
+// project in its groups (`Picker`: search, pin, "Manage projects…"; button since 2026-12-09); the bar holds the pinned projects with mark and short name, and under a line, for a while, the projects that are not pinned but report: a session asks or
 // finished a turn nobody looked at yet; the project this window shows stands there too while shown.
 // Window title, taskbar and desktop notice still tell as before.
 
 import { BAR_HEIGHT } from "./StatusBar";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ListTree, Pin, PinOff, Search } from "lucide-react";
 import { machineSettings, setMachineSetting, setProject, type OverviewProject } from "../backend";
 import { needsYou, useNow } from "../attention";
 import { ProjectMark, recentOf, relevant, reportOf, statusOf, useOverview, type InWindow } from "./OverviewApp";
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
 import { useContextMenu } from "./ContextMenu";
-import { QuickSettings } from "./HeaderBar";
+import { AppMenu, QuickSettings } from "./HeaderBar";
+import type { AssistantState } from "../backend";
 import { plural, t } from "../i18n";
 
 const HEADING = "px-1.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase";
@@ -32,7 +33,7 @@ function usePinsStarted(projects: OverviewProject[]) {
   }, [projects]);
 }
 
-export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManage: () => void }) {
+export function ProjectBar({ inWindow, onManage, assistant }: { inWindow: InWindow; onManage: () => void; assistant: AssistantState }) {
   const [projects] = useOverview();
   const now = useNow();
   usePinsStarted(projects);
@@ -81,9 +82,12 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
           </>
         )}
       </ul>
-      {/* A small toolbar at the foot of the bar (user, 2026-12-03): the quick settings, opening upwards. Inside
-          the bar, so a right click here opens every project too, when the bar is full */}
-      <div className={`zone-bar flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center border-t border-line bg-panel`}>
+      {/* A small toolbar at the foot of the bar (user, 2026-12-03): the CodeDeck menu and the quick settings
+          (user, 2026-12-09), both opening upwards. Inside the bar, so a right click here opens every project too */}
+      <div className={`zone-bar flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center gap-0.5 border-t border-line bg-panel`}>
+        <div className="relative">
+          <AppMenu assistant={assistant} below />
+        </div>
         <div className="relative">
           <QuickSettings below />
         </div>
@@ -130,24 +134,44 @@ function BarEntry(props: {
   );
 }
 
-/** Every project, in its groups as in the list, with search; a click shows it, the pin keeps it in the bar. */
-function Picker({ at: where, projects, inWindow, onManage, onClose }: { at: { x: number; y: number }; projects: OverviewProject[]; inWindow: InWindow; onManage: () => void; onClose: () => void }) {
+/** The width of one column of the picker, in pixels. */
+const COLUMN = 290;
+
+/**
+ * Every project, in its groups as in the list, with search; a click shows it, the pin keeps it in the bar.
+ * The groups spread over up to three columns so that the whole list fits on the screen without scrolling
+ * (user, 2026-12-09); the number of columns is fixed when it opens, so the box does not jump while one
+ * types. "Manage projects…" stands beside the search, where one sees it.
+ */
+export function Picker({ at: where, projects, inWindow, onManage, onClose }: { at: { x: number; y: number }; projects: OverviewProject[]; inWindow: InWindow; onManage: () => void; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const now = useNow();
   const needle = query.trim().toLowerCase();
   const found = useMemo(() => projects.filter((p) => !needle || p.name.toLowerCase().includes(needle) || p.path.toLowerCase().includes(needle)), [projects, needle]);
   // In the groups of the list (folders of projects), as before (user, 2026-12-03); the pin tells the pinned
   const sections = sectionsOf(found);
   const order = sections.flatMap((x) => x.items);
-  // At the click, kept inside the window
+  // Columns: as many as the list needs to fit the window's height, at most three and as many as its width allows
+  const [columns, setColumns] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const ul = list.current;
+    const b = box.current;
+    if (!ul || !b || columns !== null) return;
+    const chrome = b.offsetHeight - ul.offsetHeight;
+    const room = window.innerHeight - 16 - chrome;
+    const wide = Math.max(1, Math.floor((window.innerWidth - 28) / COLUMN));
+    setColumns(Math.max(1, Math.min(3, wide, Math.ceil(ul.scrollHeight / Math.max(room, 1)))));
+  }, [columns]);
+  // At the click, kept inside the window, once the columns are set
   const [place, setPlace] = useState({ left: where.x, top: where.y });
   useLayoutEffect(() => {
     const r = box.current?.getBoundingClientRect();
     if (!r) return;
-    setPlace({ left: Math.max(4, Math.min(where.x, window.innerWidth - r.width - 4)), top: Math.max(4, Math.min(where.y, window.innerHeight - r.height - 4)) });
-  }, [where.x, where.y]);
+    setPlace({ left: Math.max(8, Math.min(where.x, window.innerWidth - r.width - 8)), top: Math.max(8, Math.min(where.y, window.innerHeight - r.height - 8)) });
+  }, [where.x, where.y, columns]);
   useEffect(() => {
     setAt(0);
   }, [needle]);
@@ -213,38 +237,50 @@ function Picker({ at: where, projects, inWindow, onManage, onClose }: { at: { x:
       </li>
     );
   };
+  const cols = columns ?? 1;
   return (
-    <div ref={box} role="dialog" aria-label={t("All projects")} style={place} className="surface-overlay fixed z-50 flex max-h-[70vh] w-80 flex-col rounded-lg p-1.5 text-[13px]">
-      <label className="mb-1 flex items-center gap-1.5 rounded-md border border-overlay-line bg-base px-2">
-        <Search className="size-3.5 shrink-0 text-slate-500" />
-        <input
-          autoFocus
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={keys}
-          placeholder={t("Search projects…")}
-          spellCheck={false}
-          className="h-7 min-w-0 flex-1 bg-transparent text-slate-100 outline-none placeholder:text-slate-600"
-        />
-      </label>
-      {/* Room for the scrollbar beside the pins, so none hides under it */}
-      <ul role="listbox" className="min-h-0 flex-1 overflow-y-auto pr-1 [scrollbar-gutter:stable]">
-        {sections.map((x, i) => (
-          <Fragment key={x.group ?? ""}>
-            {x.group !== null && <li className={`${HEADING} ${i > 0 ? "pt-2" : ""}`}>{x.group}</li>}
-            {x.items.map(row)}
-          </Fragment>
+    <div
+      ref={box}
+      role="dialog"
+      aria-label={t("All projects")}
+      style={{ ...place, width: Math.max(cols * COLUMN, 380) + 12, visibility: columns === null ? "hidden" : undefined }}
+      className="surface-overlay fixed z-50 flex max-h-[calc(100vh-16px)] flex-col rounded-lg p-1.5 text-[13px]"
+    >
+      <div className="mb-1.5 flex items-center gap-1.5">
+        <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-overlay-line bg-base px-2">
+          <Search className="size-3.5 shrink-0 text-slate-500" />
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={keys}
+            placeholder={t("Search projects…")}
+            spellCheck={false}
+            className="h-7 min-w-0 flex-1 bg-transparent text-slate-100 outline-none placeholder:text-slate-600"
+          />
+        </label>
+        {/* Plain to see, beside the search (user, 2026-12-09): the logo is not the only way there */}
+        <button
+          type="button"
+          onClick={() => (onClose(), onManage())}
+          title={t("All projects in their groups, with their details; add, pin and remove projects · Ctrl+Shift+P")}
+          className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-overlay-line px-2 text-slate-200 hover:border-brand hover:bg-overlay-hover"
+        >
+          <ListTree className="size-3.5 text-brand" />
+          {t("Manage projects…")}
+        </button>
+      </div>
+      {/* The groups in columns, none split while it fits in one; room for a scrollbar only when even three are too few */}
+      <ul ref={list} role="listbox" style={{ columnCount: cols, columnGap: 12 }} className="min-h-0 flex-1 overflow-y-auto">
+        {sections.map((x) => (
+          // Space below, not above: a group at the top of a column then starts level with the first one
+          <li key={x.group ?? ""} role="group" aria-label={x.group ?? undefined} className="break-inside-avoid pb-2">
+            {x.group !== null && <div className={HEADING}>{x.group}</div>}
+            <ul>{x.items.map(row)}</ul>
+          </li>
         ))}
         {order.length === 0 && <li className="px-1.5 py-2 text-[12px] text-slate-500">{t("No project matches")}</li>}
       </ul>
-      <button
-        type="button"
-        onClick={() => (onClose(), onManage())}
-        className="mt-1 flex h-8 items-center gap-2 rounded-md border-t border-overlay-line px-1.5 text-left text-slate-300 hover:bg-overlay-hover"
-      >
-        <ListTree className="size-4 text-slate-500" />
-        {t("Manage projects…")}
-      </button>
     </div>
   );
 }

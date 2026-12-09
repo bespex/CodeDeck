@@ -180,7 +180,8 @@ export async function reportProblem() {
   void openUrl(`${SOURCE_URL}/issues/new?body=${encodeURIComponent(body)}`);
 }
 
-export function AppMenu({ assistant, onColor = false }: { assistant: AssistantState; onColor?: boolean }) {
+/** @param below the bottom of the project bar (user, 2026-12-09): opens upwards */
+export function AppMenu({ assistant, onColor = false, below = false }: { assistant: AssistantState; onColor?: boolean; below?: boolean }) {
   const menu = usePopover<HTMLDivElement>();
   const [copied, setCopied] = useState(false);
   // What the backend knows, and what only the window knows; for a bug report or a chat
@@ -204,7 +205,7 @@ export function AppMenu({ assistant, onColor = false }: { assistant: AssistantSt
         <Menu className="size-4" />
       </button>
       {menu.open && (
-        <Panel width="w-[270px]">
+        <Panel width="w-[270px]" up={below}>
           {/* Order and names: user, 2026-11-21; git's commands stay at the status bar and Ctrl+Shift+G */}
           <div className="p-1">
             <Item icon={<Info className="size-4" />} label={t("About CodeDeck")} onClick={run(() => openDialog({ kind: "about" }))} />

@@ -214,8 +214,8 @@ fn welcome_done(off: bool) -> Result<(), String> {
     welcome::done(off)
 }
 
-/// The welcome's window takes the size its page needs.
-#[tauri::command]
+/// The welcome's window takes the size its page needs. Async: placing it waits for the window manager.
+#[tauri::command(async)]
 fn welcome_fit(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
     welcome::fit(&app, width, height)
 }
@@ -226,8 +226,8 @@ fn window_help(window: WebviewWindow) -> bool {
     window.label() != windows::OVERVIEW && window.label() != welcome::LABEL && !settings::is_panel(window.label()) && welcome::window_help_due(window.is_visible().unwrap_or(false))
 }
 
-/// Opens the welcome (from the app menu).
-#[tauri::command]
+/// Opens the welcome (from the app menu or the logo). Async: placing it waits for the window manager.
+#[tauri::command(async)]
 fn open_welcome(app: AppHandle) -> Result<(), String> {
     welcome::open(&app)
 }
@@ -431,6 +431,7 @@ struct Place {
 #[tauri::command(async)]
 fn open_file(path: &str, role: Role, line: Option<u32>, place: Option<Place>, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let full = project_of(&window)?.resolve(path)?;
+    let reference_root = Some(windows::of(&window)?.current.get().root.clone());
     let geometry = place.and_then(|p| {
         let scale = window.scale_factor().ok()?;
         let at = window.inner_position().ok()?;
@@ -444,7 +445,7 @@ fn open_file(path: &str, role: Role, line: Option<u32>, place: Option<Place>, ap
         let (w, h) = ((px(p.width) - frame_w).max(1), (px(p.height) - frame_h).max(1));
         Some(format!("{w}x{h}+{}+{}", at.x as i64 + px(p.x), at.y as i64 + px(p.y)))
     });
-    if apps::open(&full, role, &apps::Launch { line, geometry })? {
+    if apps::open(&full, role, &apps::Launch { line, geometry, reference_root })? {
         return Ok(());
     }
     app.opener().open_path(full.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
@@ -920,7 +921,7 @@ fn show_patch(
     if annotate && let Some(id) = &id {
         hub::remember_dirq_doc(&apps::dirq_id(id), &root, &repo_rel);
     }
-    apps::show_patch(&text, &apps::PatchLaunch { id, line, file, annotate, socket, repo: repo_dir })
+    apps::show_patch(&text, &apps::PatchLaunch { id, line, file, annotate, socket, repo: repo_dir, reference_root: Some(root) })
 }
 
 /// Whether Marq, the Markdown viewer, is installed.

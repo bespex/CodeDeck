@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeft, Check as CheckMark, Copy, FolderGit2, FolderPlus, Info, LayoutList, Radio, RefreshCw, TriangleAlert, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Check as CheckMark, ChevronDown, Copy, FolderGit2, FolderPlus, Info, LayoutList, Radio, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { checkup, closeWindow, openUrl, setHarnessConnection, welcomeAtStart, welcomeDone, welcomeFit, type Check } from "../backend";
 import { useConnections } from "../assistant";
 import { useAccounts } from "../accounts";
@@ -62,6 +62,7 @@ function purposeOf(c: Check): string {
           cusq: t("A viewer for CSV and TSV: a table to sort and filter.\n\nCodeDeck shows such files in it, e.g. test data in the scratch folder."),
           maiqe: t("A viewer for Mermaid diagrams: one card each, to zoom and export.\n\nCodeDeck shows the diagrams an AI session drew in it."),
           trisq: t("Runs a React component (TSX/JSX) as a mock-up, without a project.\n\nCodeDeck shows the components an AI session wrote in it."),
+          shoqe: t("Shows a presentation written in Markdown (*.shoqe.md) as slides, to present.\n\nCodeDeck opens the presentations an AI session wrote in it; you can comment on the slides there for the AI."),
         }[c.id] ?? ""
       );
   }
@@ -78,6 +79,7 @@ export default function Welcome() {
   // The page on the project list is 800 px wide and as high as its text; back on the first page the
   // window has its first size again (user, 2026-11-21). The width first: the text's height follows it
   useEffect(() => {
+    // The first page's size, as in welcome.rs (`FIRST`)
     if (page === "checks") return void (window.innerWidth !== 660 && welcomeFit(660, 800));
     const measure = () => {
       const content = document.querySelector<HTMLElement>("[data-page=projects]");
@@ -94,6 +96,13 @@ export default function Welcome() {
     return () => clearTimeout(timer);
   }, [page]);
   const machine = usePlatform();
+  // Escape closes the window, as every dialog of CodeDeck (user, 2026-12-09); the choice in the footer is
+  // stored at once, so nothing is lost
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && void closeWindow();
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, []);
   useEffect(() => {
     document.title = t("Welcome to CodeDeck");
     void checkup(false).then(setChecks);
@@ -116,7 +125,9 @@ export default function Welcome() {
       {page === "projects" ? (
         <ProjectsExplained />
       ) : (
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-7 pt-7 pb-4">
+      // The page itself never scrolls (user, 2026-12-09): everything keeps its height, only the list of what was
+      // found gives way and scrolls inside its box
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-7 pt-7 pb-4 [&>*]:shrink-0">
         <header className="flex flex-col items-center gap-1.5 text-center">
           <img src="/codedeck.svg" alt="" className="mb-1 size-16" />
           <Wordmark className="text-[34px] leading-none" />
@@ -128,7 +139,7 @@ export default function Welcome() {
             {missing.length ? t("CodeDeck needs something that is missing: {names}.", { names: missing.map(nameOf).join(", ") }) : t("Everything CodeDeck needs is there.")}
           </p>
         )}
-        <section className="rounded-md bg-panel">
+        <section className="flex min-h-[132px] flex-col rounded-md bg-panel [flex-shrink:1]!">
           <div className="flex items-center border-b border-line px-3 py-1.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
             {t("Found on this computer")}
             <button
@@ -141,7 +152,7 @@ export default function Welcome() {
               {t("Check again")}
             </button>
           </div>
-          <div className="flex flex-col py-1">{checks ? checks.map((c) => <Row key={c.id} check={c} />) : <p className="px-3 py-2 text-slate-500">{t("Looking…")}</p>}</div>
+          <ScrollingList>{checks ? checks.map((c) => <Row key={c.id} check={c} />) : <p className="px-3 py-2 text-slate-500">{t("Looking…")}</p>}</ScrollingList>
         </section>
         <Legend />
         {machine.wayland && <WaylandWarning command={machine.toggleCommand} />}
@@ -254,6 +265,57 @@ function ProjectsExplained() {
 }
 
 /** One thing looked for: name (linked to its page), status, urgency, what it does as a tooltip. */
+/**
+ * The list of what was found, scrolling inside its box when the window is too low. That it scrolls must be
+ * seen (user, 2026-12-09): a scrollbar that is always there, a shade at the edge where more is, and below
+ * a line that says how many rows are still hidden; a click on it scrolls on.
+ */
+function ScrollingList({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ above: false, below: 0 });
+  const measure = () => {
+    const el = box.current;
+    if (!el) return;
+    const bottom = el.scrollTop + el.clientHeight;
+    const hidden = [...el.children].filter((row) => (row as HTMLElement).offsetTop + (row as HTMLElement).offsetHeight / 2 > bottom).length;
+    const next = { above: el.scrollTop > 2, below: el.scrollHeight - bottom > 2 ? Math.max(hidden, 1) : 0 };
+    // Only a change sets it: measured after every render, an equal new object would render again for ever
+    setEdges((now) => (now.above === next.above && now.below === next.below ? now : next));
+  };
+  useLayoutEffect(() => {
+    measure();
+    const el = box.current;
+    if (!el) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+  return (
+    <div className="relative flex min-h-0 flex-col">
+      <div
+        ref={box}
+        onScroll={measure}
+        className="relative flex min-h-0 flex-col overflow-y-scroll py-1 [scrollbar-color:var(--color-slate-500)_transparent] [scrollbar-width:thin]"
+      >
+        {children}
+      </div>
+      {edges.above && <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-panel to-transparent" />}
+      {edges.below > 0 && (
+        <button
+          type="button"
+          onClick={() => box.current?.scrollBy({ top: box.current.clientHeight * 0.8, behavior: "smooth" })}
+          className="absolute inset-x-0 bottom-0 flex h-10 items-end justify-center bg-gradient-to-t from-panel via-panel/90 to-transparent pb-1"
+        >
+          <span className="action-text flex items-center gap-1 rounded-full border border-line bg-raised px-2.5 py-0.5 text-[11px] text-slate-200">
+            <ChevronDown className="size-3.5" />
+            {t("{n} more below", { n: edges.below })}
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Row({ check: c }: { check: Check }) {
   const urgency = URGENCY[c.urgency];
   const status =

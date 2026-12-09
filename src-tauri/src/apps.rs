@@ -217,6 +217,9 @@ pub struct Launch {
     pub line: Option<u32>,
     /// `WxH+X+Y`
     pub geometry: Option<String>,
+    /// The project: the viewer offers "Copy reference" for its files, relative to it, as CodeDeck
+    /// copies them (`--reference-root`; an older viewer ignores it)
+    pub reference_root: Option<PathBuf>,
 }
 
 fn system_default(mime: &str) -> Option<gio::AppInfo> {
@@ -293,6 +296,9 @@ pub fn open(path: &Path, role: Role, how: &Launch) -> Result<bool, String> {
         if let Some(geometry) = how.geometry.as_ref().filter(|_| over_the_deck(name)) {
             command.args(["--geometry", geometry]);
         }
+        if let Some(root) = &how.reference_root {
+            command.arg("--reference-root").arg(root);
+        }
         return detach(command).map(|_| true);
     }
     app.launch(&[gio::File::for_path(path)], gio::AppLaunchContext::NONE)
@@ -342,6 +348,8 @@ pub struct PatchLaunch {
     pub socket: Option<PathBuf>,
     /// The repository Dirq may read, for more lines around a change
     pub repo: Option<PathBuf>,
+    /// The project: Dirq offers "Copy reference" for the files of the patch (`--reference-root`)
+    pub reference_root: Option<PathBuf>,
 }
 
 /// Shows a patch in Dirq: `dirq - --reuse [--id <id>] [--line <n>] [--annotate] [--repo <dir>]`, the
@@ -379,6 +387,9 @@ fn patch_options(how: &PatchLaunch) -> Vec<String> {
     }
     if let Some(repo) = &how.repo {
         options.extend(["--repo".to_string(), repo.to_string_lossy().into_owned()]);
+    }
+    if let Some(root) = &how.reference_root {
+        options.extend(["--reference-root".to_string(), root.to_string_lossy().into_owned()]);
     }
     options
 }
@@ -490,8 +501,12 @@ mod tests {
             annotate: true,
             socket: Some(PathBuf::from("/run/codedeck/1.sock")),
             repo: Some(PathBuf::from("/work/app")),
+            reference_root: Some(PathBuf::from("/work")),
         };
-        assert_eq!(patch_options(&all), ["--id", "Uncommitted changes · app", "--line", "12", "--file", "src/a.rs", "--annotate", "--repo", "/work/app"]);
+        assert_eq!(
+            patch_options(&all),
+            ["--id", "Uncommitted changes · app", "--line", "12", "--file", "src/a.rs", "--annotate", "--repo", "/work/app", "--reference-root", "/work"]
+        );
         let no_socket = PatchLaunch { socket: None, ..all };
         assert!(!patch_options(&no_socket).contains(&"--annotate".to_string()));
         let line_zero = PatchLaunch { line: Some(0), ..Default::default() };

@@ -1,5 +1,9 @@
 # Styling: Farbschemata zum Auswählen
 
+**Stand 2026-12-09: acht Farbthemen aus der Natur** (Kit 0.4.0: Düne, Klippe, Kirschblüte, Vulkan, Fjord, Wald, Mond,
+Bernstein; Rollen und Farben in `../kit/docs/themen-natur.md`). Frost, Studio und Terminal sind entfallen, eine solche
+Wahl fällt auf „Automatisch“ zurück. Die Beschreibungen der Themes weiter unten sind Herkunft, nicht der heutige Stand.
+
 **Stand 2026-11-25: umgestellt auf das be spex kit** (`@bespex/themes`, `../kit`, dort `ROADMAP.md` K5 U1 und
 `themes/README.md`). Farbthema und Stil sind getrennt wählbar und kommen aus dem Kit, dieselbe Auswahl wie in
 jeder be spex-App; `palette.ts`, `src/themes/*.json` und `npm run themes` sind entfallen, die Prüfung läuft im

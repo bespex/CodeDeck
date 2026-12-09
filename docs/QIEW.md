@@ -23,7 +23,11 @@ Qiew `crates/frame/src/launch.rs`); alles Zusätzliche wirkt nur, wenn CodeDeck 
 - **Dirq bekommt den Zusammenhang:** Vor dem Patch steht ein Kopf wie bei `git format-patch` (`src/dirq.ts`): bei einer
   Runde Runde, Session, Prompt und Schlussworte; bei einem Commit dessen Betreff, Autor, Datum, Nachricht; bei einem
   Snapshot, beim nicht Committeten und beim Vergleich, was es ist.
-- **Rechner-Check:** alle acht Betrachter mit ihrem Zweck für CodeDeck.
+- **Rechner-Check:** alle neun Betrachter mit ihrem Zweck für CodeDeck (Shoqe seit 2026-12-09, „nice to have“).
+- **Referenz kopieren in Qiew (`--reference-root`, 2026-12-09):** Jede Datei, die CodeDeck in einem Viewer von Qiew öffnet,
+  und jeder Patch in Dirq bekommt den Projektordner mit (`apps.rs`: `Launch.reference_root`, `PatchLaunch.reference_root`).
+  Der Viewer zeigt dann „Referenz kopieren“ mit demselben Zeichen wie CodeDeck und kopiert den Pfad relativ zum Projekt;
+  Dirq die gezeigte Datei oder alle Dateien des Patches. Ein älterer Viewer übergeht die Option (sie steht nach der Datei).
 - **Kommentare in Marq (`--annotate`):** Öffnet CodeDeck eine Datei in Marq, gibt es `--annotate` mit (`apps.rs`
   `own_options`); Marq darf dann Kommentare an Blöcke dieser Datei schreiben (`<!-- @ai: … -->`, `@me`, `@you`;
   Qiew `apps/marq/IDEEN.md`). „In Marq lesen“ (Standardeingabe) bleibt ohne. Ein älteres Marq übergeht den Schalter.
