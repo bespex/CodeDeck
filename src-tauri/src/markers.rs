@@ -194,17 +194,96 @@ impl Tally {
 /// `git grep -n --null`: `path\0line\0content` per line; only real markers are kept.
 fn parse(out: &str) -> Vec<Marker> {
     out.lines()
-        .filter_map(|l| {
+        .flat_map(|l| {
             let mut f = l.splitn(3, '\0');
-            let (path, line, content) = (f.next()?, f.next()?, f.next()?);
+            let (Some(path), Some(line), Some(content)) = (f.next(), f.next(), f.next()) else { return Vec::new() };
+            let Ok(line) = line.parse() else { return Vec::new() };
+            let marker = |(text, done)| Marker { path: path.to_string(), line, text, done, by: None };
+            if markdown(path) {
+                let cells = cell_markers(content);
+                if !cells.is_empty() {
+                    return cells.into_iter().map(marker).collect();
+                }
+            }
             let read = |l: &str| if markdown(path) { markdown_marker_text(l) } else if html(path) { html_marker_text(l) } else { marker_text(l) };
-            let (text, done) = match read(content) {
-                Some(text) => (text, false),
-                None => (read(&untick(content)?)?, true),
+            let found = match read(content) {
+                Some(text) => Some((text, false)),
+                None => untick(content).and_then(|l| read(&l)).map(|text| (text, true)),
             };
-            Some(Marker { path: path.to_string(), line: line.parse().ok()?, text, done, by: None })
+            found.map(marker).into_iter().collect()
         })
         .collect()
+}
+
+/// The comments in the cells of a Markdown table row (Marq on a row or column: `<!-- @ai[zeile]: …
+/// -->`, `[spalte]`, `@ai#erledigt[…]` once ticked): their text, with what they are about in front,
+/// and whether ticked. A line can hold several; one quoted as code is none.
+fn cell_markers(line: &str) -> Vec<(String, bool)> {
+    // A row has a `|`, and its first cell never makes the line begin with the comment
+    if !line.contains('|') || strip_containers(line).starts_with("<!--") {
+        return Vec::new();
+    }
+    let seen = without_code(line);
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(start) = seen[from..].find("<!--").map(|i| from + i) {
+        let Some(end) = seen[start + 4..].find("-->").map(|i| start + 4 + i) else { break };
+        found.extend(cell_marker(&line[start + 4..end]));
+        from = end + 3;
+    }
+    found
+}
+
+/// What stands between `<!--` and `-->` of a comment in a table cell, if it is a marker.
+fn cell_marker(inner: &str) -> Option<(String, bool)> {
+    let inner = inner.trim_start();
+    if !inner.get(..3)?.eq_ignore_ascii_case("@ai") {
+        return None;
+    }
+    let mut rest = &inner[3..];
+    let mut done = false;
+    if let Some(after) = rest.strip_prefix('#') {
+        let bracket = after.find('[')?;
+        let word = &after[..bracket];
+        if word.is_empty() || !word.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        done = word.eq_ignore_ascii_case("erledigt");
+        rest = &after[bracket..];
+    }
+    let (part, rest) = ["[zeile]", "[spalte]"].into_iter().find_map(|p| rest.strip_prefix(p).map(|r| (p, r)))?;
+    if rest.chars().next().is_some_and(|c| !c.is_whitespace() && c != ':') {
+        return None;
+    }
+    // `\|` is how a `|` is written in a table
+    let text = rest.strip_prefix(':').unwrap_or(rest).trim().replace("\\|", "|");
+    Some((format!("{part} {}", if text.is_empty() { "(no text)" } else { &text }), done))
+}
+
+/// The line with its code spans blanked out, byte for byte as long as before.
+fn without_code(line: &str) -> String {
+    let mut out = line.as_bytes().to_vec();
+    let run = |i: usize| line.as_bytes()[i..].iter().take_while(|&&b| b == b'`').count();
+    let mut i = 0;
+    while i < out.len() {
+        let open = run(i);
+        if open == 0 {
+            i += 1;
+            continue;
+        }
+        // The span ends at the next run of as many backticks; without one they are just text
+        let mut j = i + open;
+        while j < out.len() && run(j) != open {
+            j += run(j).max(1);
+        }
+        if j < out.len() {
+            out[i..j + open].fill(b' ');
+            i = j + open;
+        } else {
+            i += open;
+        }
+    }
+    String::from_utf8(out).expect("whole spans are blanked, so no character is cut")
 }
 
 /// The line of a ticked marker (`@ai#erledigt`, as Marq and Hyqe write it) as if it were open;
@@ -753,6 +832,20 @@ mod tests {
         assert_eq!(got, [("a.md", "tighter", true), ("page.html", "bold", true), ("b.rs", "still open", false)]);
         let lines = ["<!-- @ai#erledigt: über", "zwei Zeilen -->"];
         assert_eq!(comment_text(&lines, 1, false).as_deref(), Some("über zwei Zeilen"));
+    }
+
+    #[test]
+    fn comments_in_table_cells_name_their_row_or_column() {
+        let m = parse(concat!(
+            "a.md\x001\x00| Obst<!-- @ai[spalte]: nach Alphabet --> | Preis<!-- @AI#Erledigt[spalte]: runden --> |\n",
+            "a.md\x003\x00> | Apfel<!-- @ai[zeile]: a \\| b --><!-- @me[zeile]: mine --> | 3 |\n",
+            "a.md\x004\x00Birne<!-- @ai#foo[zeile] --> | 4\n",
+            "a.md\x005\x00| `<!-- @ai[zeile]: quoted -->` | ``a ` <!-- @ai[zeile]: too --> `` |\n",
+            "a.md\x006\x00Text <!-- @ai[zeile]: no table -->\n",
+            "b.rs\x007\x00x | y <!-- @ai[zeile]: no markdown -->\n",
+        ));
+        let got: Vec<_> = m.iter().map(|m| (m.line, m.text.as_str(), m.done)).collect();
+        assert_eq!(got, [(1, "[spalte] nach Alphabet", false), (1, "[spalte] runden", true), (3, "[zeile] a | b", false), (4, "[zeile] (no text)", false)]);
     }
 
     #[test]

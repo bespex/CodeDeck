@@ -26,7 +26,7 @@ export function commentsReference(path: string, isDir: boolean, open: { path: st
   if (open.length > NAMED) lines.push(`- and ${open.length - NAMED} more`);
   const count = open.length === 1 ? "the open @ai comment" : `the ${open.length} open @ai comments`;
   return [
-    `${shown}: work through ${count} in it. A comment that begins with \`@ai\` is an instruction at its place; in Markdown and HTML it is about the block or element that follows it. Do what it asks, then delete the comment; leave one in place if you are unsure, and say why.`,
+    `${shown}: work through ${count} in it. A comment that begins with \`@ai\` is an instruction at its place; in Markdown and HTML it is about the block or element that follows it, and one inside a table cell marked \`[zeile]\` or \`[spalte]\` about that table row or column. Do what it asks, then delete the comment; leave one in place if you are unsure, and say why.`,
     ...lines,
   ].join("\n");
 }

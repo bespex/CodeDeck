@@ -36,6 +36,9 @@ Qiew `crates/frame/src/launch.rs`); alles Zusätzliche wirkt nur, wenn CodeDeck 
   mehrere Zeilen kommt mit seinem ganzen Text. Abgehakte (`@ai#erledigt`) sind keine Hinweise. Der Auftrag an die KI
   sagt, dass ein solcher Kommentar dem folgenden Block gilt und danach entfernt wird (Nutzer, 2026-11-21: nicht
   abhaken, das ließe Unnützes im Text).
+  Seit 2026-12-11 kommentiert Marq auch Tabellenzeilen und -spalten, mitten in der Zelle
+  (`<!-- @ai[zeile]: … -->`, `[spalte]`; Qiew `apps/marq/KOMMENTARE.md`). `markers.rs` nimmt sie in Markdown je
+  Zeile auch mehrfach, mit `[zeile]` bzw. `[spalte]` vor dem Text, nicht in Code-Spans.
 - **Kommentare in Shoqe (`--annotate`, 2026-12-08):** Präsentationen (`*.shoqe.md`, eigene Art in `apps.rs`) öffnet
   CodeDeck in Shoqe, ebenfalls mit `--annotate`. Shoqe schreibt seit 0.2.0 dieselben Kommentare wie Marq an die Blöcke
   einer Folie (gemeinsames `md_annotate` in Qiew); `markers.rs` liest sie als Markdown. Shoqe 0.1.0 übergeht den Schalter.
