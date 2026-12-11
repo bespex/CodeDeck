@@ -524,7 +524,9 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
     if (e.ctrlKey || e.metaKey) setSelected((old) => (old.includes(path) ? old.filter((p) => p !== path) : [...old, path]));
     else setSelected([path]);
   };
-  const open = (path: string, newWindow: boolean) => inWindow.onOpen(path, newWindow);
+  const open = (path: string, newWindow: boolean) => {
+    if (!projects.find((q) => q.path === path)?.missing) inWindow.onOpen(path, newWindow);
+  };
 
   // Escape steps back one thing at a time: the search, the selection, then the dialog; Ctrl+F searches
   useEffect(() => {
@@ -600,6 +602,13 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
           { icon: ArrowRight, label: t("Show it here"), hint: t("Double-click"), run: () => open(p.path, false) },
           { icon: AppWindow, label: t("Open in a new window"), hint: t("Ctrl+double-click"), run: () => open(p.path, true) },
         ];
+    if (p.missing) {
+      menu.open(e, p.name, [
+        { icon: Copy, label: t("Copy path"), run: () => copyText(p.path) },
+        { icon: ListX, label: t("Take off my list (nothing on disk changes)"), divider: true, run: () => void removeProject(p.path).catch((err) => tell(String(err))) },
+      ]);
+      return;
+    }
     items.push({ icon: p.pinned ? PinOff : Pin, label: p.pinned ? t("Unpin from the bar") : t("Pin to the bar"), divider: true, run: () => void setProject(p.path, "pinned", !p.pinned) });
     if (p.listed) items.push({ icon: Shapes, label: t("Change mark…"), run: () => setPicking({ name: markName(p.path, p.name), color: p.color, mark: p.mark, paths: [p.path] }) });
     items.push({ icon: Copy, label: t("Copy path"), run: () => copyText(p.path) });
@@ -909,7 +918,7 @@ function ProjectRow(props: {
         }`}
       >
         <ProjectMark project={p} size={22} />
-        <span className={`min-w-0 truncate ${shown ? "font-semibold text-brand-soft" : p.listed ? "font-medium text-slate-100" : "text-slate-400"}`}>{props.name}</span>
+        <span className={`min-w-0 truncate ${p.missing ? "text-slate-500 line-through" : shown ? "font-semibold text-brand-soft" : p.listed ? "font-medium text-slate-100" : "text-slate-400"}`}>{props.name}</span>
         {props.umbrella && (
           <span title={t("The group's folder: it holds the projects below")} className="flex shrink-0 text-slate-500">
             <Folder className="size-3.5" />
@@ -917,6 +926,7 @@ function ProjectRow(props: {
         )}
         {p.label && p.visible && !shown && <span title={t("Its window is open")} className="size-1.5 shrink-0 rounded-full bg-slate-400" />}
         <span className="flex-1" />
+        {p.missing && <span title={t("The folder no longer exists")} className="shrink-0 text-[11.5px] text-problem">{t("folder missing")}</span>}
         {state && (
           <span className={`flex shrink-0 items-center gap-1 text-[11.5px] ${state.className}`}>
             {report.asks > 0 && <Waits asks={report.asks} done={false} />}
@@ -1138,12 +1148,13 @@ function Details({ project: p, name, all, onPick, onClose }: { project: Overview
               <Copy className="size-3" />
             </button>
           </span>
+          {p.missing && <span className="text-[11.5px] text-problem">{t("This folder no longer exists. Take the project off your list.")}</span>}
           {!p.listed && <span className="text-[11.5px] text-slate-500">{t("An AI session runs here; the project is not on your list")}</span>}
         </div>
 
         <h4 className={heading}>{t("Open")}</h4>
         <div className="grid grid-cols-2 gap-1.5">
-          <button type="button" onClick={() => inWindow.onOpen(p.path, false)} className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-brand-fill px-2 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover">
+          <button type="button" disabled={p.missing} onClick={() => inWindow.onOpen(p.path, false)} className="flex h-8 disabled:opacity-40 items-center justify-center gap-1.5 rounded-md bg-brand-fill px-2 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover">
             <ArrowRight className="size-3.5" />
             {inWindow.full ? t("Open") : t("Show it here")}
           </button>
@@ -1157,16 +1168,16 @@ function Details({ project: p, name, all, onPick, onClose }: { project: Overview
               <span />
             )
           ) : (
-            <button type="button" className={button} onClick={() => inWindow.onOpen(p.path, true)}>
+            <button type="button" disabled={p.missing} className={`${button} disabled:opacity-40`} onClick={() => inWindow.onOpen(p.path, true)}>
               <AppWindow className="size-3.5" />
               {t("New window")}
             </button>
           )}
-          <button type="button" className={button} onClick={() => void openPath(p.path).catch((e) => tell(String(e)))}>
+          <button type="button" disabled={p.missing} className={`${button} disabled:opacity-40`} onClick={() => void openPath(p.path).catch((e) => tell(String(e)))}>
             <FolderOpen className="size-3.5" />
             {t("Folder")}
           </button>
-          <button type="button" className={button} onClick={() => void openTerminalIn(p.path).catch((e) => tell(String(e)))}>
+          <button type="button" disabled={p.missing} className={`${button} disabled:opacity-40`} onClick={() => void openTerminalIn(p.path).catch((e) => tell(String(e)))}>
             <SquareTerminal className="size-3.5" />
             {t("Terminal")}
           </button>

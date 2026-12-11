@@ -1650,4 +1650,7 @@ export const de: Record<string, string> = {
   "opens and closes the project management: all projects in their groups, with their details; there you add, pin and remove projects": "öffnet und schließt die Projektverwaltung: alle Projekte in ihren Gruppen mit ihren Details; dort fügst du Projekte hinzu, heftest sie an und entfernst sie",
   "What CodeDeck found on this computer, and what it is for": "Was CodeDeck auf diesem Rechner gefunden hat und wofür es das braucht",
   "{n} more below": "{n} weitere darunter",
+  "The folder no longer exists": "Der Ordner existiert nicht mehr",
+  "folder missing": "Ordner fehlt",
+  "This folder no longer exists. Take the project off your list.": "Dieser Ordner existiert nicht mehr. Nimm das Projekt von deiner Liste.",
 };

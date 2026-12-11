@@ -124,7 +124,7 @@ export function DraftsZone(props: { files: WorkFile[]; pages: PublishedPage[]; o
               files={loose}
               onTrash={(f) => void trash([f.path], baseName(f.path))}
               aside={
-                <>
+                <div className="flex items-center gap-4">
                   <button type="button" onClick={() => setTidying(!tidying)} aria-pressed={tidying} title={t("Shows what can probably go, what to look at first and what stays; what you tick goes to the trash")} className="action-text flex items-center gap-1 rounded px-1.5 text-[12px] text-slate-400">
                     <Brush className="size-3.5" />
                     {t("Tidy up…")}
@@ -132,7 +132,7 @@ export function DraftsZone(props: { files: WorkFile[]; pages: PublishedPage[]; o
                   <button type="button" onClick={() => void showInFileManager(".scratch")} aria-label={t("Show in file manager")} title={t("Opens this folder in the file manager")} className="action-text rounded p-1 text-slate-500">
                     <FolderSearch className="size-3.5" />
                   </button>
-                </>
+                </div>
               }
             >
               {tidying && (

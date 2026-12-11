@@ -224,6 +224,8 @@ pub struct OverviewProject {
     pub listed: bool,
     /// Its window is loaded and shown (not hidden from the overview)
     pub visible: bool,
+    /// Its folder no longer exists; it can only be taken off the list
+    pub missing: bool,
     /// In the project bar (E8)
     pub pinned: bool,
     /// The AI configuration its last session was started with: the default of the next
@@ -241,7 +243,7 @@ pub fn overview_state(app: &AppHandle) -> Vec<OverviewProject> {
     let last = crate::window::last_label(app);
     let mut open = app.state::<Windows>().all();
     open.sort_by_key(|w| w.label.trim_start_matches('w').parse::<u32>().unwrap_or(0));
-    let listed = crate::projects::list();
+    let listed = crate::projects::list_with_missing();
     let recent = crate::recent::order();
     let mut starts = crate::projects::Starts::read();
     let mut entry = |root: &Path, win: Option<&Arc<Win>>, listed: Option<&crate::projects::Listed>| {
@@ -251,7 +253,9 @@ pub fn overview_state(app: &AppHandle) -> Vec<OverviewProject> {
             name: root.file_name().map_or_else(|| "/".into(), |n| n.to_string_lossy().into_owned()),
             path: root.display().to_string(),
             color: format!("#{r:02x}{g:02x}{b:02x}"),
-            state: Some(bridge_for(app, root).state_with(&mut starts)),
+            // A folder that is gone gets no bridge: it would start hearing a path that is not there
+            state: root.is_dir().then(|| bridge_for(app, root).state_with(&mut starts)),
+            missing: !root.is_dir(),
             summary: win.map_or(serde_json::Value::Null, |w| w.summary.locked().clone()),
             front: win.is_some_and(|w| last.as_deref() == Some(w.label.as_str())),
             listed: listed.is_some(),
@@ -260,7 +264,7 @@ pub fn overview_state(app: &AppHandle) -> Vec<OverviewProject> {
             mark: listed.and_then(|l| l.mark.clone()).unwrap_or(serde_json::Value::Null),
             visible: win.and_then(|w| app.get_webview_window(&w.label)).is_some_and(|w| w.is_visible().unwrap_or(false)),
             recent: recent.iter().position(|p| p == root),
-            plan: crate::guides::line_at(root),
+            plan: if root.is_dir() { crate::guides::line_at(root) } else { None },
         }
     };
     let window_of = |root: &Path| open.iter().find(|w| w.current.get().root == root);

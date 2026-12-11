@@ -2429,6 +2429,8 @@ export interface OverviewProject {
   listed: boolean;
   /** Its window is loaded and shown, not hidden */
   visible: boolean;
+  /** Its folder no longer exists; it can only be taken off the list */
+  missing?: boolean;
   /** In the project bar of every window (E8); the others are in its dropdown */
   pinned?: boolean;
   /** The AI configuration its last session was started with, the default of the next (a configuration folder) */

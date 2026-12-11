@@ -35,6 +35,12 @@ pub fn list() -> Vec<Listed> {
     file().map(|f| load(&f)).unwrap_or_default().into_iter().filter(|p| p.path.is_dir()).collect()
 }
 
+/// The list with the folders that are gone too, for the overview: they show as missing and can be
+/// taken off the list there.
+pub fn list_with_missing() -> Vec<Listed> {
+    file().map(|f| load(&f)).unwrap_or_default()
+}
+
 /// The tool and account a project's sessions start with (docs/SITZUNGEN-PRUEFUNG.md K6): the tool
 /// of the project's account, else the only tool CodeDeck can start. A tool without accounts starts
 /// with none (`account` stays `None`: its default configuration).
