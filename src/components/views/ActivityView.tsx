@@ -11,7 +11,7 @@ import { Toolbar, useFold } from "../blocks";
 import { SessionBadge } from "../SessionBadge";
 import { LOCALE } from "../../i18n";
 import { UsageCards } from "../UsagePanel";
-import { HoverTools, Tool } from "../RowTools";
+import { HoverTools, SignsWithTools, Tool } from "../RowTools";
 import { Tooltip, ToolTipBody } from "../Tooltip";
 import { plural, snapshotLabel, t } from "../../i18n";
 import { lanesOf, spanOf, ticksIn, useJournal, zoomed, type Day, type Lane } from "../../timeline";
@@ -198,15 +198,22 @@ function AskRow({ ask: a, turn, now, assistant, first }: { ask: Ask; turn?: Turn
           )}
         </span>
       </span>
-      <span className="flex w-32 shrink-0 flex-col items-end gap-0.5 pt-0.5 text-[11px] tabular-nums">
-        {running ? <span className="text-brand-soft">{t("running for {time}", { time: lengthOf(now - a.at) })}</span> : <span className="text-slate-400">{lengthOf(a.end! - a.at)}</span>}
-        <span className="text-slate-500">{a.files.length ? plural(a.files.length, "file") : t("no file written")}</span>
-      </span>
-      {turn && (
-        <HoverTools>
-          <Tool icon={GitCompareArrows} label={t("Show this turn under Changes")} onClick={() => showTurn(turn.key)} />
-        </HoverTools>
-      )}
+      {/* The tool left of the numbers: they stay where they are when it comes (docs/ZEILENWERKZEUGE.md) */}
+      <SignsWithTools
+        className="self-start"
+        tools={
+          turn && (
+            <HoverTools>
+              <Tool icon={GitCompareArrows} label={t("Show this turn under Changes")} onClick={() => showTurn(turn.key)} />
+            </HoverTools>
+          )
+        }
+      >
+        <span className="flex w-32 flex-col items-end gap-0.5 pt-0.5 text-[11px] tabular-nums">
+          {running ? <span className="text-brand-soft">{t("running for {time}", { time: lengthOf(now - a.at) })}</span> : <span className="text-slate-400">{lengthOf(a.end! - a.at)}</span>}
+          <span className="text-slate-500">{a.files.length ? plural(a.files.length, "file") : t("no file written")}</span>
+        </span>
+      </SignsWithTools>
     </div>
   );
 }

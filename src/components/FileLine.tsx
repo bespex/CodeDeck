@@ -16,7 +16,7 @@ import { changedSinceViewed, toggleReviewed, useReviewed } from "../reviewed";
 import { textOf, type Flag } from "../flags";
 import { useFlagOpen } from "./views/LookCard";
 import { SessionBadge } from "./SessionBadge";
-import { HoverTools, Tool, ToolGap } from "./RowTools";
+import { HoverTools, SignPlace, Tool, ToolGap } from "./RowTools";
 import { plural, T, t } from "../i18n";
 
 /** Pages a browser shows: they get the tool "Browser". */
@@ -142,9 +142,15 @@ export function PinMark({ onUnpin }: { onUnpin: () => void }) {
 export function FileSigns({ facts }: { facts: FileFacts }) {
   return (
     <>
-      <FlagMark flags={facts.flags} />
-      <HintMark count={facts.hintCount} />
-      <SessionSigns sessions={facts.sessions} />
+      <SignPlace kind="flag">
+        <FlagMark flags={facts.flags} />
+      </SignPlace>
+      <SignPlace kind="hint">
+        <HintMark count={facts.hintCount} />
+      </SignPlace>
+      <SignPlace kind="sessions">
+        <SessionSigns sessions={facts.sessions} />
+      </SignPlace>
     </>
   );
 }

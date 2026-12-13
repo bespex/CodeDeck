@@ -35,7 +35,7 @@ import { known, LOCALE, snapshotLabel, t } from "../../i18n";
 import { SessionBadge, otherLine } from "../SessionBadge";
 import { DialogueBadge } from "../ReviewOutcome";
 import { Tooltip } from "../Tooltip";
-import { AlignedSigns, HoverTools, ReferenceTool, SignsWithTools, Tool, ToolGap, useAlignedSigns } from "../RowTools";
+import { AlignedSigns, HoverTools, ReferenceTool, SignPlace, SignsWithTools, Tool, ToolGap, useAlignedSigns } from "../RowTools";
 import { useFold } from "../blocks";
 import { Commands, DirqContext, LineCounts, useDirq, type DirqTarget } from "./DiffParts";
 import { LookList, useFlagOpen, type Found } from "./LookCard";
@@ -693,8 +693,10 @@ function CommitRow(props: WayProps & { entry: HistoryCommit; repoCommits: Commit
           </HoverTools>
           </>
         }>
-          {c.assistant && <span className="text-ai">{c.assistant}</span>}
-          <span>{c.byYou ? t("you") : c.author}</span>
+          <SignPlace kind="ai">{c.assistant && <span className="text-ai">{c.assistant}</span>}</SignPlace>
+          <SignPlace kind="by">
+            <span>{c.byYou ? t("you") : c.author}</span>
+          </SignPlace>
           <span className="min-w-[64px] text-right">{clock(c.at)}</span>
         </SignsWithTools>
       </div>

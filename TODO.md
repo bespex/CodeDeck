@@ -28,12 +28,6 @@
 - [ ] T63 AUR-Paket für CodeDeck
   - Warum: Nach dem Release 0.6.0 gibt es im AUR weder `codeck-bin` noch `codedeck-bin`; die Paketliste im AUR-Ordner neben dem Projekt nennt noch den alten Paketnamen, und der Ablauf dort ist nicht eingerichtet.
   - Fertig, wenn: das Paket mit der aktuellen Version im AUR liegt.
-- [ ] T60 Werkzeuge beim Überfahren auch in Plan, Entwürfen und Session-Karte an die Kante der Zeichen
-  - Warum: Dateibaum und Änderungen haben es seit 2026-12-05 (F4), die übrigen Listen legen die Werkzeuge noch über die Zeichen oder lassen sie wandern.
-  - Siehe: docs/ZEILENWERKZEUGE.md (2a, 5)
-- [ ] T61 Feste Plätze je Zeichenart in den Listen
-  - Warum: dasselbe Zeichen (⚑, `@ai n`, Sessions) stünde in jeder Zeile an derselben Stelle; ruhigeres Bild.
-  - Siehe: docs/ZEILENWERKZEUGE.md (2, Punkt 1)
 - [ ] T62 „Ablösen“ bei knappem Konto im Alltag prüfen
   - Im Testlauf 5 nicht testbar (kein Konto knapp); dazu die offenen Kästchen in Abschnitt 10 des Bogens, soweit noch nicht gesehen.
 

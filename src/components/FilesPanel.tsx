@@ -57,7 +57,7 @@ import type { GitState } from "../backend";
 import { aheadBehind, stateMeaning, stateSymbol, type GitView } from "../git";
 import { Tooltip } from "./Tooltip";
 import { FileSigns, FileTools, PinMark, useFileFacts, ViewedCircle } from "./FileLine";
-import { AlignedSigns, HoverTools, PinTool, ReferenceTool, SignsWithTools, ToolGap, useAlignedSigns } from "./RowTools";
+import { AlignedSigns, HoverTools, PinTool, ReferenceTool, SignPlace, SignsWithTools, ToolGap, useAlignedSigns } from "./RowTools";
 import { FileCard } from "./FileCard";
 import { useUncommitted } from "../uncommitted";
 import { useReviewed } from "../reviewed";
@@ -1109,14 +1109,16 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
           {repo && <RepoBadge repo={repo} tree={tree} />}
           {/* In the group "Pinned" every row has its pin: there it stands rightmost, as what is always there
               stands right of what only sometimes is (user, 2026-12-05) */}
-          {pinned && !pin && !flat && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
+          <SignPlace kind="pin">{pinned && !pin && !flat && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}</SignPlace>
           {/* Closed folders tell who changed something inside; open ones leave it to their files */}
           <FileSigns facts={(entry.isDir && isOpen) || !tree.fileSettings.sessionMarks ? { ...shownFacts, sessions: [] } : shownFacts} />
-          {state && (
-            <ChangedBy className="flex" sessions={facts.sessions} says={entry.isDir && state === "?" ? t("New folder: nothing in it is in Git yet") : t(stateMeaning[state])}>
-              <span className={`w-3 text-center font-mono text-[11px] ${stateColor[state]}`}>{stateSymbol(state)}</span>
-            </ChangedBy>
-          )}
+          <SignPlace kind="state">
+            {state && (
+              <ChangedBy className="flex" sessions={facts.sessions} says={entry.isDir && state === "?" ? t("New folder: nothing in it is in Git yet") : t(stateMeaning[state])}>
+                <span className={`w-3 text-center font-mono text-[11px] ${stateColor[state]}`}>{stateSymbol(state)}</span>
+              </ChangedBy>
+            )}
+          </SignPlace>
           <span className="grid w-4 shrink-0 place-items-center">{facts.work && facts.work.change?.status !== "D" && <ViewedCircle work={facts.work} />}</span>
           {pin && <PinMark onUnpin={() => tree.setMark("pinned", entry.path, false)} />}
         </SignsWithTools>

@@ -38,7 +38,7 @@ import { handoversTo } from "../review";
 import { useProjectAccount, useProjectLook } from "../projectLook";
 import { usePending, type Pending } from "../pending";
 import { StartCommand, useSessionCommands } from "./SessionCommands";
-import { HoverTools, Tool, ToolGap } from "./RowTools";
+import { AlignedSigns, HoverTools, Tool, ToolGap } from "./RowTools";
 import { useContextMenu } from "./ContextMenu";
 import { projectHarness, shortId, useConnections, useSessionMarks, type SessionMark } from "../assistant";
 import { GoBadge, SessionBadge, otherLine } from "./SessionBadge";
@@ -316,14 +316,15 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
                 </div>
                 {tidied && tidiedLine}
                 {/* The latest first: the one to continue is most often the one that ran last */}
-                {earlierOpen && <ul className="flex flex-col gap-1.5 px-2 pb-2">{[...earlier].sort((a, b) => b.last - a.last).map((s) => item(s, true))}</ul>}
+                {/* Room above: the first card's tools stand on its top edge, not over "Tidy up" */}
+                {earlierOpen && <ul className="flex flex-col gap-1.5 px-2 pt-1.5 pb-2">{[...earlier].sort((a, b) => b.last - a.last).map((s) => item(s, true))}</ul>}
                 {/* Prompts that went to a session, as what; the way back to "Ready to start" (user, 2026-12-03) */}
                 {earlierOpen && started.length > 0 && (
-                  <ul className="flex flex-col px-2 pb-2">
+                  <AlignedSigns as="ul" className="flex flex-col px-2 pb-2">
                     {[...started].sort((a, b) => (b.started?.at ?? 0) - (a.started?.at ?? 0)).map((p) => (
                       <StartedPrompt key={p.name} prompt={p} as={startedAs(p, state.sessions)} age={since(p.started?.at ?? p.modified, now)} onOpen={() => onOpenPrompt(p.name)} onDone={onPromptsChanged} />
                     ))}
-                  </ul>
+                  </AlignedSigns>
                 )}
               </>
             )}
@@ -721,9 +722,10 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
             {s.status === "idle" && s.turnDone != null && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} onError={fail} />}
             <span className="flex-1" />
             {/* On the card's top edge, a small toolbar over its frame: in the row of buttons it was cut
-                off or covered "Turn" and "Second opinion" (test run 4; user, 2026-12-04). Placed by
+                off or covered "Turn" and "Second opinion" (test run 4; user, 2026-12-04). High enough to
+                leave the state below it in sight (T60). Placed by
                 the card (positioned), so the row's overflow does not clip it */}
-            <span className="absolute -top-2.5 right-2 z-20 flex shadow-md">
+            <span className="absolute -top-3.5 right-2 z-20 flex shadow-md">
             <HoverTools show="group-hover/session:flex group-has-[:focus-visible]/session:flex" open={!!menu.element}>
               {s.doors.length > 0 && (
                 <>

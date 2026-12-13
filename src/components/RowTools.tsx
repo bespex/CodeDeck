@@ -3,7 +3,7 @@
 // and one sees what belongs together. It appears left of what a row always shows (numbers, status,
 // marks) and takes its room from the name only, so nothing that is always there moves.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, Pin, PinOff, Quote, type LucideIcon } from "lucide-react";
 import { t } from "../i18n";
 import { Tooltip, ToolTipBody } from "./Tooltip";
@@ -25,15 +25,15 @@ export function HoverTools({ show = "group-hover:flex group-has-[:focus-visible]
       onMouseDown={(e) => e.stopPropagation()}
       // A floating surface like a menu (overlay tone, its edge, a small shadow): it must read as the place to
       // act, not as part of the row (user, 2026-12-09), yet stay smaller than a menu
-      className={`${open ? "flex" : `hidden ${show}`} h-[22px] shrink-0 items-center gap-0.5 rounded-md border border-overlay-line bg-overlay px-1 shadow-[0_1px_4px_var(--sx-shadow,rgb(0_0_0/0.4))]`}
+      className={`${open ? "flex" : `hidden ${show}`} empty:hidden! h-[22px] shrink-0 items-center gap-0.5 rounded-md border border-overlay-line bg-overlay px-1 shadow-[0_1px_4px_var(--sx-shadow,rgb(0_0_0/0.4))]`}
     >
       {children}
     </span>
   );
 }
 
-/** Between kinds of tools in the box. */
-export const ToolGap = () => <span className="mx-0.5 h-3.5 w-px bg-overlay-line" />;
+/** Between kinds of tools in the box; gone at an end of it, where it divides nothing. */
+export const ToolGap = () => <span className="mx-0.5 first:hidden last:hidden h-3.5 w-px bg-overlay-line" />;
 
 /** One tool: an icon, its name and what it does in the tooltip, and how else to reach it. */
 export function Tool(props: {
@@ -130,8 +130,29 @@ export function SignsWithTools({ tools, children, aligned = true, className = "g
   );
 }
 
+/** Narrower than this (px), a list has no room to keep places free: its names are worth more (the file tree). */
+const ROOMY = 440;
+
+/** The kinds of signs with a place of their own in a list. */
+const PLACES = ["pin", "flag", "opinion", "hint", "sessions", "state", "ai", "by", "facts"] as const;
+
 /**
- * Sets `--signs-w` on the list to its widest row's signs, read again when rows come, go or change.
+ * One kind of sign at its place in the row (docs/ZEILENWERKZEUGE.md, T61): as wide as the widest of its kind
+ * in the list, so ⚑ stands under ⚑. A sign that is missing keeps its place free only right of one that is
+ * there: what stands left of nothing costs the name no room. A narrow list keeps none (`ROOMY`). Its child renders
+ * `null` when there is nothing to show; CSS does the rest (`.sign-place`).
+ */
+export function SignPlace({ kind, children }: { kind: (typeof PLACES)[number]; children: ReactNode }) {
+  return (
+    <span data-place={kind} className="sign-place" style={{ "--place-w": `var(--place-${kind}, 0px)`, "--place-d": `var(--place-${kind}-d, none)` } as CSSProperties}>
+      {children}
+    </span>
+  );
+}
+
+/**
+ * Sets `--signs-w` on the list to its widest row's signs, and the width of each kind of sign (`SignPlace`),
+ * read again when rows come, go or change.
  * Only what this list holds counts: a nested list measures its own. A ref callback, so a list that
  * appears later (after loading, say) is measured too.
  */
@@ -146,12 +167,28 @@ export function useAlignedSigns<T extends HTMLElement>(): (list: T | null) => vo
     const measure = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
+        const set = (name: string, value: string) => {
+          if (list.style.getPropertyValue(name) !== value) list.style.setProperty(name, value);
+        };
+        const roomy = list.clientWidth >= ROOMY;
+        const places = new Map<string, number>();
+        list.querySelectorAll<HTMLElement>("[data-place]").forEach((place) => {
+          const sign = place.firstElementChild as HTMLElement | null;
+          // The sign's own width, not the place's: that one would never get narrower again
+          if (sign && place.closest("[data-signs-list]") === list) places.set(place.dataset.place!, Math.max(places.get(place.dataset.place!) ?? 0, sign.offsetWidth));
+        });
+        // All of them, also what this list has none of: it must not take the places of a list around it
+        for (const kind of PLACES) {
+          const w = roomy ? (places.get(kind) ?? 0) : 0;
+          set(`--place-${kind}`, `${w}px`);
+          set(`--place-${kind}-d`, w ? "flex" : "none");
+        }
         let widest = 0;
         list.querySelectorAll<HTMLElement>("[data-signs]").forEach((signs) => {
           if (signs.closest("[data-signs-list]") === list) widest = Math.max(widest, signs.offsetWidth);
         });
-        const value = widest ? `${widest}px` : "";
-        if (list.style.getPropertyValue("--signs-w") !== value) list.style.setProperty("--signs-w", value);
+        // Zero, not unset: a list in a list (the flags above the files) would take the edge of the one around it
+        set("--signs-w", `${widest}px`);
       });
     };
     list.setAttribute("data-signs-list", "");

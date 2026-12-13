@@ -51,7 +51,13 @@ Anders als oben geplant behalten die Zeichen ihre eigene Breite; nur die Werkzeu
 Zeile der Liste (`--signs-w`, `useAlignedSigns`). Mit fester Breite für alle Zeichen verloren die Namen im schmalen
 Dateibaum schon in Ruhe Platz. Zeilen anderer Art (Ordner eines Repositorys mit Branch, Kopf einer Gruppe) zählen
 nicht mit und stellen die Werkzeuge links neben ihre eigenen Zeichen. Kein weicher Übergang: er hob sich auf
-überfahrenen Zeilen als Streifen ab. Feste Plätze je Zeichenart stehen noch aus.
+überfahrenen Zeilen als Streifen ab.
+
+Feste Plätze je Zeichenart (2026-12-13): `SignPlace` mit einer Art (`PLACES` in `RowTools.tsx`) gibt jedem Zeichen
+die Breite des breitesten seiner Art in der Liste, ⚑ steht also unter ⚑ (Änderungen, Commits, lose Dateien der
+Entwürfe, Dateibaum). Frei gehalten wird ein Platz nur rechts von einem vorhandenen Zeichen und nur in Listen ab
+440 px Breite (`ROOMY`): im schmalen Dateibaum rückten sonst die Werkzeuge 36 px weiter über die Namen. Zieht man die
+Spalte breiter, bekommt auch er die Plätze.
 
 ## 3. Andere Wege (verworfen)
 
@@ -91,3 +97,10 @@ Anheften | Referenz | Zerstörendes. „Auf diesen Stand …“ zählt als zerst
 
 Überdeckt wird nur, wo der Platz knapp ist (Dateibaum, Änderungen). In den Dateien der Entwürfe und den Aufgaben
 des Plans stehen die Werkzeuge links neben Größe bzw. Chip (`SignsWithTools`, Liste mit `AlignedSigns as="ul"`).
+
+Seit 2026-12-13 gilt das auch für die Anfragen in der Aktivität, „Schau dir das an“, die gestarteten Prompts unter
+„Früher“ und die Sessions in der Projektverwaltung: ihr Zustand (Zeit, „angesehen“, „fragt“) bleibt beim Überfahren
+stehen. Die Leiste der Session-Karte steht so hoch auf der Oberkante, dass der Zustand darunter sichtbar bleibt. Ein
+`ToolGap` am Rand der Leiste und eine Leiste ohne Werkzeuge verschwinden von selbst. Im Fluss bleiben „Als Nächstes“
+(Werkzeuge gleich hinter der Aufgabe), die Köpfe der Stationen und der Entwürfe und „Bereit zum Start“: dort steht
+links davon nichts, was wandert oder verdeckt wird.

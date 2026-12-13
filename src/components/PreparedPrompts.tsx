@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import { ChevronDown, ChevronRight, ClipboardCopy, Eye, Loader, Pencil, Play, Plus, Trash2, User, X } from "lucide-react";
 import { onPromptsChanged, openFile, promptCreate, promptRead, promptRename, promptStarted, promptTrash, promptWrite, tokensFor, type Account, type AssistantState, type PreparedPrompt, type ProjectInfo } from "../backend";
 import { PromptEditor } from "./PromptEditor";
-import { HoverTools, Tool, ToolGap } from "./RowTools";
+import { HoverTools, SignsWithTools, Tool, ToolGap } from "./RowTools";
 import { SessionBadge } from "./SessionBadge";
 import { AccountMark } from "./ProjectMark";
 import { StartField, useStarter, type Starter } from "./NewSession";
@@ -312,14 +312,19 @@ export function StartedPrompt({ prompt: p, as, age, onOpen, onDone }: { prompt: 
         {p.name}
       </button>
       <span className="min-w-0 truncate text-[11px] text-slate-500">{as}</span>
-      <span className="flex-1" />
-      <HoverTools show="group-hover/started:flex">
-        <Tool icon={Play} label={t("Ready to start again")} says={t("Back to the prompts ready to start")} onClick={() => void promptStarted(p.name, null).then(onDone)} />
-        <Tool icon={Pencil} label={t("Edit")} onClick={onOpen} />
-        <ToolGap />
-        <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={() => void promptTrash(p.name).then(onDone)} />
-      </HoverTools>
-      <span className="shrink-0 text-[11px] text-slate-500 group-hover/started:hidden">{age}</span>
+      {/* The age stays in sight, the tools left of it (docs/ZEILENWERKZEUGE.md) */}
+      <SignsWithTools
+        tools={
+          <HoverTools show="group-hover/started:flex">
+            <Tool icon={Play} label={t("Ready to start again")} says={t("Back to the prompts ready to start")} onClick={() => void promptStarted(p.name, null).then(onDone)} />
+            <Tool icon={Pencil} label={t("Edit")} onClick={onOpen} />
+            <ToolGap />
+            <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={() => void promptTrash(p.name).then(onDone)} />
+          </HoverTools>
+        }
+      >
+        <span className="text-[11px] text-slate-500">{age}</span>
+      </SignsWithTools>
     </li>
   );
 }

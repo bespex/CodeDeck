@@ -64,7 +64,7 @@ Ergebnis: Eine zweite KI prüft über einen kleinen Dialog, als Bericht ohne Fen
 
 Status: erledigt
 
-Ergebnis: Testlauf 5 im Alltag ausgewertet (`docs/praxistest-entschlacken-5.md`), Feinarbeiten F1–F7 umgesetzt, darunter Werkzeuge beim Überfahren, die nichts mehr verdecken (`docs/ZEILENWERKZEUGE.md`); Reste als T60–T62 und I10 in der TODO.
+Ergebnis: Testlauf 5 im Alltag ausgewertet (`docs/praxistest-entschlacken-5.md`), Feinarbeiten F1–F7 umgesetzt, darunter Werkzeuge beim Überfahren, die nichts mehr verdecken (`docs/ZEILENWERKZEUGE.md`); Reste als T62 und I10 in der TODO.
 
 ## E11: Texte in der App
 

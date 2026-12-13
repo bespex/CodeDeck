@@ -32,7 +32,7 @@ import { flagKey, LANGUAGES, RULES, textOf, type Flag, type FlagKind, type FlagR
 import { useSessionMarks } from "../../assistant";
 import { toProject } from "../../history";
 import { SessionBadge } from "../SessionBadge";
-import { HoverTools, Tool } from "../RowTools";
+import { AlignedSigns, HoverTools, SignsWithTools, Tool } from "../RowTools";
 import { plural, t } from "../../i18n";
 import { store } from "../../store";
 
@@ -223,11 +223,11 @@ export function LookList({ found, several }: { found: Found[]; several: boolean 
               <span className={`size-1.5 rounded-full ${w.dot}`} />
               {w.title()}
             </h4>
-            <ul>
+            <AlignedSigns as="ul">
               {list.map((r) => (
                 <FlagRow key={r.key} row={r} tone={w.tone} several={several} state={state(r)} asking={asking === r.key} onAsk={(on) => setAsking(on ? r.key : null)} />
               ))}
-            </ul>
+            </AlignedSigns>
             {sorted.length > PER_GROUP + 1 && (
               <button
                 type="button"
@@ -288,37 +288,42 @@ function FlagRow({ row, tone, several, state, asking, onAsk }: { row: Row; tone:
             {flag.count > 1 && <span className="shrink-0 text-[11px] text-slate-500">{t("{n}×", { n: flag.count })}</span>}
             {several && found.repo.path && <span className="shrink-0 rounded bg-raised px-1 text-[10px] text-slate-400">{found.repo.name}</span>}
             {badge && <SessionBadge mark={badge} />}
-            <span className="flex-1" />
-            {state === "seen" && (
-              <span className="flex shrink-0 items-center gap-1 text-[11px] text-added group-hover:hidden">
-                <Check className="size-3.5" />
-                {t("looked at")}
-              </span>
-            )}
-            {state === "asked" && (
-              <span className="flex shrink-0 items-center gap-1 text-[11px] text-brand-soft group-hover:hidden">
-                <MessageSquarePlus className="size-3.5" />
-                {t("asked")}
-              </span>
-            )}
-            {state === "ok" && <span className="shrink-0 text-[11px] text-slate-500 group-hover:hidden">{t("fine as it is")}</span>}
-            <HoverTools open={asking}>
-              <Tool icon={Eye} label={t("Show the place")} says={t("Opens the change at this place")} onClick={look} />
-              <Tool
-                icon={MessageSquarePlus}
-                label={state === "asked" ? t("Take the question back") : t("Ask the AI about it")}
-                says={state === "asked" ? t("Takes the @ai comment out of the file again") : t("Writes your question as an @ai comment over this place, into the file")}
-                active={state === "asked" || asking}
-                onClick={() => (state === "asked" ? takeBack(row.key) : onAsk(!asking))}
-              />
-              <Tool
-                icon={EyeOff}
-                label={state === "ok" ? t("Show it again") : t("Fine as it is")}
-                says={state === "ok" ? t("Lists it as open again") : t("Hides it: you know about it and it is fine")}
-                active={state === "ok"}
-                onClick={() => mark(row.key, state === "ok" ? null : "ok")}
-              />
-            </HoverTools>
+            {/* What was decided stays in sight, the tools left of it (docs/ZEILENWERKZEUGE.md) */}
+            <SignsWithTools
+              tools={
+                <HoverTools open={asking}>
+                  <Tool icon={Eye} label={t("Show the place")} says={t("Opens the change at this place")} onClick={look} />
+                  <Tool
+                    icon={MessageSquarePlus}
+                    label={state === "asked" ? t("Take the question back") : t("Ask the AI about it")}
+                    says={state === "asked" ? t("Takes the @ai comment out of the file again") : t("Writes your question as an @ai comment over this place, into the file")}
+                    active={state === "asked" || asking}
+                    onClick={() => (state === "asked" ? takeBack(row.key) : onAsk(!asking))}
+                  />
+                  <Tool
+                    icon={EyeOff}
+                    label={state === "ok" ? t("Show it again") : t("Fine as it is")}
+                    says={state === "ok" ? t("Lists it as open again") : t("Hides it: you know about it and it is fine")}
+                    active={state === "ok"}
+                    onClick={() => mark(row.key, state === "ok" ? null : "ok")}
+                  />
+                </HoverTools>
+              }
+            >
+              {state === "seen" && (
+                <span className="flex shrink-0 items-center gap-1 text-[11px] text-added">
+                  <Check className="size-3.5" />
+                  {t("looked at")}
+                </span>
+              )}
+              {state === "asked" && (
+                <span className="flex shrink-0 items-center gap-1 text-[11px] text-brand-soft">
+                  <MessageSquarePlus className="size-3.5" />
+                  {t("asked")}
+                </span>
+              )}
+              {state === "ok" && <span className="shrink-0 text-[11px] text-slate-500">{t("fine as it is")}</span>}
+            </SignsWithTools>
           </div>
           {/* The line takes the width there is, the explanation stands at the right, with clear space between
               (user, 2026-11-30: the line was cut early though the row had room) */}

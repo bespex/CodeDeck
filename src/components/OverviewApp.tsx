@@ -66,7 +66,7 @@ import { usePending } from "../pending";
 import { AccountMark, MarkPicker, ProjectMark as SharedMark } from "./ProjectMark";
 import { needsYou, useNow, waitsForYou } from "../attention";
 import { GoBadge, SessionBadge } from "./SessionBadge";
-import { HoverTools, Tool, ToolGap } from "./RowTools";
+import { AlignedSigns, HoverTools, SignsWithTools, Tool, ToolGap } from "./RowTools";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
 import { plural, t } from "../i18n";
 import { dropAt, followDrag, moved, type DropAt } from "../drag";
@@ -1212,7 +1212,7 @@ function SessionLines({ project, sessions, pending, all }: { project: OverviewPr
   const defaultDoor = (s: Session) => (s.doors[0] === undefined ? null : s.doors[0] === "desktop" ? "desktop" : "terminal");
   const go = (s: Session, door: "desktop" | "terminal" | "auto") => void openSession(project.path, s.id, door).catch((e) => tell(String(e)));
   return (
-    <ul className="-mx-1.5 flex flex-col">
+    <AlignedSigns as="ul" className="-mx-1.5 flex flex-col">
       {pending.map((p) => (
         <li
           key={p.name}
@@ -1223,13 +1223,18 @@ function SessionLines({ project, sessions, pending, all }: { project: OverviewPr
             <Loader className="size-3 animate-spin [animation-duration:2.5s]" />
           </span>
           <span className="min-w-0 flex-1 truncate text-slate-400">{p.ready ? t("Ready") : t("Starting…")}</span>
-          <HoverTools show="group-hover/s:flex">
-            {p.door && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} onClick={() => void pendingSession(project.path, p.name, false).catch((e) => tell(String(e)))} />}
-            {p.command && <Tool icon={Copy} label={t("Copy how it was started")} says={p.command} onClick={() => copyText(p.command!)} />}
-            <ToolGap />
-            <Tool icon={Power} label={t("End this AI session (nothing is lost; it never began)")} onClick={() => void pendingSession(project.path, p.name, true).catch((e) => tell(String(e)))} />
-          </HoverTools>
-          <span className={`shrink-0 text-[11px] ${p.waits ? "text-changed" : "text-slate-400"}`}>{p.ready ? t("waits for your prompt") : p.waits ? t("may be asking") : t("starting")}</span>
+          <SignsWithTools
+            tools={
+              <HoverTools show="group-hover/s:flex">
+                {p.door && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} onClick={() => void pendingSession(project.path, p.name, false).catch((e) => tell(String(e)))} />}
+                {p.command && <Tool icon={Copy} label={t("Copy how it was started")} says={p.command} onClick={() => copyText(p.command!)} />}
+                <ToolGap />
+                <Tool icon={Power} label={t("End this AI session (nothing is lost; it never began)")} onClick={() => void pendingSession(project.path, p.name, true).catch((e) => tell(String(e)))} />
+              </HoverTools>
+            }
+          >
+            <span className={`text-[11px] ${p.waits ? "text-changed" : "text-slate-400"}`}>{p.ready ? t("waits for your prompt") : p.waits ? t("may be asking") : t("starting")}</span>
+          </SignsWithTools>
         </li>
       ))}
       {sessions.map((s) => {
@@ -1252,22 +1257,27 @@ function SessionLines({ project, sessions, pending, all }: { project: OverviewPr
               <SessionBadge mark={mark} />
             )}
             <span className="min-w-0 flex-1 truncate text-slate-200">{titleOf(s)}</span>
-            <HoverTools show="group-hover/s:flex">
-              {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} onClick={() => go(s, "desktop")} />}
-              {hasTerminal(s) && <Tool icon={SquareTerminal} label={t("Open in a terminal")} onClick={() => go(s, "terminal")} />}
-              {s.actions.some((a) => a === "restart" || a === "stop") && (
-                <>
-                  <ToolGap />
-                  {s.actions.includes("restart") && <Tool icon={RotateCcw} label={t("Restart: same conversation, fresh process")} onClick={() => void stopSession(project.path, s.id, true).catch((e) => tell(String(e)))} />}
-                  {s.actions.includes("stop") && <Tool icon={Power} label={t("Stop (the conversation is kept and can be continued)")} onClick={() => void stopSession(project.path, s.id, false).catch((e) => tell(String(e)))} />}
-                </>
-              )}
-            </HoverTools>
-            <span className={`shrink-0 text-[11px] ${status.className}`}>{status.word}</span>
+            <SignsWithTools
+              tools={
+                <HoverTools show="group-hover/s:flex">
+                  {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} onClick={() => go(s, "desktop")} />}
+                  {hasTerminal(s) && <Tool icon={SquareTerminal} label={t("Open in a terminal")} onClick={() => go(s, "terminal")} />}
+                  {s.actions.some((a) => a === "restart" || a === "stop") && (
+                    <>
+                      <ToolGap />
+                      {s.actions.includes("restart") && <Tool icon={RotateCcw} label={t("Restart: same conversation, fresh process")} onClick={() => void stopSession(project.path, s.id, true).catch((e) => tell(String(e)))} />}
+                      {s.actions.includes("stop") && <Tool icon={Power} label={t("Stop (the conversation is kept and can be continued)")} onClick={() => void stopSession(project.path, s.id, false).catch((e) => tell(String(e)))} />}
+                    </>
+                  )}
+                </HoverTools>
+              }
+            >
+              <span className={`text-[11px] ${status.className}`}>{status.word}</span>
+            </SignsWithTools>
           </li>
         );
       })}
-    </ul>
+    </AlignedSigns>
   );
 }
 

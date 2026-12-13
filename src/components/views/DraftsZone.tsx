@@ -20,7 +20,7 @@ import { revealInTree } from "../../fileView";
 import { fileReference } from "../../reference";
 import { openAs, AppName } from "../../apps";
 import { FileTools, PinMark } from "../FileLine";
-import { AlignedSigns, HoverTools, PinTool, ReferenceTool, SignsWithTools, Tool, ToolGap } from "../RowTools";
+import { AlignedSigns, HoverTools, PinTool, ReferenceTool, SignPlace, SignsWithTools, Tool, ToolGap } from "../RowTools";
 import { NewsTag, newsClass } from "../News";
 import { SessionBadge } from "../SessionBadge";
 import { useFold } from "../blocks";
@@ -477,10 +477,12 @@ function FooterGroup(props: { id: string; title: string; note: string; files: Wo
                   />
                 }
               >
-                <span className="text-[11px] text-slate-500 tabular-nums">
-                  {age(f.modified, now)} · {size(f.size)}
-                </span>
-                {isKept(f.path, kept) && <PinMark onUnpin={() => keep(f.path, false)} />}
+                <SignPlace kind="facts">
+                  <span className="text-[11px] text-slate-500 tabular-nums">
+                    {age(f.modified, now)} · {size(f.size)}
+                  </span>
+                </SignPlace>
+                <SignPlace kind="pin">{isKept(f.path, kept) && <PinMark onUnpin={() => keep(f.path, false)} />}</SignPlace>
               </SignsWithTools>
             </li>
           ))}

@@ -17,7 +17,7 @@ import type { FileDiff } from "../../diff";
 import type { Flag } from "../../flags";
 import { FileTools, FlagMark, HintMark } from "../FileLine";
 import { openHintsOf, type HintCount } from "../../markers";
-import { ReferenceTool, SignsWithTools, Tool, ToolGap } from "../RowTools";
+import { ReferenceTool, SignPlace, SignsWithTools, Tool, ToolGap } from "../RowTools";
 import { pathItems, useContextMenu, type MenuItem } from "../ContextMenu";
 import { OpinionMark } from "../OpinionMark";
 import { DiffBody, DirqContext, LineCounts, dirqKnown, inUntrackedDir } from "./DiffParts";
@@ -183,9 +183,15 @@ export function ChangeRow(props: {
               </span>
             )}
             {/* Only sometimes there: left of the counts, so the right edge stays calm */}
-            <FlagMark flags={props.flags ?? []} />
-            <OpinionMark path={path} />
-            <HintMark count={props.hints ?? { open: 0, total: 0 }} />
+            <SignPlace kind="flag">
+              <FlagMark flags={props.flags ?? []} />
+            </SignPlace>
+            <SignPlace kind="opinion">
+              <OpinionMark path={path} />
+            </SignPlace>
+            <SignPlace kind="hint">
+              <HintMark count={props.hints ?? { open: 0, total: 0 }} />
+            </SignPlace>
             <span className="min-w-[64px] text-right">
               {binary ? (
                 <span className="rounded border border-line px-1 text-[10.5px] text-slate-500">{t("binary")}</span>
