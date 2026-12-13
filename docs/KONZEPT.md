@@ -549,7 +549,9 @@ Daraus folgt:
 
 Stand seit E8: Im Projektfenster steht links die **Projektleiste** mit den angehefteten Projekten (Zeichen, kurzer
 Name; eine Zahl: dort fragt eine Sitzung, ein Punkt: fertig). Darunter stehen vorübergehend nicht angeheftete Projekte,
-die sich melden, bis du sie angesehen hast, und das gezeigte Projekt. Der Knopf unter dem Logo (seit 2026-12-09) und ein
+die sich melden, bis du sie angesehen hast, und das gezeigte Projekt. Die angehefteten ordnest du durch Ziehen oder mit
+„Nach oben“/„Nach unten“ im Kontextmenü; die Leiste hat ihre eigene Reihenfolge, unabhängig von der Projektverwaltung, neu
+Angeheftetes kommt ans Ende (seit 2026-12-13). Der Knopf unter dem Logo (seit 2026-12-09) und ein
 Rechtsklick auf eine freie Stelle der Leiste zeigen alle Projekte in ihren Gruppen, auf bis zu drei Spalten verteilt, damit
 alles ohne Scrollen passt (suchen, öffnen, anheften, „Projekte verwalten…“). Am Fuß der Leiste stehen das CodeDeck-Menü und
 die Schnelleinstellungen. Das Logo öffnet die Begrüßung mit dem Rechner-Check (ein roter Punkt daran: Essenzielles fehlt;

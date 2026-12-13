@@ -2433,6 +2433,8 @@ export interface OverviewProject {
   missing?: boolean;
   /** In the project bar of every window (E8); the others are in its dropdown */
   pinned?: boolean;
+  /** Its place among the pinned in the bar; `null` until they were given places: then the order of the list */
+  barPlace?: number | null;
   /** The AI configuration its last session was started with, the default of the next (a configuration folder) */
   account: string | null;
   /** Its mark as chosen; `null`: the first letter on its colour */
@@ -2576,6 +2578,19 @@ export function onOverviewChanged(callback: () => void): () => void {
 export function reorderProjects(paths: string[]): Promise<void> {
   if (live) return invoke("reorder_projects", { paths });
   mockOrder = paths;
+  mockOverviewListeners.forEach((f) => f());
+  return Promise.resolve();
+}
+
+/** Pins several projects to the bar or takes them off; one after the other, as each goes to its end. */
+export async function pinProjects(paths: string[], on: boolean): Promise<void> {
+  for (const path of paths) await setProject(path, "pinned", on);
+}
+
+/** Puts the pinned projects in this order in the project bar; the list keeps its own. */
+export function reorderBar(paths: string[]): Promise<void> {
+  if (live) return invoke("reorder_bar", { paths });
+  mockPinned = paths;
   mockOverviewListeners.forEach((f) => f());
   return Promise.resolve();
 }

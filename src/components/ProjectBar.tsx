@@ -2,14 +2,17 @@
 // button at the top of the column (`ProjectsPanel`) and a right click on a free place of the bar list every
 // project in its groups (`Picker`: search, pin, "Manage projects…"; button since 2026-12-09); the bar holds the pinned projects with mark and short name, and under a line, for a while, the projects that are not pinned but report: a session asks or
 // finished a turn nobody looked at yet; the project this window shows stands there too while shown.
+// The pinned ones stand in an order of their own, dragged here or moved in the menu (user, 2026-12-13): the order
+// of the project management moves whole groups and can be sorted, neither should touch the bar.
 // Window title, taskbar and desktop notice still tell as before.
 
 import { BAR_HEIGHT } from "./StatusBar";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ListTree, Pin, PinOff, Search } from "lucide-react";
-import { machineSettings, setMachineSetting, setProject, type OverviewProject } from "../backend";
+import { ArrowDown, ArrowUp, ListTree, Pin, PinOff, Search } from "lucide-react";
+import { machineSettings, pinProjects, reorderBar, setMachineSetting, setProject, type OverviewProject } from "../backend";
 import { needsYou, useNow } from "../attention";
 import { ProjectMark, recentOf, relevant, reportOf, statusOf, useOverview, type InWindow } from "./OverviewApp";
+import { dropAt, followDrag, moved, type DropAt } from "../drag";
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
 import { useContextMenu } from "./ContextMenu";
 import { AppMenu, QuickSettings } from "./HeaderBar";
@@ -27,19 +30,54 @@ function usePinsStarted(projects: OverviewProject[]) {
     void machineSettings().then((m) => {
       if (m[PINS_STARTED] || projects.some((p) => p.pinned)) return void setMachineSetting(PINS_STARTED, true);
       const first = recentOf(projects, null).slice(0, 3);
-      void Promise.all(first.map((p) => setProject(p.path, "pinned", true))).then(() => setMachineSetting(PINS_STARTED, true));
+      // One after the other: each goes to the end of the bar
+      void (async () => {
+        await pinProjects(first.map((p) => p.path), true);
+        await setMachineSetting(PINS_STARTED, true);
+      })();
     });
   }, [projects]);
 }
 
 export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManage: () => void }) {
-  const [projects] = useOverview();
+  const [projects, setProjects] = useOverview();
   const now = useNow();
   usePinsStarted(projects);
   // Where the list of every project opens: at a right click on a free place of the bar (user, 2026-12-03)
   const [picking, setPicking] = useState<{ x: number; y: number } | null>(null);
   const menu = useContextMenu();
-  const pinned = projects.filter((p) => p.pinned);
+  const pinned = projects.filter((p) => p.pinned).sort((a, b) => (a.barPlace ?? 1e6) - (b.barPlace ?? 1e6));
+  const order = pinned.map((p) => p.path);
+  const list = useRef<HTMLUListElement>(null);
+  const [drag, setDrag] = useState<{ from: string; over: DropAt | null } | null>(null);
+  const arrange = (next: string[]) => {
+    // Shown at once; the backend's answer follows with the next state
+    setProjects(projects.map((p) => (p.pinned ? { ...p, barPlace: next.indexOf(p.path) } : p)));
+    void reorderBar(next);
+  };
+  const press = (from: string, e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    let over: DropAt | null = null;
+    followDrag(
+      e.clientX,
+      e.clientY,
+      (m) => {
+        over = dropAt([...(list.current?.querySelectorAll<HTMLElement>("li[data-project]") ?? [])], m.clientY);
+        setDrag({ from, over });
+      },
+      (dragged) => {
+        setDrag(null);
+        const next = dragged && over && moved(order, from, over.path, over.line);
+        if (next) arrange(next);
+      },
+    );
+  };
+  /** In the menu: one place up or down; not offered where there is none */
+  const step = (p: OverviewProject, by: -1 | 1) => {
+    const other = order[order.indexOf(p.path) + by];
+    const next = other && moved(order, p.path, other, by < 0 ? "before" : "after");
+    return { icon: by < 0 ? ArrowUp : ArrowDown, label: by < 0 ? t("Move up") : t("Move down"), disabled: !next, run: () => void (next && arrange(next)) };
+  };
   const passing = projects.filter((p) => {
     if (p.pinned) return false;
     const r = reportOf(p, now);
@@ -54,10 +92,15 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
       shown={inWindow.current === p.path}
       passing={passingBy}
       report={reportOf(p, now)}
+      dragging={drag !== null}
+      dragged={drag?.from === p.path}
+      line={drag?.over?.path === p.path && moved(order, drag.from, p.path, drag.over.line) ? drag.over.line : null}
+      onPress={passingBy ? undefined : (e) => press(p.path, e)}
       onOpen={(newWindow) => inWindow.onOpen(p.path, newWindow)}
       onMenu={(e) =>
         menu.open(e, p.name, [
-          { icon: p.pinned ? PinOff : Pin, label: p.pinned ? t("Unpin from the bar") : t("Pin to the bar"), run: () => void setProject(p.path, "pinned", !p.pinned) },
+          ...(passingBy ? [] : [step(p, -1), step(p, 1)]),
+          { icon: p.pinned ? PinOff : Pin, label: p.pinned ? t("Unpin from the bar") : t("Pin to the bar"), divider: !passingBy, run: () => void setProject(p.path, "pinned", !p.pinned) },
           { label: t("Open in a new window"), run: () => inWindow.onOpen(p.path, true) },
           { icon: ListTree, label: t("Manage projects…"), divider: true, run: onManage },
         ])
@@ -72,7 +115,7 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
       className="flex min-h-0 w-full flex-1 flex-col items-center"
     >
       {picking && <Picker at={picking} projects={projects} inWindow={inWindow} onManage={onManage} onClose={() => setPicking(null)} />}
-      <ul className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto pt-1.5 pb-2 [scrollbar-width:none]">
+      <ul ref={list} className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto pt-1.5 pb-2 [scrollbar-width:none]">
         {pinned.map((p) => entry(p, false))}
         {passing.length > 0 && (
           <>
@@ -102,6 +145,13 @@ function BarEntry(props: {
   shown: boolean;
   passing: boolean;
   report: { asks: number; done: boolean };
+  /** Some project of the bar is being dragged */
+  dragging: boolean;
+  dragged: boolean;
+  /** Where the dragged project would land, seen from this one */
+  line: "before" | "after" | null;
+  /** Starts dragging; not for those passing by, they have no place of their own */
+  onPress?: (e: React.PointerEvent) => void;
   onOpen: (newWindow: boolean) => void;
   onMenu: (e: React.MouseEvent) => void;
 }) {
@@ -109,14 +159,16 @@ function BarEntry(props: {
   const told = report.asks ? t("{n} asking", { n: report.asks }) : report.done ? t("A turn is done") : null;
   const why = props.passing && !props.shown ? t("Not pinned: here until you looked at it") : props.passing ? t("Not pinned: here while it is shown") : null;
   return (
-    <li className="w-full px-1">
+    <li data-project={props.onPress ? p.path : undefined} className={`relative w-full px-1 ${props.dragged ? "opacity-35" : ""}`}>
+      {props.line && <span className={`pointer-events-none absolute right-1 left-1 z-10 h-0.5 rounded-full bg-ai ${props.line === "before" ? "-top-[3px]" : "-bottom-[3px]"}`} />}
       <button
         type="button"
-        title={[p.name, told, why, t("Show it here · Ctrl+click or middle click: in a new window")].filter(Boolean).join("\n")}
+        title={[p.name, told, why, t("Show it here · Ctrl+click or middle click: in a new window"), props.onPress && t("Drag: another place in the bar")].filter(Boolean).join("\n")}
+        onPointerDown={props.onPress}
         onClick={(e) => props.onOpen(e.ctrlKey || e.metaKey)}
         onAuxClick={(e) => e.button === 1 && props.onOpen(true)}
         onContextMenu={props.onMenu}
-        className={`flex w-full flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 ${props.shown ? "project-shown bg-raised" : "hover:bg-raised/60"}`}
+        className={`flex w-full flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 ${props.dragging ? "cursor-grabbing" : ""} ${props.shown ? "project-shown bg-raised" : "hover:bg-raised/60"}`}
       >
         <span className={`relative flex size-8 items-center justify-center rounded-md ${props.shown ? "ring-2 ring-brand" : ""} ${props.passing ? "outline-1 outline-offset-1 outline-slate-500 outline-dashed" : ""}`}>
           <ProjectMark project={p} size={24} />

@@ -35,6 +35,7 @@ import {
   openPath,
   openSettings,
   openTerminalIn,
+  pinProjects,
   openUrl,
   openWelcome,
   isTerminalDoor,
@@ -68,6 +69,7 @@ import { GoBadge, SessionBadge } from "./SessionBadge";
 import { HoverTools, Tool, ToolGap } from "./RowTools";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
 import { plural, t } from "../i18n";
+import { dropAt, followDrag, moved, type DropAt } from "../drag";
 import { loadCollapsed, markName, nameIn, saveCollapsed, sectionsOf, shortNameOf, type Section } from "../groups";
 import { HOME_URL, manualUrl } from "./Dialogs";
 import { copyDiagnostics, reportProblem } from "./HeaderBar";
@@ -189,18 +191,6 @@ export function useOverview(): [OverviewProject[], (p: OverviewProject[]) => voi
     };
   }, []);
   return [projects, publish];
-}
-
-/** How far the pointer moves before a press on a project becomes dragging it, in pixels. */
-const DRAG_FROM = 5;
-
-/** My projects with `from` moved to just before or after `to`; `null` when nothing would change. */
-function moved(paths: string[], from: string, to: string, line: "before" | "after"): string[] | null {
-  if (from === to) return null;
-  const rest = paths.filter((p) => p !== from);
-  const at = rest.indexOf(to) + (line === "after" ? 1 : 0);
-  const next = [...rest.slice(0, at), from, ...rest.slice(at)];
-  return next.join("\n") === paths.join("\n") ? null : next;
 }
 
 const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortId(s.id) });
@@ -548,48 +538,27 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
   }, [query, selected.length, onClose]);
 
   // Dragging a project within its group: which one, where it would land, its ghost at the pointer
-  const [drag, setDrag] = useState<{ from: string; over: { path: string; line: "before" | "after" } | null; ghost: { left: number; top: number; width: number } } | null>(null);
+  const [drag, setDrag] = useState<{ from: string; over: DropAt | null; ghost: { left: number; top: number; width: number } } | null>(null);
   const mine = listed.map((p) => p.path);
   const follow = (from: string, group: string, x0: number, y0: number, head: DOMRect) => {
-    let active = false;
-    let over: { path: string; line: "before" | "after" } | null = null;
-    const move = (e: PointerEvent) => {
-      if (!active) {
-        if (Math.hypot(e.clientX - x0, e.clientY - y0) < DRAG_FROM) return;
-        active = true;
-        document.body.style.cursor = "grabbing";
-        document.body.style.userSelect = "none";
-        window.getSelection()?.removeAllRanges();
-      }
-      // The row of its group under the pointer; above the first or below the last, that one
-      const rows = [...document.querySelectorAll<HTMLElement>(`li[data-project][data-group="${CSS.escape(group)}"]`)];
-      const boxes = rows.map((r) => r.getBoundingClientRect());
-      const at = boxes.findIndex((b) => e.clientY >= b.top && e.clientY < b.bottom);
-      const i = at >= 0 ? at : boxes.length && e.clientY < boxes[0].top ? 0 : rows.length - 1;
-      if (i >= 0) over = { path: rows[i].dataset.project!, line: e.clientY < boxes[i].top + boxes[i].height / 2 ? "before" : "after" };
-      setDrag({ from, over, ghost: { left: head.left, top: e.clientY - (y0 - head.top), width: head.width } });
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      setDrag(null);
-      if (!active) return;
-      // The click that follows letting go must not select; only that one
-      const swallow = (c: MouseEvent) => (c.stopPropagation(), c.preventDefault());
-      window.addEventListener("click", swallow, { capture: true });
-      setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
-      const next = over && moved(mine, from, over.path, over.line);
-      if (!next) return;
-      // Shown at once; the backend's answer follows with the next state
-      setProjects([...next.flatMap((q) => byPath.get(q) ?? []), ...projects.filter((q) => !q.listed)]);
-      void reorderProjects(next).catch((err) => tell(String(err)));
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    let over: DropAt | null = null;
+    followDrag(
+      x0,
+      y0,
+      (e) => {
+        // The row of its group under the pointer
+        over = dropAt([...document.querySelectorAll<HTMLElement>(`li[data-project][data-group="${CSS.escape(group)}"]`)], e.clientY) ?? over;
+        setDrag({ from, over, ghost: { left: head.left, top: e.clientY - (y0 - head.top), width: head.width } });
+      },
+      (dragged) => {
+        setDrag(null);
+        const next = dragged && over && moved(mine, from, over.path, over.line);
+        if (!next) return;
+        // Shown at once; the backend's answer follows with the next state
+        setProjects([...next.flatMap((q) => byPath.get(q) ?? []), ...projects.filter((q) => !q.listed)]);
+        void reorderProjects(next).catch((err) => tell(String(err)));
+      },
+    );
   };
 
   const rowMenu = (e: React.MouseEvent, p: OverviewProject) => {
@@ -631,7 +600,7 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
         icon: allPinned ? PinOff : Pin,
         label: allPinned ? t("Unpin all from the bar") : t("Pin all to the bar"),
         divider: true,
-        run: () => void Promise.all(mineHere.map((p) => setProject(p.path, "pinned", !allPinned))).catch((err) => tell(String(err))),
+        run: () => void pinProjects(mineHere.map((p) => p.path), !allPinned).catch((err) => tell(String(err))),
       });
       items.push({ icon: Shapes, label: t("Change the mark of all projects…"), run: () => setPicking({ name: card.title, color: mineHere[0].color, mark: null, paths: mineHere.map((p) => p.path) }) });
     }
@@ -798,7 +767,7 @@ function GroupCard(props: {
   folded: boolean;
   now: number;
   selected: string[];
-  drag: { from: string; over: { path: string; line: "before" | "after" } | null } | null;
+  drag: { from: string; over: DropAt | null } | null;
   onFold: () => void;
   onMenu: (e: React.MouseEvent) => void;
   onSelect: (path: string, e: React.MouseEvent | React.KeyboardEvent) => void;
@@ -963,12 +932,11 @@ function Bulk({ chosen, onPick, onClear }: { chosen: OverviewProject[]; onPick: 
   const allPinned = chosen.every((p) => p.pinned);
   const plain = "flex h-7 items-center gap-1.5 rounded-md px-2.5 hover:bg-overlay-hover";
   const item = `${plain} text-slate-200`;
-  const all = (run: (p: OverviewProject) => Promise<void>) => void Promise.all(chosen.map(run)).catch((e) => tell(String(e)));
   return (
     <div className="surface-overlay absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-lg p-1 text-[12px] whitespace-nowrap">
       <span className="px-2.5 font-semibold text-slate-100">{t("{n} selected", { n: chosen.length })}</span>
       <span className="mx-1 h-4 w-px bg-overlay-line" />
-      <button type="button" className={item} onClick={() => all((p) => setProject(p.path, "pinned", !allPinned))}>
+      <button type="button" className={item} onClick={() => void pinProjects(chosen.map((p) => p.path), !allPinned).catch((e) => tell(String(e)))}>
         {allPinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
         {allPinned ? t("Unpin from the bar") : t("Pin to the bar")}
       </button>

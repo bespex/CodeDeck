@@ -1164,6 +1164,14 @@ fn reorder_projects(paths: Vec<String>, app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Puts the pinned projects in the order they were dragged into in the project bar.
+#[tauri::command(async)]
+fn reorder_bar(paths: Vec<String>, app: AppHandle) -> Result<(), String> {
+    projects::reorder_bar(&paths.into_iter().map(PathBuf::from).collect::<Vec<_>>())?;
+    windows::overview_changed(&app);
+    Ok(())
+}
+
 /// Sorts my projects once by name (groups by their folder's name, in each the projects by name).
 #[tauri::command(async)]
 fn sort_projects(app: AppHandle) -> Result<(), String> {
@@ -1617,6 +1625,7 @@ pub fn run() {
             remove_project,
             add_projects_in,
             reorder_projects,
+            reorder_bar,
             sort_projects,
             show_project,
             toggle_project_window

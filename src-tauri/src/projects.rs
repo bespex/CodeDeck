@@ -23,6 +23,9 @@ pub struct Listed {
     pub mark: Option<serde_json::Value>,
     /// In the project bar of every window (E8, docs/ENTSCHLACKEN.md 2); the others are in its dropdown
     pub pinned: bool,
+    /// Its place in the bar among the pinned, apart from the order of the list (user, 2026-12-13);
+    /// `None` in files from before: then the order of the list, until something changes it
+    pub bar_place: Option<usize>,
 }
 
 fn file() -> Option<PathBuf> {
@@ -143,7 +146,16 @@ fn set_in(file: &Path, root: &Path, field: &str, value: serde_json::Value) -> Re
     change(file, |list| {
         let project = list.iter_mut().find(|p| p.path == root).ok_or("not one of my projects")?;
         match field {
-            "pinned" => project.pinned = value.as_bool().unwrap_or(false),
+            "pinned" => {
+                let pin = value.as_bool().unwrap_or(false);
+                if pin != project.pinned {
+                    project.pinned = pin;
+                    project.bar_place = None;
+                    // Pinned anew: after the others, wherever it stands in the list
+                    let order: Vec<PathBuf> = bar_order(list).into_iter().filter(|p| p != root).collect();
+                    place_in_bar(list, &order);
+                }
+            }
             "account" => project.account = value.as_str().map(String::from),
             "mark" => project.mark = (!value.is_null()).then_some(value),
             _ => return Err(format!("{field}: no such field")),
@@ -158,6 +170,35 @@ pub fn reorder(order: &[PathBuf]) -> Result<(), String> {
     reorder_in(&file().ok_or("no config directory")?, order)
 }
 
+/// Puts the pinned projects in the order the user dragged them into in the bar; the list stays.
+pub fn reorder_bar(order: &[PathBuf]) -> Result<(), String> {
+    reorder_bar_in(&file().ok_or("no config directory")?, order)
+}
+
+fn reorder_bar_in(file: &Path, order: &[PathBuf]) -> Result<(), String> {
+    change(file, |list| {
+        place_in_bar(list, order);
+        Ok(())
+    })
+}
+
+/// The pinned projects in the order of the bar.
+fn bar_order(list: &[Listed]) -> Vec<PathBuf> {
+    let mut pinned: Vec<&Listed> = list.iter().filter(|p| p.pinned).collect();
+    // Stable: those without a place stay in the order of the list
+    pinned.sort_by_key(|p| p.bar_place.unwrap_or(usize::MAX));
+    pinned.into_iter().map(|p| p.path.clone()).collect()
+}
+
+/// Numbers the pinned projects: those in `order` first, the others after them in their order.
+fn place_in_bar(list: &mut [Listed], order: &[PathBuf]) {
+    let mut places = bar_order(list);
+    places.sort_by_key(|p| order.iter().position(|o| o == p).unwrap_or(usize::MAX));
+    for p in list {
+        p.bar_place = places.iter().position(|path| *path == p.path);
+    }
+}
+
 /// Sorts the list once by path: the groups (the folders projects lie in) by name, in each the
 /// projects by name. From then on it is an order like any dragged one.
 pub fn sort_by_name() -> Result<(), String> {
@@ -166,6 +207,8 @@ pub fn sort_by_name() -> Result<(), String> {
 
 fn reorder_in(file: &Path, order: &[PathBuf]) -> Result<(), String> {
     change(file, |list| {
+        // The bar keeps its order when the list changes
+        place_in_bar(list, &[]);
         let rank = |p: &Listed| order.iter().position(|o| *o == p.path).unwrap_or(usize::MAX);
         // Stable: the projects not named stay in their order
         list.sort_by_key(rank);
@@ -175,6 +218,7 @@ fn reorder_in(file: &Path, order: &[PathBuf]) -> Result<(), String> {
 
 fn sort_in(file: &Path) -> Result<(), String> {
     change(file, |list| {
+        place_in_bar(list, &[]);
         // The path, not the folder's name: the overview groups projects by the folder they lie in, so the
         // groups come in the order of their names too, each with its projects by name
         let name = |p: &Listed| p.path.to_string_lossy().to_lowercase();
@@ -225,7 +269,7 @@ mod tests {
         assert!(set_in(&file, &PathBuf::from("/p/x"), "pinned", serde_json::json!(true)).is_err());
         assert!(set_in(&file, &b, "daily", serde_json::json!(true)).is_err(), "today's list is gone");
         remove_in(&file, &a).unwrap();
-        assert_eq!(load(&file), [Listed { path: b, account: Some("/h/.claude-private".into()), mark: None, pinned: true }]);
+        assert_eq!(load(&file), [Listed { path: b, account: Some("/h/.claude-private".into()), mark: None, pinned: true, bar_place: Some(0) }]);
         // An older file without the new fields still reads, one with today's list too
         std::fs::write(&file, r#"[{"path":"/p/c"},{"path":"/p/d","daily":true,"pinned":true}]"#).unwrap();
         assert_eq!(load(&file)[0].path, PathBuf::from("/p/c"));
@@ -243,6 +287,32 @@ mod tests {
         let names: Vec<String> = subfolders(&dir).unwrap().iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names, ["Alpha", "beta", "gamma"], "only the first level, no hidden folder, no file");
         assert!(subfolders(&dir.join("missing")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_bar_has_an_order_of_its_own() {
+        let dir = std::env::temp_dir().join(format!("codedeck-projects-bar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("projects.json");
+        let bar = |file: &Path| bar_order(&load(file)).iter().map(|p| p.display().to_string()).collect::<Vec<_>>();
+        let pin = |p: &str, on: bool| set_in(&file, Path::new(p), "pinned", serde_json::json!(on)).unwrap();
+        // A file from before: the bar follows the list, and keeps that when the list is sorted
+        std::fs::write(&file, r#"[{"path":"/p/d","pinned":true},{"path":"/p/a"},{"path":"/p/c","pinned":true},{"path":"/p/b","pinned":true}]"#).unwrap();
+        assert_eq!(bar(&file), ["/p/d", "/p/c", "/p/b"]);
+        sort_in(&file).unwrap();
+        assert_eq!(bar(&file), ["/p/d", "/p/c", "/p/b"]);
+        // Dragged: only the bar changes; one that is not named goes after the others
+        reorder_bar_in(&file, &["/p/b", "/p/d"].map(PathBuf::from)).unwrap();
+        assert_eq!(bar(&file), ["/p/b", "/p/d", "/p/c"]);
+        assert_eq!(load(&file)[0].path, PathBuf::from("/p/a"));
+        // Pinned anew: at the end, though first in the list; pinned again it stays where it is
+        pin("/p/a", true);
+        pin("/p/b", true);
+        assert_eq!(bar(&file), ["/p/b", "/p/d", "/p/c", "/p/a"]);
+        pin("/p/b", false);
+        pin("/p/b", true);
+        assert_eq!(bar(&file), ["/p/d", "/p/c", "/p/a", "/p/b"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
