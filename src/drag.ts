@@ -19,12 +19,18 @@ export function moved(paths: string[], from: string, to: string, line: "before" 
   return next.join("\n") === paths.join("\n") ? null : next;
 }
 
-/** The place under the pointer among `rows` (each with `data-project`); above the first or below the last, that one. */
+/**
+ * The place nearest the pointer among `rows` (each with `data-project`): before the first one whose middle is
+ * below it, else after the last. By the middles, not by the row under the pointer: rows have gaps between them,
+ * and in a gap there is none.
+ */
 export function dropAt(rows: HTMLElement[], y: number): DropAt | null {
-  const boxes = rows.map((r) => r.getBoundingClientRect());
-  const at = boxes.findIndex((b) => y >= b.top && y < b.bottom);
-  const i = at >= 0 ? at : boxes.length && y < boxes[0].top ? 0 : rows.length - 1;
-  return i < 0 ? null : { path: rows[i].dataset.project!, line: y < boxes[i].top + boxes[i].height / 2 ? "before" : "after" };
+  if (rows.length === 0) return null;
+  const next = rows.find((r) => {
+    const b = r.getBoundingClientRect();
+    return y < b.top + b.height / 2;
+  });
+  return next ? { path: next.dataset.project!, line: "before" } : { path: rows[rows.length - 1].dataset.project!, line: "after" };
 }
 
 /** Follows a press at `x0`, `y0`: `move` once it is a drag, `end` in any case, with whether it was one. */

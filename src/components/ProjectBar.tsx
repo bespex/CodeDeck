@@ -49,7 +49,7 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
   const pinned = projects.filter((p) => p.pinned).sort((a, b) => (a.barPlace ?? 1e6) - (b.barPlace ?? 1e6));
   const order = pinned.map((p) => p.path);
   const list = useRef<HTMLUListElement>(null);
-  const [drag, setDrag] = useState<{ from: string; over: DropAt | null } | null>(null);
+  const [drag, setDrag] = useState<{ from: string; over: DropAt | null; ghost: { left: number; top: number; width: number } } | null>(null);
   const arrange = (next: string[]) => {
     // Shown at once; the backend's answer follows with the next state
     setProjects(projects.map((p) => (p.pinned ? { ...p, barPlace: next.indexOf(p.path) } : p)));
@@ -58,12 +58,15 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
   const press = (from: string, e: React.PointerEvent) => {
     if (e.button !== 0) return;
     let over: DropAt | null = null;
+    const head = e.currentTarget.getBoundingClientRect();
+    const { clientX: x0, clientY: y0 } = e;
     followDrag(
-      e.clientX,
-      e.clientY,
+      x0,
+      y0,
       (m) => {
         over = dropAt([...(list.current?.querySelectorAll<HTMLElement>("li[data-project]") ?? [])], m.clientY);
-        setDrag({ from, over });
+        // Held where it was taken, so it hangs at the pointer (user, 2026-12-13)
+        setDrag({ from, over, ghost: { left: m.clientX - (x0 - head.left), top: m.clientY - (y0 - head.top), width: head.width } });
       },
       (dragged) => {
         setDrag(null);
@@ -83,6 +86,7 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
     const r = reportOf(p, now);
     return p.path === inWindow.current || r.asks > 0 || r.done;
   });
+  const dragged = drag && pinned.find((p) => p.path === drag.from);
   const nameOf = (p: OverviewProject) => shortNameOf(projects, p.path) ?? p.name;
   const entry = (p: OverviewProject, passingBy: boolean) => (
     <BarEntry
@@ -135,6 +139,14 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
           <QuickSettings below />
         </div>
       </div>
+      {drag && dragged && (
+        <div style={drag.ghost} className="surface-overlay pointer-events-none fixed z-50 flex flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 shadow-lg select-none">
+          <span className="flex size-8 items-center justify-center">
+            <ProjectMark project={dragged} size={24} />
+          </span>
+          <span className="w-full truncate text-center text-[10px] leading-3 text-slate-100">{nameOf(dragged)}</span>
+        </div>
+      )}
       {menu.element}
     </div>
   );
@@ -164,13 +176,14 @@ function BarEntry(props: {
       {props.line && <span className={`pointer-events-none absolute right-1 left-1 z-10 h-0.5 rounded-full bg-ai ${props.line === "before" ? "-top-[3px]" : "-bottom-[3px]"}`} />}
       <button
         type="button"
-        title={[p.name, told, why, p.missing ? t("The folder no longer exists · Click: what you can do") : t("Show it here · Ctrl+click or middle click: in a new window"), props.onPress && t("Drag: another place in the bar")].filter(Boolean).join("\n")}
+        // Quiet while one drags over it: no tooltip, no highlight
+        title={props.dragging ? undefined : [p.name, told, why, p.missing ? t("The folder no longer exists · Click: what you can do") : t("Show it here · Ctrl+click or middle click: in a new window"), props.onPress && t("Drag: another place in the bar")].filter(Boolean).join("\n")}
         onPointerDown={props.onPress}
         // A folder that is gone cannot be shown: its menu says what is left to do
         onClick={(e) => (p.missing ? props.onMenu(e) : props.onOpen(e.ctrlKey || e.metaKey))}
         onAuxClick={(e) => e.button === 1 && !p.missing && props.onOpen(true)}
         onContextMenu={props.onMenu}
-        className={`flex w-full flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 ${props.dragging ? "cursor-grabbing" : ""} ${props.shown ? "project-shown bg-raised" : "hover:bg-raised/60"}`}
+        className={`flex w-full flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 ${props.dragging ? "cursor-grabbing" : ""} ${props.shown ? "project-shown bg-raised" : props.dragging ? "" : "hover:bg-raised/60"}`}
       >
         <span className={`relative flex size-8 items-center justify-center rounded-md ${p.missing ? "opacity-40 grayscale" : ""} ${props.shown ? "ring-2 ring-brand" : ""} ${props.passing ? "outline-1 outline-offset-1 outline-slate-500 outline-dashed" : ""}`}>
           <ProjectMark project={p} size={24} />
