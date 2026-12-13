@@ -59,8 +59,6 @@
   - Zeigt das n-te angeheftete Projekt; sinnvoll, seit man die Reihenfolge selbst bestimmt.
 - I14 „Arbeitet“ in der Projektleiste
   - Die Leiste zeigt nur „fragt“ und „fertig“; ein ruhiger Ring in der KI-Farbe sagt, dass dort gerade eine Session arbeitet.
-- I15 Längere Namen in der Projektleiste
-  - Namen wie „ai-driven-development“ sind abgeschnitten: zwei Zeilen oder ein eigener Kurzname je Projekt.
 - I16 Nadeln in der Projektauswahl unterscheiden
   - Angeheftet und nicht angeheftet haben dasselbe Symbol, nur in anderem Grau; angeheftet gefüllt oder in der Akzentfarbe.
 - I17 „Projekt schließen“ heißt „Fenster schließen“

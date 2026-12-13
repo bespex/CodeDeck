@@ -7,7 +7,7 @@
 // Window title, taskbar and desktop notice still tell as before.
 
 import { BAR_HEIGHT } from "./StatusBar";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowDown, ArrowUp, ListTree, ListX, Pin, PinOff, Search } from "lucide-react";
 import { machineSettings, pinProjects, removeProject, reorderBar, setMachineSetting, setProject, type OverviewProject } from "../backend";
 import { needsYou, useNow } from "../attention";
@@ -144,11 +144,30 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
           <span className="flex size-8 items-center justify-center">
             <ProjectMark project={dragged} size={24} />
           </span>
-          <span className="w-full truncate text-center text-[10px] leading-3 text-slate-100">{nameOf(dragged)}</span>
+          <BarName name={nameOf(dragged)} className="text-slate-100" />
         </div>
       )}
       {menu.element}
     </div>
+  );
+}
+
+/**
+ * A project's name under its mark, on up to two lines (user, 2026-12-13): the bar is too narrow for
+ * "ai-driven-development" on one. It breaks behind "-", "_" and ".", inside a word only where one is too long.
+ * Wider than its button's inside, into the padding, and a little smaller with a long word: "development" needs both.
+ */
+function BarName({ name, className }: { name: string; className: string }) {
+  const parts = name.split(/(?<=[-_.])(?=.)/);
+  return (
+    <span className={`line-clamp-2 w-[calc(100%+8px)] shrink-0 text-center ${parts.some((p) => p.length > 10) ? "text-[9px]" : "text-[10px]"} leading-3 tracking-tight wrap-anywhere ${className}`}>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {part}
+        </Fragment>
+      ))}
+    </span>
   );
 }
 
@@ -194,7 +213,7 @@ function BarEntry(props: {
           )}
           {!report.asks && report.done && <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-panel bg-added" />}
         </span>
-        <span className={`w-full truncate text-center text-[10px] leading-3 ${p.missing ? "text-slate-500 line-through" : props.shown ? "text-slate-100" : "text-slate-400"}`}>{props.name}</span>
+        <BarName name={props.name} className={p.missing ? "text-slate-500 line-through" : props.shown ? "text-slate-100" : "text-slate-400"} />
       </button>
     </li>
   );
