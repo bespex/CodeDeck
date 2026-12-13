@@ -8,10 +8,10 @@
 
 import { BAR_HEIGHT } from "./StatusBar";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowDown, ArrowUp, ListTree, Pin, PinOff, Search } from "lucide-react";
-import { machineSettings, pinProjects, reorderBar, setMachineSetting, setProject, type OverviewProject } from "../backend";
+import { ArrowDown, ArrowUp, ListTree, ListX, Pin, PinOff, Search } from "lucide-react";
+import { machineSettings, pinProjects, removeProject, reorderBar, setMachineSetting, setProject, type OverviewProject } from "../backend";
 import { needsYou, useNow } from "../attention";
-import { ProjectMark, recentOf, relevant, reportOf, statusOf, useOverview, type InWindow } from "./OverviewApp";
+import { ProjectMark, recentOf, relevant, reportOf, statusOf, useOverview, windowItems, type InWindow } from "./OverviewApp";
 import { dropAt, followDrag, moved, type DropAt } from "../drag";
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
 import { useContextMenu } from "./ContextMenu";
@@ -101,7 +101,8 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
         menu.open(e, p.name, [
           ...(passingBy ? [] : [step(p, -1), step(p, 1)]),
           { icon: p.pinned ? PinOff : Pin, label: p.pinned ? t("Unpin from the bar") : t("Pin to the bar"), divider: !passingBy, run: () => void setProject(p.path, "pinned", !p.pinned) },
-          { label: t("Open in a new window"), run: () => inWindow.onOpen(p.path, true) },
+          ...windowItems(p, inWindow),
+          ...(p.missing ? [{ icon: ListX, label: t("Take off my list (nothing on disk changes)"), run: () => void removeProject(p.path) }] : []),
           { icon: ListTree, label: t("Manage projects…"), divider: true, run: onManage },
         ])
       }
@@ -163,14 +164,15 @@ function BarEntry(props: {
       {props.line && <span className={`pointer-events-none absolute right-1 left-1 z-10 h-0.5 rounded-full bg-ai ${props.line === "before" ? "-top-[3px]" : "-bottom-[3px]"}`} />}
       <button
         type="button"
-        title={[p.name, told, why, t("Show it here · Ctrl+click or middle click: in a new window"), props.onPress && t("Drag: another place in the bar")].filter(Boolean).join("\n")}
+        title={[p.name, told, why, p.missing ? t("The folder no longer exists · Click: what you can do") : t("Show it here · Ctrl+click or middle click: in a new window"), props.onPress && t("Drag: another place in the bar")].filter(Boolean).join("\n")}
         onPointerDown={props.onPress}
-        onClick={(e) => props.onOpen(e.ctrlKey || e.metaKey)}
-        onAuxClick={(e) => e.button === 1 && props.onOpen(true)}
+        // A folder that is gone cannot be shown: its menu says what is left to do
+        onClick={(e) => (p.missing ? props.onMenu(e) : props.onOpen(e.ctrlKey || e.metaKey))}
+        onAuxClick={(e) => e.button === 1 && !p.missing && props.onOpen(true)}
         onContextMenu={props.onMenu}
         className={`flex w-full flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 ${props.dragging ? "cursor-grabbing" : ""} ${props.shown ? "project-shown bg-raised" : "hover:bg-raised/60"}`}
       >
-        <span className={`relative flex size-8 items-center justify-center rounded-md ${props.shown ? "ring-2 ring-brand" : ""} ${props.passing ? "outline-1 outline-offset-1 outline-slate-500 outline-dashed" : ""}`}>
+        <span className={`relative flex size-8 items-center justify-center rounded-md ${p.missing ? "opacity-40 grayscale" : ""} ${props.shown ? "ring-2 ring-brand" : ""} ${props.passing ? "outline-1 outline-offset-1 outline-slate-500 outline-dashed" : ""}`}>
           <ProjectMark project={p} size={24} />
           {report.asks > 0 && (
             <span className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-changed px-0.5 text-[9px] leading-none font-bold text-[#14161a]">
@@ -179,7 +181,7 @@ function BarEntry(props: {
           )}
           {!report.asks && report.done && <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-panel bg-added" />}
         </span>
-        <span className={`w-full truncate text-center text-[10px] leading-3 ${props.shown ? "text-slate-100" : "text-slate-400"}`}>{props.name}</span>
+        <span className={`w-full truncate text-center text-[10px] leading-3 ${p.missing ? "text-slate-500 line-through" : props.shown ? "text-slate-100" : "text-slate-400"}`}>{props.name}</span>
       </button>
     </li>
   );
@@ -245,6 +247,7 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
     box.current?.querySelector<HTMLElement>(`[data-at="${at}"]`)?.scrollIntoView({ block: "nearest" });
   }, [at]);
   const open = (p: OverviewProject, newWindow: boolean) => {
+    if (p.missing) return;
     onClose();
     inWindow.onOpen(p.path, newWindow);
   };
@@ -258,7 +261,7 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
     const i = order.indexOf(p);
     const sessions = (p.state?.sessions ?? []).filter((s) => relevant(s, now));
     const r = reportOf(p, now);
-    const state = r.asks ? statusOf(sessions.find((s) => needsYou(s) === "asks")!) : r.done ? { word: t("done"), className: "text-added" } : sessions.length ? { word: plural(sessions.length, "session"), className: "text-slate-500" } : null;
+    const state = p.missing ? { word: t("folder missing"), className: "text-problem" } : r.asks ? statusOf(sessions.find((s) => needsYou(s) === "asks")!) : r.done ? { word: t("done"), className: "text-added" } : sessions.length ? { word: plural(sessions.length, "session"), className: "text-slate-500" } : null;
     return (
       <li key={p.path}>
         <div
@@ -268,11 +271,11 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
           tabIndex={-1}
           onMouseEnter={() => setAt(i)}
           onClick={(e) => open(p, e.ctrlKey || e.metaKey)}
-          title={p.path}
+          title={p.missing ? `${p.path}\n${t("The folder no longer exists")}` : p.path}
           className={`group flex h-8 cursor-pointer items-center gap-2 rounded-md px-1.5 ${i === at ? "bg-overlay-hover" : ""} ${inWindow.current === p.path ? "text-slate-100" : "text-slate-300"}`}
         >
           <ProjectMark project={p} size={18} />
-          <span className="min-w-0 flex-1 truncate">{nameIn(p.name, sectionOf(p))}</span>
+          <span className={`min-w-0 flex-1 truncate ${p.missing ? "text-slate-500 line-through" : ""}`}>{nameIn(p.name, sectionOf(p))}</span>
           <button
             type="button"
             aria-label={p.pinned ? t("Unpin from the bar") : t("Pin to the bar")}

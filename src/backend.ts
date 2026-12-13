@@ -2553,7 +2553,9 @@ export function overviewState(): Promise<OverviewProject[]> {
   if (live) return invoke("overview_state");
   // `?projects=none`: the first start, an empty list
   if (new URLSearchParams(window.location.search).get("projects") === "none") return Promise.resolve([]);
-  const all = mockOverview().map((p) => ({ ...p, state: p.state && { ...p.state, sessions: p.state.sessions.map((s) => ({ ...s, needs: mockNeeds(s) })) }, pinned: mockPinned.includes(p.path), recent: mockRecent.indexOf(p.path) >= 0 ? mockRecent.indexOf(p.path) : null }));
+  // `?projects=missing`: the folder of a pinned project is gone
+  const missing = new URLSearchParams(window.location.search).get("projects") === "missing";
+  const all = mockOverview().map((p) => ({ ...p, missing: missing && p.name === "billing-ui", state: p.state && { ...p.state, sessions: p.state.sessions.map((s) => ({ ...s, needs: mockNeeds(s) })) }, pinned: mockPinned.includes(p.path), barPlace: mockPinned.includes(p.path) ? mockPinned.indexOf(p.path) : null, recent: mockRecent.indexOf(p.path) >= 0 ? mockRecent.indexOf(p.path) : null }));
   // The preview keeps a dragged or sorted order as the backend would
   const rank = (p: OverviewProject) => (mockOrder.indexOf(p.path) + 1 || Infinity) + (p.listed ? 0 : 1e6);
   return Promise.resolve(mockOrder.length ? [...all].sort((a, b) => rank(a) - rank(b)) : all);

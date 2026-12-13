@@ -151,7 +151,11 @@ export default function App() {
     const old = project?.path ?? null;
     remember(old, "selected", selected);
     remember(old, "view", currentView());
-    const next = await openProject(path);
+    const next = await openProject(path).catch((e) => {
+      // Not shown after all: nothing to measure. The failure is told like any other
+      switchStart.current = null;
+      throw e;
+    });
     projectSwitched();
     showProject(next.path);
     setSelected(recall<string | null>(next.path, "selected") ?? null);

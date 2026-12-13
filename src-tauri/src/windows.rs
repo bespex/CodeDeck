@@ -45,11 +45,11 @@ impl Win {
 
     /// Shows another project: leaves the bridge of the old one, takes the new one's.
     pub fn switch_to(&self, app: &AppHandle, project: Arc<Project>) {
-        self.bridge().show_in(app, None);
+        self.bridge().leave(app, &self.label);
         let bridge = bridge_for(app, &project.root);
         self.current.set(project);
         *self.bridge.locked() = bridge.clone();
-        bridge.show_in(app, Some(self.label.clone()));
+        bridge.show_in(app, &self.label);
     }
 }
 
@@ -124,7 +124,7 @@ impl Windows {
     pub fn remove(&self, app: &AppHandle, label: &str) {
         let gone = self.all.locked().remove(label);
         if let Some(win) = gone {
-            win.bridge().show_in(app, None);
+            win.bridge().leave(app, label);
             forget_bridge(app, &win.current.get().root);
         }
     }
@@ -139,9 +139,22 @@ pub fn of(window: &WebviewWindow) -> Result<Arc<Win>, String> {
     window.app_handle().state::<Windows>().get(window.label()).ok_or_else(|| format!("{}: not a CodeDeck window", window.label()))
 }
 
-/// Opens a new window on a project. Callable from any thread but the main one's command handlers
+/// The window of a project to the front, if it has one; its label.
+fn front_of(app: &AppHandle, root: &Path) -> Option<String> {
+    let win = app.state::<Windows>().all().into_iter().find(|w| w.current.get().root == root)?;
+    let window = app.get_webview_window(&win.label)?;
+    crate::window::obey(&window, crate::window::Request::Front);
+    Some(win.label.clone())
+}
+
+/// Opens a project in a window of its own: the one it has comes to the front, else a new one is made.
+/// The one way for every door (project bar, start page, `codedeck <folder>`, desktop notice), so that a
+/// project does not end up in two windows (2026-12-13). Callable from any thread but the main one's command handlers
 /// (building a window waits for the main thread).
 pub fn open(app: &AppHandle, project: Project) -> Result<String, String> {
+    if let Some(label) = front_of(app, &project.root) {
+        return Ok(label);
+    }
     let windows = app.state::<Windows>();
     let label = format!("w{}", windows.next.fetch_add(1, Ordering::Relaxed) + 1);
     crate::recent::remember(&project.root);
@@ -172,7 +185,7 @@ pub fn open(app: &AppHandle, project: Project) -> Result<String, String> {
         windows.all.locked().remove(&label);
         return Err(e.to_string());
     }
-    bridge.show_in(app, Some(label.clone()));
+    bridge.show_in(app, &label);
     // The first project window (opened at the start or from the start page, which then steps back)
     // fills the screen (user, 2026-11-19): the project list is in it. A further one, e.g. for a second
     // monitor, comes with a margin to the screen's edges (user, 2026-11-17).
@@ -283,17 +296,10 @@ pub fn overview_state(app: &AppHandle) -> Vec<OverviewProject> {
 
 /// Opens the window of one of my projects, or brings it to the front if it is open.
 pub fn show_project(app: &AppHandle, path: &Path) -> Result<(), String> {
-    let open = app.state::<Windows>().all().into_iter().find(|w| w.current.get().root == path);
-    match open.and_then(|w| app.get_webview_window(&w.label)) {
-        Some(window) => {
-            crate::window::obey(&window, crate::window::Request::Front);
-            Ok(())
-        }
-        None => open_project(app, path),
+    // Asked before the folder is opened: a window whose folder is gone can still be shown
+    if front_of(app, path).is_some() {
+        return Ok(());
     }
-}
-
-fn open_project(app: &AppHandle, path: &Path) -> Result<(), String> {
     open(app, Project::open(path)?).map(drop)
 }
 

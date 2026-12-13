@@ -113,10 +113,17 @@ export const START_PAGE: InWindow = {
 };
 const InWindowContext = createContext<InWindow>(START_PAGE);
 
-/** The projects shown lately, newest first; with `current`, without that one (Ctrl+Tab: the one before). */
+/** The menu entry for a window of its own; one that is open comes to the front (`windows::open`), so it says
+ *  that. None for the project this window shows: it has its window. */
+export function windowItems(p: OverviewProject, inWindow: InWindow, hint?: string): MenuItem[] {
+  if (p.missing || p.path === inWindow.current) return [];
+  return [{ icon: AppWindow, label: p.label ? t("Show its window") : t("Open in a new window"), hint, run: () => inWindow.onOpen(p.path, true) }];
+}
+
+/** The projects shown lately whose folder is there, newest first; with `current`, without that one (Ctrl+Tab: the one before). */
 export function recentOf(projects: OverviewProject[], current: string | null): OverviewProject[] {
   return projects
-    .filter((p) => p.recent !== null && p.path !== current)
+    .filter((p) => p.recent !== null && !p.missing && p.path !== current)
     .sort((a, b) => (a.recent ?? 0) - (b.recent ?? 0));
 }
 
@@ -327,7 +334,7 @@ function cardsOf(projects: OverviewProject[]): Card[] {
     if (s.group) return { key: s.group, title: s.group, folder: folderOf(s), color: groupColor(s.items), items: s.items, group: s.group, umbrella: s.umbrella };
     return listed
       ? { key: ":loose", title: t("Without a group"), folder: null, about: t("Projects whose folder holds no other project of your list"), color: "var(--color-line)", items: s.items, group: null, umbrella: null }
-      : { key: ":others", title: t("Not on your list"), folder: null, about: t("An AI session runs here; the project is not on your list"), color: "var(--color-line)", items: s.items, group: null, umbrella: null };
+      : { key: ":others", title: t("Not on your list"), folder: null, about: t("Not on your list; it shows here while its window is open"), color: "var(--color-line)", items: s.items, group: null, umbrella: null };
   });
 }
 
@@ -569,7 +576,7 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
         ]
       : [
           { icon: ArrowRight, label: t("Show it here"), hint: t("Double-click"), run: () => open(p.path, false) },
-          { icon: AppWindow, label: t("Open in a new window"), hint: t("Ctrl+double-click"), run: () => open(p.path, true) },
+          ...windowItems(p, inWindow, t("Ctrl+double-click")),
         ];
     if (p.missing) {
       menu.open(e, p.name, [
@@ -1075,7 +1082,7 @@ function Summary({ projects, cards, now, onSelect, onOpen }: { projects: Overvie
         )}
 
         {projects.some((p) => !p.listed) && (
-          <p className="mt-5 text-[11.5px] text-slate-500">{t("Not on your list, but an AI session runs there: {n}", { n: projects.filter((p) => !p.listed).length })}</p>
+          <p className="mt-5 text-[11.5px] text-slate-500">{t("Not on your list, here while its window is open: {n}", { n: projects.filter((p) => !p.listed).length })}</p>
         )}
       </div>
     </aside>
@@ -1117,7 +1124,7 @@ function Details({ project: p, name, all, onPick, onClose }: { project: Overview
             </button>
           </span>
           {p.missing && <span className="text-[11.5px] text-problem">{t("This folder no longer exists. Take the project off your list.")}</span>}
-          {!p.listed && <span className="text-[11.5px] text-slate-500">{t("An AI session runs here; the project is not on your list")}</span>}
+          {!p.listed && <span className="text-[11.5px] text-slate-500">{t("Not on your list; it shows here while its window is open")}</span>}
         </div>
 
         <h4 className={heading}>{t("Open")}</h4>
@@ -1136,9 +1143,9 @@ function Details({ project: p, name, all, onPick, onClose }: { project: Overview
               <span />
             )
           ) : (
-            <button type="button" disabled={p.missing} className={`${button} disabled:opacity-40`} onClick={() => inWindow.onOpen(p.path, true)}>
+            <button type="button" disabled={p.missing || p.path === inWindow.current} className={`${button} disabled:opacity-40`} onClick={() => inWindow.onOpen(p.path, true)}>
               <AppWindow className="size-3.5" />
-              {t("New window")}
+              {p.label && p.path !== inWindow.current ? t("Show window") : t("New window")}
             </button>
           )}
           <button type="button" disabled={p.missing} className={`${button} disabled:opacity-40`} onClick={() => void openPath(p.path).catch((e) => tell(String(e)))}>

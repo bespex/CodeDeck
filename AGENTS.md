@@ -14,7 +14,7 @@ Menschen, Teil 4 das Zielbild; nur die Abschnitte lesen, die ein Schritt braucht
 |---|---|
 | `src-tauri/src/lib.rs` | Tauri-Commands (finden ihr Fenster über `windows::of`), Setup, `Locked` (Sperren ohne `unwrap`) |
 | `src-tauri/src/sessions.rs` | Befehle zu Sessions und Übergaben: Starten (`start_in`), Fortsetzen (`account_to_go_on`), Beenden, Wege hinein (`enter_session`), Übergaben, „Starting…“ (`pending_sessions`); Registrierungstest in `lib.rs` liest auch diese Datei |
-| `src-tauri/src/windows.rs` | Ein Prozess, ein Fenster je Projekt (D25): `Win` (Projekt, Git, Watch, Bridge, Titel), `open` |
+| `src-tauri/src/windows.rs` | Ein Prozess, ein Fenster je Projekt (D25): `Win` (Projekt, Git, Watch, Bridge, Titel), `open` (der eine Weg zu einem eigenen Fenster: ein offenes kommt nach vorn) |
 | `src-tauri/src/icon.rs` | Icon je Fenster, selbst gezeichnet: Projektfarbe (`project_color`), Markierung (fragt/fertig) |
 | `src-tauri/src/accounts.rs`, `src/accounts.ts` | Konten (3.2): Konfigurationen mit Name, Farbe, Desktop-Profil (`accounts.json`), Art laut Adapter (`account_kind`), Papierkorb für Sicherungen; `useAccounts`, `accountLook` |
 | `src-tauri/src/tmux.rs` | Sitzungen in tmux starten (`start`, Befehl vom Adapter `Harness::launch`, über die Login-Shell) und beenden; Startbefehl in `@codedeck-command` (`command_of`); nie `send-keys` |

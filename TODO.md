@@ -1,6 +1,6 @@
 # TODO
 
-<!-- Nächste Kennungen: T101, I11. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T101, I22. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
@@ -64,3 +64,25 @@
   - Vorschlag des Nutzers (2026-12-03): Runden einer Session in einer eigenen Ansicht, ggf. als Dialog, statt verschachtelt im Weg (die Fassung in der Vorschau zu E4 war zu kleinteilig). Heute gibt es an der Session nur „Bericht in Marq“; eine Runde aus Karte oder Aktivität öffnet sich als Vergleich ihrer zwei Snapshots.
 - I10 „Schau dir das an“ in Dirq zeigen
   - Dirq bekommt die Funde (⚑) je Datei mit, damit sie auch dort auffallen; heute sieht eine Datei mit ⚑ in Dirq aus wie jede andere (Testlauf 5, F8). Braucht eine Erweiterung in Dirq, wie I6.
+- I11 „Von der Liste nehmen“ mit „Rückgängig“
+  - Zeichen, Konto, Nadel und Platz in der Leiste gehen dabei sofort verloren, auch bei mehreren Projekten auf einmal; eine Meldung mit „Rückgängig“ stellt sie wieder her. Aus der Durchsicht der Projektpflege (2026-12-13), wie I12 bis I21.
+- I12 Meldende Projekte in der Leiste immer sichtbar
+  - Bei vielen angehefteten Projekten rutscht der Bereich unter dem Strich aus dem Bild, und die Leiste zeigt keinen Scrollbalken. Der Bereich steht dann fest unten (`ProjectBar.tsx`).
+- I13 `Strg+1` bis `Strg+9` für die Projektleiste
+  - Zeigt das n-te angeheftete Projekt; sinnvoll, seit man die Reihenfolge selbst bestimmt.
+- I14 „Arbeitet“ in der Projektleiste
+  - Die Leiste zeigt nur „fragt“ und „fertig“; ein ruhiger Ring in der KI-Farbe sagt, dass dort gerade eine Session arbeitet.
+- I15 Längere Namen in der Projektleiste
+  - Namen wie „ai-driven-development“ sind abgeschnitten: zwei Zeilen oder ein eigener Kurzname je Projekt.
+- I16 Nadeln in der Projektauswahl unterscheiden
+  - Angeheftet und nicht angeheftet haben dasselbe Symbol, nur in anderem Grau; angeheftet gefüllt oder in der Akzentfarbe.
+- I17 „Projekt schließen“ heißt „Fenster schließen“
+  - Der Eintrag (`Strg+W`) schließt das Fenster; das Projekt bleibt auf der Liste, seine Sessions laufen weiter.
+- I18 Ein Eintrag „Projekt hinzufügen“
+  - „Projekt hinzufügen“ und „Projekt öffnen“ im Menü „Hinzufügen“ unterscheiden sich kaum: ein Eintrag, danach „Öffnen“ in der Meldung.
+- I19 Schmale Startseite: Details über der Liste
+  - Bei 700 px Breite nimmt die Detailspalte fast die Hälfte ein; schmal legt sie sich über die Liste.
+- I20 Auswahl und Projektverwaltung auf `useEscape`/`DialogFrame`
+  - `Picker`, `Manage` und `OverviewApp` behandeln Esc selbst, entgegen der Regel für Dialoge.
+- I21 `OverviewApp.tsx` aufteilen
+  - Leiste, Kopfzeile und `App` holen gemeinsame Helfer (`useOverview`, `recentOf`, `reportOf`, `windowItems`, …) aus der Ansicht; Daten und Regeln nach `src/projects.ts`.

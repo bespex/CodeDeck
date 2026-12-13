@@ -291,14 +291,21 @@ pub struct Bridge {
     inner: Mutex<Inner>,
     /// One snapshot at a time: two sessions writing at once must not race on one repository
     snapshotting: Mutex<()>,
-    /// The window showing this project, if one does: its events go there
-    label: Mutex<Option<String>>,
+    /// The windows showing this project: its events go to each of them
+    labels: Mutex<Vec<String>>,
     /// The project, fixed for the bridge's life, and git for it
     /// The project it hears, for good
     project: Arc<Project>,
     git: Arc<Git>,
     /// What happened in the project, kept for a week
     journal: Journal,
+}
+
+/// Adds a window to those that show a project; one that is there already stays once.
+fn join(labels: &mut Vec<String>, label: &str) {
+    if !labels.iter().any(|l| l == label) {
+        labels.push(label.to_string());
+    }
 }
 
 impl Bridge {
@@ -310,7 +317,7 @@ impl Bridge {
         let mut inner = Inner::default();
         inner.load_kept(root);
         let project = Arc::new(Project { root: root.to_path_buf() });
-        let bridge = Arc::new(Self { inner: Mutex::new(inner), snapshotting: Mutex::new(()), label: Mutex::new(None), project, git, journal: Journal::default() });
+        let bridge = Arc::new(Self { inner: Mutex::new(inner), snapshotting: Mutex::new(()), labels: Mutex::new(Vec::new()), project, git, journal: Journal::default() });
         bridge.journal.write(&bridge.project.root, &journal::Line::opened(now_ms()), now_ms());
         // From now on every session that asks or finishes a turn is news; there is none yet
         crate::attention::observe(app, &bridge.project.root, Vec::new());
@@ -345,16 +352,24 @@ impl Bridge {
         self.git.clone()
     }
 
-    /// The window that shows the project from now on, or none; it gets the state at once.
-    pub fn show_in(&self, app: &AppHandle, label: Option<String>) {
-        *self.label.locked() = label;
+    /// A window that shows the project from now on; it gets the state at once. Another that shows it
+    /// too goes on hearing (until 2026-12-13 the last one to come took the events from the first).
+    pub fn show_in(&self, app: &AppHandle, label: &str) {
+        join(&mut self.labels.locked(), label);
         self.tell(app, ASSISTANT_CHANGED, self.state());
     }
 
-    /// Sends the project's window, if it has one, an event about the project.
+    /// The window closed or shows another project; others that show this one go on hearing.
+    pub fn leave(&self, app: &AppHandle, label: &str) {
+        self.labels.locked().retain(|l| l != label);
+        crate::windows::overview_changed(app);
+    }
+
+    /// Sends the project's windows, if it has any, an event about the project.
     fn tell<S: Serialize + Clone>(&self, app: &AppHandle, event: &str, payload: S) {
-        if let Some(label) = self.label.locked().clone() {
-            let _ = app.emit_to(label.as_str(), event, payload);
+        let labels = self.labels.locked().clone();
+        for label in labels {
+            let _ = app.emit_to(label.as_str(), event, payload.clone());
         }
         // The overview shows every project's sessions
         if event == ASSISTANT_CHANGED {
@@ -838,10 +853,11 @@ impl Bridge {
         inner.sessions.get(id).map(|s| (s.harness, s.account.clone(), s.place.clone()))
     }
 
-    /// The usage changed (`usage::take`): the project's window, if it has one, shows it. The overview
+    /// The usage changed (`usage::take`): the project's windows, if it has any, show it. The overview
     /// is told once by whoever took it in, not per project.
     pub fn usage_changed(&self, app: &AppHandle) {
-        if let Some(label) = self.label.locked().clone() {
+        let labels = self.labels.locked().clone();
+        for label in labels {
             let _ = app.emit_to(label.as_str(), ASSISTANT_CHANGED, self.state());
         }
     }
@@ -1700,7 +1716,7 @@ mod tests {
         let bridge = Bridge {
             inner: Mutex::new(Inner::default()),
             snapshotting: Mutex::new(()),
-            label: Mutex::new(None),
+            labels: Mutex::new(Vec::new()),
             project: Arc::new(Project { root: root.clone() }),
             git: Arc::new(Git::new()),
             journal: Journal::quiet(),

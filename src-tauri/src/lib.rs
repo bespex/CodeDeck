@@ -811,7 +811,7 @@ fn prompt_trash(name: String, window: WebviewWindow) -> Result<(), String> {
     prompts::trash(&*project_of(&window)?, &name)
 }
 
-/// Opens a directory in a new CodeDeck window of this process.
+/// Opens a directory in a CodeDeck window of its own; the one that shows it already comes to the front.
 /// Async: building a window waits for the main thread, which a plain command would block.
 #[tauri::command]
 async fn open_window(path: String, app: AppHandle) -> Result<(), String> {
