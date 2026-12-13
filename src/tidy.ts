@@ -21,7 +21,7 @@ export interface TidyFacts {
   /** Scratch path → the project file with the same name and bytes */
   twins: Map<string, string>;
   /** The session that wrote the file, if known */
-  writer: (path: string) => string | null;
+  writer: (file: WorkFile) => string | null;
   session: (id: string) => Session | undefined;
   /** Not seen yet by the user (the "new" mark of the Workbench) */
   unseen: (file: WorkFile) => boolean;
@@ -37,7 +37,7 @@ const DRAFT = /\.(md|markdown|html?|txt|py|sh|js|mjs|ts|tsx|rs|java|kt|go|rb|sql
 function tidyOf(file: WorkFile, facts: TidyFacts): TidyItem {
   const age = facts.now - file.modified;
   const old = age > 7 * DAY;
-  const writer = facts.writer(file.path);
+  const writer = facts.writer(file);
   const session = writer ? facts.session(writer) : undefined;
   const ended = session?.status === "ended" && file.modified <= session.last;
   if (session && (session.status === "working" || session.status === "waiting")) return { file, group: "keep", reason: "its AI session is at work" };

@@ -264,7 +264,7 @@ export interface WorkFile {
   size: number;
   /** Unix milliseconds of the last change */
   modified: number;
-  /** A backup folder listed as one entry: how many files it holds (size and time are its total and newest) */
+  /** A backup folder or a checkout listed as one entry: how many files it holds (size and time are its total and newest) */
   files?: number;
 }
 

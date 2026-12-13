@@ -25,7 +25,7 @@ export function useScratchExpiry(assistant: AssistantState) {
         const keep = new Set<string>();
         for (const f of files) {
           if (newsOf({ key: scratchKey(f.path), time: f.modified, changes: true }) !== null) keep.add(f.path);
-          const writer = marks.writer(f.path);
+          const writer = marks.writer(f.path, f.files !== undefined);
           if (writer && busy.has(writer)) keep.add(f.path);
         }
         await scratchExpire([...keep]);

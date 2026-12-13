@@ -10,13 +10,17 @@
 //! themselves. Snapshots do not contain it and going back leaves it alone, so deleting goes to the
 //! trash: nothing else would bring a draft back.
 
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
 
 use gio::prelude::*;
 use serde::Serialize;
 
 use crate::git::{Git, Report};
 use crate::project::Project;
+use crate::Locked;
 
 /// The folder, project-relative.
 pub const DIR: &str = ".scratch";
@@ -24,10 +28,11 @@ pub const DIR: &str = ".scratch";
 const EXCLUDE: &str = ".scratch/";
 /// The folder's name before D23, replaced where CodeDeck wrote it.
 const OLD: &str = ".scratch/";
-/// More is a sign of something else than drafts (say, a build into the folder).
+/// More is a sign of something else than drafts (say, a build into the folder). Which ones are left
+/// out then: `keep_listed`.
 const LISTED: usize = 1000;
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkFile {
     /// Project-relative, beginning with `.scratch/`
@@ -35,7 +40,7 @@ pub struct WorkFile {
     size: u64,
     /// Unix milliseconds of the last change
     modified: u64,
-    /// A backup folder listed as one entry (`unit_of`): how many files it holds; `size` and
+    /// A backup folder or a checkout listed as one entry (`is_one_thing`): how many files it holds; `size` and
     /// `modified` are its total and its newest file
     #[serde(skip_serializing_if = "Option::is_none")]
     files: Option<usize>,
@@ -50,8 +55,35 @@ fn is_backup_dir(name: &str) -> bool {
     lower.contains("backup") || lower.ends_with(".git")
 }
 
-/// A backup folder summed up: its files, their total size and the newest change.
-fn backup_entry(project: &Project, dir: &Path) -> Option<WorkFile> {
+/// Whether a folder in the scratch folder is listed as one entry, without looking for drafts in it: a
+/// backup, or a checkout (a worktree, where `.git` is a file, or a copied repository). Its tens of
+/// thousands of files are a project of their own, not drafts (user, 2026-12-08).
+fn is_one_thing(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|n| is_backup_dir(&n.to_string_lossy())) || dir.join(".git").symlink_metadata().is_ok()
+}
+
+/// How long the sum of such a folder holds: the list is read again at every change in the scratch
+/// folder, and walking through a checkout each time is what made that slow.
+const SUM_HOLDS: Duration = Duration::from_secs(10 * 60);
+
+/// `sum_up`, at most once in a while for each folder; at once when something came or went at its top.
+fn one_entry(project: &Project, dir: &Path) -> Option<WorkFile> {
+    type Sums = HashMap<PathBuf, (Instant, Option<SystemTime>, WorkFile)>;
+    static SUMS: Mutex<Option<Sums>> = Mutex::new(None);
+    let changed = std::fs::metadata(dir).and_then(|m| m.modified()).ok();
+    if let Some((at, top, sum)) = SUMS.locked().get_or_insert_with(HashMap::new).get(dir) {
+        if at.elapsed() < SUM_HOLDS && *top == changed {
+            return Some(sum.clone());
+        }
+    }
+    // Walked outside the lock: another project's list need not wait for it
+    let sum = sum_up(project, dir)?;
+    SUMS.locked().get_or_insert_with(HashMap::new).insert(dir.to_path_buf(), (Instant::now(), changed, sum.clone()));
+    Some(sum)
+}
+
+/// A folder summed up: its files, their total size and the newest change.
+fn sum_up(project: &Project, dir: &Path) -> Option<WorkFile> {
     let path = project.relative(dir)?;
     let (mut files, mut size, mut modified) = (0usize, 0u64, 0u64);
     let mut todo = vec![dir.to_path_buf()];
@@ -124,7 +156,7 @@ fn append(file: &Path, text: &str) -> Result<(), String> {
     std::fs::write(file, line).map_err(|e| format!("{}: {e}", file.display()))
 }
 
-/// Every file in the scratch folder, newest first, and the folders in it (to be watched).
+/// The files in the scratch folder, newest first, and the folders in it (to be watched).
 pub fn list(project: &Project) -> (Vec<WorkFile>, Vec<PathBuf>) {
     let top = project.root.join(DIR);
     let mut files = Vec::new();
@@ -137,25 +169,34 @@ pub fn list(project: &Project) -> (Vec<WorkFile>, Vec<PathBuf>) {
             // Links are not followed: they may point anywhere
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
             if meta.is_dir() {
-                // A backup folder is one entry: its thousands of files would fill the list before
-                // the files that matter (user, 2026-11-27: a copied repository hid new screenshots)
-                if is_backup_dir(&entry.file_name().to_string_lossy()) {
-                    if let Some(backup) = backup_entry(project, &entry.path()) {
-                        files.push(backup);
-                    }
+                // One entry: its thousands of files would fill the list before the files that
+                // matter (user, 2026-11-27: a copied repository hid new screenshots)
+                if is_one_thing(&entry.path()) {
+                    files.extend(one_entry(project, &entry.path()));
                 // Prepared prompts are CodeDeck's own and listed below the sessions
                 } else if !crate::prompts::is_own(project, &entry.path()) {
                     todo.push(entry.path());
                 }
-            } else if meta.is_file() && files.len() < LISTED {
+            } else if meta.is_file() {
                 let Some(path) = project.relative(&entry.path()) else { continue };
                 let modified = meta.modified().map_or(0, crate::ms_of);
                 files.push(WorkFile { path, size: meta.len(), modified, files: None });
             }
         }
     }
+    keep_listed(&mut files);
     files.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.path.cmp(&b.path)));
     (files, dirs)
+}
+
+/// Leaves out what is more than `LISTED`, only once all are known: cut while walking, the folder that
+/// came first filled the list. What makes a draft stays first (files right in the scratch folder or at
+/// the top of a folder in it), then the newest: packages installed into one draft push out no other.
+fn keep_listed(files: &mut Vec<WorkFile>) {
+    if files.len() > LISTED {
+        files.sort_by_key(|f| (f.path.matches('/').count() > 2, std::cmp::Reverse(f.modified)));
+        files.truncate(LISTED);
+    }
 }
 
 /// A scratch file whose content lies in the project as well: taken over by copying, not moving.
@@ -479,18 +520,18 @@ pub fn due(files: &[WorkFile], now: u64, days: &std::collections::HashMap<&str, 
     units
         .into_iter()
         .filter(|(unit, newest, stays)| {
-            let kind = if drafts.contains(unit.as_str()) { "draft" } else { kind_of(unit_file(unit, files)) };
+            let kind = match files.iter().find(|f| f.path == *unit) {
+                _ if drafts.contains(unit.as_str()) => "draft",
+                // Listed as one entry: a checkout goes like a backup, whatever its name says
+                Some(f) if f.files.is_some() => "backup",
+                _ => kind_of(unit),
+            };
             let limit = days.get(kind).copied().unwrap_or(14);
             // 0 days: this kind never expires
             !stays && limit > 0 && now.saturating_sub(*newest) > limit * DAY
         })
         .map(|(unit, _, _)| unit)
         .collect()
-}
-
-/// A file of the unit, for its kind: a backup folder is a backup whatever lies in it.
-fn unit_file<'a>(unit: &'a str, files: &'a [WorkFile]) -> &'a str {
-    files.iter().find(|f| f.path == unit).map_or(unit, |f| f.path.as_str())
 }
 
 /// Moves what is due to the trash; what went. The guide files of the top folder count as "named".
@@ -563,6 +604,61 @@ mod tests {
         assert_eq!((backup.files, backup.size), (Some(LISTED + 5), (LISTED + 5) as u64));
         assert!(files.iter().any(|f| f.path == ".scratch/new.png"), "a new file is listed though the backup is big");
         assert_eq!(files.len(), 2);
+    }
+
+    #[test]
+    fn a_checkout_is_one_entry_and_expires_like_a_backup() {
+        let (p, root) = project();
+        // A worktree: `.git` is a file there; its folders are not watched either
+        std::fs::create_dir_all(root.join(".scratch/wt/src/deep")).unwrap();
+        std::fs::write(root.join(".scratch/wt/.git"), "gitdir: /x").unwrap();
+        std::fs::write(root.join(".scratch/wt/README.md"), "# not a draft").unwrap();
+        std::fs::write(root.join(".scratch/wt/src/deep/a.rs"), "x").unwrap();
+        std::fs::write(root.join(".scratch/new.md"), "draft").unwrap();
+        let (files, dirs) = list(&p);
+        let mut paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        paths.sort();
+        assert_eq!(paths, [".scratch/new.md", ".scratch/wt"]);
+        let wt = files.iter().find(|f| f.path == ".scratch/wt").unwrap();
+        assert_eq!(wt.files, Some(3));
+        assert!(!dirs.iter().any(|d| d.starts_with(root.join(".scratch/wt"))));
+        // The sum holds for a while, but not over a change at the top
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(root.join(".scratch/wt/new"), "x").unwrap();
+        assert_eq!(list(&p).0.iter().find(|f| f.path == ".scratch/wt").unwrap().files, Some(4));
+        // The scratch folder itself being a repository changes nothing
+        std::fs::create_dir_all(root.join(".scratch/.git")).unwrap();
+        assert!(list(&p).0.iter().any(|f| f.path == ".scratch/new.md"));
+
+        const DAY: u64 = 24 * 3600_000;
+        let days = expiry_days(&serde_json::json!(null)).unwrap();
+        let none = std::collections::HashSet::new();
+        let at = |age: u64| vec![WorkFile { path: ".scratch/wt".into(), size: 1, modified: (100 - age) * DAY, files: Some(3) }];
+        assert_eq!(due(&at(8), 100 * DAY, &days, &[], &[], &none), [".scratch/wt"]);
+        assert!(due(&at(6), 100 * DAY, &days, &[], &[], &none).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_big_folder_does_not_push_out_the_drafts() {
+        let (p, root) = project();
+        // Older than everything in the big folder, and a newer one beside it
+        std::fs::create_dir_all(root.join(".scratch/sketch")).unwrap();
+        std::fs::write(root.join(".scratch/sketch/index.html"), "<p>").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        let packages = root.join(".scratch/demo/node_modules/x");
+        std::fs::create_dir_all(&packages).unwrap();
+        for i in 0..(LISTED + 50) {
+            std::fs::write(packages.join(format!("{i}.js")), "x").unwrap();
+        }
+        std::fs::write(root.join(".scratch/new.png"), "png").unwrap();
+        let (files, _) = list(&p);
+        assert_eq!(files.len(), LISTED);
+        for path in [".scratch/new.png", ".scratch/sketch/index.html"] {
+            assert!(files.iter().any(|f| f.path == path), "{path} is listed");
+        }
+        assert!(files.windows(2).all(|w| w[0].modified >= w[1].modified), "newest first");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

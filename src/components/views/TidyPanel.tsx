@@ -41,7 +41,8 @@ export function TidyPanel({ files, assistant, onCancel, onTrash }: { files: Work
     return tidyPlan(files, {
       now,
       twins,
-      writer: (path) => marks.writer(path),
+      // In a checkout or backup, listed as one entry, whoever wrote in it last
+      writer: (f) => marks.writer(f.path, f.files !== undefined),
       session: (id) => assistant.sessions.find((x) => x.id === id),
       unseen: (f) => news.of(scratchItem(f)) !== null,
     });
