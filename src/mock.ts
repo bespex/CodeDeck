@@ -57,6 +57,12 @@ export const tree: FileNode[] = [
     file("fixtures/orders.json", 3900),
     file("fixtures/feed.xml", 2650),
   ]),
+  // Folders with nothing but one folder in them, for "Compact folders with a single subfolder"
+  dir("clients", [
+    dir("clients/java", [
+      dir("clients/java/orbit", [file("clients/java/orbit/Client.java", 880), file("clients/java/orbit/Limits.java", 430)]),
+    ]),
+  ]),
   dir("docs", [file("docs/architecture.md", 1820), file("docs/api.md", 2410), file("docs/overview.png", 24800), file("docs/index.html", 3100)]),
   file(".codedeck.toml", 90),
   file("Cargo.toml", 310, { git: "M" }),

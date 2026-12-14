@@ -130,6 +130,10 @@ nach. Gelöschte Dateien stehen grau und durchgestrichen im Baum.
   `RECENT_MS` in `FilesPanel.tsx`) · @ai-Hinweise anzeigen · Trennlinie · Einstellungen… → neuer Bereich
   **„Dateien und Verzeichnisse“** im Einstellungsfenster (globale Ausblendliste, Markierungsdauer). Gilt je Rechner.
   Git-Ignoriertes: `git status` um `--ignored` erweitern (`parse_status` in `git.rs`, Zeilen `! path`).
+  Seit 2026-12-14 (Nutzer) dort auch **„Verzeichnisse mit nur einem Unterverzeichnis zusammenfassen“** (wie IntelliJs
+  „Compact middle packages“), zunächst aus: `a/b/c` ist eine Zeile und steht für das letzte Verzeichnis. Es zählt nur,
+  was die Liste zeigt (Abgedunkeltes zählt mit). Angeheftetes, Repositorys und Ausgeblendetes werden nicht in eine
+  Kette hineingezogen: sie endet dort.
 - **Bedienung:** Doppelklick = Ansehen, Mittelklick = Bearbeiten, Rechtsklick = Kontextmenü. Beim Überfahren nur
   Büroklammer und ⋯ (⋯ = dasselbe Menü wie Rechtsklick). Grundsatz für alle Zeilen: höchstens zwei, drei Werkzeuge,
   immer ⋯ als letztes; Markierungen sparsam, als Zeichen klar, mit Tooltip.

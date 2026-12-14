@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 import { dragOut, live, onDragOutEnded, onFilesDropped, onFsChanged, openPath, openTerminalIn, pathCreate, pathDrop, pathMove, pathRename, pathStats, pathTrash, projectFiles, readDir, showInFileManager, tokensFor, type Entry, type ProjectInfo, type RepoStatus } from "../backend";
 import { hiddenBy, isPinned, onReveal, onScratchKind, PINNED_SHOWN, standsOut, under, useFileMarks, useFileSettings, type FileSettings } from "../fileView";
+import { compactRow, standsFor, topOf, type TreeEntry } from "../compactTree";
 import { GUIDE_ROLES, useGuides } from "../guides";
 import { askReview } from "../review";
 import { askPassOn } from "./PassOnDialog";
@@ -274,6 +275,8 @@ export const FilesPanel = memo(function FilesPanel(props: Props) {
       return;
     }
     next.add(dir);
+    // Folders joined into its row count as open too: it stays in sight when they part again
+    for (let up = parentOf(dir); up; up = parentOf(up)) if (loaded.current.has(up)) next.add(up);
     setOpen(next);
     if (!loaded.current.has(dir)) load(dir);
   };
@@ -505,19 +508,23 @@ export const FilesPanel = memo(function FilesPanel(props: Props) {
   const topTitle = props.project?.name ?? t("Files");
 
   // What the keys move over, top to bottom: the found list, or the tree as far as it is open
-  const rows = (): Entry[] => {
-    if (listMode) return results;
-    const out: Entry[] = [];
-    const walk = (dir: string) => {
-      for (const e of listings[dir] ?? []) {
-        if (fileSettings.look === "hide" && hiddenOf(e.path, tree) && !(revealed && under(revealed, e.path))) continue;
-        out.push(e);
-        if (e.isDir && open.has(e.path)) walk(e.path);
-      }
-    };
-    walk("");
-    return out;
-  };
+  const rows = (): TreeEntry[] => (listMode ? results : treeRows(tree).map(({ row }) => row));
+  // Whether a closed folder holds nothing but one folder, only its listing says: those of the folders in
+  // sight are read ahead, one step of a chain after the other, until nothing is unread
+  const reading = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!fileSettings.compact || listMode) return;
+    const unread = treeRows(tree).flatMap(({ unread }) => (unread && !reading.current.has(unread) ? [unread] : []));
+    if (unread.length === 0) return;
+    unread.forEach((dir) => reading.current.add(dir));
+    void Promise.all(unread.map((dir) => readDir(dir).then((entries) => [dir, entries] as const, () => null))).then((read) => {
+      unread.forEach((dir) => reading.current.delete(dir));
+      const found = read.filter((r) => r !== null);
+      if (found.length === 0) return;
+      found.forEach(([dir]) => loaded.current.add(dir));
+      setListings((current) => ({ ...current, ...Object.fromEntries(found) }));
+    });
+  }, [listings, open, fileSettings, marks, ignored, deleted, revealed, editing, listMode, props.git.repos]);
   function choose(path: string, how: "single" | "toggle" | "range") {
     setCursor(path);
     if (how === "toggle") {
@@ -539,7 +546,7 @@ export const FilesPanel = memo(function FilesPanel(props: Props) {
     if (tree.editing) return;
     const list = rows();
     if (!list.length) return;
-    const at = Math.max(0, list.findIndex((x) => x.path === cursor));
+    const at = Math.max(0, list.findIndex((x) => standsFor(x, cursor)));
     const here = list[at];
     const go = (i: number) => {
       const next = list[Math.max(0, Math.min(list.length - 1, i))];
@@ -563,7 +570,7 @@ export const FilesPanel = memo(function FilesPanel(props: Props) {
       handled();
       if (here.isDir && open.has(here.path)) toggle(here.path);
       else {
-        const parent = parentOf(here.path);
+        const parent = parentOf(topOf(here));
         if (parent) go(list.findIndex((x) => x.path === parent));
       }
     } else if (e.key === "Enter") {
@@ -867,17 +874,16 @@ function Rows({ dir, depth, tree }: { dir: string; depth: number; tree: TreeStat
   // In the top folder the guide files stand first, above the folders, in the order of their roles:
   // they are what one opens most when working with the AI (U8.2)
   const order = [...tree.guides.keys()];
-  const shown = dir === "" && order.length > 0 ? [...entries.filter((e) => tree.guides.has(e.path)).sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path)), ...entries.filter((e) => !tree.guides.has(e.path))] : entries;
+  const sorted = dir === "" && order.length > 0 ? [...entries.filter((e) => tree.guides.has(e.path)).sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path)), ...entries.filter((e) => !tree.guides.has(e.path))] : entries;
   const creating = tree.editing?.kind === "create" && tree.editing.dir === dir ? tree.editing : null;
   return (
     <>
       {creating && <NewRow dir={dir} folder={creating.folder} depth={depth} tree={tree} />}
-      {shown
+      {sorted
         .filter((entry) => matches(entry, tree))
-        // Hidden and set to "do not show": gone, unless "Show in tree" asks for it or something in it
-        .filter((entry) => !(tree.fileSettings.look === "hide" && hiddenOf(entry.path, tree) && !(tree.revealed && under(tree.revealed, entry.path))))
+        .filter((entry) => inSight(entry.path, tree))
         .map((entry) => (
-          <Row key={entry.path} entry={entry} depth={depth} tree={tree} />
+          <Row key={entry.path} entry={joined(entry, tree).row} depth={depth} tree={tree} />
         ))}
       {ghosts.map((path) => (
         <GhostRow key={path} path={path} depth={depth} tree={tree} />
@@ -895,11 +901,46 @@ function hiddenWith(path: string, settings: FileSettings, marks: FileMarks, igno
 }
 const hiddenOf = (path: string, tree: TreeState) => hiddenWith(path, tree.fileSettings, tree.marks, tree.ignored, tree.also);
 
+/** Hidden and set to "do not show": gone, unless "Show in tree" asks for it or something in it. */
+const inSight = (path: string, tree: TreeState) =>
+  !(tree.fileSettings.look === "hide" && hiddenOf(path, tree) && !(tree.revealed && under(tree.revealed, path)));
+
+/** An entry as its row of the tree: with "compact", folders that hold nothing but one folder are joined. */
+function joined(entry: Entry, tree: TreeState): ReturnType<typeof compactRow> {
+  if (!tree.fileSettings.compact) return { row: entry };
+  return compactRow(entry, {
+    shown: (dir) => tree.listings[dir]?.filter((e) => inSight(e.path, tree)),
+    // Also when a filter lets hidden things in: else all of node_modules would be read ahead
+    hidden: (path) => hiddenBy(path, tree.fileSettings, tree.marks, tree.ignored) !== null,
+    // What has a sign or a row of its own inside: a pin, a repository, a deleted file, a name being typed
+    ends: (path) =>
+      isPinned(path, tree.marks) ||
+      tree.git.repoAt.has(path) ||
+      tree.deleted.some((gone) => parentOf(gone) === path) ||
+      (tree.editing?.kind === "create" && tree.editing.dir === path),
+  });
+}
+
+/** The rows of the tree as far as it is open, top to bottom. */
+function treeRows(tree: TreeState): ReturnType<typeof compactRow>[] {
+  const out: ReturnType<typeof compactRow>[] = [];
+  const walk = (dir: string) => {
+    for (const entry of tree.listings[dir] ?? []) {
+      if (!inSight(entry.path, tree)) continue;
+      const found = joined(entry, tree);
+      out.push(found);
+      if (found.row.isDir && tree.open.has(found.row.path)) walk(found.row.path);
+    }
+  };
+  walk("");
+  return out;
+}
+
 /**
  * One entry of the tree, of the found list (`flat`) or of the pinned group (`pin`: a click shows it in
  * the tree instead of opening it here). The file row of docs/ENTSCHLACKEN.md 3 (`FileLine.tsx`).
  */
-function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; depth: number; tree: TreeState; flat?: boolean; pin?: boolean }) {
+function Row({ entry, depth, tree, flat = false, pin = false }: { entry: TreeEntry; depth: number; tree: TreeState; flat?: boolean; pin?: boolean }) {
   const marks = useSessionMarks();
   const facts = useFileFacts(entry.path, entry.isDir);
   // The session that wrote here: its colour on the dot; hovered in the list, its files stand out
@@ -909,12 +950,13 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
   const faded = hovered !== null && writer !== hovered;
   const isOpen = !flat && !pin && entry.isDir && tree.open.has(entry.path);
   const isSelected = !pin && (tree.chosen.size > 0 ? tree.chosen.has(entry.path) : tree.selected === entry.path);
-  const isCursor = !pin && tree.cursor === entry.path;
+  const isCursor = !pin && standsFor(entry, tree.cursor);
   // Open folders too: a file deep inside would otherwise leave no trace on the folders above it (user, 2026-12-06)
   const recentInside = entry.isDir ? tree.recentPaths.filter((path) => path.startsWith(`${entry.path}/`)).length : 0;
   const changed = entry.isDir ? recentInside > 0 : tree.recentPaths.includes(entry.path);
   const repo = entry.isDir ? tree.git.repoAt.get(entry.path) : undefined;
-  const state = tree.git.stateOf(entry.path);
+  // Git names a new folder once, at its top: that may be one joined into this row
+  const state = [entry.path, ...(entry.chain ?? [])].map(tree.git.stateOf).find(Boolean);
   // A plain folder has no symbol of its own: while closed, its name says that changes lie inside
   const inside = entry.isDir && !repo && !state && !isOpen ? tree.git.changesIn(entry.path) : 0;
   const guide = entry.isDir ? undefined : tree.guides.get(entry.path);
@@ -934,9 +976,9 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
   };
   const hidden = (tree.kindFilter && flat) || pin ? null : hiddenOf(entry.path, tree);
   // Build entry points and main folders stand out by rule (user, 2026-12-03); guide files have their sign
-  const bright = !guide && standsOut(entry.path, entry.isDir, tree.git.repos.map((r) => r.path));
+  const bright = !guide && standsOut(topOf(entry), entry.isDir, tree.git.repos.map((r) => r.path));
   const pinned = isPinned(entry.path, tree.marks);
-  const flashing = !pin && tree.flash === entry.path;
+  const flashing = !pin && standsFor(entry, tree.flash);
   const renaming = !pin && tree.editing?.kind === "rename" && tree.editing.path === entry.path;
   const shownFacts = tree.fileSettings.hints ? facts : { ...facts, hints: 0, hintCount: { open: 0, total: 0 } };
 
@@ -1068,6 +1110,17 @@ function Row({ entry, depth, tree, flat = false, pin = false }: { entry: Entry; 
             </ChangedBy>
           )}
         </span>
+        {/* Folders joined into this row, before the name: they give way first when it is narrow. Each keeps
+            its path, so "Show in tree" finds it here */}
+        {entry.chain && (
+          <span className={`-mr-1.5 min-w-0 shrink-[999] truncate ${bright ? "text-slate-300" : "text-slate-400"}`}>
+            {entry.chain.map((path) => (
+              <span key={path} data-tree-path={path}>
+                {baseName(path)}/
+              </span>
+            ))}
+          </span>
+        )}
         {renaming ? (
           <NameInput
             initial={entry.name}
@@ -1595,6 +1648,7 @@ function FileQuickSettings({ settings, onChange }: { settings: FileSettings; onC
             </select>
           </div>
           {check(t("Hide what git ignores"), settings.gitIgnored, () => onChange({ gitIgnored: !settings.gitIgnored }))}
+          {check(t("Compact folders with a single subfolder"), settings.compact, () => onChange({ compact: !settings.compact }))}
           {check(t("Keep change marks until the commit"), settings.keepDots, () => onChange({ keepDots: !settings.keepDots }))}
           {check(t("Mark files with @ai hints"), settings.hints, () => onChange({ hints: !settings.hints }))}
           {check(t("Mark files with the sessions that changed them"), settings.sessionMarks, () => onChange({ sessionMarks: !settings.sessionMarks }))}

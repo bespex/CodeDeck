@@ -509,6 +509,9 @@ function FilesAndFolders() {
       <Setting label={t("Hidden in every project")} note={t("One name per line: a name hides it in any folder, a path with a slash only that one. A project shows one again from its menu.")} scope="machine">
         <textarea value={text} onChange={(e) => setText(e.target.value)} onBlur={save} rows={4} spellCheck={false} className="w-48 rounded border border-overlay-line bg-base px-1.5 py-1 font-mono text-[12px]" />
       </Setting>
+      <Setting label={t("Compact folders with a single subfolder")} note={t("A folder that holds nothing but one folder shares its row: a/b/c. Only what the list shows counts.")} scope="machine">
+        {check(settings.compact, () => change({ compact: !settings.compact }))}
+      </Setting>
       <Setting label={t("Keep change marks until the commit")} note={t("Otherwise the mark of a changed file goes after five minutes.")} scope="machine">
         {check(settings.keepDots, () => change({ keepDots: !settings.keepDots }))}
       </Setting>

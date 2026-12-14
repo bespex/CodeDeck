@@ -976,6 +976,8 @@ export const de: Record<string, string> = {
   "Hide what git ignores": "Was Git ignoriert, ausblenden",
   "Mark files with the sessions that changed them": "Dateien mit den Sessions markieren, die sie geändert haben",
   "The badges of the sessions beside a file. Its tooltip names them either way.": "Die Schilder der Sessions neben einer Datei. Der Tooltip nennt sie in jedem Fall.",
+  "Compact folders with a single subfolder": "Verzeichnisse mit nur einem Unterverzeichnis zusammenfassen",
+  "A folder that holds nothing but one folder shares its row: a/b/c. Only what the list shows counts.": "Ein Verzeichnis, das nur ein weiteres enthält, teilt sich mit ihm eine Zeile: a/b/c. Es zählt nur, was die Liste zeigt.",
   "Keep change marks until the commit": "Änderungsmarkierungen bis zum Commit behalten",
   "Mark files with @ai hints": "Dateien mit @ai-Hinweisen markieren",
   "New file…": "Neue Datei…",

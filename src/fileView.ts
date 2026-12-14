@@ -22,11 +22,13 @@ export interface FileSettings {
   hints: boolean;
   /** The badges of the sessions that changed a file stand in its row; off at first, the tooltip names them anyway (user, 2026-12-06) */
   sessionMarks: boolean;
+  /** Folders that hold nothing but one folder share its row (`compactTree.ts`); off at first (user, 2026-12-14) */
+  compact: boolean;
   /** Hidden in every project unless shown there again: a name (any depth) or a path */
   defaults: string[];
 }
 
-const FILE_DEFAULTS: FileSettings = { gitIgnored: true, look: "dim", keepDots: false, hints: true, sessionMarks: false, defaults: [".scratch"] };
+const FILE_DEFAULTS: FileSettings = { gitIgnored: true, look: "dim", keepDots: false, hints: true, sessionMarks: false, compact: false, defaults: [".scratch"] };
 
 const KEY = "files";
 const current = store<FileSettings>(FILE_DEFAULTS);
