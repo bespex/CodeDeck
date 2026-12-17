@@ -74,7 +74,7 @@ pub fn list() -> Vec<Account> {
             });
             all.push(Account {
                 harness: tool.id(),
-                name: set.name.unwrap_or_else(|| default_name(&connection.dir)),
+                name: set.name.or_else(|| tool.account_name(Path::new(&connection.dir))).unwrap_or_else(|| default_name(&connection.dir)),
                 color,
                 // Its tool's sign until the user picks another (user, 2026-11-30)
                 mark: set.mark.unwrap_or_else(|| tool.icons().first().map_or(serde_json::Value::Null, |_| serde_json::json!({ "kind": "icon", "value": format!("agent-{}", tool.id()) }))),

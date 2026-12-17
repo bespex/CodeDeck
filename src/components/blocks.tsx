@@ -3,6 +3,7 @@
 // view, rows with lines only between them, and remembering what is folded or shown in full.
 
 import { createContext, useContext, useState, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import { plural, t } from "../i18n";
 
 /** Set by a card (`Zone`): rows inside it take the card as their edge. */
@@ -58,4 +59,19 @@ export function Rows({ children }: { children: ReactNode }) {
   // In a card the card is the edge: lines only between the rows
   const inCard = useContext(CardContext);
   return <ul className={`divide-y divide-line/50 ${inCard ? "" : "border-y border-line/70"}`}>{children}</ul>;
+}
+
+/** A thing to do in a side panel or a list of actions: framed, with its sign, so that it looks like what it
+ *  is (user, 2026-12-17: plain text links there were not seen as buttons). */
+export function FramedAction({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-2 rounded-md border border-line bg-raised/40 px-2.5 py-1.5 text-left text-slate-200 hover:border-ai/60 hover:bg-raised hover:text-slate-50"
+    >
+      <Icon className="size-3.5 shrink-0 text-ai" />
+      <span className="min-w-0 truncate">{label}</span>
+    </button>
+  );
 }

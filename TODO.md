@@ -1,10 +1,11 @@
 # TODO
 
-<!-- Nächste Kennungen: T101, I22. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T127, I30. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
   - Im Dummy gezeigt; berührt D5 (`docs/ENTSCHEIDUNGEN.md`).
+  - 2026-12-17: Für Sessions im Deck entschieden (D36) und als T112/T113 geplant. Offen bleibt nur, ob auch Sessions im Terminal so beantwortet werden (ginge bei Claude Code über einen Hook, `docs/GESPRAECH.md` 2).
 
 - [ ] T100 Eigenes kleines Programm für Hook und Statuszeile?
   - Warum: `codedeck hook` und `codedeck statusline` laden bei jedem Aufruf die ganze Oberfläche (129 Bibliotheken, 20–30 ms im Release-Build), während die KI wartet; ein Bash-Befehl der KI löst zwei Hooks aus.
@@ -30,9 +31,26 @@
   - Fertig, wenn: das Paket mit der aktuellen Version im AUR liegt.
 - [ ] T62 „Ablösen“ bei knappem Konto im Alltag prüfen
   - Im Testlauf 5 nicht testbar (kein Konto knapp); dazu die offenen Kästchen in Abschnitt 10 des Bogens, soweit noch nicht gesehen.
+- [~] T112 Anfragen im Reiter: Erlaubnis, Rückfrage, Plan
+  - Stand: Band für alle drei Arten gebaut, Erlaubnis in der Vorschau geprüft. Offen: Rückfrage und Plan mit einer echten Session im Fenster prüfen.
+  - Siehe: docs/GESPRAECH.md#43-anfragen-der-ki
+- [ ] T114 Wechsel Deck ↔ Terminal: „Im Terminal weiter“, „Hierher holen“
+  - Ort (Nutzer, 2026-12-17): im ⋯-Menü der Session, nicht als Knopf; der Eintrag sagt ausführlich, was wohin wechselt
+  - Siehe: docs/GESPRAECH.md#6-der-wechsel-zwischen-deck-und-terminal
+- [ ] T115 Reiter Gespräch für Terminal-Sessions aus dem Journal
+  - Siehe: docs/GESPRAECH.md#45-zustände
+- [ ] T116 Referenzen im Eingabefeld: `@` und Ziehen aus Baum, Änderungen und Werkbank
+  - Siehe: docs/GESPRAECH.md#44-das-eingabefeld
+- [ ] T117 Vorbereitete Prompts, `@ai`-Kommentare, „In neuer Session“, „An andere Session“
+  - Siehe: docs/GESPRAECH.md#53-aufträge-verteilen
+- [ ] T119 `converse` für agy über `agy acp`
+  - Handshake geprüft (2026-12-17), Rest offen; erst testbar, wenn das Kontingent wieder reicht.
+  - Siehe: docs/GESPRAECH.md#8-adapter
 
 ## Ideen
 <!-- Entwürfe. Nicht ohne ausdrückliche Freigabe umsetzen. Sortiert nach Kosten/Nutzen, das günstigste zuerst (2026-11-30). -->
+- I23 Darstellung im Reiter Gespräch einstellbar
+  - Nutzer (2026-12-17): manche wollen kleinen, andere größeren Text. Vorschlag: Schriftgröße (klein, normal, groß) für Verlauf und Eingabefeld; Lesebreite (ganze Breite oder etwa 80 Zeichen, mittig); Dichte (kompakt: Runden ohne Karte, nur Trennlinien); Eingabefeld beim Fokus größer. Als Schnelleinstellung am Reiter, je Rechner.
 - I1 Kennnummer je Kommentar
   - Ein `@ai`-Kommentar bekommt eine kurze Kennung (z. B. `@ai[3]:`), damit man sich im Chat auf einen einzelnen beziehen kann. Nutzer (2026-12-03): erst bauen, wenn er sie vermisst; heute genügt die Referenz auf die ganze Datei.
 - I2 Einstellungsseite für Zeiten

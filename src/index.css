@@ -204,6 +204,20 @@ body::after {
 @utility deck-head {
   border-bottom: 1px solid color-mix(in srgb, var(--color-line) 60%, transparent);
 }
+/* The session whose conversation the deck shows: a stroke at its card, as for the chosen row of a list */
+.shown-session::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 0.4rem;
+  bottom: 0.4rem;
+  width: 3px;
+  border-radius: 2px;
+  /* Its own colour, as the head of the Conversation tab carries it */
+  background: var(--shown-color, var(--color-ai));
+  z-index: 1;
+}
+
 /* Inside a card, the one deeper place: the subject (a timeline, the rules checked) or an aside */
 @utility deck-well {
   background: color-mix(in srgb, var(--color-base) 70%, transparent);
@@ -645,4 +659,70 @@ body {
 }
 .hover-session:hover {
   background-color: color-mix(in srgb, var(--color-ai) 8%, var(--color-panel));
+}
+
+/* The foot of a running turn in the conversation (T122): the dots of a working turn, a waiting one that
+   breathes in the colour of a question, "finished" that fades away. Still for whoever wants no motion. */
+.foot-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--color-ai);
+  animation: foot-hop 1.2s infinite ease-in-out;
+}
+.foot-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.foot-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+/* Only the opacity moves (see `ai-pulse`): the dots light up in turn, the ring of a question fades in and out */
+@keyframes foot-hop {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+.foot-asks {
+  position: relative;
+}
+.foot-asks::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-changed) 18%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: foot-ask 2s ease-in-out infinite;
+}
+@keyframes foot-ask {
+  50% {
+    opacity: 1;
+  }
+}
+.foot-done {
+  animation: foot-fade 2.6s forwards;
+}
+@keyframes foot-fade {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .foot-dots i,
+  .foot-asks::after {
+    animation: none;
+  }
+  .foot-dots i {
+    opacity: 0.8;
+  }
 }

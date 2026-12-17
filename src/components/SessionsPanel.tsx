@@ -3,7 +3,7 @@ import { drawn } from "../perf";
 import { SessionsFoot } from "./StatusBar";
 import { HintsDone } from "./views/Way";
 import { accountLook, useAccounts } from "../accounts";
-import { memo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Check,
@@ -11,11 +11,10 @@ import {
   ChevronRight,
   Copy,
   Ellipsis,
+  Globe,
   Monitor,
   GitCompareArrows,
   Eraser,
-  Quote,
-  Pencil,
   Play,
   Layers,
   Loader,
@@ -23,9 +22,7 @@ import {
   RotateCcw,
   Power,
   SquareTerminal,
-  X,
-  User,
-} from "lucide-react";
+  User, MessagesSquare } from "lucide-react";
 import { HookPanel } from "./AssistantStatus";
 import { Tooltip, ToolTipBody } from "./Tooltip";
 import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, resumeSession, stopSession, renameSession, type AssistantState, type ProjectInfo, type Session } from "../backend";
@@ -33,7 +30,6 @@ import { ReviewButton } from "./ReviewPicker";
 import { RoleChip, roleWorking } from "./RoleChip";
 import { DialogueBadge, HandoverLine, ReviewOutcome } from "./ReviewOutcome";
 import { RelayButton } from "./RelayButton";
-import { sessionReference } from "../reference";
 import { handoversTo } from "../review";
 import { useProjectAccount, useProjectLook } from "../projectLook";
 import { usePending, type Pending } from "../pending";
@@ -48,15 +44,20 @@ import type { GitView } from "../git";
 import type { OpenProject } from "./ProjectHeader";
 import { needsYou, OPENED_AT, putAside, useNow, useWaiting, waitKey, waitsSince } from "../attention";
 import { showTurnOf } from "../turns";
+import { showRequestOf, showSession, useShownSession } from "../talk";
 import { plural } from "../git";
 import { LOCALE } from "../i18n";
 import { blockedUntil, resetAt } from "../usage";
 import { t } from "../i18n";
+import { since } from "../i18n";
 import { givePrompt, PROMPT_DRAG, ReadyToStart, StartedPrompt } from "./PreparedPrompts";
 import { usePreparedPrompts } from "../prompts";
 import type { PreparedPrompt } from "../backend";
 import { usePerProject } from "../projectMemory";
 import { useReviewFacts } from "../windowFacts";
+import { askHandOn } from "../handOn";
+import { useSessionActions } from "./views/conversation/WholeSession";
+import { CardAsk } from "./views/conversation/QuickAnswer";
 
 interface Props {
   assistant: AssistantState;
@@ -177,18 +178,6 @@ function statusWords(s: Session, now: number): { words: string; when: string | n
   return { words: t("idle"), when: since(s.last, now), at: s.last, tone: "quiet" };
 }
 
-const DAY = 24 * 3600_000;
-
-/** When, as short as it reads: minutes ago within the hour, today the time, then yesterday or the day. */
-export function since(at: number, now: number): string {
-  const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return t("just now");
-  if (minutes < 60) return t("{n} min ago", { n: minutes });
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
-  if (at >= midnight) return time(at);
-  if (at >= midnight - DAY) return t("yesterday {time}", { time: time(at) });
-  return new Date(at).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
-}
 
 /**
  * What a permission asks about, if the session said it with its last step: the command or the
@@ -232,8 +221,10 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
   const marks = useSessionMarks();
   const now = useNow();
   // Not the ones you are busy with: ended, never reported (known from the log only), or idle for hours
+  // Led from the deck it runs as long as its holder does, quiet or not: never under "Earlier"
   const isEarlier = (s: Session) =>
-    (s.status === "ended" && needsYou(s) !== "done") || !s.capabilities.liveStatus || (s.status === "idle" && now - s.last > EARLIER_AFTER_MS);
+    s.doors[0] !== "deck" &&
+    ((s.status === "ended" && needsYou(s) !== "done") || !s.capabilities.liveStatus || (s.status === "idle" && now - s.last > EARLIER_AFTER_MS));
   // One list in the order the sessions started: with one to three of them a card that changes its
   // place each time it asks or finishes costs more than it shows (user, 2026-11-20; replaces the
   // group "Needs you" of D27). What waits for you says so on its own card
@@ -274,7 +265,9 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
       />
     );
   };
-  const listed: ReactNode[] = state.sessions.filter((s) => !isEarlier(s)).map((s) => item(s));
+  const current = state.sessions.filter((s) => !isEarlier(s));
+  useSessionKeys(current, waiting);
+  const listed: ReactNode[] = current.map((s) => item(s));
   return (
     // No tint of its own (user, 2026-11-17); a theme with zones colours the column
     <section className="flex min-h-0 flex-col border-b border-line">
@@ -453,6 +446,42 @@ function TidyEarlier({ sessions, onDone }: { sessions: Session[]; onDone: (said:
   );
 }
 
+/**
+ * Alt+↓/↑ shows the conversation of the next or previous session led from the deck, in the order of
+ * the list, Alt+W of the next one that waits for you (docs/GESPRAECH.md 5.1); from anywhere in the window, the tab comes to the front.
+ */
+function useSessionKeys(list: Session[], waiting: Session[]) {
+  const shown = useShownSession();
+  const facts = useRef({ list, waiting, shown });
+  facts.current = { list, waiting, shown };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
+      const down = e.key === "ArrowDown";
+      const up = e.key === "ArrowUp";
+      const waits = e.code === "KeyW";
+      if (!down && !up && !waits) return;
+      // The prompt editor moves lines with Alt+↑/↓: it keeps them
+      if (e.target instanceof Element && e.target.closest(".cm-editor")) return;
+      // Only those with a conversation here: the others show nothing in the tab yet
+      const list = facts.current.list.filter((s) => s.doors[0] === "deck");
+      const { waiting, shown } = facts.current;
+      // None chosen: the tab shows the latest led from the deck, so one starts from there
+      const fallback = list.reduce<Session | null>((best, s) => (!best || s.started > best.started ? s : best), null);
+      const at = list.findIndex((s) => s.id === (shown ?? fallback?.id));
+      const candidates = waits ? list.filter((s) => waiting.some((w) => w.id === s.id) && s.id !== shown) : list;
+      if (candidates.length === 0) return;
+      e.preventDefault();
+      let next: Session | undefined;
+      if (waits) next = candidates.find((s) => list.indexOf(s) > at) ?? candidates[0];
+      else next = list[at < 0 ? (down ? 0 : list.length - 1) : (at + (down ? 1 : -1) + list.length) % list.length];
+      if (next) showSession(next.id, true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
 function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: reset, onShowFile, toolName, toolShort, projectPath, projectTool, starting }: { session: Session; wait?: "asks" | "done"; earlier?: boolean; now: number; blockedUntil: number | null; onShowFile: (path: string) => void; toolName: string; toolShort: string; projectPath: string | undefined; projectTool: string; starting: boolean }) {
   const { handovers } = useReviewFacts();
   const [open, setOpen] = useState(false);
@@ -461,6 +490,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
   const [renaming, setRenaming] = useState(false);
   const marks = useSessionMarks();
   const mark = markOf(s, marks.of(s.id));
+  const shownInDeck = useShownSession();
   const Chevron = open ? ChevronDown : ChevronRight;
   // Its account's limit is used up: it cannot go on before the reset, whatever else it says
   const blocked = reset !== null && s.status !== "ended";
@@ -485,10 +515,12 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
     setFailed(String(e));
     setTimeout(() => setFailed(null), 6000);
   };
-  const door = s.doors[0] === undefined ? null : s.doors[0] === "desktop" ? "desktop" : "terminal";
-  const go = (to: "desktop" | "terminal" | "auto") => {
+  const door = s.doors[0] === undefined ? null : s.doors[0] === "desktop" ? "desktop" : s.doors[0] === "deck" ? "deck" : "terminal";
+  const go = (to: "desktop" | "terminal" | "browser" | "auto") => {
     if (!projectPath || canResume || (to === "terminal" && !terminalDoor) || (to === "auto" && !door)) return;
     setFailed(null);
+    // Led from the deck: its way in is the Conversation tab of this window
+    if (to === "auto" && door === "deck") return s.status === "waiting" ? showRequestOf(s.id) : showSession(s.id, true);
     openSession(projectPath, s.id, to).catch(fail);
   };
   const [resuming, setResuming] = useState(false);
@@ -505,6 +537,18 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
   // paste it there; CodeDeck types nothing into a chat (user, 2026-12-03)
   const [dropOver, setDropOver] = useState(false);
   const [given, setGiven] = useState(false);
+  // Its handover asked for (T124): where the request went, for a moment on the card
+  const [handing, setHanding] = useState<"asked" | "copied" | null>(null);
+  const handOn = () => {
+    setFailed(null);
+    askHandOn(s)
+      .then((how) => {
+        setHanding(how);
+        setTimeout(() => setHanding(null), 10_000);
+        if (how === "copied" && door && door !== "deck" && projectPath) void openSession(projectPath, s.id, terminalDoor ? "terminal" : "auto").catch(fail);
+      })
+      .catch(fail);
+  };
   const takesPrompt = (e: React.DragEvent) => !!door && !canResume && s.status !== "ended" && !!projectPath && e.dataTransfer.types.includes(PROMPT_DRAG);
   const dropPrompt = (e: React.DragEvent) => {
     if (!takesPrompt(e)) return;
@@ -512,7 +556,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
     setDropOver(false);
     const name = e.dataTransfer.getData(PROMPT_DRAG);
     setFailed(null);
-    givePrompt(name, s.id, () => openSession(projectPath!, s.id, terminalDoor ? "terminal" : "auto"))
+    givePrompt(name, s.id, () => (door === "deck" ? Promise.resolve(showSession(s.id, true)) : openSession(projectPath!, s.id, terminalDoor ? "terminal" : "auto")))
       .then(() => {
         setGiven(true);
         setTimeout(() => setGiven(false), 8000);
@@ -538,28 +582,23 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
   const removable = s.status === "ended" || s.alive !== true;
   // What is needed now and then: in the ⋯ of the toolbar and on the right mouse button
   const menu = useContextMenu();
-  const openMenu = (e: React.MouseEvent) =>
-    menu.open(e, titleOf(s), [
-      {
-        icon: Pencil,
-        label: t("Rename"),
-        run: () => setRenaming(true),
-      },
-      // What it wrote, to name in the chat of another session (D29)
-      { icon: Quote, ai: true, label: t("Copy reference for the AI"), hint: t("its files, for the chat"), disabled: s.touched.length === 0, why: t("CodeDeck knows no files this session wrote"), run: () => void navigator.clipboard.writeText(sessionReference(s, mark.short)) },
-      ...(commands?.start ? [{ icon: Copy, label: t("Copy how it was started"), run: () => void navigator.clipboard.writeText(commands.start!) }] : []),
-      {
-        icon: X,
-        label: t("Remove from list"),
-        disabled: !removable,
-        why: t("Not while it runs: it comes back by itself with its next step anyway"),
-        run: () => forgetSession(s.id),
-      },
-    ]);
+  // The one menu of a session, the same as its ⋯ in the Conversation tab, with what only the card knows
+  const actions = useSessionActions(s, projectPath ?? "", () => setRenaming(true), {
+    handOn,
+    startCommand: commands?.start ?? undefined,
+    restart: canRestart ? () => void stopSession(projectPath!, s.id, true).catch(fail) : undefined,
+    remove: { run: () => forgetSession(s.id), can: removable },
+  });
+  const openMenu = (e: React.MouseEvent) => menu.open(e, titleOf(s), actions.items);
   return (
     <li
       // On the list: what belongs to this session stands out in the file list
       onMouseEnter={() => marks.hover(s.id)}
+      // The column is the list of the Conversation tab: a click chooses whose conversation it shows
+      // (not while text is being selected on the card, nor with a click meant for one of its buttons)
+      onClick={(e) => window.getSelection()?.isCollapsed !== false && !(e.target as Element).closest("button, a, input, textarea") && showSession(s.id)}
+      aria-current={shownInDeck === s.id ? "true" : undefined}
+      style={shownInDeck === s.id ? { ["--shown-color" as string]: mark.color } : undefined}
       onContextMenu={openMenu}
       onDragOver={(e) => {
         if (!takesPrompt(e)) return;
@@ -571,7 +610,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
       onDrop={dropPrompt}
       // `data-event`: a theme can make the reason stand out in its colour (docs/STYLING.md, `events`)
       data-event={wait === "asks" ? "waiting" : wait}
-      className={`group/session @container/card relative rounded-md ${dropOver ? "ring-2 ring-ai ring-inset" : ""} ${
+      className={`group/session @container/card relative rounded-md ${dropOver ? "ring-2 ring-ai ring-inset" : ""} ${shownInDeck === s.id ? "shown-session" : ""} ${
         wait
           ? `event-row wait-card bg-raised ${wait === "asks" ? "wait-card-asks" : ""} ${waitsSince(s) > OPENED_AT ? "attention-new" : ""}`
           : open
@@ -586,7 +625,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           <GoBadge
             mark={mark}
             large
-            title={terminalDoor ? t("Go to it ({door}) · middle click: terminal", { door: door === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
+            title={door === "deck" ? t("Open its conversation in the deck") : terminalDoor ? t("Go to it ({door}) · middle click: terminal", { door: door === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
             onGo={() => go("auto")}
             onTerminal={terminalDoor ? () => go("terminal") : undefined}
           />
@@ -656,11 +695,18 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
             </span>
           )}
           {folded ? null : s.status === "waiting" ? (
-            <span className="flex flex-col gap-1 text-[12px]">
-              {/* Not amber as well: frame, pill and "Answer" call already (four times amber per card was too loud) */}
-              <span className="line-clamp-2 text-slate-200">{s.message ?? t("Waits for your answer")}</span>
-              {about && <code title={about} className="selectable line-clamp-2 rounded bg-base/70 px-1.5 py-0.5 font-mono text-[11px] break-all text-slate-200">{about}</code>}
-            </span>
+            door === "deck" ? (
+              // Led from the deck: what it asks, answered right here when it is simple (T113)
+              <span className="text-[12px]">
+                <CardAsk session={s.id} fallback={s.message ?? t("Waits for your answer")} />
+              </span>
+            ) : (
+              <span className="flex flex-col gap-1 text-[12px]">
+                {/* Not amber as well: frame, pill and "Answer" call already (four times amber per card was too loud) */}
+                <span className="line-clamp-2 text-slate-200">{s.message ?? t("Waits for your answer")}</span>
+                {about && <code title={about} className="selectable line-clamp-2 rounded bg-base/70 px-1.5 py-0.5 font-mono text-[11px] break-all text-slate-200">{about}</code>}
+              </span>
+            )
           ) : report ? (
             <span title={report} className={`line-clamp-3 text-[12px] ${wait ? "text-slate-200" : "text-slate-400"}`}>
               {report}
@@ -730,6 +776,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               {s.doors.length > 0 && (
                 <>
                   {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} hint={door === "desktop" ? t("Also: click its sign") : undefined} onClick={() => go("desktop")} />}
+                  {s.doors.includes("browser") && <Tool icon={Globe} label={t("Open in the browser (Remote Control)")} onClick={() => go("browser")} />}
                   {terminalDoor && <Tool icon={SquareTerminal} label={t("Open in a terminal")} hint={t("Also: middle-click its sign")} onClick={() => go("terminal")} />}
                 </>
               )}
@@ -748,7 +795,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 </>
               )}
               {/* A gap only after something: alone, the menu needs no line before it */}
-              {(s.doors.includes("desktop") || terminalDoor || canRestart || canStop || wait === "done") && <ToolGap />}
+              {(s.doors.length > 0 || canRestart || canStop || wait === "done") && <ToolGap />}
               <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={(e) => openMenu(e)} />
             </HoverTools>
             </span>
@@ -800,7 +847,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                   type="button"
                   onClick={(e) => (e.stopPropagation(), go("auto"))}
                   onDoubleClick={(e) => e.stopPropagation()}
-                  title={door === "desktop" ? t("Open in the desktop app") : background ? t("Open it in a terminal; it keeps running in the background") : t("Open in a terminal")}
+                  title={door === "deck" ? t("Open its conversation in the deck") : door === "desktop" ? t("Open in the desktop app") : background ? t("Open it in a terminal; it keeps running in the background") : t("Open in a terminal")}
                   className="flex h-[20px] shrink-0 items-center gap-0.5 rounded bg-changed px-1.5 leading-none font-medium text-[var(--sx-on-warn,var(--color-base))] hover:brightness-110"
                 >
                   {t("Answer")}
@@ -810,13 +857,14 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 <button
                   type="button"
                   onClick={() => go("auto")}
-                  title={door === "desktop" ? t("Open in the desktop app") : t("Open in a terminal")}
-                  // The labelled way beside the sign: something to click, so it looks like it on hover
-                  className="flex h-[18px] shrink-0 items-center gap-1 rounded px-0.5 leading-none text-slate-500 hover:bg-overlay-hover hover:text-slate-200"
+                  title={door === "deck" ? t("Open its conversation in the deck") : door === "desktop" ? t("Open in the desktop app") : t("Open in a terminal")}
+                  // Where it runs, named on every card as a chip (user, 2026-12-17: deck, desktop or terminal
+                  // must be told apart at a glance); the deck in the colour of what CodeDeck leads itself
+                  className={`flex h-[20px] shrink-0 items-center gap-1 rounded border px-1.5 leading-none font-medium ${door === "deck" ? "border-ai/50 text-ai hover:bg-overlay-hover" : "border-line text-slate-300 hover:bg-overlay-hover hover:text-slate-50"}`}
                 >
-                  {door === "desktop" ? <Monitor className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
+                  {door === "deck" ? <MessagesSquare className="size-3 shrink-0" /> : door === "desktop" ? <Monitor className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
                   {/* A second opinion as a report has nobody at its terminal: one only reads along there */}
-                  <span className="hidden @[17rem]/card:inline">{door === "desktop" ? t("Desktop") : s.status !== "ended" && handoversTo(s, handovers).some((h) => h.report) ? t("Read along") : t("Terminal")}</span>
+                  <span className="hidden @[13rem]/card:inline">{door === "deck" ? t("In the deck") : door === "desktop" ? t("Desktop") : s.status !== "ended" && handoversTo(s, handovers).some((h) => h.report) ? t("Read along") : t("Terminal")}</span>
                 </button>
               )
             )}
@@ -824,12 +872,21 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
         </span>
       </div>
       {failed && <p className="selectable px-3 pb-1.5 pl-[54px] text-[11px] text-problem">{failed}</p>}
+      {handing && (
+        <p role="status" className="px-3 pb-1.5 pl-[54px] text-[11px] text-ai">
+          {handing === "asked"
+            ? t("Asked for its handover: the prompt appears under Ready to start.")
+            : t("The request for a handover is in the clipboard: paste it into the session. Its prompt then appears under Ready to start.")}
+        </p>
+      )}
       {given && (
         <p role="status" className="px-3 pb-1.5 pl-[54px] text-[11px] text-ai">
-          {door === "desktop" ? t("The prompt is in the clipboard: paste it into the chat of the desktop app.") : t("The prompt is in the clipboard: paste it into its terminal.")}
+          {door === "deck" ? t("The prompt is in the clipboard: paste it into the field of the Conversation tab.") : door === "desktop" ? t("The prompt is in the clipboard: paste it into the chat of the desktop app.") : t("The prompt is in the clipboard: paste it into its terminal.")}
         </p>
       )}
       {menu.element}
+      {actions.failed && <p className="selectable px-3 pb-1.5 pl-[54px] text-[11px] text-problem">{actions.failed}</p>}
+      {actions.dialog}
       {open && (
         <div className="pr-3 pb-2 pl-[54px] text-[12px]">
           {/* Only what the card does not say already */}
@@ -979,7 +1036,7 @@ function Who({ session: s, toolShort }: { session: Session; toolShort: string })
  * A session's title, edited where it stands: Enter or leaving the field keeps it, Escape leaves it as it
  * was; emptied, the session goes back to the title its coding agent gave it.
  */
-function TitleField({ session: s, onDone }: { session: Session; onDone: () => void }) {
+export function TitleField({ session: s, onDone }: { session: Session; onDone: () => void }) {
   const [title, setTitle] = useState(s.title ?? "");
   const done = useRef(false);
   const keep = () => {

@@ -43,6 +43,8 @@ mod watch;
 mod scratch;
 mod prompts;
 mod sessions;
+pub mod talk;
+mod talks;
 mod settings;
 mod welcome;
 mod window;
@@ -294,7 +296,7 @@ fn diagnostics(window: WebviewWindow, shortcuts: State<window::Shortcuts>, all: 
     let env = |key: &str| std::env::var(key).unwrap_or_else(|_| "?".into());
     let mut out = String::new();
     let _ = writeln!(out, "CodeDeck {} ({}) · {} · {} · {}", info.version, info.commit, info.os, env("XDG_SESSION_TYPE"), env("XDG_CURRENT_DESKTOP"));
-    let _ = writeln!(out, "Program: {}", std::env::current_exe().map_or_else(|e| e.to_string(), |p| p.display().to_string()));
+    let _ = writeln!(out, "Program: {}", crate::hook::own_exe().map_or_else(|e| e.to_string(), |p| p.display().to_string()));
     let _ = writeln!(out, "Project: {}", root.as_ref().map_or_else(|| format!("none ({})", window.label()), |r| r.display().to_string()));
     let p = platform::abilities();
     let _ = writeln!(
@@ -769,6 +771,7 @@ fn prompt_list(window: WebviewWindow) -> Result<Vec<prompts::Prompt>, String> {
     // Written by a session: its card names it (one the user wrote here has none)
     for p in &mut found {
         p.by = win.bridge().wrote(p.path(), 0);
+        p.after_clear = win.bridge().waits_for_clear(&p.name);
     }
     Ok(found)
 }
@@ -779,6 +782,19 @@ fn prompt_list(window: WebviewWindow) -> Result<Vec<prompts::Prompt>, String> {
 fn prompt_started(name: String, tmux: Option<String>, session: Option<String>, window: WebviewWindow) -> Result<(), String> {
     let started = (tmux.is_some() || session.is_some()).then(|| prompts::Started { at: bridge::now_ms(), tmux, session });
     prompts::set_started(&*project_of(&window)?, &name, started)
+}
+
+/// A prepared prompt to go on with in the terminal of `session` once its conversation is cleared there
+/// (`/clear`): the next conversation starts with it (T124). Without a session it waits no more.
+#[tauri::command(async)]
+fn prompt_after_clear(name: String, session: Option<String>, window: WebviewWindow) -> Result<(), String> {
+    let win = windows::of(&window)?;
+    let text = match &session {
+        Some(_) => prompts::read(&*project_of(&window)?, &name)?,
+        None => String::new(),
+    };
+    win.bridge().after_clear(&name, session.as_deref(), text);
+    Ok(())
 }
 
 /// A prepared prompt's text.
@@ -954,6 +970,35 @@ fn has_markdown_viewer() -> bool {
 #[tauri::command(async)]
 fn show_markdown(text: String) -> Result<(), String> {
     apps::show_markdown(&text)
+}
+
+/// Whether Marq can show text live from its standard input (asked once per start).
+#[tauri::command(async)]
+fn marq_live_can() -> bool {
+    apps::marq_live_can()
+}
+
+/// Shows text in a live Marq window, one per `key`; whether that window is open afterwards. Where Marq
+/// can, its blocks may be commented: the comments come back to the hub for this project's windows.
+#[tauri::command(async)]
+fn marq_live(key: String, title: String, text: String, start: bool, app: AppHandle, window: WebviewWindow) -> Result<bool, String> {
+    let socket = app.try_state::<hub::Hub>().map(|hub| hub.socket().to_path_buf());
+    if start && socket.is_some() {
+        hub::remember_marq_doc(&key, &windows::of(&window)?.current.get().root);
+    }
+    apps::marq_live(&key, &title, &text, start, socket.as_deref())
+}
+
+/// Whether comments on text shown live in Marq come back to CodeDeck.
+#[tauri::command(async)]
+fn marq_comments_can() -> bool {
+    apps::marq_comments_can()
+}
+
+/// Whether the live Marq window of `key` is still open.
+#[tauri::command(async)]
+fn marq_live_open(key: String) -> bool {
+    apps::marq_live_open(&key)
 }
 
 /// Snapshots of the working tree taken before an assistant wrote, newest first.
@@ -1393,6 +1438,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(Windows::default())
         .manage(windows::Bridges::default())
+        .manage(talks::Talks::default())
         .manage(window::Shortcuts::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1532,6 +1578,7 @@ pub fn run() {
             prompt_rename,
             prompt_trash,
             prompt_started,
+            prompt_after_clear,
             open_window,
             pick_folder,
             git_status,
@@ -1545,6 +1592,10 @@ pub fn run() {
             show_patch,
             has_markdown_viewer,
             show_markdown,
+            marq_live_can,
+            marq_live,
+            marq_live_open,
+            marq_comments_can,
             git_snapshots,
             git_snapshot_diff,
             git_restore_snapshot,
@@ -1571,6 +1622,10 @@ pub fn run() {
             sessions::handover_text,
             sessions::session_prompts,
             sessions::session_report,
+            sessions::talk_heard,
+            sessions::talk_say,
+            sessions::talk_log_size,
+            sessions::talk_forget,
             set_usage_connection,
             git_log,
             set_title_status,

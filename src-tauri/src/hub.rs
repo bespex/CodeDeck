@@ -124,6 +124,18 @@ fn serve(app: &AppHandle, mut stream: UnixStream) {
         let _ = stream.write_all(json!({ "done": true }).to_string().as_bytes());
         return;
     }
+    // A comment on a block of an answer shown live in Marq: to the windows of the project it came from.
+    // Before Dirq's: its message would read as one of Dirq's too, and be dropped there
+    if let Ok(message) = serde_json::from_str::<MarqMessage>(&text) {
+        if message.source == "marq" {
+            if let Some((root, comment)) = marq_comment(&message, &marq_docs()) {
+                for win in app.state::<crate::windows::Windows>().all().iter().filter(|w| w.current.get().root == root) {
+                    let _ = app.emit_to(win.label.as_str(), MARQ_COMMENT, comment.clone());
+                }
+            }
+            return;
+        }
+    }
     // A comment on a line, from Dirq: to the windows of the project its patch belongs to
     if let Ok(message) = serde_json::from_str::<DirqMessage>(&text) {
         if let Some((root, comment)) = dirq_comment(&message, &dirq_docs()) {
@@ -257,6 +269,81 @@ fn dirq_comment(m: &DirqMessage, docs: &[DirqDoc]) -> Option<(PathBuf, DirqComme
     Some((root.clone(), DirqComment { id: m.id.clone(), add }))
 }
 
+/// The event a window gets for a comment from Marq on an answer it shows live.
+pub const MARQ_COMMENT: &str = "marq_comment";
+
+/// A message from Marq on text it got over standard input (`--stdin --annotate --id`): a comment on
+/// one block of it, or its removal. Unknown fields are ignored.
+#[derive(Deserialize)]
+struct MarqMessage {
+    action: String,
+    source: String,
+    id: String,
+    /// The `--id` CodeDeck gave the window: the session and turn (`<session>:<turn>`)
+    doc: Option<String>,
+    line: Option<u32>,
+    /// The block's Markdown
+    quote: Option<String>,
+    text: Option<String>,
+}
+
+/// What a window gets: a comment on a block of a turn's answer, to add (or replace, same id) or remove.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarqComment {
+    pub id: String,
+    /// `<session>:<turn>`, as the window named it
+    pub doc: String,
+    /// `None`: remove it
+    pub add: Option<MarqBlock>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarqBlock {
+    pub line: u32,
+    pub quote: String,
+    pub text: String,
+}
+
+/// The answers shown live in Marq, by the id they were given, and the project they belong to; newest last.
+static MARQ_DOCS: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
+
+/// Notes which project an answer shown in Marq belongs to, by the id it was given.
+pub fn remember_marq_doc(id: &str, root: &Path) {
+    let mut docs = MARQ_DOCS.locked();
+    docs.retain(|(known, _)| known != id);
+    docs.push((id.to_string(), root.to_path_buf()));
+    let extra = docs.len().saturating_sub(DIRQ_DOCS_KEPT);
+    docs.drain(..extra);
+}
+
+fn marq_docs() -> Vec<(String, PathBuf)> {
+    MARQ_DOCS.locked().clone()
+}
+
+const MAX_QUOTE: usize = 2000;
+
+/// The comment and the project it is for; `None` for what is not a well-formed comment on an answer
+/// CodeDeck showed: an unknown action or document, no text.
+fn marq_comment(m: &MarqMessage, docs: &[(String, PathBuf)]) -> Option<(PathBuf, MarqComment)> {
+    if m.source != "marq" || !(8..=64).contains(&m.id.len()) || !m.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    let doc = m.doc.as_ref()?;
+    let (_, root) = docs.iter().rev().find(|(id, _)| id == doc)?;
+    let add = match m.action.as_str() {
+        "block_comment_remove" => None,
+        "block_comment" => Some(MarqBlock {
+            line: m.line.unwrap_or(0),
+            quote: m.quote.as_deref().unwrap_or("").trim().chars().take(MAX_QUOTE).collect(),
+            text: m.text.as_deref().map(str::trim).filter(|t| !t.is_empty())?.chars().take(MAX_COMMENT).collect(),
+        }),
+        _ => return None,
+    };
+    Some((root.clone(), MarqComment { id: m.id.clone(), doc: doc.clone(), add }))
+}
+
 /// Whether a CodeDeck runs already from this same program and listens.
 pub fn running() -> bool {
     let Some(pid) = instance_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| t.trim().parse::<u32>().ok()) else { return false };
@@ -306,7 +393,7 @@ fn ask_running(line: &str) -> Option<serde_json::Value> {
 
 /// Where the running process of this program notes itself: one file per program path.
 fn instance_file() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
+    let exe = crate::hook::own_exe().ok()?;
     let name: String = exe.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     Some(crate::hook::socket_dir().join(format!("instance{name}")))
 }
@@ -325,6 +412,26 @@ fn remove_stale(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_comment_from_marq_goes_to_the_project_whose_answer_it_shows() {
+        let docs = vec![("s1:2".to_string(), PathBuf::from("/p"))];
+        let add: MarqMessage = serde_json::from_str(r#"{"v":1,"action":"block_comment","source":"marq","id":"k3f9a2c1","doc":"s1:2","line":5,"quote":"Absatz zwei.","text":" Warum? "}"#).unwrap();
+        let (root, c) = marq_comment(&add, &docs).unwrap();
+        assert_eq!(root, PathBuf::from("/p"));
+        assert_eq!(c, MarqComment { id: "k3f9a2c1".into(), doc: "s1:2".into(), add: Some(MarqBlock { line: 5, quote: "Absatz zwei.".into(), text: "Warum?".into() }) });
+        let remove: MarqMessage = serde_json::from_str(r#"{"v":1,"action":"block_comment_remove","source":"marq","id":"k3f9a2c1","doc":"s1:2"}"#).unwrap();
+        assert_eq!(marq_comment(&remove, &docs).unwrap().1.add, None);
+        // Not an answer CodeDeck showed, no text, a short id: nothing
+        for wrong in [
+            r#"{"action":"block_comment","source":"marq","id":"k3f9a2c1","doc":"other","text":"x"}"#,
+            r#"{"action":"block_comment","source":"marq","id":"k3f9a2c1","doc":"s1:2","text":"  "}"#,
+            r#"{"action":"block_comment","source":"marq","id":"k3","doc":"s1:2","text":"x"}"#,
+            r#"{"action":"line_comment","source":"marq","id":"k3f9a2c1","doc":"s1:2","text":"x"}"#,
+        ] {
+            assert!(marq_comment(&serde_json::from_str(wrong).unwrap(), &docs).is_none(), "{wrong}");
+        }
+    }
 
     fn message(json: &str) -> DirqMessage {
         serde_json::from_str(json).unwrap()

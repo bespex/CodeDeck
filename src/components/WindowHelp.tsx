@@ -49,7 +49,7 @@ const STEPS: Step[] = [
   {
     area: null,
     title: () => t("A round with CodeDeck"),
-    says: () => t("CodeDeck runs beside your coding agent and keeps an eye on your *AI sessions*. You go on writing your prompts in the *chat* of each session.\n\nCodeDeck shows you what the sessions do, what they changed and what is planned next, and copies references to files and sessions for you to paste into the chat.\n\nCome along through the window, *from left to right*."),
+    says: () => t("CodeDeck runs beside your coding agent and keeps an eye on your *AI sessions*. You write your prompts in the *chat* of each session as ever, or right here in the *Conversation* tab.\n\nCodeDeck shows you what the sessions do, what they changed and what is planned next, and copies references to files and sessions for you to paste into the chat.\n\nCome along through the window, *from left to right*."),
   },
   {
     area: () => rectOf("projects"),
@@ -78,7 +78,7 @@ const STEPS: Step[] = [
     points: () => [
       [icon(Plus), t("starts an AI session with a new conversation")],
       [icon(ChevronDown), t("Beside the account's name you choose the account the AI sessions run with.")],
-      [icon(Reply), t("When an AI session asks, “Answer” takes you to where it runs, the terminal or the desktop app. When a turn is done, “Turn” shows what it changed. “Continue” takes up an ended conversation again.")],
+      [icon(Reply), t("When an AI session asks, “Answer” takes you to where it runs: the terminal, the desktop app or the Conversation tab. When a turn is done, “Turn” shows what it changed. “Continue” takes up an ended conversation again.")],
       [icon(MousePointerClick), t("A right click on a session's sign gives it a colour and short name of your choice.")],
     ],
     extra: (assistant) => (assistant.sessions.length === 0 ? <SampleSession /> : null),
@@ -98,10 +98,21 @@ const STEPS: Step[] = [
   },
   {
     area: () => around("deck-tabs", "deck-view"),
+    view: "conversation",
+    title: () => t("Talk to a session here: Conversation"),
+    question: () => t("What do you tell the session, what does it tell you?"),
+    says: () => t("A session started *In the deck* has no terminal: you lead it in the tab *Conversation*. Each turn shows your prompt, what the session did, its answer and the files it wrote; what it asks you stands at the running turn.\n\nA click on a session in the sessions column shows its conversation. *Ctrl+Enter* sends; during a turn your prompt waits in line.\n\nThis way is *unofficial*: it uses an interface of the coding agent that is not documented and may change with an update. Sessions in the terminal stay as they are."),
+    points: () => [
+      [icon(Plus), t("New session ▾: choose “In the deck” instead of “In the terminal”")],
+      [icon(Keyboard), <>{key(t("Esc"))} {key(t("Esc"))} {t("stops the running turn")}</>],
+    ],
+  },
+  {
+    area: () => around("deck-tabs", "deck-view"),
     view: "changes",
     title: () => t("When a turn is done: Changes"),
     question: () => t("What did the AI change?"),
-    says: () => t("The deck on the right has *three tabs*, one for each question of a round. A *turn* is everything an AI session does on one of your prompts, until it has finished and waits for you again.\n\nThe tab *Changes* shows the *way* of your work: first what is not committed yet, by the AI session that wrote it, then the commits not pushed yet, then the remote.\n\nYou can also *commit and push by hand* right here, without a terminal."),
+    says: () => t("The deck on the right has *four tabs*: first the conversation with a session led from here, then one for each question of a round. A *turn* is everything an AI session does on one of your prompts, until it has finished and waits for you again.\n\nThe tab *Changes* shows the *way* of your work: first what is not committed yet, by the AI session that wrote it, then the commits not pushed yet, then the remote.\n\nYou can also *commit and push by hand* right here, without a terminal."),
     extra: () => <WayStations />,
     points: () => [
       [icon(CircleCheck), t("With “Viewed” you mark a file you have looked at. If it changes again afterwards, CodeDeck tells you.")],

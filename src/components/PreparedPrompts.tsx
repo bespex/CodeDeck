@@ -8,8 +8,8 @@
 // "Earlier" with it and can be made ready again. One prompt at a time opens in its editor right here.
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { ChevronDown, ChevronRight, ClipboardCopy, Eye, Loader, Pencil, Play, Plus, Trash2, User, X } from "lucide-react";
-import { onPromptsChanged, openFile, promptCreate, promptRead, promptRename, promptStarted, promptTrash, promptWrite, tokensFor, type Account, type AssistantState, type PreparedPrompt, type ProjectInfo } from "../backend";
+import { ChevronDown, ChevronRight, ClipboardCopy, Eraser, Eye, Loader, Pencil, Play, Plus, Trash2, User, X } from "lucide-react";
+import { onPromptsChanged, openFile, promptCreate, promptAfterClear, promptRead, promptRename, promptStarted, promptTrash, promptWrite, tokensFor, type Account, type AssistantState, type PreparedPrompt, type ProjectInfo, type Session } from "../backend";
 import { PromptEditor } from "./PromptEditor";
 import { HoverTools, SignsWithTools, Tool, ToolGap } from "./RowTools";
 import { SessionBadge } from "./SessionBadge";
@@ -177,6 +177,7 @@ export function ReadyToStart({ prompts, error, reload, open, onOpen, age, projec
               age={age(p.modified)}
               isNew={isNew(p)}
               starter={starter}
+              from={assistant.sessions.find((s) => s.id === p.by)}
               onSeen={() => see(p)}
               onOpen={() => (see(p), onOpen(p.name))}
               onFail={fail}
@@ -202,7 +203,15 @@ export function ReadyToStart({ prompts, error, reload, open, onOpen, age, projec
 }
 
 /** One prepared prompt as a session that does not run yet: dashed, draggable onto a session. */
-function ReadyCard({ prompt: p, age, isNew, starter, onSeen, onOpen, onFail, onDone }: { prompt: PreparedPrompt; age: string; isNew: boolean; starter: Starter; onSeen: () => void; onOpen: () => void; onFail: (e: unknown) => void; onDone: () => void }) {
+function ReadyCard({ prompt: p, age, isNew, starter, from, onSeen, onOpen, onFail, onDone }: { prompt: PreparedPrompt; age: string; isNew: boolean; starter: Starter; from: Session | undefined; onSeen: () => void; onOpen: () => void; onFail: (e: unknown) => void; onDone: () => void }) {
+  // Written by a session that runs in a terminal whose tool takes words at the start of a conversation:
+  // it can go on there after `/clear` with this prompt (T124). Not in the deck, which has no `/clear`
+  const afterClear = !!from && from.status !== "ended" && from.alive !== false && from.doors[0] !== "deck" && from.capabilities.startRules;
+  const waitsForClear = !!p.afterClear;
+  const armClear = (on: boolean) => {
+    onSeen();
+    void promptAfterClear(p.name, on ? from!.id : null).then(onDone, onFail);
+  };
   const marks = useSessionMarks();
   const by = marks.of(p.by ?? null);
   const field = usePopover<HTMLDivElement>();
@@ -257,6 +266,15 @@ function ReadyCard({ prompt: p, age, isNew, starter, onSeen, onOpen, onFail, onD
         <span className="ml-auto shrink-0 text-[11px] text-slate-500">{age}</span>
       </div>
       {p.preview && <p className="mt-1 line-clamp-3 text-[12px] whitespace-pre-line text-slate-400">{plain(p.preview)}</p>}
+      {waitsForClear && (
+        <p role="status" className="mt-1.5 flex items-center gap-1.5 rounded bg-ai/10 px-2 py-1 text-[12px] text-ai">
+          <Eraser className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">{t("Waits for /clear in its terminal: the next conversation there starts with it.")}</span>
+          <button type="button" onClick={() => armClear(false)} className="action-text !m-0 shrink-0 !px-1 text-slate-400">
+            {t("Take back")}
+          </button>
+        </p>
+      )}
       <div ref={field.ref} className="relative mt-1.5 flex h-7 items-center gap-1.5">
         {starter.can && (
           <span className="flex h-7 min-w-0 items-center rounded-md border border-line">
@@ -280,13 +298,24 @@ function ReadyCard({ prompt: p, age, isNew, starter, onSeen, onOpen, onFail, onD
               type="button"
               aria-haspopup="dialog"
               aria-expanded={field.open}
-              title={t("Choose the account, only reading; the text can still change")}
+              title={t("Choose where, the account and only reading; the text can still change")}
               onClick={openField}
               className="flex h-full items-center rounded-r-md border-l border-line px-1.5 text-slate-500 hover:bg-raised hover:text-slate-100"
             >
               <ChevronDown className="size-3" />
             </button>
           </span>
+        )}
+        {afterClear && !waitsForClear && (
+          <button
+            type="button"
+            onClick={() => armClear(true)}
+            title={t("Type /clear in its terminal afterwards: the conversation after it starts with this prompt, handed over by CodeDeck at its start")}
+            className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-slate-200 hover:bg-raised"
+          >
+            <Eraser className="size-3.5" />
+            {t("After /clear")}
+          </button>
         )}
         <span className="flex-1" />
         <HoverTools show="group-hover/ready:flex">
@@ -296,8 +325,8 @@ function ReadyCard({ prompt: p, age, isNew, starter, onSeen, onOpen, onFail, onD
           <ToolGap />
           <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={() => void promptTrash(p.name).then(onDone, onFail)} />
         </HoverTools>
-        {/* At the foot of the column the field opens upwards */}
-        {field.open && <StartField starter={starter} initialText={text} below={false} onStart={(a, body, r) => void start(a, body, r)} onClose={() => field.setOpen(false)} />}
+        {/* At the foot of the column the field opens upwards, floating over the window: the box would cut it off */}
+        {field.open && <StartField starter={starter} initialText={text} below={false} anchor={field.ref.current} onStart={(a, body, r) => void start(a, body, r)} onClose={() => field.setOpen(false)} />}
       </div>
     </li>
   );

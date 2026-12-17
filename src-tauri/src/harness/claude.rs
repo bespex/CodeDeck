@@ -87,6 +87,7 @@ impl Harness for Claude {
             desktop: false,
             read_only: true,
             report: true,
+            converse: true,
         }
     }
 
@@ -102,6 +103,10 @@ impl Harness for Claude {
         Some(self)
     }
 
+    fn conversation(&self) -> Option<&dyn super::Conversation> {
+        Some(self)
+    }
+
     fn allowance(&self) -> Option<&dyn super::Allowance> {
         Some(self)
     }
@@ -111,7 +116,7 @@ impl Harness for Claude {
     }
 
     fn follow_program(&self) -> Vec<String> {
-        let Ok(current) = std::env::current_exe() else { return Vec::new() };
+        let Ok(current) = crate::hook::own_exe() else { return Vec::new() };
         config_dirs()
             .into_iter()
             .filter(|d| follow_program(d, &current).unwrap_or(false))
@@ -205,7 +210,7 @@ impl Harness for Claude {
         var("CLAUDE_PROJECT_DIR").filter(|d| d.starts_with('/'))
     }
 
-    fn remote_link(&self, var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    fn remote_link(&self, var: &dyn Fn(&str) -> Option<String>, _pid: Option<u32>) -> Option<String> {
         let id = var("CLAUDE_CODE_BRIDGE_SESSION_ID")?;
         let plain = id.starts_with("session_") && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
         plain.then(|| format!("https://claude.ai/code/{id}"))
@@ -251,7 +256,7 @@ impl Harness for Claude {
 }
 
 /// The tools a session started only reading may not use: those that write files.
-const READ_ONLY_DENIED: &str = "Edit,Write,MultiEdit,NotebookEdit";
+pub(super) const READ_ONLY_DENIED: &str = "Edit,Write,MultiEdit,NotebookEdit";
 
 /// What a report may use: reading files, and of the shell only git's reading commands. Nothing else
 /// is offered, and with `dontAsk` nothing else is asked for: nobody is there to answer.
@@ -542,7 +547,7 @@ fn running_entry(v: &Value, project: &Path) -> Option<(String, Place)> {
         Some(Tmux { pane: pane.to_string(), session: Some(session.to_string()) })
     });
     let bridge = v.get("bridgeSessionId").and_then(Value::as_str).map(String::from);
-    let remote = Claude.remote_link(&|name| (name == "CLAUDE_CODE_BRIDGE_SESSION_ID").then(|| bridge.clone()).flatten());
+    let remote = Claude.remote_link(&|name| (name == "CLAUDE_CODE_BRIDGE_SESSION_ID").then(|| bridge.clone()).flatten(), None);
     // A background session's process is the daemon's: `kind` says so, `jobId` is its handle
     let background = (v.get("kind").and_then(Value::as_str) == Some("bg")).then(|| v.get("jobId").and_then(Value::as_str).map(String::from)).flatten();
     Some((id, Place { pid: Some(pid), since: Some(since), tmux, launched: None, remote, background }))
@@ -1106,10 +1111,10 @@ mod tests {
     #[test]
     fn reads_the_remote_link_while_connected() {
         let env = |value: Option<&'static str>| move |key: &str| (key == "CLAUDE_CODE_BRIDGE_SESSION_ID").then_some(value).flatten().map(String::from);
-        assert_eq!(Claude.remote_link(&env(Some("session_01AbC9"))).as_deref(), Some("https://claude.ai/code/session_01AbC9"));
-        assert_eq!(Claude.remote_link(&env(None)), None);
+        assert_eq!(Claude.remote_link(&env(Some("session_01AbC9")), None).as_deref(), Some("https://claude.ai/code/session_01AbC9"));
+        assert_eq!(Claude.remote_link(&env(None), None), None);
         // Only what looks like an id goes into a link
-        assert_eq!(Claude.remote_link(&env(Some("session_x/../y"))), None);
+        assert_eq!(Claude.remote_link(&env(Some("session_x/../y")), None), None);
     }
 
     #[test]

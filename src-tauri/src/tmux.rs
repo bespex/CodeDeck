@@ -35,7 +35,14 @@ pub struct StartWith<'a> {
     /// As a report ([`Launch::report`]): it works without anyone at it and ends; its terminal is only
     /// there to read along
     pub report: bool,
+    /// Led from the deck (docs/GESPRAECH.md): the tmux session runs the holder `codedeck talk`, which
+    /// runs the tool; nobody types there, and a first prompt is said by the holder
+    pub deck: bool,
 }
+
+/// What the terminal of a session led from the deck says: someone who attaches to it by hand must
+/// not take the silence for a hang.
+const DECK_NOTE: &str = "CodeDeck: this session is led from the Conversation tab of its project window (unofficial). Nothing is typed here; ending this ends the session, its conversation is kept.";
 
 /// What the terminal of a report says before the tool's own output: some tools print nothing until
 /// their answer is complete (Claude Code in `-p`), and a blank terminal looks broken.
@@ -89,7 +96,7 @@ pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: 
         Some(text) => Some(launch_file(&id, text)?),
         None => None,
     };
-    let launched = harness.launcher().ok_or("CodeDeck cannot start sessions of this tool")?.launch(&Launch {
+    let launch = Launch {
         id: &id,
         resume: resume.is_some(),
         name: &project,
@@ -98,13 +105,36 @@ pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: 
         model: with.model,
         prompt: prompt_file.as_ref().map(|_| PROMPT_HERE),
         report: with.report && with.prompt.is_some(),
-    });
+        ..Default::default()
+    };
+    let launched = if with.deck {
+        // The holder starts the tool; here only what it would run, to show it and to know whether it keeps the id
+        let talk = harness.conversation().ok_or("CodeDeck cannot lead sessions of this tool")?;
+        let tool = talk.command(&launch);
+        let me = crate::hook::own_exe().map_err(|e| format!("CodeDeck's own program: {e}"))?;
+        let mut argv = vec![me.display().to_string(), "talk".into(), "--harness".into(), harness.id().into(), "--session".into(), id.clone()];
+        argv.extend(resume.is_some().then(|| "--resume".to_string()));
+        argv.extend(account.into_iter().flat_map(|a| ["--account".to_string(), a.to_string()]));
+        argv.extend(with.model.into_iter().flat_map(|m| ["--model".to_string(), m.to_string()]));
+        argv.extend(with.read_only.then(|| "--read-only".to_string()));
+        // The mode last chosen in the deck for this tool (`deckTalk.modes` of the machine's settings):
+        // the first prompt must not ask what the user always allows
+        let mode = crate::config::machine_settings().get("deckTalk").and_then(|d| d["modes"][harness.id()].as_str()).map(String::from);
+        argv.extend(mode.into_iter().flat_map(|m| ["--mode".to_string(), m]));
+        argv.extend(prompt_file.iter().flat_map(|f| ["--prompt-file".to_string(), f.display().to_string()]));
+        // Its environment is set by the holder, from the same launch
+        crate::harness::Launched { argv, env: Vec::new(), keeps_id: tool.keeps_id }
+    } else {
+        harness.launcher().ok_or("CodeDeck cannot start sessions of this tool")?.launch(&launch)
+    };
     let name = free_name(&format!("codedeck-{}", safe(&project)));
     // Through the user's login shell: started from the desktop, CodeDeck's own PATH may lack the
     // folder the tool is installed in
     let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
     let tool_line = launched.argv.iter().map(|a| arg(a, prompt_file.as_deref())).collect::<Vec<_>>().join(" ");
-    let line = if with.report { format!("printf '%s\\n\\n' {}; exec {tool_line}", word(REPORT_NOTE)) } else { format!("exec {tool_line}") };
+    let line = if with.deck {
+        format!("printf '%s\\n\\n' {}; exec {tool_line}", word(DECK_NOTE))
+    } else if with.report { format!("printf '%s\\n\\n' {}; exec {tool_line}", word(REPORT_NOTE)) } else { format!("exec {tool_line}") };
     let mut command = Command::new("tmux");
     command.args(["new-session", "-d", "-s", &name, "-c"]).arg(root).args(["-e", &format!("{LAUNCHED}={id}")]);
     for (key, value) in &launched.env {
@@ -178,6 +208,10 @@ pub struct Started {
     /// own, the one in its environment ([`crate::harness::Place::launched`]). Match it with
     /// `Bridge::knows`/`heard_since`, which look at both
     pub id: String,
+    /// The process in its pane: the tool, or the holder of a session led from the deck
+    pub pid: u32,
+    /// e.g. `%3`
+    pub pane: String,
     /// When the tmux session began, Unix milliseconds
     pub since: u64,
     /// The title of its pane, as the tool set it
@@ -227,7 +261,7 @@ pub fn clients_of(target: &str) -> Vec<u32> {
 /// id CodeDeck put into its environment (`CODEDECK_SESSION`); which project it is for is told by the
 /// tmux option set at the start, or, for older ones, by the name.
 pub fn started_for(root: &Path) -> Vec<Started> {
-    let Ok(out) = Command::new("tmux").args(["list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}\t#{session_created}\t#{@codedeck-project}\t#{@codedeck-harness}\t#{@codedeck-role}\t#{@codedeck-subject}\t#{pane_title}"]).output() else {
+    let Ok(out) = Command::new("tmux").args(["list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}\t#{pane_id}\t#{session_created}\t#{@codedeck-project}\t#{@codedeck-harness}\t#{@codedeck-role}\t#{@codedeck-subject}\t#{pane_title}"]).output() else {
         return Vec::new();
     };
     let base = format!("codedeck-{}", safe(&root.file_name().map_or_else(|| "project".into(), |n| n.to_string_lossy().into_owned())));
@@ -235,6 +269,7 @@ pub fn started_for(root: &Path) -> Vec<Started> {
     for line in String::from_utf8_lossy(&out.stdout).lines() {
         let mut f = line.split('\t');
         let (Some(name), Some(pid)) = (f.next(), f.next().and_then(|p| p.parse::<u32>().ok())) else { continue };
+        let pane = f.next().unwrap_or("").to_string();
         let since = f.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0) * 1000;
         let project = f.next().unwrap_or("");
         let harness = f.next().unwrap_or("").to_string();
@@ -251,7 +286,7 @@ pub fn started_for(root: &Path) -> Vec<Started> {
         let id = crate::place::launched_by(pid);
         if let (true, Some(id)) = (mine, id) {
             if !found.iter().any(|s| s.name == name) {
-                found.push(Started { name: name.to_string(), id, since, title, harness, role, subject });
+                found.push(Started { name: name.to_string(), id, pid, pane, since, title, harness, role, subject });
             }
         }
     }

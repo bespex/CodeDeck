@@ -14,6 +14,10 @@ import { useEscape } from "./DialogFrame";
 /** Two tips for what is open: what is easy to miss in this view, not what the heading already says. */
 const tips = (view: ViewId, tool: string): string[] =>
   ({
+    conversation: [
+      t("A session started in the deck is led from here; one in a terminal stays there. The sign on its card says where it lives."),
+      t("A name in backticks that reads like a path is a link: it shows the file in the file list."),
+    ],
     activity: [
       t("Before {tool} writes, CodeDeck saves a snapshot. Under Changes, Earlier states, a click on it shows what changed since and takes you back.", { tool }),
       t("The timeline shows when each AI session worked and when it waited for you. Point at a block to see the prompt."),

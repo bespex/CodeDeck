@@ -7,6 +7,7 @@ import { SessionsPanel } from "./components/SessionsPanel";
 import { overviewState, closeWindow, live, onOpenView, openProject, openSettings, openWindow, projectInfo, type ProjectInfo } from "./backend";
 import { currentView, openView, type ViewId } from "./view";
 import { useDirqComments } from "./dirqComments";
+import { useAnswerNotesReader } from "./answerNotes";
 import { recall, remember, showProject, switchTook } from "./projectMemory";
 import { useGit } from "./git";
 import { SessionMarksContext, sessionMarks, elsewhereOf, touchedFiles, useAssistant } from "./assistant";
@@ -59,6 +60,7 @@ export default function App() {
   const uncommitted = useUncommittedReader(project?.path, git.repos, snapshots, assistant.sessions);
   // Comments written in Dirq go into the files as `@ai`, like those written at a diff here (E6)
   useDirqComments();
+  useAnswerNotesReader();
   // Git actions of one repository, hanging at the element that opened them
   const [actions, setActions] = useState<{ repo: string; anchor: Anchor } | null>(null);
   const [logOpen, setLogOpen] = useState(false);

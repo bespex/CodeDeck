@@ -19,6 +19,7 @@ import {
   ListPlus,
   ListX,
   Loader,
+  Globe,
   Monitor,
   Pin,
   PinOff,
@@ -1210,7 +1211,7 @@ function SessionLines({ project, sessions, pending, all }: { project: OverviewPr
   const hasTerminal = (s: Session) => s.doors.some(isTerminalDoor);
   // The first way in: Desktop where the session is reachable there, else its terminal
   const defaultDoor = (s: Session) => (s.doors[0] === undefined ? null : s.doors[0] === "desktop" ? "desktop" : "terminal");
-  const go = (s: Session, door: "desktop" | "terminal" | "auto") => void openSession(project.path, s.id, door).catch((e) => tell(String(e)));
+  const go = (s: Session, door: "desktop" | "terminal" | "browser" | "auto") => void openSession(project.path, s.id, door).catch((e) => tell(String(e)));
   return (
     <AlignedSigns as="ul" className="-mx-1.5 flex flex-col">
       {pending.map((p) => (
@@ -1261,6 +1262,7 @@ function SessionLines({ project, sessions, pending, all }: { project: OverviewPr
               tools={
                 <HoverTools show="group-hover/s:flex">
                   {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} onClick={() => go(s, "desktop")} />}
+                  {s.doors.includes("browser") && <Tool icon={Globe} label={t("Open in the browser (Remote Control)")} onClick={() => go(s, "browser")} />}
                   {hasTerminal(s) && <Tool icon={SquareTerminal} label={t("Open in a terminal")} onClick={() => go(s, "terminal")} />}
                   {s.actions.some((a) => a === "restart" || a === "stop") && (
                     <>

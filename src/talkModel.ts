@@ -1,0 +1,341 @@
+// A conversation led from CodeDeck (docs/GESPRAECH.md) as the deck shows it: turns built from what
+// the holder tells (`Told`, the neutral messages of `harness/conversation.rs`). Pure, without React
+// or the backend, so that `tools/talk-test.mjs` can run it.
+
+export type StepKind = "read" | "write" | "command" | "search" | "web" | "agent" | "other";
+
+/** What a mode lets the session do without asking, as CodeDeck tells modes apart (`ModeKind` in the backend). */
+export type ModeKind = "plan" | "ask" | "edits_free" | "auto" | "other";
+
+export interface Choice {
+  /** The tool's word for it, said back to the tool */
+  id: string;
+  /** As the tool names it: shown for a model, and for a mode of the kind "other" */
+  label: string;
+  more: boolean;
+  /** For a mode: what it is, in CodeDeck's words */
+  kind?: ModeKind | null;
+}
+
+export interface Offer {
+  id: string;
+  what: "edits_free" | "rule";
+  text: string | null;
+}
+
+export interface Question {
+  text: string;
+  header: string | null;
+  options: { label: string; description: string | null }[];
+  multi: boolean;
+}
+
+export type Ask =
+  | { about: "permission"; title: string; text: string; file: string | null; reason: string | null; offers: Offer[] }
+  | { about: "question"; questions: Question[] }
+  | { about: "plan"; text: string; offers: Offer[] };
+
+/** What a conversation tells, as the backend sends it. */
+export type Told =
+  | { kind: "facts"; models: Choice[]; modes: Choice[]; model: string | null; mode: string | null; commands?: Command[] }
+  | { kind: "asked"; text: string; images: number; at?: number | null }
+  | { kind: "queued"; id: string; text: string }
+  | { kind: "unqueued"; id: string; back?: boolean }
+  | { kind: "piece"; text: string; parent: string | null }
+  | { kind: "text"; text: string; parent: string | null }
+  | { kind: "step"; id: string; parent: string | null; what: StepKind; title: string; file: string | null; detail: string | null }
+  | { kind: "step_done"; id: string; output: string | null; failed: boolean }
+  | { kind: "request"; id: string; step: string | null; ask: Ask; at?: number | null }
+  | { kind: "settled"; id: string }
+  | { kind: "state"; model: string | null; mode: string | null }
+  | { kind: "turn_done"; ok: boolean; stopped: boolean; error: string | null; at?: number | null }
+  | { kind: "trouble"; text: string }
+  | { kind: "ended"; error: string | null }
+  /** The tool's own id of the conversation: only for the holder, nothing to show */
+  | { kind: "bound"; id: string };
+
+export type Reply = { is: "allow"; offer?: string | null } | { is: "deny"; why?: string | null } | { is: "chosen"; answers: { labels: string[]; text?: string | null }[] };
+
+/** What is said to a session. */
+export type Said =
+  | { kind: "prompt"; text: string; images?: { media: string; data: string }[] }
+  | { kind: "answer"; request: string; reply: Reply }
+  | { kind: "stop" }
+  | { kind: "model"; model: string }
+  | { kind: "mode"; mode: string }
+  | { kind: "unqueue"; id: string };
+
+export interface Step {
+  id: string;
+  /** The step of the subagent it belongs to */
+  parent: string | null;
+  what: StepKind;
+  title: string;
+  file: string | null;
+  detail: string | null;
+  done: boolean;
+  failed: boolean;
+  output: string | null;
+}
+
+export interface Request {
+  id: string;
+  step: string | null;
+  ask: Ask;
+  /** Unix milliseconds, when it asked; `null` where it is not known */
+  at: number | null;
+  /** Still waiting for an answer */
+  open: boolean;
+}
+
+/** One turn: what was asked, what the session did, what it said. */
+export interface Turn {
+  prompt: string;
+  /** Unix milliseconds, when the prompt went out; `null` where it is not known */
+  at: number | null;
+  images: number;
+  steps: Step[];
+  /** What it said in the order it said it; the last one of the session itself is the answer */
+  texts: { text: string; parent: string | null }[];
+  /** Text being written right now, not whole yet */
+  writing: string;
+  requests: Request[];
+  /** `null` while it runs */
+  done: { ok: boolean; stopped: boolean; error: string | null; at?: number | null } | null;
+}
+
+/** A slash command or skill of the tool, typed as `/<name>` at the start of a prompt. */
+export interface Command {
+  name: string;
+  about?: string | null;
+  hint?: string | null;
+}
+
+export interface Talk {
+  turns: Turn[];
+  /** Prompts waiting for the running turn */
+  queued: { id: string; text: string }[];
+  /** Prompts that waited and were not asked (taken back, the turn before stopped, the session ended):
+   *  they go back into the field */
+  back: { id: string; text: string }[];
+  models: Choice[];
+  modes: Choice[];
+  model: string | null;
+  mode: string | null;
+  /** Its slash commands and skills */
+  commands: Command[];
+  /** What the adapter did not understand */
+  trouble: string[];
+  /** The tool's process is gone (the conversation can be continued) */
+  ended: boolean;
+}
+
+export const EMPTY_TALK: Talk = { turns: [], queued: [], back: [], models: [], modes: [], model: null, mode: null, commands: [], trouble: [], ended: false };
+
+const newTurn = (prompt: string, images: number, at: number | null = null): Turn => ({ prompt, at, images, steps: [], texts: [], writing: "", requests: [], done: null });
+
+/** The conversation after one more message. Gives a new object, changes nothing in place. */
+export function taken(talk: Talk, told: Told): Talk {
+  // What is told about a turn goes to the running one; something told before any prompt (a
+  // session continued, a slash command's echo) opens one without a prompt
+  const inTurn = (change: (turn: Turn) => Turn): Talk => {
+    const last = talk.turns[talk.turns.length - 1];
+    const open = last && !last.done ? last : null;
+    const turns = open ? talk.turns.slice(0, -1) : talk.turns;
+    return { ...talk, ended: false, turns: [...turns, change(open ?? newTurn("", 0))] };
+  };
+  switch (told.kind) {
+    case "facts":
+      return { ...talk, ended: false, models: told.models, modes: told.modes, model: told.model ?? talk.model, mode: told.mode ?? talk.mode, commands: told.commands ?? talk.commands };
+    case "state":
+      return { ...talk, model: told.model ?? talk.model, mode: told.mode ?? talk.mode };
+    case "asked":
+      return { ...talk, ended: false, turns: [...talk.turns, newTurn(told.text, told.images, told.at ?? null)] };
+    case "queued":
+      return { ...talk, queued: [...talk.queued, { id: told.id, text: told.text }] };
+    case "unqueued":
+      return { ...talk, queued: talk.queued.filter((q) => q.id !== told.id), back: told.back ? [...talk.back, ...talk.queued.filter((q) => q.id === told.id)] : talk.back };
+    case "piece":
+      // A subagent's words are not the answer being written
+      return told.parent ? talk : inTurn((t) => ({ ...t, writing: t.writing + told.text }));
+    case "text":
+      return inTurn((t) => ({ ...t, writing: told.parent ? t.writing : "", texts: [...t.texts, { text: told.text, parent: told.parent }] }));
+    case "step":
+      return inTurn((t) => ({ ...t, steps: [...t.steps, { id: told.id, parent: told.parent, what: told.what, title: told.title, file: told.file, detail: told.detail, done: false, failed: false, output: null }] }));
+    case "step_done":
+      return inTurn((t) => ({ ...t, steps: t.steps.map((s) => (s.id === told.id ? { ...s, done: true, failed: told.failed, output: told.output } : s)) }));
+    case "request":
+      return inTurn((t) => ({ ...t, requests: [...t.requests, { id: told.id, step: told.step, ask: told.ask, at: told.at ?? null, open: true }] }));
+    case "settled":
+      return { ...talk, turns: talk.turns.map((t) => (t.requests.some((r) => r.id === told.id && r.open) ? { ...t, requests: t.requests.map((r) => (r.id === told.id ? { ...r, open: false } : r)) } : t)) };
+    case "turn_done":
+      return inTurn((t) => closed(t, { ok: told.ok, stopped: told.stopped, error: told.error, at: told.at ?? null }));
+    case "trouble":
+      return { ...talk, trouble: talk.trouble.includes(told.text) ? talk.trouble : [...talk.trouble, told.text] };
+    case "ended": {
+      // Nothing waits for a process that is gone
+      const last = talk.turns[talk.turns.length - 1];
+      const turns = last && !last.done ? [...talk.turns.slice(0, -1), closed(last, { ok: false, stopped: false, error: told.error })] : talk.turns;
+      return { ...talk, turns, queued: [], back: [...talk.back, ...talk.queued], ended: true };
+    }
+    default:
+      // A kind a newer backend tells: left out, not an error
+      return talk;
+  }
+}
+
+/** A turn that is over: nothing in it is still being written, asked or done. */
+function closed(turn: Turn, done: NonNullable<Turn["done"]>): Turn {
+  const rest = turn.writing.trim() ? [...turn.texts, { text: turn.writing, parent: null }] : turn.texts;
+  return { ...turn, done, writing: "", texts: rest, requests: turn.requests.map((r) => ({ ...r, open: false })), steps: turn.steps.map((s) => (s.done ? s : { ...s, done: true })) };
+}
+
+/** The conversation from everything told. */
+export function talkOf(told: Told[]): Talk {
+  return told.reduce(taken, EMPTY_TALK);
+}
+
+/** What the session answered in a turn: its last own words (not a subagent's). */
+export function answerOf(turn: Turn): string | null {
+  const own = turn.texts.filter((t) => !t.parent);
+  return own.length ? own[own.length - 1].text : null;
+}
+
+/** What it said on the way, before its answer: shown with the work, not as the answer. */
+export function asidesOf(turn: Turn): string[] {
+  const own = turn.texts.filter((t) => !t.parent);
+  return own.slice(0, -1).map((t) => t.text);
+}
+
+/** The files a turn wrote, each once, in the order of the first write. */
+export function writtenIn(turn: Turn): string[] {
+  const files = turn.steps.filter((s) => s.what === "write" && s.file && !s.failed).map((s) => s.file as string);
+  return [...new Set(files)];
+}
+
+/** A draft a turn laid out to be looked at (I27): a folder right below `.scratch/`, as the workbench counts it. */
+export interface TurnDraft {
+  /** `.scratch/<name>`, project-relative */
+  folder: string;
+  /** What it wrote at the folder's top that one looks at, index.* first */
+  entries: string[];
+  /** Its pictures (icons, screenshots), at the top or below */
+  pictures: string[];
+  /** An earlier turn of this conversation wrote into it already */
+  revised: boolean;
+}
+
+const VIEWABLE = /\.(html?|md|markdown|txt|pdf|tsx|jsx|csv|tsv|png|jpe?g|gif|webp|svg)$/i;
+const PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
+/** CodeDeck's own folders in `.scratch/`: no drafts */
+const OWN = ["handovers", "reviews", "prompts"];
+
+/**
+ * The drafts among the files a turn wrote (project-relative): each folder right below `.scratch/` it
+ * wrote something to look at into, at its top. `before`: what earlier turns wrote, for "revised".
+ */
+export function draftsIn(files: string[], before: string[] = []): TurnDraft[] {
+  const folderOf = (path: string) => {
+    const parts = path.split("/");
+    return parts[0] === ".scratch" && parts.length >= 3 && !OWN.includes(parts[1]) ? `.scratch/${parts[1]}` : null;
+  };
+  const folders = new Map<string, string[]>();
+  for (const f of files) {
+    const folder = folderOf(f);
+    if (folder) folders.set(folder, [...(folders.get(folder) ?? []), f]);
+  }
+  const index = (p: string) => (/\/index\.[^/]+$/i.test(p) ? 0 : 1);
+  const drafts: TurnDraft[] = [];
+  for (const [folder, list] of folders) {
+    const entries = list.filter((f) => !f.slice(folder.length + 1).includes("/") && VIEWABLE.test(f)).sort((a, b) => index(a) - index(b) || a.localeCompare(b, undefined, { numeric: true }));
+    const pictures = list.filter((f) => PICTURE.test(f));
+    if (entries.length === 0) continue;
+    drafts.push({ folder, entries, pictures, revised: before.some((f) => folderOf(f) === folder) });
+  }
+  return drafts;
+}
+
+/** What a turn laid out to be looked at: its drafts (project-relative, via `rel`) and what it read and ran. */
+export interface TurnResults {
+  drafts: TurnDraft[];
+  /** What it wrote outside its drafts, project-relative, each once */
+  written: string[];
+  /** Files it read and folders it searched, project-relative, each once, not those it wrote */
+  read: string[];
+  /** Its commands, with how they ended */
+  commands: { title: string; failed: boolean; done: boolean }[];
+  /** What it asked and was answered (or that went with the end of the turn) */
+  asked: string[];
+}
+
+/** The results of turn `at`; `rel` makes a tool's path project-relative. */
+export function resultsOf(talk: Talk, at: number, rel: (path: string) => string): TurnResults {
+  const turn = talk.turns[at];
+  const files = writtenIn(turn).map(rel);
+  const before = talk.turns.slice(0, at).flatMap((t) => writtenIn(t).map(rel));
+  const drafts = draftsIn(files, before);
+  const inDraft = (f: string) => drafts.some((d) => f.startsWith(`${d.folder}/`));
+  const read = [...new Set(turn.steps.filter((s) => (s.what === "read" || s.what === "search") && s.file).map((s) => rel(s.file as string)))].filter((f) => !files.includes(f));
+  const asked = turn.requests.filter((r) => !r.open).map((r) => (r.ask.about === "permission" ? r.ask.text : r.ask.about === "plan" ? "plan" : (r.ask.questions[0]?.text ?? "")));
+  return {
+    drafts,
+    written: files.filter((f) => !inDraft(f)),
+    read,
+    commands: turn.steps.filter((s) => s.what === "command").map((s) => ({ title: s.title, failed: s.failed, done: s.done })),
+    asked,
+  };
+}
+
+/** Pages a session published during a turn: named between its prompt and shortly after its end (the end
+ *  of a turn is when CodeDeck reads the links), and before the next turn began. */
+export function pagesIn<P extends { session: string; at: number }>(talk: Talk, at: number, session: string, pages: P[]): P[] {
+  const turn = talk.turns[at];
+  if (turn.at === null || !turn.done) return [];
+  const next = talk.turns[at + 1]?.at ?? Infinity;
+  const until = Math.min((turn.done.at ?? turn.at) + 120_000, next);
+  return pages.filter((p) => p.session === session && p.at >= turn.at! && p.at <= until);
+}
+
+/** The work of a turn in numbers, for its one line. */
+export function workOf(turn: Turn): { steps: number; files: number; commands: number; agents: number; running: Step | null } {
+  const running = [...turn.steps].reverse().find((s) => !s.done) ?? null;
+  return {
+    steps: turn.steps.length,
+    files: writtenIn(turn).length,
+    commands: turn.steps.filter((s) => s.what === "command").length,
+    agents: turn.steps.filter((s) => s.what === "agent").length,
+    running: turn.done ? null : running,
+  };
+}
+
+/** The request a conversation waits on, if any: the oldest still open. */
+export function waitingOn(talk: Talk): Request | null {
+  for (const turn of talk.turns) {
+    const open = turn.requests.find((r) => r.open);
+    if (open) return open;
+  }
+  return null;
+}
+
+/** How long something took, as the line between turns says it: "40 s", "3 min", "1 h 5 min". `words`
+ *  gives the units, so that this stays free of the interface's language. */
+export function spanOf(ms: number, words: { s: string; min: string; h: string } = { s: "s", min: "min", h: "h" }): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} ${words.s}`;
+  const min = Math.round(s / 60);
+  if (min < 60) return `${min} ${words.min}`;
+  return min % 60 ? `${Math.floor(min / 60)} ${words.h} ${min % 60} ${words.min}` : `${min / 60} ${words.h}`;
+}
+
+/** A running time on a clock: "0:42", "12:05", "1:02:05". */
+export function clockOf(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const two = (n: number) => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
+
+/** Whether a turn runs right now. */
+export function busy(talk: Talk): boolean {
+  const last = talk.turns[talk.turns.length - 1];
+  return !!last && !last.done;
+}

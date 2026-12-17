@@ -1,11 +1,11 @@
 import type { ProjectInfo } from "../backend";
 import { drawn } from "../perf";
 import OverviewApp, { type InWindow } from "./OverviewApp";
-import { memo, useEffect, useRef, useState } from "react";
-import { LayoutGrid } from "lucide-react";
-import { Picker, ProjectBar } from "./ProjectBar";
-import { useOverview } from "./OverviewApp";
+import { memo, useEffect, useState } from "react";
+import { ProjectBar } from "./ProjectBar";
+import { AppMenu, QuickSettings } from "./HeaderBar";
 import { checkup, openWelcome } from "../backend";
+import { missingNames } from "./Welcome";
 import { usePlatform } from "../platform";
 import { BAR_HEIGHT } from "./StatusBar";
 import { Tooltip, ToolTipBody } from "./Tooltip";
@@ -22,23 +22,15 @@ interface Props {
 
 /**
  * The left column of a project window (E8, docs/ENTSCHLACKEN.md 2): the logo (welcome and computer check),
- * under it the button for every project (`Picker`, user 2026-12-09), then the project bar (`ProjectBar`) with
- * the menus at its foot. The project management (group cards, details, adding projects; T44)
+ * under it the CodeDeck menu and the quick settings, then the project bar (`ProjectBar`) with the button for
+ * every project (`Picker`) at its foot (I28: swapped, user 2026-12-17). The project management (group cards, details, adding projects; T44)
  * opens as a dialog over the window from "Manage projects…" in the picker or Ctrl+Shift+P.
  */
 export const ProjectsPanel = memo(function ProjectsPanel({ project, onOpen, managing, onManage }: Props) {
   drawn("Projects");
   // Choosing a project closes the list it was chosen in
   const inWindow: InWindow = { current: project?.path ?? null, onOpen: (path, newWindow, view) => (onManage(false), onOpen(path, newWindow, view)) };
-  const [projects] = useOverview();
   const missing = useMissing();
-  const button = useRef<HTMLButtonElement>(null);
-  const [picking, setPicking] = useState<{ x: number; y: number } | null>(null);
-  // Beside the button, to the right of the column, top edge with the button
-  const pick = () => {
-    const r = button.current?.getBoundingClientRect();
-    setPicking(picking || !r ? null : { x: r.right + 8, y: r.top });
-  };
   return (
     <aside data-tour="projects" className="zone-bar relative flex min-h-0 min-w-0 flex-col items-center border-r border-line bg-panel">
       <Tooltip
@@ -58,22 +50,16 @@ export const ProjectsPanel = memo(function ProjectsPanel({ project, onOpen, mana
           </button>
         </header>
       </Tooltip>
-      <div className={`flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center border-b border-line`}>
-        <button
-          ref={button}
-          type="button"
-          aria-haspopup="dialog"
-          aria-expanded={picking !== null}
-          title={t("All projects: search, open, pin to the bar")}
-          // Mouse down, not click: the picker closes at a mouse down outside it, and this one should not open it again
-          onMouseDown={(e) => (e.stopPropagation(), pick())}
-          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pick())}
-          className={`rounded-md p-1.5 transition-colors hover:bg-raised hover:text-slate-100 ${picking ? "bg-raised text-slate-100" : "text-slate-400"}`}
-        >
-          <LayoutGrid className="size-4" />
-        </button>
+      {/* Under the logo (I28, user 2026-12-17: swapped with the button for all projects, now at the foot of the
+          bar): the CodeDeck menu and the quick settings, opening downwards */}
+      <div className={`flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center gap-0.5 border-b border-line`}>
+        <div className="relative">
+          <AppMenu inBar />
+        </div>
+        <div className="relative">
+          <QuickSettings inBar />
+        </div>
       </div>
-      {picking && <Picker at={picking} projects={projects} inWindow={inWindow} onManage={() => onManage(true)} onClose={() => setPicking(null)} />}
       <ProjectBar inWindow={inWindow} onManage={() => onManage(true)} />
       {managing && <Manage inWindow={inWindow} onClose={() => onManage(false)} />}
     </aside>
@@ -102,7 +88,7 @@ function useMissing(): string[] {
   const [missing, setMissing] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
-    void checkup(false).then((checks) => live && setMissing(checks.filter((c) => c.urgency === "essential" && c.status !== "found").map((c) => c.name)));
+    void checkup(false).then((checks) => live && setMissing(missingNames(checks)));
     return () => void (live = false);
   }, [machine]);
   return missing;

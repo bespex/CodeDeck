@@ -175,7 +175,7 @@ impl Session {
     /// What can be offered for it now, by tool, computer, place and who started it.
     fn ways(&self) -> crate::doors::Ways {
         let alive = self.place.as_ref().and_then(crate::place::alive);
-        let facts = crate::doors::Facts { place: self.place.as_ref(), status: self.status, alive, capabilities: self.capabilities, moved: self.moved_to.is_some() };
+        let facts = crate::doors::Facts { place: self.place.as_ref(), status: self.status, alive, capabilities: self.capabilities, moved: self.moved_to.is_some(), held: crate::talks::is_held(&self.id) };
         crate::doors::ways(&facts, crate::platform::get())
     }
 
@@ -282,6 +282,32 @@ struct Inner {
     open_saved: Option<HashMap<String, Vec<OpenTurn>>>,
     /// Files the project's sessions left outside it, pages they published
     found: Found,
+    /// Prepared prompts to go on with once a session's conversation is cleared in its terminal, by that
+    /// session's id (T124): the next conversation in its process or pane starts with it
+    after_clear: HashMap<String, AfterClear>,
+    /// Prepared prompts written here by a session of another project, by path: what it wrote and
+    /// when. Leaving a prompt for a project is no work in it, so the session does not join its list,
+    /// but the prompt still says who wrote it
+    handed_in: HashMap<String, (String, u64)>,
+}
+
+/// A handover waiting for `/clear` in the terminal of the session that wrote it.
+#[derive(Clone)]
+struct AfterClear {
+    /// The prepared prompt's name, noted as started once it went on
+    name: String,
+    text: String,
+    at: u64,
+}
+
+/// How long a handover waits for its `/clear`: longer, and the terminal more likely went on with something else.
+const AFTER_CLEAR_WAITS: u64 = 2 * 60 * 60 * 1000;
+
+/// Whether two places are the same terminal: the same process (pid and start), or the same tmux pane.
+fn same_terminal(a: &Place, b: &Place) -> bool {
+    let process = |p: &Place| p.pid.zip(p.since);
+    let pane = |p: &Place| p.tmux.as_ref().map(|t| t.pane.clone()).filter(|p| !p.is_empty());
+    (process(a).is_some() && process(a) == process(b)) || (pane(a).is_some() && pane(a) == pane(b))
 }
 
 /// How often the logs of sessions that work or wait are looked at for a stopped turn.
@@ -333,6 +359,9 @@ impl Bridge {
         std::thread::spawn(move || {
             for tick in 0u64.. {
                 std::thread::sleep(CUT_SHORT_EVERY);
+                // Sessions led from CodeDeck whose holder this process did not start (it ran before, or
+                // another CodeDeck started it): one look into a folder
+                app.state::<crate::talks::Talks>().follow_all(&app);
                 for bridge in app.state::<crate::windows::Bridges>().all() {
                     bridge.end_cut_short(&app);
                     // What the tool records of its background sessions: a question asked, a session
@@ -528,6 +557,9 @@ impl Bridge {
         let (me, app) = (self.clone(), app.clone());
         std::thread::spawn(move || {
             let root = me.project.root.clone();
+            // The holders that run already: followed before the sessions are read, so that one led from
+            // the deck has its door there from the first look, not from the next tick
+            app.state::<crate::talks::Talks>().follow_all(&app);
             let found: Vec<(&dyn Harness, SessionInfo)> = harness::all()
                 .iter()
                 .filter(|h| h.capabilities().past_sessions)
@@ -555,8 +587,30 @@ impl Bridge {
                     }
                 }
                 inner.take_parked(&root);
+                let started = crate::tmux::started_for(&root);
+                // Led from the deck: its tool keeps no record of a running session for `running` to
+                // find (a tool led without its terminal), its holder is that record. Running, so not under "Earlier"
+                let held = crate::talk::held();
+                for s in started.iter().filter(|s| held.contains(&s.id)) {
+                    let Some(tool) = harness::by_id(Some(&s.harness)) else { continue };
+                    let Some(session) = inner.sessions.get_mut(&s.id) else { continue };
+                    if session.capabilities.live_status {
+                        continue;
+                    }
+                    session.capabilities = tool.capabilities();
+                    session.place = Some(harness::Place { pid: Some(s.pid), since: crate::place::started_at(s.pid), tmux: Some(harness::Tmux { pane: s.pane.clone(), session: Some(s.name.clone()) }), launched: Some(s.id.clone()), remote: None, background: None });
+                    (session.status, session.message) = match crate::talk::now_of(&s.id) {
+                        crate::talk::Now::Working => (Status::Working, None),
+                        crate::talk::Now::Asking(what) => (Status::Waiting, Some(what)),
+                        crate::talk::Now::Idle => (Status::Idle, None),
+                    };
+                    if session.title.is_none() && session.log_title.is_none() {
+                        session.log_title = crate::talk::first_prompt(&s.id).as_deref().and_then(title_from);
+                        session.title = session.log_title.clone();
+                    }
+                }
                 // Started in a role before this window was there, and silent since
-                for started in crate::tmux::started_for(&root) {
+                for started in started {
                     if let Some(role) = started.role {
                         inner.roles.entry(started.id).or_insert(Expected { role, title: started.subject });
                     }
@@ -567,6 +621,20 @@ impl Bridge {
             }
             me.tell(&app, ASSISTANT_CHANGED, me.state());
         });
+    }
+
+    /// What a session led from the deck does now, as its holder says (`talks::report`). Only its state:
+    /// the journal and the snapshots still come from its hooks. A turn that ends here and was stopped
+    /// by the user counts as seen: nothing in it waits to be read.
+    pub fn held_now(&self, app: &AppHandle, id: &str, now: &crate::talk::Now, stopped: bool) {
+        let changed = {
+            let mut inner = self.inner.locked();
+            let Some(s) = inner.sessions.get_mut(id) else { return };
+            held_into(s, now, stopped, now_ms())
+        };
+        if changed {
+            self.tell(app, ASSISTANT_CHANGED, self.state());
+        }
     }
 
     /// Tells the windows the sessions again: what the computer offers changed, so do their doors.
@@ -805,9 +873,28 @@ impl Bridge {
 
     /// The session that wrote `path` (project-relative) at or after `since` (Unix ms), the latest
     /// if several did: who deleted an `@ai` comment (markers.rs).
+    /// A prepared prompt to go on with after `/clear` in the terminal of `session` (T124); `None` takes
+    /// back what waits for that prompt.
+    pub fn after_clear(&self, name: &str, session: Option<&str>, text: String) {
+        let mut inner = self.inner.locked();
+        inner.after_clear.retain(|_, a| a.name != name);
+        if let Some(id) = session {
+            inner.after_clear.insert(id.to_string(), AfterClear { name: name.to_string(), text, at: now_ms() });
+        }
+    }
+
+    /// The session whose `/clear` a prepared prompt waits for, if it does.
+    pub fn waits_for_clear(&self, name: &str) -> Option<String> {
+        let inner = self.inner.locked();
+        let now = now_ms();
+        inner.after_clear.iter().find(|(_, a)| a.name == name && now.saturating_sub(a.at) < AFTER_CLEAR_WAITS).map(|(id, _)| id.clone())
+    }
+
     pub fn wrote(&self, path: &str, since: u64) -> Option<String> {
         let inner = self.inner.locked();
-        inner.sessions.values().filter_map(|s| s.touched.iter().find(|t| t.path == path && t.at >= since).map(|t| (t.at, s.id.clone()))).max().map(|(_, id)| id)
+        let here = inner.sessions.values().filter_map(|s| s.touched.iter().find(|t| t.path == path && t.at >= since).map(|t| (t.at, s.id.clone())));
+        let handed = inner.handed_in.get(path).filter(|(_, at)| *at >= since).map(|(id, at)| (*at, id.clone()));
+        here.chain(handed).max().map(|(_, id)| id)
     }
 
     /// Whether a session with this id is known (it reported, or its log was read).
@@ -1017,6 +1104,27 @@ struct Todo {
 }
 
 impl Inner {
+    /// The handover for a conversation just started in the terminal of a session that waits for `/clear`,
+    /// framed for the new conversation; it is used up, and its prompt noted as started there.
+    fn hand_on(&mut self, e: &Event, root: &Path, now: u64) -> Option<String> {
+        let here = e.place.as_ref()?;
+        self.after_clear.retain(|_, a| now.saturating_sub(a.at) < AFTER_CLEAR_WAITS);
+        let from = self
+            .after_clear
+            .keys()
+            .find(|id| **id != e.session && self.sessions.get(*id).and_then(|s| s.place.as_ref()).is_some_and(|p| same_terminal(p, here)))?
+            .clone();
+        let handed = self.after_clear.remove(&from)?;
+        let started = crate::prompts::Started { at: now, tmux: None, session: Some(e.session.clone()) };
+        if let Err(why) = crate::prompts::set_started(&crate::project::Project { root: root.to_path_buf() }, &handed.name, Some(started)) {
+            eprintln!("handover {}: {why}", handed.name);
+        }
+        Some(format!(
+            "The conversation before this one was cleared to go on with fresh context. It left this handover; continue the work from it:\n\n{}",
+            handed.text.trim()
+        ))
+    }
+
     /// Whether a session with this id was heard of at or after `since` (Unix ms): one that reports
     /// under it, or one CodeDeck started under it whose tool chose an id of its own (see
     /// [`crate::harness::Launch::id`]); only its environment still carries the one it was given.
@@ -1274,6 +1382,9 @@ impl Inner {
             return false;
         }
         let inside = |p: &Path| p.starts_with(root);
+        if self.handed_in(e, root) {
+            return false;
+        }
         e.file.as_deref().map(Path::new).is_some_and(inside)
             || e.cwd.as_deref().map(Path::new).is_some_and(|c| inside(c) || root.starts_with(c))
             || self.sessions.contains_key(&e.session)
@@ -1282,7 +1393,22 @@ impl Inner {
     /// Takes in one event of a session of `harness`; `None` when it does not concern the
     /// project at `root`. `repos` gives the top-level paths of the project's repositories.
     /// Free of the window and of git, so that it can be tested with any adapter.
+    /// Whether the event is a session of another project leaving a prepared prompt here (the start
+    /// rules ask for that: a prompt for a later session goes into that project's `.scratch/prompts/`).
+    fn handed_in(&self, e: &Event, root: &Path) -> bool {
+        let Some(file) = e.file.as_deref().map(Path::new) else { return false };
+        let Ok(relative) = file.strip_prefix(root) else { return false };
+        let away = e.cwd.as_deref().map(Path::new).is_some_and(|c| !c.starts_with(root) && !root.starts_with(c));
+        relative.starts_with(crate::prompts::DIR) && away && !self.sessions.contains_key(&e.session)
+    }
+
     fn take_in(&mut self, e: &Event, harness: &dyn Harness, root: &Path, repos: impl FnOnce() -> Vec<PathBuf>, now: u64) -> Option<Todo> {
+        if self.handed_in(e, root) {
+            if let Some(path) = e.file.as_deref().and_then(|f| relative(root, Path::new(f))) {
+                self.handed_in.insert(path, (e.session.clone(), now));
+            }
+            return None;
+        }
         if !self.concerns(e, root) {
             return None;
         }
@@ -1353,6 +1479,12 @@ impl Inner {
                 session.status = Status::Working;
                 session.prompts += 1;
                 session.prompt = e.prompt.as_deref().map(shorten);
+                // Led from the deck its tool names it nowhere (its log has no title): its first
+                // prompt names it, until the user renames it
+                if session.title.is_none() && session.log_title.is_none() && crate::talks::is_held(&session.id) {
+                    session.log_title = e.prompt.as_deref().and_then(title_from);
+                    session.title = session.log_title.clone();
+                }
                 session.message = None;
                 session.step = None;
                 session.turn_done = None;
@@ -1426,6 +1558,15 @@ impl Inner {
                 None => base,
             });
             self.ruled = Some(Ruled { session: e.session.clone(), at: now });
+        }
+        // A conversation cleared where a session was to hand on: the new one starts with the handover (T124)
+        if e.kind == EventKind::SessionStarted && capabilities.start_rules && !e.resumed {
+            if let Some(text) = self.hand_on(e, root, now) {
+                context = Some(match context {
+                    Some(rules) => format!("{rules}\n\n{text}"),
+                    None => text,
+                });
+            }
         }
         // A handover taken on (its prompt names the file), or answered (the turn of its session ended)
         let launched = e.place.as_ref().and_then(|p| p.launched.clone());
@@ -1634,6 +1775,52 @@ fn relative(root: &Path, path: &Path) -> Option<String> {
     path.strip_prefix(root).ok().map(|p| p.to_string_lossy().into_owned())
 }
 
+/// A session as its holder says it is ([`Bridge::held_now`]); whether anything changed.
+fn held_into(s: &mut Session, now: &crate::talk::Now, stopped: bool, at: u64) -> bool {
+    use crate::talk::Now;
+    if s.status == Status::Ended {
+        return false;
+    }
+    let before = (s.status, s.message.clone());
+    match now {
+        Now::Working => {
+            if s.status == Status::Idle {
+                s.turn_done = None;
+            }
+            if s.status == Status::Waiting {
+                s.message = None;
+            }
+            s.status = Status::Working;
+        }
+        Now::Asking(what) => {
+            s.status = Status::Waiting;
+            s.message = Some(what.clone());
+        }
+        Now::Idle if matches!(s.status, Status::Working | Status::Waiting) => {
+            s.status = Status::Idle;
+            s.message = None;
+            // Its hooks may say the same: the first counts
+            if s.turn_done.is_none() {
+                s.turn_done = Some(at);
+                s.seen = stopped;
+            }
+        }
+        Now::Idle => {}
+    }
+    before != (s.status, s.message.clone())
+}
+
+/// A title made from a prompt: its first line, cut at a word to about 60 characters.
+fn title_from(prompt: &str) -> Option<String> {
+    let line = prompt.lines().map(str::trim).find(|l| !l.is_empty())?;
+    if line.chars().count() <= 60 {
+        return Some(line.to_string());
+    }
+    let cut: String = line.chars().take(60).collect();
+    let at = cut.rfind(' ').filter(|&at| at > 30).unwrap_or(cut.len());
+    Some(format!("{}…", cut[..at].trim_end()))
+}
+
 fn shorten(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() > 90 { format!("{}…", line.chars().take(89).collect::<String>()) } else { line }
@@ -1690,6 +1877,36 @@ pub use crate::now_ms;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_session_is_as_its_holder_says() {
+        use crate::talk::Now;
+        let mut s = new_session("a1", &Fake);
+        s.status = Status::Idle;
+        s.turn_done = Some(1);
+        assert!(held_into(&mut s, &Now::Working, false, 10));
+        assert_eq!((s.status, s.turn_done), (Status::Working, None));
+        assert!(held_into(&mut s, &Now::Asking("cargo test".into()), false, 11));
+        assert_eq!((s.status, s.message.as_deref()), (Status::Waiting, Some("cargo test")));
+        // Said again: nothing changes, nothing to tell
+        assert!(!held_into(&mut s, &Now::Asking("cargo test".into()), false, 12));
+        assert!(held_into(&mut s, &Now::Working, false, 13));
+        assert_eq!((s.status, s.message.as_deref()), (Status::Working, None));
+        // Stopped by the user: over, and nothing in it to read
+        assert!(held_into(&mut s, &Now::Idle, true, 14));
+        assert_eq!((s.status, s.turn_done, s.seen), (Status::Idle, Some(14), true));
+        s.status = Status::Ended;
+        assert!(!held_into(&mut s, &Now::Working, false, 15));
+    }
+
+    #[test]
+    fn a_prompt_names_a_session_by_its_first_line_cut_at_a_word() {
+        assert_eq!(title_from("\n  Fix the limiter\nand more").as_deref(), Some("Fix the limiter"));
+        let long = "Read the roadmap and tell me which step comes next and what it needs before it can start";
+        let title = title_from(long).unwrap();
+        assert!(title.ends_with('…') && title.chars().count() <= 61 && long.starts_with(title.trim_end_matches('…')));
+        assert_eq!(title_from("  \n "), None);
+    }
     use crate::harness::fake::Fake;
 
     /// The promise put together, as a hook event drives it: a snapshot before the session's first write
@@ -1865,6 +2082,50 @@ mod tests {
         // Heard of before the tmux session began: that one is still pending
         assert!(!inner.heard_of("given-1", 60));
         assert!(!inner.heard_of("other", 0));
+    }
+
+    #[test]
+    fn a_conversation_cleared_where_a_session_hands_on_starts_with_the_handover() {
+        let root = std::env::temp_dir().join(format!("codedeck-clear-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".scratch/prompts")).unwrap();
+        std::fs::write(root.join(".scratch/prompts/Continue the limiter.md"), "Goal: finish the limiter.").unwrap();
+        let mut inner = Inner::default();
+        let terminal = Place { pid: Some(7), since: Some(100), ..Default::default() };
+        let mut first = Fake.translate(&serde_json::from_str(&format!(r#"{{"who":"a1","did":"started","in":"{}"}}"#, root.display())).unwrap()).unwrap();
+        first.place = Some(terminal.clone());
+        inner.take_in(&first, &Prompting, &root, Vec::new, 10).unwrap();
+        inner.after_clear.insert("a1".into(), AfterClear { name: "Continue the limiter".into(), text: "Goal: finish the limiter.".into(), at: 20 });
+        // A new conversation in another terminal knows nothing of it
+        let mut elsewhere = Fake.translate(&serde_json::from_str(&format!(r#"{{"who":"c3","did":"started","in":"{}"}}"#, root.display())).unwrap()).unwrap();
+        elsewhere.place = Some(Place { pid: Some(8), since: Some(100), ..Default::default() });
+        assert_eq!(inner.take_in(&elsewhere, &Prompting, &root, Vec::new, 30).unwrap().context, Some(rules::start_rules()));
+        // `/clear` in its own terminal: the next conversation starts with the handover, once
+        let mut cleared = Fake.translate(&serde_json::from_str(&format!(r#"{{"who":"b2","did":"started","in":"{}"}}"#, root.display())).unwrap()).unwrap();
+        cleared.place = Some(terminal);
+        let context = inner.take_in(&cleared, &Prompting, &root, Vec::new, 40).unwrap().context.unwrap();
+        assert!(context.starts_with(&rules::start_rules()) && context.ends_with("Goal: finish the limiter."));
+        assert!(inner.after_clear.is_empty());
+        let started = std::fs::read_to_string(root.join(".scratch/prompts/.started.json")).unwrap();
+        assert!(started.contains("Continue the limiter") && started.contains("b2"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_session_of_another_project_leaving_a_prompt_here_does_not_join_the_list() {
+        let root = Path::new("/p");
+        let mut inner = Inner::default();
+        let mut wrote = Fake.translate(&serde_json::from_str(r#"{"who":"x9","did":"started","in":"/other"}"#).unwrap()).unwrap();
+        wrote.kind = EventKind::AfterWrite;
+        wrote.file = Some("/p/.scratch/prompts/Continue the viewer.md".into());
+        assert!(inner.take_in(&wrote, &Prompting, root, Vec::new, 10).is_none());
+        assert!(!inner.sessions.contains_key("x9"));
+        // The prompt still knows who wrote it
+        assert_eq!(inner.handed_in.get(".scratch/prompts/Continue the viewer.md").map(|(id, _)| id.as_str()), Some("x9"));
+        // Anything else it writes here is work in this project
+        wrote.file = Some("/p/src/main.rs".into());
+        assert!(inner.take_in(&wrote, &Prompting, root, Vec::new, 20).is_some());
+        assert!(inner.sessions.contains_key("x9"));
     }
 
     #[test]

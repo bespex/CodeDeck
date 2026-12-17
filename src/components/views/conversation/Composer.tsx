@@ -1,0 +1,333 @@
+// Where one writes to a session led from the deck, and how it works (its mode and model) right below.
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CornerDownLeft, ImagePlus, MessageSquareQuote, Square, Undo2, X } from "lucide-react";
+import { dropAnswerNote, notesText, sentAnswerNotes, useAnswerNotes, type AnswerNote } from "../../../answerNotes";
+import type { SessionContext } from "../../../backend";
+import { t } from "../../../i18n";
+import { draftOf, keepDraft, onGivenBack, say, setDeckSettings, useDeckSettings } from "../../../talk";
+import { busy, waitingOn, type Choice, type Command, type Talk } from "../../../talkModel";
+import { DropUp } from "../../DropUp";
+
+/** A mode in CodeDeck's words (the adapter says which kind it is); one CodeDeck does not know under the tool's own name. */
+export function modeWords(mode: Choice): { label: string; about?: string } {
+  switch (mode.kind) {
+    case "plan":
+      return { label: t("Plan"), about: t("Reads and plans, changes nothing until you approve the plan") };
+    case "ask":
+      return { label: t("Ask"), about: t("Asks before every change and every command") };
+    case "edits_free":
+      return { label: t("Edit files"), about: t("Changes files without asking, asks before commands") };
+    case "auto":
+      return { label: t("Auto"), about: t("Decides itself what is safe and asks only before risky steps") };
+    default:
+      return { label: mode.label };
+  }
+}
+
+/** A picture to go with the prompt, as the tool takes it. */
+interface Picture {
+  media: string;
+  data: string;
+  name: string;
+}
+
+/** The kinds of picture the tools take (T118). */
+const PICTURES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+/** Larger ones are refused before they go: the tool would refuse them anyway. */
+const PICTURE_MAX = 5_000_000;
+
+function pictureOf(file: File): Promise<Picture> {
+  return new Promise((resolve, reject) => {
+    if (!PICTURES.includes(file.type)) return reject(t("{name}: only PNG, JPEG, GIF and WebP pictures go along", { name: file.name || t("picture") }));
+    if (file.size > PICTURE_MAX) return reject(t("{name}: larger than 5 MB", { name: file.name || t("picture") }));
+    const reader = new FileReader();
+    reader.onload = () => resolve({ media: file.type, data: String(reader.result).split(",")[1] ?? "", name: file.name || t("picture") });
+    reader.onerror = () => reject(String(reader.error));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** The commands that fit what is typed: only while the field holds `/` and a word, nothing else. */
+function commandsFor(text: string, commands: Command[]): Command[] {
+  const typed = /^\/([\w:.-]*)$/.exec(text);
+  if (!typed) return [];
+  const word = typed[1].toLowerCase();
+  return commands.filter((c) => c.name.toLowerCase().startsWith(word)).slice(0, 8);
+}
+
+/** How full the session's context is, for a line beside the field. */
+function contextWords(context: SessionContext): { short: string; title: string } {
+  const k = (n: number) => `${Math.round(n / 1000)}k`;
+  if (!context.window) return { short: t("Context {used}", { used: k(context.used) }), title: t("{used} tokens in the context", { used: context.used.toLocaleString() }) };
+  const share = Math.round((context.used / context.window) * 100);
+  return { short: t("Context {share} %", { share }), title: t("{used} of {window} tokens in the context", { used: k(context.used), window: k(context.window) }) };
+}
+
+/** Where one writes to the session. During a turn a prompt waits in line; Ctrl+Enter sends. */
+export function Composer({ session, harness, talk, open, joined, escOnce = false, context = null }: { session: string; harness: string; talk: Talk; open: boolean; joined: boolean; escOnce?: boolean; context?: SessionContext | null }) {
+  const [text, setText] = useState(() => draftOf(session));
+  const [pictures, setPictures] = useState<Picture[]>([]);
+  const [chosen, setChosen] = useState(0);
+  // Esc closes the list until the text changes
+  const [listOff, setListOff] = useState<string | null>(null);
+  const offered = listOff === text ? [] : commandsFor(text, talk.commands);
+  useEffect(() => setChosen(0), [offered.length]);
+  const addPictures = (files: File[]) => {
+    for (const file of files)
+      pictureOf(file).then(
+        (p) => setPictures((all) => [...all, p]),
+        (why) => setFailed(String(why)),
+      );
+  };
+  const take = (c: Command) => {
+    setText(`/${c.name} `);
+    field.current?.focus();
+  };
+  const [failed, setFailed] = useState<string | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const running = busy(talk);
+  const waits = waitingOn(talk);
+  useEffect(() => keepDraft(session, text), [session, text]);
+  // What waited and was not asked comes back into the field (`giveBack` put it into the draft)
+  useEffect(() => onGivenBack((back) => back === session && setText(draftOf(session))), [session]);
+  // As tall as its text, up to a third of the window
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, window.innerHeight / 3)}px`;
+  }, [text]);
+  // Comments made in Marq on its answers: they go before the prompt, the quoted block with the remark
+  const notes = useAnswerNotes(session);
+  const send = () => {
+    const typed = text.trim();
+    if ((!typed && pictures.length === 0 && notes.length === 0) || !open) return;
+    const prompt = notes.length ? [notesText(notes), typed].filter(Boolean).join("\n\n") : typed;
+    const going = pictures;
+    setText("");
+    setPictures([]);
+    setFailed(null);
+    if (notes.length) sentAnswerNotes(session);
+    say(session, { kind: "prompt", text: prompt, images: going.map(({ media, data }) => ({ media, data })) }).catch((e) => {
+      // Not lost: it is back in the field
+      setText(prompt);
+      setPictures(going);
+      setFailed(String(e));
+    });
+  };
+  const about = context ? contextWords(context) : null;
+  return (
+    // Set off like the bars at the foot of the other columns: its own surface, its row of controls as high as theirs
+    <div className="zone-bar relative shrink-0 bg-panel">
+      {/* The line above only where the conversation is: under the side panel its foot and this are one surface */}
+      <div aria-hidden className="absolute top-0 left-0 h-px bg-line" style={{ right: joined ? "16rem" : 0 }} />
+      <div className="px-4 pt-2.5 pb-3">
+        {notes.length > 0 && <NotesWaiting notes={notes} />}
+        {talk.queued.map((q) => (
+          // Taking it back is a button of its own (user, 2026-12-17: as bare text it did not look clickable)
+          <p key={q.id} className="mb-1.5 flex items-center gap-2 text-[12px] text-slate-400">
+            <span className="shrink-0">{t("Waits for this turn to end:")}</span>
+            <span className="min-w-0 truncate text-slate-200">{q.text}</span>
+            <button
+              type="button"
+              onClick={() => say(session, { kind: "unqueue", id: q.id }).catch((e) => setFailed(String(e)))}
+              title={t("Back into the field, to change it or send it later")}
+              className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-line px-1.5 text-slate-200 hover:border-ai/60 hover:bg-raised hover:text-slate-50"
+            >
+              <Undo2 className="size-3.5 text-ai" />
+              {t("Get it back")}
+            </button>
+          </p>
+        ))}
+        {failed && <p className="selectable mb-1.5 text-[12px] text-problem">{failed}</p>}
+        {/* One frame: what one writes, and below it in the same frame how and when it goes */}
+        <div
+          className="relative rounded-lg border border-line bg-base focus-within:border-ai/70"
+          onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()}
+          onDrop={(e) => {
+            const files = [...e.dataTransfer.files];
+            if (files.length === 0) return;
+            e.preventDefault();
+            addPictures(files);
+          }}
+        >
+          {/* "/" at the start: its commands and skills to choose from (T118) */}
+          {offered.length > 0 && (
+            <ul role="listbox" aria-label={t("Commands")} className="surface-overlay absolute bottom-full left-0 z-30 mb-1 max-h-72 w-[26rem] max-w-full overflow-y-auto rounded-lg py-1 text-[12px]">
+              {offered.map((c, i) => (
+                <li key={c.name} role="option" aria-selected={i === chosen}>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => (e.preventDefault(), take(c))}
+                    className={`flex w-full items-baseline gap-2 px-3 py-1 text-left ${i === chosen ? "bg-raised text-slate-50" : "text-slate-300 hover:bg-raised/60"}`}
+                  >
+                    <span className="shrink-0 font-mono text-slate-100">/{c.name}</span>
+                    {c.hint && <span className="shrink-0 font-mono text-slate-500">{c.hint}</span>}
+                    {c.about && <span className="min-w-0 truncate text-slate-500">{c.about}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {pictures.length > 0 && (
+            <div className="flex flex-wrap gap-2 px-3 pt-2">
+              {pictures.map((p, i) => (
+                <span key={i} className="group relative" title={p.name}>
+                  <img src={`data:${p.media};base64,${p.data}`} alt={p.name} className="h-14 max-w-24 rounded border border-line object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setPictures((all) => all.filter((_, j) => j !== i))}
+                    aria-label={t("Remove")}
+                    className="absolute -top-1.5 -right-1.5 grid size-4 place-items-center rounded-full border border-line bg-panel text-slate-300 hover:text-problem"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <textarea
+            ref={field}
+            value={text}
+            rows={2}
+            disabled={!open}
+            onChange={(e) => setText(e.target.value)}
+            onPaste={(e) => {
+              const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+              if (files.length === 0) return;
+              e.preventDefault();
+              addPictures(files);
+            }}
+            onKeyDown={(e) => {
+              if (offered.length > 0) {
+                const move = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+                if (move) {
+                  e.preventDefault();
+                  return setChosen((chosen + move + offered.length) % offered.length);
+                }
+                if ((e.key === "Enter" && !e.ctrlKey && !e.metaKey) || e.key === "Tab") {
+                  e.preventDefault();
+                  return take(offered[chosen]);
+                }
+                if (e.key === "Escape") {
+                  // The list goes; this Esc counts toward nothing else
+                  e.preventDefault();
+                  return setListOff(text);
+                }
+              }
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            placeholder={open ? t("Write to the session …") : t("The session has ended. Continue it to write to it.")}
+            className="block w-full resize-none bg-transparent px-3 pt-2 pb-1 text-[13px] leading-relaxed outline-none disabled:opacity-60"
+          />
+          <div className="flex h-8 items-center gap-3 px-1.5 text-[12px] whitespace-nowrap text-slate-500">
+            {open && <WorkChoices session={session} harness={harness} talk={talk} onFailed={setFailed} />}
+            {open && (
+              <label title={t("Add a picture; pasting or dropping one into the field works too")} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-raised hover:text-slate-100">
+                <ImagePlus className="size-3.5" />
+                <input type="file" accept={PICTURES.join(",")} multiple className="hidden" onChange={(e) => (addPictures([...(e.target.files ?? [])]), (e.target.value = ""))} />
+              </label>
+            )}
+            {about && (
+              <span title={about.title} className="shrink-0">
+                {about.short}
+              </span>
+            )}
+            <span className="truncate">{escOnce ? <span className="text-slate-200">{t("Esc again stops the turn")}</span> : waits ? t("The session waits for your answer above.") : running ? t("The session is working.") : ""}</span>
+            <span className="ml-auto flex shrink-0 items-center gap-2">
+              {running && (
+                <button
+                  type="button"
+                  onClick={() => say(session, { kind: "stop" }).catch((e) => setFailed(String(e)))}
+                  title={talk.queued.length ? t("What waits comes back into the field") : undefined}
+                  className="flex h-6 items-center gap-1.5 rounded-md border border-problem px-2 text-problem hover:bg-raised"
+                >
+                  <Square className="size-3" />
+                  {t("Stop this turn")}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!open || (!text.trim() && pictures.length === 0 && notes.length === 0)}
+                onClick={send}
+                title={t("Ctrl+Enter")}
+                className="flex h-6 items-center gap-1.5 rounded-md bg-brand-fill px-2.5 font-semibold text-on-accent hover:bg-brand-fill-hover disabled:opacity-50"
+              >
+                <CornerDownLeft className="size-3.5" />
+                {running ? t("Queue") : t("Send")}
+              </button>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * How the session works, beside where one writes to it: its mode (asking before changes, planning
+ * first, deciding itself) and its model. The mode chosen is also where the next session of this
+ * tool in the deck starts, so that its first prompt does not ask what is always allowed.
+ */
+function WorkChoices({ session, harness, talk, onFailed }: { session: string; harness: string; talk: Talk; onFailed: (why: string) => void }) {
+  const modes = useDeckSettings().modes;
+  const fail = (e: unknown) => onFailed(String(e));
+  // The ones offered first; one chosen from further down stays in sight
+  const models = talk.models.filter((m) => !m.more || m.id === talk.model);
+  const mode = talk.modes.find((m) => m.id === talk.mode);
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      {talk.modes.length > 0 && (
+        <DropUp
+          label={t("Mode")}
+          title={t("Mode: what the session may do without asking. A new session in the deck starts in the mode chosen last.")}
+          value={talk.mode}
+          shown={mode ? modeWords(mode).label : t("Mode")}
+          options={talk.modes.map((m) => ({ id: m.id, ...modeWords(m) }))}
+          onChoose={(mode) => {
+            setDeckSettings({ modes: { ...modes, [harness]: mode } });
+            say(session, { kind: "mode", mode }).catch(fail);
+          }}
+        />
+      )}
+      {models.length > 0 && (
+        <DropUp
+          label={t("Model")}
+          title={t("Model")}
+          value={talk.model}
+          shown={models.find((m) => m.id === talk.model)?.label ?? talk.model ?? t("Model")}
+          options={models.map((m) => ({ id: m.id, label: m.label }))}
+          onChoose={(model) => say(session, { kind: "model", model }).catch(fail)}
+        />
+      )}
+    </span>
+  );
+}
+
+/** The comments from Marq that go with the next prompt: each with its block and remark, to be taken out. */
+function NotesWaiting({ notes }: { notes: AnswerNote[] }) {
+  return (
+    <div className="mb-2 flex flex-col gap-1 rounded-md border border-ai/40 bg-ai/[0.06] px-2.5 py-1.5">
+      <p className="flex items-center gap-1.5 text-[11px] text-ai">
+        <MessageSquareQuote className="size-3.5" />
+        {t("Your comments from Marq go with the next prompt")}
+      </p>
+      {notes.map((n) => (
+        <div key={n.id} className="group/note flex items-start gap-2 text-[12px]">
+          <span className="w-12 shrink-0 text-[11px] text-slate-500">{t("Turn {n}", { n: n.turn + 1 })}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate border-l-2 border-line pl-2 text-slate-500">{n.quote.split("\n")[0]}</span>
+            <span className="block text-slate-200">{n.text}</span>
+          </span>
+          <button type="button" onClick={() => dropAnswerNote(n.id)} title={t("Not with the prompt")} aria-label={t("Not with the prompt")} className="grid size-5 shrink-0 place-items-center rounded text-slate-500 hover:bg-raised hover:text-slate-100">
+            <X className="size-3" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}

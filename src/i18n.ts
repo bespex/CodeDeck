@@ -117,3 +117,17 @@ export function plural(n: number, one: string, many = `${one}s`): string {
   }
   return `${n} ${n === 1 ? one : many}`;
 }
+
+const DAY = 24 * 3600_000;
+
+/** When, as short as it reads: minutes ago within the hour, today the time, then yesterday or the day. */
+export function since(at: number, now: number): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return t("just now");
+  if (minutes < 60) return t("{n} min ago", { n: minutes });
+  const time = (ms: number) => new Date(ms).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  if (at >= midnight) return time(at);
+  if (at >= midnight - DAY) return t("yesterday {time}", { time: time(at) });
+  return new Date(at).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
+}

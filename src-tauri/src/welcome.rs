@@ -74,24 +74,23 @@ pub fn checks(platform: &Platform) -> Vec<Check> {
     let apt = crate::terminal::on_path("apt-get");
     let install = |package: &str| apt.then(|| format!("sudo apt install {package}"));
     let found = |yes: bool| if yes { Status::Found } else { Status::Missing };
-    // One coding tool is essential, not every one: the default tool is, the others help
-    let mut all: Vec<Check> = crate::harness::all()
+    // One coding tool is essential, any one: with one there, the others are no more than an offer
+    // (a colleague with Claude Code only found the missing others too loud, user 2026-12-17). With
+    // none, each is what is missing; the interface names them together as one need
+    let tools: Vec<Check> = crate::harness::all()
         .iter()
-        .enumerate()
-        .map(|(i, h)| {
-            let path = h.installed();
-            Check {
-                id: format!("tool:{}", h.id()),
-                kind: "tool",
-                name: h.name().to_string(),
-                url: h.homepage().map(String::from),
-                status: found(path.is_some()),
-                detail: None,
-                urgency: if i == 0 { Urgency::Essential } else { Urgency::Helpful },
-                install: None,
-            }
+        .map(|h| Check {
+            id: format!("tool:{}", h.id()),
+            kind: "tool",
+            name: h.name().to_string(),
+            url: h.homepage().map(String::from),
+            status: found(h.installed().is_some()),
+            detail: None,
+            urgency: Urgency::Essential,
+            install: None,
         })
         .collect();
+    let (mut all, others) = tools_in_order(tools);
     all.push(Check {
         id: "git".into(),
         kind: "git",
@@ -157,7 +156,19 @@ pub fn checks(platform: &Platform) -> Vec<Check> {
             install: None,
         });
     }
+    // The tools not installed, last and quiet
+    all.extend(others);
     all
+}
+
+/// The coding tools as the list shows them: those installed first; the others are an offer, at the
+/// end of the list. When none is installed, all of them stay where they are, essential.
+fn tools_in_order(tools: Vec<Check>) -> (Vec<Check>, Vec<Check>) {
+    if tools.iter().all(|c| c.status != Status::Found) {
+        return (tools, Vec::new());
+    }
+    let (here, others): (Vec<Check>, Vec<Check>) = tools.into_iter().partition(|c| c.status == Status::Found);
+    (here, others.into_iter().map(|c| Check { urgency: Urgency::NiceToHave, ..c }).collect())
 }
 
 /// The essentials that are there: kept when the welcome is turned off, to bring it back when one
@@ -272,6 +283,17 @@ mod tests {
         assert!(due(None, &all));
         assert!(due(Some(&json!({ "off": false })), &all));
         assert!(!due(Some(&json!({ "off": true, "essentials": ["git"] })), &all));
+    }
+
+    #[test]
+    fn one_coding_tool_is_enough_and_the_others_go_quietly_to_the_end() {
+        let tool = |id: &str, status| Check { kind: "tool", ..check(id, Urgency::Essential, status) };
+        let (first, last) = tools_in_order(vec![tool("tool:a", Status::Missing), tool("tool:b", Status::Found)]);
+        assert_eq!(first.iter().map(|c| (c.id.as_str(), c.urgency)).collect::<Vec<_>>(), [("tool:b", Urgency::Essential)]);
+        assert_eq!(last.iter().map(|c| (c.id.as_str(), c.urgency)).collect::<Vec<_>>(), [("tool:a", Urgency::NiceToHave)]);
+        // None there: each is what is missing
+        let (first, last) = tools_in_order(vec![tool("tool:a", Status::Missing), tool("tool:b", Status::Missing)]);
+        assert!(first.iter().all(|c| c.urgency == Urgency::Essential) && last.is_empty());
     }
 
     #[test]

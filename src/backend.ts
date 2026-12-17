@@ -21,6 +21,7 @@ function listen<T>(event: EventName, handler: EventCallback<T>): Promise<Unliste
 }
 import { project as mockProject, tree as mockTree, plan as mockPlan, type FileNode, type GitState } from "./mock";
 import { baseName } from "./paths";
+import type { Said, Told } from "./talkModel";
 
 /** The commit the mock's root repository is on. */
 const MOCK_ROOT_HEAD = "root0".padEnd(40, "0");
@@ -606,17 +607,20 @@ export interface PreparedPrompt {
   by?: string;
   /** It went to a session: a new one started in tmux, or a running one it was given to */
   started?: { at: number; tmux?: string; session?: string };
+  /** The session whose `/clear` it waits for, to start the conversation after it (T124) */
+  afterClear?: string;
 }
 
 const PROMPTS_DIR = ".scratch/prompts";
-type MockPrompt = { text: string; modified: number; by?: string; started?: PreparedPrompt["started"] };
+type MockPrompt = { text: string; modified: number; by?: string; started?: PreparedPrompt["started"]; afterClear?: string };
 const mockPrompts = new Map<string, MockPrompt>([
   ["Split the bridge", { text: "## Goal\n\nSplit `take_in` in `bridge.rs` into one function per event, so each can be tested alone.\n\n## Steps\n\n- Write the tests first, one per event kind, against the behaviour of today\n- Then move each branch of the match into its own function, keeping the names of the events\n  - `PromptSubmitted` first, it is the longest one\n- Nothing else changes\n\n1. Run `cargo test` after every step, not only at the end of it\n", modified: Date.now() - 2 * 3600_000 }],
   ["Error message with the reset time", { text: "Follow-up from the limiter: when a client hits the limit, answer 429 with the time the bucket is full again, in `Retry-After` and in the body.\n", modified: Date.now() - 20 * 60_000, by: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a" }],
+  ["Continue the rate limiter", { text: "Continue the per-client rate limit in `src/limiter.rs`. Done: token bucket per client key, config in `limits.toml`. Decided: no global bucket (one noisy client must not slow the others). Open, in order: 1. tests for the refill, 2. the 429 answer with `Retry-After`. Check with `cargo test limiter`.\n", modified: Date.now() - 2 * 60_000, by: "3f9c2a71-0d2e-4b1c-9a55-7f1e2c3d4b5a" }],
   ["Tests for scratch.rs", { text: "Write tests for `twins` with links inside the project.\n", modified: Date.now() - 26 * 3600_000, started: { at: Date.now() - 25 * 3600_000, session: "c41d7e02-5b9f-4a3c-8e21-9d0f1a2b3c4d" } }],
 ]);
 if (!live && new URLSearchParams(window.location.search).get("prompts") === "none") mockPrompts.clear();
-const mockPrompt = (name: string, p: MockPrompt): PreparedPrompt => ({ name, path: `${PROMPTS_DIR}/${name}.md`, size: p.text.length, modified: p.modified, preview: p.text.trim().slice(0, 240), by: p.by, started: p.started });
+const mockPrompt = (name: string, p: MockPrompt): PreparedPrompt => ({ name, path: `${PROMPTS_DIR}/${name}.md`, size: p.text.length, modified: p.modified, preview: p.text.trim().slice(0, 240), by: p.by, started: p.started, afterClear: p.afterClear });
 /** The preview has no watcher: a change made here is reported to the other listeners at once */
 const promptListeners = new Set<(change: FsChange) => void>();
 const promptsChanged = (name: string) => promptListeners.forEach((l) => l({ dirs: [PROMPTS_DIR], paths: [`${PROMPTS_DIR}/${name}.md`] }));
@@ -677,6 +681,15 @@ export function promptStarted(name: string, to: { tmux?: string; session?: strin
   if (live) return invoke("prompt_started", { name, tmux: to?.tmux ?? null, session: to?.session ?? null });
   const p = mockPrompts.get(name);
   if (p) mockPrompts.set(name, { ...p, started: to ? { at: Date.now(), ...to } : undefined });
+  promptsChanged(name);
+  return Promise.resolve();
+}
+
+/** A prepared prompt to go on with in the terminal of `session` after `/clear` there (T124); `null` takes it back. */
+export function promptAfterClear(name: string, session: string | null): Promise<void> {
+  if (live) return invoke("prompt_after_clear", { name, session });
+  const p = mockPrompts.get(name);
+  if (p) mockPrompts.set(name, { ...p, afterClear: session ?? undefined });
   promptsChanged(name);
   return Promise.resolve();
 }
@@ -1029,14 +1042,16 @@ export interface Capabilities {
   readOnly: boolean;
   /** A session can run as a report: without a window, only reading, to its answer (the second opinion) */
   report: boolean;
+  /** A session can be led from CodeDeck: prompts, answers and its questions in the deck (docs/GESPRAECH.md) */
+  converse: boolean;
 }
 
 /** A way into a session: its desktop app, or a terminal (attached to tmux, joining it in the background, or its own window to the front) */
-export type Door = "desktop" | "tmux" | "attach" | "window";
+export type Door = "desktop" | "tmux" | "attach" | "window" | "browser" | "deck";
 /** What can be done to a session's process from CodeDeck */
 type SessionAction = "continue" | "restart" | "stop";
 
-export const isTerminalDoor = (d: Door) => d !== "desktop";
+export const isTerminalDoor = (d: Door) => d === "tmux" || d === "attach" || d === "window";
 
 /** A coding tool CodeDeck supports. Its names are the only place texts take a tool's name from. */
 export interface HarnessInfo {
@@ -1185,7 +1200,7 @@ export interface AssistantState {
 }
 
 /** How full a session's context is (docs/ARBEITSMODI.md 4.2). */
-interface SessionContext {
+export interface SessionContext {
   /** Tokens in the context with the latest answer */
   used: number;
   /** Its model's context window, where the tool says it; `null`: not known, then no share is shown */
@@ -1249,17 +1264,19 @@ export interface PublishedPage {
   at: number;
 }
 
-const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, startRules: true, pastSessions: true, usage: true, desktopProfiles: true, launch: true, background: true, desktop: true, readOnly: true, report: true };
+const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, startRules: true, pastSessions: true, usage: true, desktopProfiles: true, launch: true, background: true, desktop: true, readOnly: true, report: true, converse: true };
 
 /** A second tool for the preview (`?tool=minimal`, docs/SITZUNGEN-PRUEFUNG.md K7): no start, no desktop
  *  app, no live status. Nothing it cannot do may be offered; the project then runs with it. */
-const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false };
+const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false, converse: false };
 /** Codex as its adapter declares it: no desktop app, nothing in the background. */
-const CODEX: Capabilities = { ...MOCK_CAPABILITIES, desktopProfiles: false, background: false, desktop: false };
+const CODEX: Capabilities = { ...MOCK_CAPABILITIES, desktopProfiles: false, background: false, desktop: false, converse: false };
 const withMinimal = new URLSearchParams(window.location.search).get("tool") === "minimal";
 
 /** The mock's stand-in for `doors.rs` `ways`: what is offered for a session on the preview's computer. */
 function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | "noDoor" | "noContinue"> {
+  // `?deck=ask`: the session that asks is led from the deck, its question at the end of its conversation (T113)
+  if (mockDeckAsk && s.id === MOCK_DECK_ASKS && s.status !== "ended") return { doors: ["deck"], actions: ["stop"], noDoor: null };
   const c = s.capabilities;
   const background = !!s.place?.background;
   const over = s.status === "ended" || s.alive === false || (!c.liveStatus && s.alive !== true);
@@ -1272,7 +1289,7 @@ function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | 
   }
   if (moved || !s.place) return none;
   const place = s.place;
-  const doors: Door[] = place.remote && c.desktop ? ["desktop"] : [];
+  const doors: Door[] = place.remote ? [c.desktop ? "desktop" : "browser"] : [];
   const door: Door | null = background ? (c.background && p.terminal ? "attach" : null) : place.tmux ? (p.terminal ? "tmux" : null) : place.pid != null && p.raiseWindows ? "window" : null;
   if (door) doors.push(door);
   const noDoor = door ? null : background || place.tmux ? (p.terminal ? null : "noTerminal") : place.pid != null ? "ownTerminal" : null;
@@ -1285,6 +1302,7 @@ function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | 
 const MOCK_SIGNS = [
   ['<path d="M12 2v6.5"/><path d="M12 15.5V22"/><path d="M2 12h6.5"/><path d="M15.5 12H22"/><path d="m6.7 6.7 2.6 2.6"/><path d="m14.7 14.7 2.6 2.6"/><path d="m17.3 6.7-2.6 2.6"/><path d="m9.3 14.7-2.6 2.6"/>'],
   ['<path d="M7 19A5 5 0 0 1 5.73 9.16A6.8 6.8 0 0 1 19.22 9.52A5 5 0 0 1 17 19Z"/><path d="m8 10.5 3 3-3 3"/><path d="M13 16.5h3.5"/>', '<path d="M12 3A8 8 0 0 1 12 16A8 8 0 0 1 12 3M20.66 18A8 8 0 0 1 9.4 11.5A8 8 0 0 1 20.66 18M3.34 18A8 8 0 0 1 14.6 11.5A8 8 0 0 1 3.34 18"/>'],
+  ['<rect x="7" y="3" width="10" height="8" rx="1.5"/><path d="M9 14.5v2"/><path d="M12 14v4"/><path d="M15 14.5v2"/><path d="M4 21h16"/>', '<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15a8 6 0 0 0 16 0"/>'],
 ];
 
 const mockAssistant: AssistantState = {
@@ -1300,6 +1318,8 @@ const mockAssistant: AssistantState = {
   harnesses: [
     { id: "claude", name: "Claude Code", shortName: "Claude", capabilities: MOCK_CAPABILITIES, icons: MOCK_SIGNS[0] },
     { id: "codex", name: "Codex CLI", shortName: "Codex", capabilities: CODEX, icons: MOCK_SIGNS[1], hookReview: "/hooks", connectAlso: "It also adds the session's id to the terminal's title in config.toml (tui.terminal_title, kept as it was otherwise), by which CodeDeck finds the terminal a session runs in." },
+    // Antigravity: one account, connected through hooks and its title command
+    { id: "agy", name: "Antigravity CLI", shortName: "Antigravity", capabilities: CODEX, icons: MOCK_SIGNS[2], connectAlso: "It also sets the terminal's title command in settings.json (a title command of yours keeps running): through it CodeDeck hears when a session waits for you, when a turn was stopped, and the account's allowance." },
     ...(withMinimal ? [{ id: "minimal", name: "Minimal Tool", shortName: "Minimal", capabilities: MINIMAL }] : []),
   ],
   // `?tool=codex`: the project runs with Codex
@@ -1396,7 +1416,7 @@ const mockAssistant: AssistantState = {
       prompts: 3,
       title: "Config defaults",
       model: "Sonnet 5.5",
-      context: null,
+      context: { used: 84_000, window: 200_000 },
       message: null,
       step: "Edit src/config.rs",
       turnDone: Date.now() - 6 * 60_000,
@@ -1773,6 +1793,7 @@ let mockConnections: Connection[] = [
   { harness: "claude", dir: "/home/me/.claude", settings: "/home/me/.claude/settings.json", installed: true, other: null, command: "/usr/bin/codedeck hook", usage: true, usageFrom: "statusLine", usageKeeps: "bash /home/me/.claude/statusline.sh", review: null },
   { harness: "claude", dir: "/home/me/.claude-private", settings: "/home/me/.claude-private/settings.json", installed: false, other: null, command: "/usr/bin/codedeck hook", usage: true, usageFrom: "statusLine", usageKeeps: null, review: null },
   { harness: "codex", dir: "/home/me/.codex", settings: "/home/me/.codex/hooks.json", installed: true, other: null, command: "/usr/bin/codedeck hook --harness codex", usage: true, usageFrom: "hooks", usageKeeps: null, review: { approved: 5, of: 8 } },
+  { harness: "agy", dir: "/home/me/.gemini", settings: "/home/me/.gemini/config/hooks.json", installed: false, other: null, command: "/usr/bin/codedeck hook --harness agy", usage: false, usageFrom: "hooks", usageKeeps: null, review: null },
 ];
 
 /** The connection of every tool and account found. */
@@ -1867,6 +1888,154 @@ export function sessionReport(project: string, session: string): Promise<string 
   );
 }
 
+/** A conversation led from CodeDeck as the backend knows it (docs/GESPRAECH.md). */
+export interface TalkHeard {
+  /** Everything told and kept, in its order */
+  told: Told[];
+  /** A holder runs: the session can be talked to */
+  open: boolean;
+  /** The tool that is led; empty without a holder */
+  harness: string;
+}
+
+/** One more message of a conversation; `n` is its place, `null` for a piece of streamed text. */
+export interface TalkTold {
+  session: string;
+  n: number | null;
+  told: Told;
+}
+
+// The preview's conversations: one per session, started with a sample and answered by a script
+const mockTalks = new Map<string, Told[]>();
+const mockTalkListeners = new Set<(told: TalkTold) => void>();
+const mockTalkOf = (session: string) => {
+  if (!mockTalks.has(session)) mockTalks.set(session, mockTalkSample(session));
+  return mockTalks.get(session) as Told[];
+};
+function mockTell(session: string, told: Told) {
+  const kept = told.kind !== "piece";
+  if (kept) mockTalkOf(session).push(told);
+  mockTalkListeners.forEach((l) => l({ session, n: kept ? mockTalkOf(session).length - 1 : null, told }));
+  if (told.kind === "asked") mockBusy.add(session);
+  // As the holder does: the next prompt waiting goes once the turn ends
+  if (told.kind === "turn_done") {
+    mockBusy.delete(session);
+    const next = mockQueue.get(session)?.shift();
+    if (next) {
+      mockTell(session, { kind: "unqueued", id: next.id });
+      mockAnswer(session, next.text);
+    }
+  }
+}
+/** The made-up sessions working on a turn, and the prompts that wait for it to end */
+const mockBusy = new Set<string>();
+const mockQueue = new Map<string, { id: string; text: string }[]>();
+/** The made-up session answers a prompt: it writes a file, asks once when the prompt says "ask", and ends. */
+function mockAnswer(session: string, text: string) {
+  const say = (after: number, told: Told) => setTimeout(() => mockTell(session, told), after);
+  mockTell(session, { kind: "asked", text, images: 0, at: Date.now() });
+  say(300, { kind: "step", id: `m${Date.now()}`, parent: null, what: "read", title: "config.rs", file: "src/config.rs", detail: null });
+  // "draft": it lays out a draft to look at, as the workbench's example (T123)
+  if (/\bdraft\b|entwurf/i.test(text)) {
+    say(500, { kind: "step", id: "mock-draft", parent: null, what: "write", title: "index.html", file: ".scratch/werkbank/index.html", detail: null });
+    say(550, { kind: "step_done", id: "mock-draft", output: null, failed: false });
+    say(600, { kind: "step", id: "mock-preview", parent: null, what: "write", title: "preview.png", file: ".scratch/werkbank/assets/preview.png", detail: null });
+    say(650, { kind: "step_done", id: "mock-preview", output: null, failed: false });
+  }
+  if (/\bask\b|frag/i.test(text)) {
+    say(700, { kind: "step", id: "mock-step", parent: null, what: "command", title: "cargo test config", file: null, detail: "Runs the tests of the configuration" });
+    say(800, { kind: "request", id: "mock-request", step: "mock-step", at: Date.now() + 800, ask: { about: "permission", title: "Bash", text: "cargo test config", file: null, reason: "Runs the tests of the configuration", offers: [{ id: "0", what: "rule", text: "Bash(cargo test:*)" }] } });
+    return;
+  }
+  const words = `Done: ${text.slice(0, 60)}. The change is in src/config.rs.`.split(" ");
+  words.forEach((word, i) => say(700 + i * 60, { kind: "piece", text: (i ? " " : "") + word, parent: null }));
+  say(700 + words.length * 60, { kind: "text", text: words.join(" "), parent: null });
+  say(4000 + words.length * 60, { kind: "turn_done", ok: true, stopped: false, error: null, at: Date.now() + 4000 + words.length * 60 });
+}
+const mockDeckAsk = !live && new URLSearchParams(window.location.search).get("deck") === "ask";
+const MOCK_DECK_ASKS = "b07e11d4-6c3a-4f2e-8d90-1a2b3c4d5e6f";
+
+function mockTalkSample(session?: string): Told[] {
+  if (mockDeckAsk && session === MOCK_DECK_ASKS)
+    return [
+      { kind: "asked", text: "Document the limiter", images: 0, at: Date.now() - 4 * 60_000 },
+      { kind: "step", id: "doc-step", parent: null, what: "command", title: "cargo test --all -- --nocapture", file: null, detail: "Runs all tests to quote their output" },
+      { kind: "request", id: "doc-ask", step: "doc-step", at: Date.now() - 3 * 60_000, ask: { about: "permission", title: "Bash", text: "cargo test --all -- --nocapture", file: null, reason: "Runs all tests to quote their output", offers: [] } },
+    ];
+  return [
+    { kind: "facts", models: [{ id: "default", label: "Default (recommended)", more: false }, { id: "haiku", label: "Haiku 5.5", more: false }], modes: [{ id: "plan", label: "plan", more: false, kind: "plan" }, { id: "default", label: "default", more: false, kind: "ask" }, { id: "acceptEdits", label: "acceptEdits", more: false, kind: "edits_free" }, { id: "auto", label: "auto", more: false, kind: "auto" }], model: null, mode: "default", commands: [{ name: "compact", about: "Clear conversation history but keep a summary in context" }, { name: "context", about: "Show current context usage" }, { name: "cost", about: "Show the total cost and duration of the current session" }, { name: "review", about: "Review a pull request", hint: "<pr>" }, { name: "init", about: "Initialize a new CLAUDE.md file with codebase documentation" }] },
+    { kind: "asked", text: "Make the config read its defaults from the environment, keep the old values as fallback.", images: 0, at: Date.now() - 22 * 60_000 },
+    { kind: "state", model: "default", mode: null },
+    { kind: "step", id: "t1", parent: null, what: "read", title: "config.rs", file: "src/config.rs", detail: null },
+    { kind: "step_done", id: "t1", output: "pub struct Config {", failed: false },
+    { kind: "text", text: "I read the configuration first.", parent: null },
+    { kind: "step", id: "t2", parent: null, what: "write", title: "config.rs", file: "src/config.rs", detail: null },
+    { kind: "step_done", id: "t2", output: "The file src/config.rs has been updated.", failed: false },
+    { kind: "step", id: "t3", parent: null, what: "command", title: "cargo test config", file: null, detail: "Runs the tests of the configuration" },
+    { kind: "step_done", id: "t3", output: "test result: ok. 4 passed", failed: false },
+    { kind: "text", text: "The defaults now come from the environment: `src/config.rs` reads `APP_PORT` and `APP_HOST` and falls back to the old values.\n\nNot done yet: the README does not name the new variables.", parent: null },
+    { kind: "turn_done", ok: true, stopped: false, error: null, at: Date.now() - 19 * 60_000 },
+  ];
+}
+
+/** The conversation of a session that is, or was, led from CodeDeck: everything told so far. */
+export function talkHeard(session: string): Promise<TalkHeard> {
+  if (live) return invoke("talk_heard", { session });
+  return Promise.resolve({ told: [...mockTalkOf(session)], open: true, harness: "claude" });
+}
+
+/** Says something to a session led from CodeDeck: a prompt, the answer to what it asked, stop. */
+export function talkSay(session: string, said: Said): Promise<void> {
+  if (live) return invoke("talk_say", { session, said });
+  if (said.kind === "prompt" && mockBusy.has(session)) {
+    const queued = { id: `q${Date.now()}`, text: said.text };
+    mockQueue.set(session, [...(mockQueue.get(session) ?? []), queued]);
+    mockTell(session, { kind: "queued", ...queued });
+  } else if (said.kind === "prompt") mockAnswer(session, said.text);
+  if (said.kind === "unqueue") {
+    mockQueue.set(session, (mockQueue.get(session) ?? []).filter((q) => q.id !== said.id));
+    mockTell(session, { kind: "unqueued", id: said.id, back: true });
+  }
+  if (said.kind === "stop") mockTell(session, { kind: "turn_done", ok: true, stopped: true, error: null });
+  if (said.kind === "answer") {
+    mockTell(session, { kind: "settled", id: said.request });
+    mockTell(session, { kind: "step_done", id: "mock-step", output: said.reply.is === "deny" ? "Denied" : "test result: ok. 4 passed", failed: said.reply.is === "deny" });
+    mockTell(session, { kind: "text", text: said.reply.is === "deny" ? "I did not run the tests." : "The tests pass.", parent: null });
+    mockTell(session, { kind: "turn_done", ok: true, stopped: false, error: null });
+  }
+  return Promise.resolve();
+}
+
+/** How big the kept conversation of a session is, in bytes; `null` when none is kept. */
+export function talkLogSize(session: string): Promise<number | null> {
+  if (live) return invoke("talk_log_size", { session });
+  return Promise.resolve(mockTalkOf(session).length ? 48_000 + mockTalkOf(session).length * 900 : null);
+}
+
+/** Deletes the kept conversation of a session no longer held ("Clean up…"). */
+export function talkForget(session: string): Promise<void> {
+  if (live) return invoke("talk_forget", { session });
+  mockTalks.delete(session);
+  return Promise.resolve();
+}
+
+/** Hears what the sessions of this window's project tell from now on. */
+export function onTalkTold(handler: (told: TalkTold) => void): () => void {
+  if (live) {
+    const off = getCurrentWebviewWindow().listen<TalkTold>("talk_told", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  }
+  mockTalkListeners.add(handler);
+  return () => void mockTalkListeners.delete(handler);
+}
+
+/** Hears when a session of this window's project is held from now on, or no longer. */
+export function onTalkChanged(handler: (change: { session: string; open: boolean }) => void): () => void {
+  if (!live) return () => {};
+  const off = getCurrentWebviewWindow().listen<{ session: string; open: boolean }>("talk_changed", (e) => handler(e.payload));
+  return () => void off.then((f) => f());
+}
+
 /** What a session was asked since `since` (Unix ms), word for word from its log, oldest first. */
 export function sessionPrompts(project: string, session: string, since: number): Promise<string[]> {
   if (live) return invoke("session_prompts", { project, session, since });
@@ -1928,6 +2097,31 @@ export function onDirqComment(callback: (comment: DirqComment) => void): () => v
   return () => void unlisten.then((stop) => stop());
 }
 
+/** A comment from Marq on a block of an answer shown live there; `add` null: it was removed. */
+export interface MarqComment {
+  id: string;
+  /** `<session>:<turn>`, as the window named it */
+  doc: string;
+  add: { line: number; quote: string; text: string } | null;
+}
+
+export function onMarqComment(callback: (comment: MarqComment) => void): () => void {
+  if (!live) {
+    // `?marq=note`: a comment on the first answer of the deck session of `?deck=ask`, as Marq would send it
+    if (!new URLSearchParams(location.search).has("marq")) return () => {};
+    const timer = setTimeout(() => callback({ id: "mocknote1", doc: `${MOCK_DECK_ASKS}:0`, add: { line: 3, quote: "Not done yet: the README does not name the new variables.", text: "Do that now, with an example for each." } }), 800);
+    return () => clearTimeout(timer);
+  }
+  const unlisten = listen<MarqComment>("marq_comment", (event) => callback(event.payload));
+  return () => void unlisten.then((stop) => stop());
+}
+
+/** Whether comments on an answer shown live in Marq come back to CodeDeck (`marq --help` names CODEDECK_SOCKET). */
+export function marqCommentsCan(): Promise<boolean> {
+  if (live) return invoke("marq_comments_can");
+  return Promise.resolve(true);
+}
+
 /** Whether Marq, the Markdown viewer of be spex, is installed. */
 export function hasMarkdownViewer(): Promise<boolean> {
   if (live) return invoke("has_markdown_viewer");
@@ -1935,6 +2129,26 @@ export function hasMarkdownViewer(): Promise<boolean> {
 }
 
 /** Shows Markdown text as a page in Marq (one window, reused). */
+/** Whether Marq can show text live from its standard input (`marq --help` names `--stdin`; once per start). */
+export function marqLiveCan(): Promise<boolean> {
+  if (live) return invoke("marq_live_can");
+  return Promise.resolve(true);
+}
+
+/** Shows text in the live Marq window of `key` (with `start`, opens one); whether that window is open afterwards. */
+export function marqLive(key: string, title: string, text: string, start: boolean): Promise<boolean> {
+  if (live) return invoke("marq_live", { key, title, text, start });
+  console.info("would show live in marq", key, title, text.length, "characters", start ? "(start)" : "");
+  return Promise.resolve(start || mockMarqOpen.has(key)).then((open) => (open && mockMarqOpen.add(key), open));
+}
+const mockMarqOpen = new Set<string>();
+
+/** Whether the live Marq window of `key` is still open (closed by the user, it is not). */
+export function marqLiveOpen(key: string): Promise<boolean> {
+  if (live) return invoke("marq_live_open", { key });
+  return Promise.resolve(mockMarqOpen.has(key));
+}
+
 export function showMarkdown(text: string): Promise<void> {
   if (live) return invoke("show_markdown", { text });
   console.info("would show in marq", text.length, "characters");
@@ -2261,6 +2475,8 @@ export function checkup(fresh: boolean): Promise<Check[]> {
     viewer("Maiqe", "maiqe", false),
     viewer("Trisq", "trisq", false),
     viewer("Shoqe", "shoqe", false),
+    // As the backend lists them: with one tool there, the others last and quiet; with none, each is essential
+    ...[["codex", "Codex", "https://developers.openai.com/codex"], ["agy", "Antigravity CLI", null]].map(([id, name, url]): Check => ({ id: `tool:${id}`, kind: "tool", name: name!, url, status: "missing", detail: null, urgency: off.includes("notool") ? "essential" : "niceToHave", install: null })),
   ]);
 }
 
@@ -2668,6 +2884,7 @@ const mockAccounts: Account[] = [
   { harness: "claude", dir: "/home/me/.claude", name: "Work", color: "#7f95ff", mark: { kind: "icon", value: "briefcase" }, desktopProfile: "/home/me/.config/claude-desktop-work", kind: "used", connected: true },
   { harness: "claude", dir: "/home/me/.claude-private", name: "Private", color: "#4fc9bd", mark: { kind: "icon", value: "house" }, desktopProfile: null, kind: "used", connected: false },
   { harness: "codex", dir: "/home/me/.codex", name: "codex", color: "#e8a33d", mark: { kind: "icon", value: "agent-codex" }, desktopProfile: null, kind: "used", connected: true },
+  { harness: "agy", dir: "/home/me/.gemini", name: "Antigravity", color: "#5fb3a3", mark: { kind: "icon", value: "agent-agy" }, desktopProfile: null, kind: "used", connected: false },
   { harness: "claude", dir: "/home/me/.claude-cleanup-2026", name: "claude-cleanup-2026", color: "#e391d0", mark: { kind: "icon", value: "agent-claude" }, desktopProfile: null, kind: "backup", connected: false },
 ];
 const mockAccountListeners = new Set<() => void>();
@@ -2723,20 +2940,25 @@ export function onAccountsChanged(callback: () => void): () => void {
 /** Starts a session in tmux: a new conversation (`fresh`), else the last one continues. The tmux
  *  session's name, or `null` when one runs there already. */
 /** Starts a session of a project in tmux; a new one (`fresh`) may get its first prompt and start only reading. */
-export function startSession(project: string, fresh: boolean, prompt?: string, readOnly?: boolean): Promise<string | null> {
-  if (live) return invoke("start_session", { project, fresh, prompt: prompt ?? null, readOnly: readOnly ?? null });
+export function startSession(project: string, fresh: boolean, prompt?: string, readOnly?: boolean, deck?: boolean): Promise<string | null> {
+  if (live) return invoke("start_session", { project, fresh, prompt: prompt ?? null, readOnly: readOnly ?? null, deck: deck ?? null });
   return Promise.resolve(`codedeck-${project.split("/").pop()}`);
 }
 
 /** Stops a session in tmux (its conversation is kept); with `restart` it starts again at once. */
 export function stopSession(project: string, session: string, restart: boolean): Promise<void> {
   if (live) return invoke("stop_session", { project, session, restart });
+  // The preview: the session ends (and is "Earlier"), so that what follows an end can be seen
+  if (!restart) {
+    mockAssistant.sessions = mockAssistant.sessions.map((s) => (s.id === session ? { ...s, status: "ended" as const } : s));
+    mockAssistantListeners.forEach((cb) => cb(mockWithWays(mockAssistant)));
+  }
   return Promise.resolve();
 }
 
 /** Goes into a session: in the tool's desktop app, or in a terminal. */
 /** Goes into a session: its desktop app, its terminal, or `auto` (the desktop app where it is reachable there, its log asked too; else the terminal). */
-export function openSession(project: string, session: string, door: "desktop" | "terminal" | "auto"): Promise<void> {
+export function openSession(project: string, session: string, door: "desktop" | "terminal" | "browser" | "auto"): Promise<void> {
   if (live) return invoke("open_session", { project, session, door });
   // As the backend does: going into it is looking at it
   return sessionSeen(session);

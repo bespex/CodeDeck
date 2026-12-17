@@ -37,7 +37,7 @@ pub fn here(harness: &dyn Harness, with_name: bool, session: &str) -> Option<Pla
         // A session sent to the background inherits the environment of the one it came from: that
         // one CodeDeck may have started, this one it did not
         launched: if background.is_some() { None } else { var(LAUNCHED) },
-        remote: harness.remote_link(&var),
+        remote: harness.remote_link(&var, process.map(|p| p.0)),
         background,
     })
 }
@@ -49,6 +49,11 @@ pub fn launched_by(pid: u32) -> Option<String> {
     let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
     let prefix = format!("{LAUNCHED}=");
     env.split(|b| *b == 0).filter_map(|kv| std::str::from_utf8(kv).ok()).find_map(|kv| kv.strip_prefix(prefix.as_str()).filter(|v| !v.is_empty()).map(String::from))
+}
+
+/// When a process started, as [`Place::since`] counts it; `None` for one that is gone.
+pub fn started_at(pid: u32) -> Option<u64> {
+    stat(Path::new("/proc"), pid).map(|s| s.start)
 }
 
 /// Whether the session's process still runs: the process id is there and started when the session's

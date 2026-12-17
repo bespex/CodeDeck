@@ -4,6 +4,7 @@ import { hintKey, lookingAtWorkbench, outsideKey, pageKey, reportNews, useNews }
 import { Bell } from "lucide-react";
 import { ActivityView } from "./views/ActivityView";
 import { ChangesView } from "./views/ChangesView";
+import { ConversationView } from "./views/conversation/ConversationView";
 import { NoticesPanel } from "./NoticesPanel";
 import { WorkbenchView } from "./views/WorkbenchView";
 import { useScratchExpiry } from "../scratchExpiry";
@@ -20,12 +21,15 @@ import { ReviewHost } from "./ReviewPicker";
 import { PassOnHost } from "./PassOnDialog";
 import { NextLine } from "./NextLine";
 import { useProjectLook } from "../projectLook";
+import { shownIn, unseenDraftIn, useDraftSeen, useShownSession, useTalkFact } from "../talk";
 
 
-/** Three views for the three questions that come up when working with an assistant; `who` is its name. */
+/** Four views for the questions that come up when working with an assistant, from the order given to what came of it
+ * (user, 2026-12-17: the conversation is the source of the changes); `who` is its name. */
 const views: { id: ViewId; label: string; question: (who: string) => string; story: () => { says: string; hint: string } }[] = [
-  { id: "changes", label: "Changes", question: (who) => t("What did {who} change?", { who }), story: () => ({ says: t("The way of your work from not committed to the remote: the files of each AI session since the last commit, then the commits not pushed yet, then the remote with the earlier commits and snapshots below it."), hint: t("Mark files as viewed once you have looked at them, commit and push right where they act, or open an earlier snapshot to go back to it.") }) },
+  { id: "conversation", label: "Conversation", question: () => t("What do you tell the session, what does it tell you?"), story: () => ({ says: t("The conversation with one AI session, led from CodeDeck instead of its terminal (unofficial): each turn with your prompt, what the session did, its answer and the files it wrote. What it asks you stands at the running turn."), hint: t("Choose the session in the sessions column, or with Alt+↓ and Alt+↑; Alt+W goes to the next one that waits. Ctrl+Enter sends; during a turn your prompt waits in line.") }) },
   { id: "workbench", label: "Workbench", question: () => t("What is planned, what was drafted?"), story: () => ({ says: t("On top the plan from your planning files (ROADMAP and TODO), the tasks of the current stage in their order. Below it the drafts of your AI sessions in the scratch folder, one entry per folder, with what made them. At the bottom, quietly, handovers and reviews, loose files and files left outside the project."), hint: t("Drag the tasks of the plan into a new order. Pin a draft to keep it, or move it into the project.") }) },
+  { id: "changes", label: "Changes", question: (who) => t("What did {who} change?", { who }), story: () => ({ says: t("The way of your work from not committed to the remote: the files of each AI session since the last commit, then the commits not pushed yet, then the remote with the earlier commits and snapshots below it."), hint: t("Mark files as viewed once you have looked at them, commit and push right where they act, or open an earlier snapshot to go back to it.") }) },
   { id: "activity", label: "Activity", question: () => t("What did the sessions do, and what did it cost?"), story: () => ({ says: t("Looking back on the last 24 hours, 48 hours or 7 days. On top the usage of your accounts and what is left. Below every request you sent, across all AI sessions, with what came of it, and the timeline of when each session worked and waited. At the bottom how you worked with the AI: how much, how long, and where work waited for you."), hint: t("A request whose turn is not committed yet opens under Changes. Zoom the timeline with Ctrl and the mouse wheel.") }) },
 ];
 
@@ -65,6 +69,29 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
     return () => lookingAtWorkbench(false);
   }, [view]);
   const changed = git.changed;
+  // Sessions led from the deck whose finished turn was not read yet; the one being read does not count
+  const shownSession = useShownSession();
+  // What the session shown in the Conversation tab is doing, at the tab: one sees it from the other tabs
+  const talking = shownIn(assistant.sessions, shownSession);
+  const deckId = talking?.doors[0] === "deck" ? talking.id : null;
+  // A draft its last turn laid out and nobody looked at yet (T123): that is what the tab asks for then.
+  // Read as one fact, so that the tabs do not draw again with every piece of streamed text
+  useDraftSeen(deckId ?? "");
+  const projectRoot = useProjectLook(undefined)?.path ?? "";
+  const unseenDraft = useTalkFact(deckId, (st) => !!deckId && unseenDraftIn(deckId, st.talk, projectRoot, assistant.found.pages));
+  const talkState =
+    talking?.doors[0] !== "deck"
+      ? null
+      : talking.status === "waiting"
+        ? { word: t("asks"), tone: "text-changed", dot: "bg-changed" }
+        : talking.status === "working"
+          ? { word: t("working"), tone: "text-ai", dot: "bg-ai" }
+          : unseenDraft
+            ? { word: t("View draft"), tone: "text-ai", dot: "bg-ai" }
+            : talking.needs === "done" && !talking.seen
+              ? { word: t("finished"), tone: "text-added", dot: "bg-added" }
+              : null;
+  const unread = assistant.sessions.filter((s) => s.doors[0] === "deck" && s.needs === "done" && !s.seen && s.id !== talking?.id).length;
 
   const select = (next: Point) => {
     setPoint(next);
@@ -114,8 +141,12 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
           const active = id === view;
           // Workbench: the files left outside the project, not fetched yet (since E5 @ai stands at the files)
           const workbench = assistant.found.outside.filter((f) => !f.fetched).length;
+          // Conversation: the sessions led from here that wait for an answer
+          const asking = assistant.sessions.filter((s) => s.doors[0] === "deck" && s.status === "waiting").length;
           const badge =
-            id === "changes" && changed > 0
+            id === "conversation" && asking > 0
+              ? asking
+              : id === "changes" && changed > 0
               ? changed
               : id === "workbench" && workbench > 0
                 ? workbench
@@ -123,6 +154,7 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
           // Each tab counts something else: the tooltip says what, so a number is never a riddle
           const counted = (tab: ViewId, n: number | undefined) => {
             const lines: string[] = [];
+            if (tab === "conversation" && n) lines.push(t("The number: {what}.", { what: plural(n, "session waiting for your answer", "sessions waiting for your answer") }));
             if (tab === "changes" && n) lines.push(t("The number: {what}.", { what: plural(n, "file with uncommitted changes", "files with uncommitted changes") }));
             if (tab === "workbench") {
               const outside = assistant.found.outside.filter((f) => !f.fetched).length;
@@ -132,6 +164,7 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
               if (parts.length) lines.push(t("The number: {what}.", { what: parts.join(", ") }));
               if (news.count > 0) lines.push(t("The dot: {what} since your last look.", { what: plural(news.count, "new entry", "new entries") }));
             }
+            if (tab === "conversation" && unread > 0) lines.push(t("The dot: {what}.", { what: plural(unread, "session with a finished turn you have not read", "sessions with a finished turn you have not read") }));
             return lines.length ? lines.join(" ") : null;
           };
           return (
@@ -155,6 +188,15 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
               {t(label)}
               {id === "workbench" && news.count > 0 && (
                 <span title={plural(news.count, "new entry", "new entries")} className="size-1.5 shrink-0 rounded-full bg-brand" />
+              )}
+              {id === "conversation" && talkState && (
+                <span title={t("{session}: {state}", { session: talking?.title ?? t("AI session"), state: talkState.word })} className={`flex items-center gap-1 text-[11px] font-normal ${talkState.tone}`}>
+                  <span className={`size-1.5 rounded-full ${talkState.dot} ${talkState.word === t("working") ? "animate-pulse" : ""}`} />
+                  {talkState.word}
+                </span>
+              )}
+              {id === "conversation" && unread > 0 && (
+                <span title={plural(unread, "session with a finished turn you have not read", "sessions with a finished turn you have not read")} className="size-1.5 shrink-0 rounded-full bg-brand" />
               )}
               {badge !== undefined && (
                 // Neutral: a count is not a call; the colour stays for the dot of what is new
@@ -187,6 +229,7 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
 
       <div className="flex min-h-0 flex-1">
         <section data-tour="deck-view" className="min-w-0 flex-1 overflow-y-auto" role="tabpanel">
+          {view === "conversation" && <ConversationView assistant={assistant} />}
           {view === "activity" && <ActivityView assistant={assistant} git={git} snapshots={snapshots} />}
           {view === "changes" && (
             <ChangesView

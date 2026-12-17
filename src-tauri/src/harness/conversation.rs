@@ -1,0 +1,264 @@
+//! Leading a session from CodeDeck (docs/GESPRAECH.md): what a tool says in a conversation and what
+//! it is told, in neutral words. A tool that offers an interface for programs (lines in, lines
+//! out) gets a [`Conversation`] in its adapter; `codedeck talk` runs the tool and passes these
+//! messages on, the windows show them. CodeDeck never types into a terminal: a tool without such an
+//! interface has no conversation here.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{Launch, Launched};
+
+/// The part of an adapter that leads a session, see [`super::Harness::conversation`].
+pub trait Conversation: Send + Sync {
+    /// The command that runs the session for a program to talk to. A first prompt is not part of
+    /// it: it is said like every later one.
+    fn command(&self, launch: &Launch) -> Launched;
+    /// Lines to write right after the start, before anything is said (e.g. asking for the facts, or
+    /// opening the conversation where the tool wants that said rather than given on its command line).
+    fn greeting(&self, _launch: &Launch) -> Vec<String> {
+        Vec::new()
+    }
+    /// One line of the tool, as what it tells. `memory` is the adapter's own, kept between lines
+    /// and shared with [`Self::write`] (e.g. what an open request asked, to answer it in full).
+    fn read(&self, line: &str, memory: &mut Value) -> Vec<Told>;
+    /// The lines to write for what is said to the session; none: the tool has no word for it.
+    fn write(&self, said: &Said, memory: &mut Value) -> Vec<String>;
+    /// Lines as the tool writes them, with what they must tell: the conformance test of all
+    /// adapters reads them in this order with one memory.
+    #[cfg(test)]
+    fn samples(&self) -> Vec<(&'static str, Vec<Told>)>;
+}
+
+/// What a conversation tells: from the tool through its adapter, or from `codedeck talk` itself
+/// (marked "holder"). The windows build the conversation from these alone.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Told {
+    /// What the session offers, once after the start
+    Facts {
+        models: Vec<Choice>,
+        modes: Vec<Choice>,
+        model: Option<String>,
+        mode: Option<String>,
+        /// Its slash commands and skills, as typed after `/` (T118); a prompt starting with one runs it
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        commands: Vec<Command>,
+    },
+    /// Holder: this prompt went to the session, a turn begins
+    Asked {
+        text: String,
+        images: usize,
+        /// Unix milliseconds, when it went to the session: the time a turn is known by
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+    },
+    /// Holder: this prompt waits for the running turn to end
+    Queued { id: String, text: String },
+    /// Holder: a waiting prompt left the queue. `back`: it was not asked (taken back, or the turn
+    /// before it was stopped) and goes back to whoever wrote it; else it is asked now (an
+    /// [`Told::Asked`] follows)
+    Unqueued {
+        id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        back: bool,
+    },
+    /// A piece of text as it is written. Not kept: the whole follows as [`Told::Text`]
+    Piece { text: String, parent: Option<String> },
+    /// Text of the answer, whole; replaces the pieces since the last one. `parent`: the step (a
+    /// subagent) it belongs to
+    Text { text: String, parent: Option<String> },
+    /// The session does something
+    Step { id: String, parent: Option<String>, what: StepKind, title: String, file: Option<String>, detail: Option<String> },
+    StepDone { id: String, output: Option<String>, failed: bool },
+    /// The session asks and waits; `step` is the step it asks about. `at`: Unix ms when it asked, set
+    /// by the holder (how long it waits); none from an adapter
+    Request {
+        id: String,
+        step: Option<String>,
+        ask: Ask,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+    },
+    /// A request is no longer open: answered (holder) or withdrawn by the tool
+    Settled { id: String },
+    /// Model or mode as they are now; `None`: unchanged
+    State { model: Option<String>, mode: Option<String> },
+    /// The turn is over. `stopped`: because the user stopped it
+    /// `at`: Unix ms when it ended, set by the holder (the duration of a turn); none from an adapter
+    TurnDone {
+        ok: bool,
+        stopped: bool,
+        error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+    },
+    /// The adapter met something it does not understand (a newer version of the tool): the
+    /// conversation may be incomplete
+    Trouble { text: String },
+    /// Holder: the tool's process is gone
+    Ended { error: Option<String> },
+    /// The tool's own id of this conversation, where it chose one itself and not CodeDeck's
+    /// ([`super::Launched::keeps_id`] false). Kept like everything told, so that a later holder can
+    /// continue that conversation ([`super::Launch::own_id`]); the windows do nothing with it
+    Bound { id: String },
+}
+
+impl Told {
+    /// Whether a window that comes later must still hear it.
+    pub fn kept(&self) -> bool {
+        !matches!(self, Told::Piece { .. })
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum StepKind {
+    Read,
+    Write,
+    Command,
+    Search,
+    Web,
+    /// A subagent: its own steps name it as their parent
+    Agent,
+    Other,
+}
+
+/// A slash command or skill of the tool: typed as `/<name>` at the start of a prompt.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Command {
+    pub name: String,
+    /// What it does, in the tool's words
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// What may follow it, in the tool's words (`<file>`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
+/// One of several to choose from (a model, a mode): `id` is the tool's word for it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Choice {
+    pub id: String,
+    /// As the tool names it, shown as it is (a model's name); for a mode of a known [`ModeKind`] the
+    /// windows use their own words, so that no adapter writes texts the interface must translate
+    pub label: String,
+    /// Not among the first to offer (an older model)
+    #[serde(default)]
+    pub more: bool,
+    /// What a mode is, in CodeDeck's words; `None` for a model
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ModeKind>,
+}
+
+/// What a mode lets the session do without asking, as far as CodeDeck tells modes apart. A tool's
+/// mode that is none of these is [`ModeKind::Other`] and shows under the tool's own label.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ModeKind {
+    /// Reads and plans, changes nothing until the plan is approved
+    Plan,
+    /// Asks before every change and every command
+    Ask,
+    /// Changes files without asking, asks before commands
+    EditsFree,
+    /// Decides itself what is safe, asks only before what is risky
+    Auto,
+    Other,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "about", rename_all = "snake_case")]
+pub enum Ask {
+    /// May it do this? `text` is the command or what it wants to do, `reason` why (as the session
+    /// says it), `offers` what the tool proposes beyond a plain yes
+    Permission { title: String, text: String, file: Option<String>, reason: Option<String>, offers: Vec<Offer> },
+    Question { questions: Vec<Question> },
+    /// A plan (Markdown) to approve before it is carried out
+    Plan { text: String, offers: Vec<Offer> },
+}
+
+/// A yes that goes further than this once.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Offer {
+    pub id: String,
+    pub what: OfferKind,
+    /// For a rule: the rule as the tool words it
+    pub text: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferKind {
+    /// From now on files are changed without asking
+    EditsFree,
+    /// From now on what the rule names is allowed
+    Rule,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Question {
+    pub text: String,
+    pub header: Option<String>,
+    pub options: Vec<Opt>,
+    pub multi: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Opt {
+    pub label: String,
+    pub description: Option<String>,
+}
+
+/// What is said to a session.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Said {
+    Prompt {
+        text: String,
+        #[serde(default)]
+        images: Vec<Image>,
+    },
+    Answer { request: String, reply: Reply },
+    /// Stop the running turn
+    Stop,
+    Model { model: String },
+    Mode { mode: String },
+    /// Holder: take a waiting prompt back
+    Unqueue { id: String },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Image {
+    /// E.g. `image/png`
+    pub media: String,
+    /// Base64
+    pub data: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Reply {
+    /// Yes; with `offer` the further yes of that id
+    Allow {
+        #[serde(default)]
+        offer: Option<String>,
+    },
+    /// No; `why` goes to the session
+    Deny {
+        #[serde(default)]
+        why: Option<String>,
+    },
+    /// The answers to a question, one per question in its order
+    Chosen { answers: Vec<Answered> },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Answered {
+    /// The options chosen, by label
+    #[serde(default)]
+    pub labels: Vec<String>,
+    /// The user's own words instead of, or besides, an option
+    #[serde(default)]
+    pub text: Option<String>,
+}

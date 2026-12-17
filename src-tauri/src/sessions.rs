@@ -135,6 +135,7 @@ pub async fn start_handover(project: String, account: String, request: HandoverR
         model: None,
         subject: Some(&title),
         report: request.report && capabilities.report,
+        deck: false,
     };
     tmux::start(&root, tool, Some(&account), None, &with)?;
     let handover = handover_of(&request, &relative, &id, handovers::Stage::Given);
@@ -207,6 +208,31 @@ pub async fn session_prompts(project: String, session: String, since: u64, app: 
     windows::known_bridge(&app, Path::new(&project)).map(|b| b.prompts_of(&session, since)).unwrap_or_default()
 }
 
+/// The conversation of a session that is, or was, led from CodeDeck (docs/GESPRAECH.md): everything
+/// told so far. What comes after it arrives as the event `talk_told`.
+#[tauri::command]
+pub async fn talk_heard(session: String, app: AppHandle) -> crate::talks::Heard {
+    app.state::<crate::talks::Talks>().heard(&app, &session)
+}
+
+/// Says something to a session led from CodeDeck: a prompt, the answer to what it asked, stop.
+#[tauri::command]
+pub async fn talk_say(session: String, said: crate::harness::conversation::Said, app: AppHandle) -> Result<(), String> {
+    app.state::<crate::talks::Talks>().say(&app, &session, &said)
+}
+
+/// How big the kept conversation of a session is (bytes), for "Clean up…"; `None`: none kept.
+#[tauri::command]
+pub async fn talk_log_size(session: String) -> Option<u64> {
+    crate::talk::log_size(&session)
+}
+
+/// Deletes the kept conversation of a session no longer held ("Clean up…" under "Whole session").
+#[tauri::command]
+pub async fn talk_forget(session: String) -> Result<(), String> {
+    crate::talk::forget(&session)
+}
+
 /// Tells every window that a session was started in tmux: its "Starting…" row shows at once, not
 /// at the next look at tmux.
 fn started(app: &AppHandle) {
@@ -216,11 +242,12 @@ fn started(app: &AppHandle) {
 /// Starts a session in one project: `fresh` a new conversation, else the last one continues.
 /// `None` when one runs there already (and `fresh` is false). A new one may get its first prompt and
 /// start only reading (the start field of the session column, U13.0).
+/// `deck`: led from the Conversation tab instead of a terminal (docs/GESPRAECH.md, unofficial).
 #[tauri::command]
-pub async fn start_session(project: String, fresh: bool, prompt: Option<String>, read_only: Option<bool>, app: AppHandle) -> Result<Option<String>, String> {
+pub async fn start_session(project: String, fresh: bool, prompt: Option<String>, read_only: Option<bool>, deck: Option<bool>, app: AppHandle) -> Result<Option<String>, String> {
     let root = Project::open(Path::new(&project))?.root;
     let prompt = prompt.filter(|p| fresh && !p.trim().is_empty());
-    let with = tmux::StartWith { prompt: prompt.as_deref(), read_only: fresh && read_only.unwrap_or(false), ..Default::default() };
+    let with = tmux::StartWith { prompt: prompt.as_deref(), read_only: fresh && read_only.unwrap_or(false), deck: fresh && deck.unwrap_or(false), ..Default::default() };
     start_in(&app, &root, fresh, &with)
 }
 
@@ -250,9 +277,15 @@ pub async fn resume_session(project: String, session: String, app: AppHandle) ->
     let (tool, account) = bridge.resume_info(&session)?;
     let tool = harness::by_id(Some(tool)).ok_or("unknown tool")?;
     let account = account_to_go_on(&root, account);
-    let (_, name, _) = tmux::start(&root, tool, account.as_deref(), Some(&session), &tmux::StartWith::default())?;
+    let (_, name, _) = tmux::start(&root, tool, account.as_deref(), Some(&session), &go_on_as(tool, &session))?;
     started(&app);
     Ok(name)
+}
+
+/// How a conversation goes on: led from the deck if it was when it last ran (and its tool still can
+/// be), else in its terminal.
+fn go_on_as<'a>(tool: &dyn harness::Harness, session: &str) -> tmux::StartWith<'a> {
+    tmux::StartWith { deck: tool.capabilities().converse && crate::talk::was_held(session), ..Default::default() }
 }
 
 /// The account a conversation goes on in: its own, where the tool keeps it; the project's only when
@@ -284,7 +317,7 @@ pub async fn stop_session(project: String, session: String, restart: bool, app: 
         std::thread::sleep(std::time::Duration::from_millis(600));
         let tool = harness::by_id(Some(harness_id)).ok_or("unknown tool")?;
         let account = account_to_go_on(&root, account);
-        tmux::start(&root, tool, account.as_deref(), Some(&session), &tmux::StartWith::default())?;
+        tmux::start(&root, tool, account.as_deref(), Some(&session), &go_on_as(tool, &session))?;
         started(&app);
     }
     Ok(())
@@ -389,17 +422,28 @@ pub fn enter_session(app: &AppHandle, project: &Path, session: &str, door: &str)
         "auto" => ways.doors.first().copied(),
         "terminal" => ways.doors.iter().copied().find(|d| d.is_terminal()),
         "desktop" => ways.doors.iter().copied().find(|d| *d == doors::Door::Desktop),
+        "browser" => ways.doors.iter().copied().find(|d| *d == doors::Door::Browser),
         _ => return Err(format!("{door}: no such way in")),
     };
     let Some(chosen) = chosen else {
         return Err(match (door, ways.no_door) {
             ("desktop", _) => "not reachable from the desktop app: Remote Control is off or not connected",
+            ("browser", _) => "not reachable in the browser: Remote Control is off or not connected",
             (_, Some(doors::NoDoor::NoTerminal)) => "no terminal program was found on this computer",
             (_, Some(doors::NoDoor::OwnTerminal)) => "its terminal window cannot be brought to the front on this desktop",
             _ => "there is no way into this session from here",
         }
         .into());
     };
+    if chosen == doors::Door::Deck {
+        // The window that shows the project opens its Conversation tab itself; from elsewhere there is nothing to open
+        return Err("this session is led in CodeDeck: choose it in the Conversation tab of its project window".into());
+    }
+    if chosen == doors::Door::Browser {
+        use tauri_plugin_opener::OpenerExt;
+        let remote = place.remote.filter(|r| r.starts_with("https://")).ok_or("not reachable in the browser: Remote Control is off or not connected")?;
+        return app.opener().open_url(remote, None::<&str>).map_err(|e| e.to_string());
+    }
     match if chosen.is_terminal() { "terminal" } else { "desktop" } {
         "terminal" => {
             // A session in the background is opened by its tool, in its account

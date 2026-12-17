@@ -43,23 +43,58 @@ fn unsafe_uid() -> String {
 }
 
 /// `codedeck hook`: forwards the tool's message on stdin. `args` are the ones after `hook`:
-/// `--harness <id>` names the tool, without it the default one reports. Always exits successfully.
+/// `--harness <id>` names the tool, without it the default one reports. With `--title` it runs as the
+/// tool's terminal title command: what it is told goes on as a hook's message would, the usage in it
+/// to every window, and it prints the title (or lets the user's own title command, `--then`, print
+/// it). Always exits successfully.
 pub fn forward(args: &[String]) -> i32 {
-    let id = args.iter().position(|a| a == "--harness").map(|i| args.get(i + 1).map_or("", String::as_str));
-    let Some(harness) = harness::by_id(id) else { return 0 };
+    let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| args.get(i + 1).map_or("", String::as_str));
+    let Some(harness) = harness::by_id(after("--harness")) else { return 0 };
+    let titled = args.iter().any(|a| a == "--title");
     let mut input = String::new();
-    if std::io::stdin().take(INPUT_LIMIT).read_to_string(&mut input).is_err() {
-        return 0;
+    let _ = std::io::stdin().take(INPUT_LIMIT).read_to_string(&mut input);
+    let raw = serde_json::from_str::<Value>(&input).ok();
+    if titled {
+        if let Some(raw) = &raw {
+            record_raw(&input);
+            tell_usage(harness, raw);
+            if let Some(event) = harness.translate(raw) {
+                deliver(harness, event, false);
+            }
+        }
+        return match after("--then") {
+            Some(command) => chain(command, &input),
+            None => {
+                if let Some(title) = raw.as_ref().and_then(|r| harness.title(r)) {
+                    print!("{title}");
+                }
+                0
+            }
+        };
     }
-    let Ok(raw) = serde_json::from_str::<Value>(&input) else { return 0 };
-    record_raw(&input);
-    let Some(mut event) = harness.translate(&raw) else { return 0 };
+    let event = raw.and_then(|raw| {
+        record_raw(&input);
+        harness.translate(&raw)
+    });
+    let spoke = event.is_some_and(|event| deliver(harness, event, true));
+    if !spoke {
+        if let Some(text) = harness.quiet_reply() {
+            print!("{text}");
+        }
+    }
+    0
+}
+
+/// Passes one event to every running CodeDeck and waits for their answers. With `speak` it prints
+/// what the tool gets back (whether it printed is returned); afterwards the usage the tool states
+/// with the event goes to every window.
+fn deliver(harness: &dyn harness::Harness, mut event: Event, speak: bool) -> bool {
     // Where it runs: a tmux session's name only when a session starts or a turn begins or ends,
     // the pane stands for it in between
     let named = matches!(event.kind, EventKind::SessionStarted | EventKind::PromptSubmitted | EventKind::TurnDone);
     event.place = crate::place::here(harness, named, &event.session);
     event.home = harness.start_folder(&|name| std::env::var(name).ok());
-    let Ok(line) = serde_json::to_string(&event) else { return 0 };
+    let Ok(line) = serde_json::to_string(&event) else { return false };
     // And what CodeDeck made of it, with where the session runs
     record_raw(&line);
 
@@ -67,7 +102,7 @@ pub fn forward(args: &[String]) -> i32 {
     let mut windows = 0;
     let Ok(entries) = std::fs::read_dir(socket_dir()) else {
         trace(&event, "no socket directory");
-        return 0;
+        return false;
     };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -91,7 +126,8 @@ pub fn forward(args: &[String]) -> i32 {
     let mut seen = std::collections::HashSet::new();
     handed.retain(|t| seen.insert(t.clone()));
     trace(&event, &format!("{windows} project(s) listening, {} text(s) handed", handed.len()));
-    if let Some(text) = harness.reply(&event, &handed) {
+    let reply = harness.reply(&event, &handed).filter(|_| speak);
+    if let Some(text) = &reply {
         print!("{text}");
     }
     // After the answer is out: the windows need not wait for it
@@ -101,7 +137,25 @@ pub fn forward(args: &[String]) -> i32 {
             broadcast(&line);
         }
     }
-    0
+    reply.is_some()
+}
+
+/// Hands the usage and the context a tool states to its status line (or title command) to every window.
+fn tell_usage(harness: &dyn harness::Harness, raw: &Value) -> Option<crate::usage::Usage> {
+    let allowance = harness.allowance()?;
+    let usage = allowance.from_status_line(raw);
+    if let Some(usage) = &usage {
+        if let Ok(line) = serde_json::to_string(&crate::usage::Message { usage: usage.clone() }) {
+            broadcast(&line);
+        }
+    }
+    // How full the session's context is: only the status line knows the window's size (docs/ARBEITSMODI.md 8.2)
+    if let Some((session, context)) = allowance.context_from_status_line(raw) {
+        if let Ok(line) = serde_json::to_string(&crate::usage::ContextMessage { session, context }) {
+            broadcast(&line);
+        }
+    }
+    usage
 }
 
 /// One line per hook message in the private socket directory, so "does the hook run at all?" can be
@@ -168,9 +222,20 @@ fn ask(mut stream: UnixStream, line: &str) -> (usize, Vec<String>) {
     (answer["windows"].as_u64().map_or(1, |n| n as usize), texts)
 }
 
+/// The path of this program. Replaced while it runs (a new build, an update), Linux names it
+/// `<path> (deleted)`: whatever is started from it (a holder, a hook) must run the program now at
+/// that path, not a name that exists nowhere.
+pub fn own_exe() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(match exe.to_str().and_then(|p| p.strip_suffix(" (deleted)")) {
+        Some(path) => PathBuf::from(path),
+        None => exe,
+    })
+}
+
 /// This program as a shell command line starts it.
 pub fn program() -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "codedeck".into());
+    let exe = own_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "codedeck".into());
     if exe.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c)) { exe } else { quote(&exe) }
 }
 
@@ -208,19 +273,7 @@ pub fn statusline(args: &[String]) -> i32 {
     let mut input = String::new();
     let _ = std::io::stdin().take(1024 * 1024).read_to_string(&mut input);
     let told = harness::by_id(after("--harness").map(String::as_str)).zip(serde_json::from_str::<Value>(&input).ok());
-    let allowance = told.as_ref().and_then(|(harness, raw)| Some((harness.allowance()?, raw)));
-    let usage = allowance.and_then(|(a, raw)| a.from_status_line(raw));
-    if let Some(usage) = &usage {
-        if let Ok(line) = serde_json::to_string(&crate::usage::Message { usage: usage.clone() }) {
-            broadcast(&line);
-        }
-    }
-    // How full the session's context is: only the status line knows the window's size (docs/ARBEITSMODI.md 8.2)
-    if let Some((session, context)) = allowance.and_then(|(a, raw)| a.context_from_status_line(raw)) {
-        if let Ok(line) = serde_json::to_string(&crate::usage::ContextMessage { session, context }) {
-            broadcast(&line);
-        }
-    }
+    let usage = told.and_then(|(harness, raw)| tell_usage(harness, &raw));
     match after("--then") {
         Some(command) => chain(command, &input),
         None => {

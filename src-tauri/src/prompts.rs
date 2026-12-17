@@ -43,7 +43,7 @@ pub struct Started {
 #[serde(rename_all = "camelCase")]
 pub struct Prompt {
     /// The file name without `.md`
-    name: String,
+    pub name: String,
     /// Project-relative
     path: String,
     size: u64,
@@ -56,6 +56,9 @@ pub struct Prompt {
     pub by: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     started: Option<Started>,
+    /// The session whose `/clear` it waits for, to go on there (filled in by the command)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_clear: Option<String>,
 }
 
 impl Prompt {
@@ -135,7 +138,7 @@ pub fn list(project: &Project) -> (Vec<Prompt>, Option<PathBuf>) {
             let modified = meta.modified().map_or(0, crate::ms_of);
             let preview = std::fs::read_to_string(&path).map(|text| preview_of(&text)).unwrap_or_default();
             let started = started.get(&name).cloned();
-            Some(Prompt { path: format!("{DIR}/{name}.{EXT}"), name, size: meta.len(), modified, preview, by: None, started })
+            Some(Prompt { path: format!("{DIR}/{name}.{EXT}"), name, size: meta.len(), modified, preview, by: None, started, after_clear: None })
         })
         .collect();
     found.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
@@ -311,7 +314,7 @@ mod tests {
         assert!(list(&p).0[0].started.is_none() && !root.join(DIR).join(STARTED).exists());
 
         const DAY: u64 = 24 * 3600_000;
-        let prompt = |name: &str, modified: u64, started: Option<u64>| Prompt { name: name.into(), path: String::new(), size: 0, modified, preview: String::new(), by: None, started: started.map(|at| Started { at, ..Default::default() }) };
+        let prompt = |name: &str, modified: u64, started: Option<u64>| Prompt { name: name.into(), path: String::new(), size: 0, modified, preview: String::new(), by: None, after_clear: None, started: started.map(|at| Started { at, ..Default::default() }) };
         let all = [prompt("old", 0, None), prompt("fresh", 9 * DAY, None), prompt("started late", 0, Some(9 * DAY)), prompt("started early", 0, Some(DAY))];
         assert_eq!(due(&all, 10 * DAY, 7), ["old", "started early"]);
         let _ = std::fs::remove_dir_all(&root);

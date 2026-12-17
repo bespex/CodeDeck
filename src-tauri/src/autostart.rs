@@ -32,7 +32,7 @@ pub fn state() -> State {
     let text = entry_file().and_then(|f| std::fs::read_to_string(f).ok());
     let on = text.as_deref().is_some_and(|t| !t.lines().any(|l| matches!(l.trim(), "Hidden=true" | "X-GNOME-Autostart-enabled=false")));
     let program = text.as_deref().and_then(program_of);
-    let this = match (&program, std::env::current_exe()) {
+    let this = match (&program, crate::hook::own_exe()) {
         (Some(p), Ok(exe)) => Path::new(p) == exe,
         _ => false,
     };
@@ -60,7 +60,7 @@ pub fn set(on: bool) -> Result<(), String> {
     if tauri::is_dev() {
         return Err("a development build needs the dev server and cannot start at login".into());
     }
-    let exe = std::env::current_exe().map_err(|e| format!("which program runs: {e}"))?;
+    let exe = crate::hook::own_exe().map_err(|e| format!("which program runs: {e}"))?;
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }

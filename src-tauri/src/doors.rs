@@ -124,11 +124,15 @@ pub enum Door {
     Attach,
     /// The terminal window it was started in by hand, to the front (X11)
     Window,
+    /// The session's remote link in the browser, for a tool without a desktop app to show it in
+    Browser,
+    /// Its conversation in the deck: CodeDeck leads it (docs/GESPRAECH.md), it has no terminal to go to
+    Deck,
 }
 
 impl Door {
     pub fn is_terminal(self) -> bool {
-        self != Door::Desktop
+        matches!(self, Door::Tmux | Door::Attach | Door::Window)
     }
 }
 
@@ -186,6 +190,8 @@ pub struct Facts<'a> {
     pub capabilities: crate::harness::Capabilities,
     /// It went on in the background as another session: continuing it here would split it again
     pub moved: bool,
+    /// CodeDeck leads it: a holder runs between it and the windows
+    pub held: bool,
 }
 
 /// Decides the ways for a session: tool (its capabilities) × computer (`platform`) × where it
@@ -217,11 +223,16 @@ pub fn ways(f: &Facts, platform: &crate::platform::Platform) -> Ways {
         return w;
     }
     let Some(place) = f.place else { return w };
-    if place.remote.is_some() && c.desktop {
-        w.doors.push(Door::Desktop);
+    // Reachable remotely: its desktop app, or the browser for a tool without one, left of the
+    // terminal like the desktop app (user, 2026-12-16)
+    if place.remote.is_some() {
+        w.doors.push(if c.desktop { Door::Desktop } else { Door::Browser });
     }
     let in_tmux = place.tmux.is_some();
-    let door = if background {
+    // Led from the deck: what its tmux session shows is the holder, nothing to answer in
+    let door = if f.held {
+        Some(Door::Deck)
+    } else if background {
         (c.background && terminal).then_some(Door::Attach)
     } else if in_tmux {
         terminal.then_some(Door::Tmux)
@@ -273,7 +284,21 @@ mod ways_tests {
     }
 
     fn facts<'a>(place: Option<&'a Place>, status: Status, alive: Option<bool>) -> Facts<'a> {
-        Facts { place, status, alive, capabilities: caps(), moved: false }
+        Facts { place, status, alive, capabilities: caps(), moved: false, held: false }
+    }
+
+    #[test]
+    fn a_session_led_from_the_deck_has_the_deck_as_its_door_and_no_terminal() {
+        let place = tmux_place(true);
+        let mut f = facts(Some(&place), Status::Idle, Some(true));
+        f.held = true;
+        let w = ways(&f, &machine(true, true, true));
+        assert_eq!(w.doors, [Door::Deck]);
+        assert!(!w.doors.iter().any(|d| d.is_terminal()));
+        // It is CodeDeck's own: it can be stopped like any session it started
+        assert!(w.actions.contains(&Action::Stop));
+        // Without a terminal program it still has its door
+        assert_eq!(ways(&f, &machine(false, true, true)).no_door, None);
     }
 
     fn tmux_place(ours: bool) -> Place {
@@ -293,6 +318,19 @@ mod ways_tests {
         assert_eq!(w.actions, [Action::Restart, Action::Stop]);
         // Not while it works
         assert!(ways(&facts(Some(&place), Status::Working, Some(true)), &machine(true, true, true)).actions.is_empty());
+    }
+
+    #[test]
+    fn no_desktop_door_for_a_tool_without_desktop_app_but_the_browser() {
+        let place = Place { remote: Some("https://x".into()), ..tmux_place(true) };
+        let f = Facts { capabilities: crate::harness::Capabilities { desktop: false, ..caps() }, ..facts(Some(&place), Status::Idle, Some(true)) };
+        assert_eq!(ways(&f, &machine(true, true, true)).doors, [Door::Browser, Door::Tmux]);
+        // Without a terminal program it is the only way in
+        assert_eq!(ways(&f, &machine(true, false, true)).doors, [Door::Browser]);
+        // Not reachable: no browser
+        let plain = tmux_place(true);
+        let f = Facts { capabilities: crate::harness::Capabilities { desktop: false, ..caps() }, ..facts(Some(&plain), Status::Idle, Some(true)) };
+        assert_eq!(ways(&f, &machine(true, true, true)).doors, [Door::Tmux]);
     }
 
     #[test]
@@ -345,10 +383,4 @@ mod ways_tests {
         assert!(ways(&facts(Some(&place), Status::Idle, Some(false)), &machine(true, false, true)).actions.is_empty());
     }
 
-    #[test]
-    fn no_desktop_door_for_a_tool_without_desktop_app() {
-        let place = Place { remote: Some("https://x".into()), ..tmux_place(true) };
-        let f = Facts { capabilities: crate::harness::Capabilities { desktop: false, ..caps() }, ..facts(Some(&place), Status::Idle, Some(true)) };
-        assert_eq!(ways(&f, &machine(true, true, true)).doors, [Door::Tmux]);
-    }
 }

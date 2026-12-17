@@ -5,7 +5,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::{Capabilities, Connection, Event, EventKind, Harness, SessionInfo};
+use super::conversation::{Ask, Choice, Reply, Said, Told};
+use super::{Capabilities, Connection, Event, EventKind, Harness, Launch, SessionInfo};
 
 pub struct Fake;
 
@@ -36,6 +37,7 @@ impl Harness for Fake {
             desktop: false,
             read_only: false,
             report: false,
+            converse: false,
         }
     }
 
@@ -154,6 +156,83 @@ impl Harness for Starter {
     }
     fn launcher(&self) -> Option<&dyn super::Launcher> {
         Some(self)
+    }
+    fn conversation(&self) -> Option<&dyn super::Conversation> {
+        Some(self)
+    }
+}
+
+/// The made-up tool as a program to talk to: a shell loop that answers words with words. `say x`
+/// is answered at once, `ask x` asks first and waits for `yes` or `no`, `stop` ends the turn.
+const TALKING_TOOL: &str = r#"while read -r verb rest; do case "$verb" in
+  facts) echo "facts fake-1 fake-2";;
+  say) echo "part $rest"; echo "text $rest"; echo done;;
+  ask) echo "wants r1 $rest";;
+  yes) echo "text allowed"; echo done;;
+  no) echo "text refused $rest"; echo done;;
+  stop) echo stopped;;
+  bind) echo "bound again-$rest";;
+  leave) exit 3;;
+esac; done"#;
+
+impl super::Conversation for Starter {
+    fn command(&self, _launch: &super::Launch) -> super::Launched {
+        super::Launched { argv: vec!["sh".into(), "-c".into(), TALKING_TOOL.into()], env: Vec::new(), keeps_id: true }
+    }
+
+    /// Like a tool that names its conversations itself: a continued one is opened under the id it had
+    /// (and says so, a little changed, for the test to see it went that way)
+    fn greeting(&self, launch: &Launch) -> Vec<String> {
+        std::iter::once("facts".to_string()).chain(launch.own_id.map(|id| format!("bind {id}"))).collect()
+    }
+
+    fn read(&self, line: &str, memory: &mut Value) -> Vec<Told> {
+        let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
+        match verb {
+            "facts" => {
+                let models = rest.split(' ').map(|m| Choice { id: m.into(), label: m.into(), more: false, kind: None }).collect();
+                vec![Told::Facts { models, modes: Vec::new(), model: None, mode: None, commands: Vec::new() }]
+            }
+            "part" => vec![Told::Piece { text: rest.into(), parent: None }],
+            "text" => vec![Told::Text { text: rest.into(), parent: None }],
+            "wants" => {
+                let (id, what) = rest.split_once(' ').unwrap_or((rest, ""));
+                *memory = serde_json::json!({ "open": id });
+                vec![Told::Request { at: None, id: id.into(), step: None, ask: Ask::Permission { title: "Do".into(), text: what.into(), file: None, reason: None, offers: Vec::new() } }]
+            }
+            "done" => vec![Told::TurnDone { ok: true, stopped: false, error: None, at: None }],
+            "stopped" => vec![Told::TurnDone { ok: true, stopped: true, error: None, at: None }],
+            "bound" => vec![Told::Bound { id: rest.into() }],
+            _ => Vec::new(),
+        }
+    }
+
+    fn write(&self, said: &Said, memory: &mut Value) -> Vec<String> {
+        match said {
+            Said::Prompt { text, .. } => vec![text.clone()],
+            Said::Answer { request, reply } if memory["open"] == request.as_str() => {
+                *memory = Value::Null;
+                vec![match reply {
+                    Reply::Deny { why } => format!("no {request} {}", why.as_deref().unwrap_or_default()),
+                    _ => format!("yes {request}"),
+                }]
+            }
+            Said::Stop => vec!["stop".into()],
+            Said::Model { model } => vec![format!("model {model}")],
+            _ => Vec::new(),
+        }
+    }
+
+    fn samples(&self) -> Vec<(&'static str, Vec<Told>)> {
+        let permission = Ask::Permission { title: "Do".into(), text: "it".into(), file: None, reason: None, offers: Vec::new() };
+        vec![
+            ("facts fake-1", vec![Told::Facts { models: vec![Choice { id: "fake-1".into(), label: "fake-1".into(), more: false, kind: None }], modes: Vec::new(), model: None, mode: None, commands: Vec::new() }]),
+            ("part Hel", vec![Told::Piece { text: "Hel".into(), parent: None }]),
+            ("text Hello", vec![Told::Text { text: "Hello".into(), parent: None }]),
+            ("wants r1 it", vec![Told::Request { at: None, id: "r1".into(), step: None, ask: permission }]),
+            ("done", vec![Told::TurnDone { ok: true, stopped: false, error: None, at: None }]),
+            ("hums", vec![]),
+        ]
     }
 }
 

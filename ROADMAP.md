@@ -2,7 +2,7 @@
 
 Ziel: CodeDeck zeigt, was der Chat nicht zeigt (Sessions, Dateien, Änderungen, Entwürfe, Plan), und gibt Referenzen statt eigener Abläufe, mit drei Reitern und ruhigen Ansichten; veröffentlicht als 0.6.0 mit passender Hilfe und Webseite.
 
-Stand: 2026-12-09
+Stand: 2026-12-17
 
 Konzept in `docs/ENTSCHLACKEN.md`; Einzelheiten je Etappe, Testläufe und Arbeitsweise in `docs/UMSETZUNG.md` unter „E: CodeDeck entschlacken“.
 
@@ -154,7 +154,101 @@ Status: erledigt
 
 Ergebnis: Toter Befehl, tote Bausteine, Übersetzungen und rund 75 Exporte entfernt (`knip` nennt nur noch, was die Tests in `tools/` brauchen), Doppelungen zusammengelegt (`now_ms`/`ms_of`, `window::activate_x11`, `build_overview`, `sessionName`, `src/paths.ts`), Zustand einer Session als `bridge::Status`.
 
+## E22: Antigravity CLI
+
+Status: in Arbeit
+
+Ziel: Sessions von agy (Antigravity CLI) sind in CodeDeck so eingebunden wie die von Claude Code und Codex: Live-Status, Snapshots vor dem Schreiben, Startregeln, Übergaben, Starten und Fortsetzen, Verbrauch.
+
+- [x] T102 Adapter `harness/agy.rs`: Hooks in `~/.gemini/config/hooks.json`, Titel-Kommando für Warten, Abbruch und Verbrauch, Protokolle, Starten, ein Konto
+- [ ] T103 Im Projektfenster prüfen: Verbinden, Session starten und fortsetzen, Startregeln, Übergabe, Zweite Meinung als Bericht
+- [x] T105 Remote Control für agy: Start mit `--remote-control`, Link an der Sitzung (Zeichen „von überall erreichbar“), Tür „Im Browser öffnen“ für Werkzeuge ohne Desktop-App
+- [ ] T104 Laufende agy-Sessions nach einem Neustart von CodeDeck wiederfinden (`Launcher::running`)
+
+Prüfung: Eine agy-Session im Projektfenster durchläuft Start, Runde mit Schreiben, Freigabe, Abbruch und Ende mit richtigem Status und Snapshots.
+
+## E23: Gespräch: Halter und Protokoll
+
+Status: erledigt
+
+Ergebnis: `codedeck talk` hält eine Session, die über die Schnittstelle des Werkzeugs geführt wird, und reicht neutrale Meldungen (`harness/conversation.rs`) über einen eigenen Socket an die Fenster; Claude Code ist angebunden (`harness/claude_talk.rs`), eine echte Runde mit Erlaubnisfrage, Abbruch und Folgefrage lief am 2026-12-17 über den Socket.
+
+## E24: Gespräch: Lesen und Schreiben
+
+Status: in Arbeit
+
+Ziel: Eine Claude-Session lässt sich im Deck starten und im neuen ersten Reiter „Gespräch“ führen: Prompt, gestreamte Antwort, Arbeit und Dateien je Runde; mehrere Sessions im Wechsel über die Sitzungsspalte.
+
+Voraussetzung: E23
+
+- [x] T106 Reiter in neuer Reihenfolge: Gespräch, Werkbank, Änderungen, Aktivität
+- [x] T107 Fenster hört die Halter: Verbindung im Prozess, Befehle, Ereignisse, Mock
+- [x] T108 Session „Im Deck · experimentell“ starten
+- [x] T109 Reiter Gespräch: Blöcke je Runde mit Strom, Arbeit und Dateien
+- [x] T110 Eingabefeld: Schicken mit Strg+Enter, Stopp, Einreihen
+- [x] T111 Zwischen Sessions wechseln, Zustand je Session
+- [x] T120 Seitenleiste „Diese Runde“: was nur CodeDeck zur Runde weiß, neben dem Gespräch
+- [x] T121 Runden im Fluss mit Trennlinie statt als Kacheln, Status am Reiter
+- [x] T122 Zustand am Fuß der laufenden Runde
+- [x] T123 Entwürfe in der Runde hervorheben
+
+Prüfung: Eine echte Aufgabe nur im Deck erledigt (ohne Anfragen der KI), zwei Sessions im Wechsel; Sessions im Terminal arbeiten unverändert.
+
+## E25: Gespräch: Antworten und Wechsel
+
+Status: offen
+
+Ziel: Erlaubnisse, Rückfragen und Pläne beantwortet man im Deck; eine Session wechselt zwischen Deck und Terminal, ohne eine Runde zu verlieren.
+
+Voraussetzung: E24
+
+- [~] T112 Anfragen im Reiter: Erlaubnis, Rückfrage, Plan
+- [x] T113 Anfragen an der Session-Karte und als Zwischenruf
+- [ ] T114 Wechsel Deck ↔ Terminal: „Im Terminal weiter“, „Hierher holen“
+- [ ] T115 Reiter Gespräch für Terminal-Sessions aus dem Journal
+
+Prüfung: Ein Arbeitstag, an dem das Terminal nur für Sonderfälle gebraucht wird; Wechsel in beide Richtungen mit vollem Verlauf.
+
+## E26: Gespräch: Referenzen und Verteilen
+
+Status: offen
+
+Ziel: Was heute über die Zwischenablage zur KI geht, geht direkt ins Gespräch, auch an eine andere oder neue Session.
+
+Voraussetzung: E25
+
+- [ ] T116 Referenzen im Eingabefeld: `@` und Ziehen aus Baum, Änderungen und Werkbank
+- [ ] T117 Vorbereitete Prompts, `@ai`-Kommentare, „In neuer Session“, „An andere Session“
+
+Prüfung: Übergabe, Zweite Meinung als Gespräch und ein vorbereiteter Prompt kommen ohne Zwischenablage an.
+
+## E27: Gespräch: Komfort
+
+Status: offen
+
+Ziel: Die selteneren Funktionen des Werkzeugs sind im Deck, soweit sie sich im Alltag als nötig zeigen; bis dahin führt der Wechsel ins Terminal.
+
+Voraussetzung: E25
+
+- [x] T118 Slash-Befehle, Bilder, Modell, Modus und Kontext im Eingabefeld
+
+Prüfung: je Punkt einzeln, nach Bedarf des Nutzers.
+
+## E28: Gespräch mit Antigravity
+
+Status: offen
+
+Ziel: Sessions von agy lassen sich wie die von Claude Code im Deck führen (über ACP).
+
+Voraussetzung: E25, E22
+
+- [ ] T119 `converse` für agy über `agy acp`
+
+Prüfung: dieselben Prüfungen wie E24 und E25 mit einer agy-Session.
+
 ## Später
+
+- Gespräch: Codex über `codex app-server`; zwei Gespräche nebeneinander (`docs/GESPRAECH.md` 5.4).
 
 - Andere bespex-Projekte auf das neue Leitdatei-Format umstellen.
 - MVP 4 „Für andere benutzbar“: Ersteinrichtung (4.1), Tutorial (4.2), Qiew-Rückkanal (4.4), Worktrees (4.5), Handbuch (4.6, Einleitung de fertig); Einzelheiten in `docs/UMSETZUNG.md`.

@@ -1,3 +1,4 @@
+import { setDeckSettings, useDeckSettings } from "../talk";
 import { StartRules } from "./StartRules";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Copy, X } from "lucide-react";
@@ -182,9 +183,11 @@ export function Shortcuts() {
     [`${t("Ctrl")}+G`, t("Git actions of the project's repository: commit, pull, push, fetch")],
     [t("Ctrl+Shift+G"), t("Git commands CodeDeck ran")],
     [t("Ctrl+Shift+P"), t("Open or close the project management")],
+    ["Alt+↓ / Alt+↑", t("Conversation of the next or previous session in the deck")],
+    ["Alt+W", t("Conversation of the next session in the deck that waits for you")],
     [t("Ctrl+click"), t("On a project or folder: open it in a new window. On a commit or snapshot in Changes: compare with the point shown")],
     [t("Middle click"), t("On a file: edit it. On a project: open it in a new window")],
-    [t("Ctrl+Enter"), t("Commit, or save a line comment")],
+    [t("Ctrl+Enter"), t("Commit, save a line comment, or send in the conversation")],
     [`${t("Ctrl")}+C`, t("In the file list: copy the reference for the AI of the chosen entries")],
     [t("Ctrl+Shift+C"), t("In the file list: the same with their open @ai comments")],
     ["Esc", t("Close a menu or dialog")],
@@ -864,6 +867,21 @@ function Tools({ harnesses, open }: { harnesses: HarnessInfo[]; open: (id: strin
   );
 }
 
+/** Whether sessions of a tool may be led from the deck at all (docs/GESPRAECH.md): on, until switched off here. */
+function DeckTalkChoice({ harness }: { harness: string }) {
+  const { off } = useDeckSettings();
+  const on = !off.includes(harness);
+  return (
+    <label className="mb-4 flex max-w-prose cursor-pointer items-start gap-2 text-[12px] text-slate-300">
+      <input type="checkbox" checked={on} onChange={(e) => setDeckSettings({ off: e.target.checked ? off.filter((id) => id !== harness) : [...off, harness] })} className="mt-0.5 accent-[var(--color-ai)]" />
+      <span>
+        {t("Offer “In the deck” for new sessions (unofficial)")}
+        <span className="block text-slate-500">{t("You then write to such a session in the Conversation tab instead of its terminal. CodeDeck starts the tool itself, signed in as you are, through its interface for programs; that interface may change with any version of the tool. Sessions in the terminal stay as they are.")}</span>
+      </span>
+    </label>
+  );
+}
+
 /** One tool's page: its state, a sentence on connecting (the details folded away), its accounts. */
 function ToolPage({ harness: h }: { harness: HarnessInfo }) {
   const hooks = useConnections();
@@ -907,6 +925,7 @@ function ToolPage({ harness: h }: { harness: HarnessInfo }) {
           </p>
         )}
       </details>
+      {h.capabilities.converse && <DeckTalkChoice harness={h.id} />}
       {own.length ? (
         <ul className="flex flex-col gap-3">
           {own.map((a) => (

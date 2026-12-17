@@ -190,8 +190,9 @@ nur auf deinem Rechner. Nach dem Push wird sie ruhig grau, und am obersten Commi
 
 ## 1.5 Was CodeDeck bewusst nicht tut
 
-- **Keinen eigenen Chat.** Mit Claude sprichst du in Claude Code. Zwei Orte zum Reden wären einer
-  zu viel.
+- **Keinen zweiten Chat für dieselbe Session.** Eine Session lebt an einem Ort: in ihrem Terminal
+  (so wie immer) oder, auf Wunsch und inoffiziell, im Reiter Gespräch (D36, `docs/GESPRAECH.md`).
+  In eine Session im Terminal tippt CodeDeck nie.
 - **Keinen Editor.** Gelesen und bearbeitet wird in den Programmen, die du dafür hast (für viele
   Formate die Qiew-Viewer).
 - **Keinen Kontext ohne dein Zutun.** Claude bekommt von CodeDeck nur, was du übergibst. Im Zielbild
@@ -434,6 +435,10 @@ bleibt derselbe.
    ändert), `remote_link`. Läuft der Hook nicht im Prozess
    der Sitzung (ein gemeinsamer Server des Werkzeugs), sagt `own_process` das, und `locate` findet die Sitzung auf
    anderem Weg (Codex: Sitzungs-ID im Titel des tmux-Panes).
+   Fehlen dem Werkzeug Ereignisse, die es nur anderswo zeigt (agy: Warten und Abbruch nur im Zustand für sein
+   Titel-Kommando), setzt `connect` CodeDeck dort ein (`codedeck hook --harness <id> --title`): `translate` macht aus
+   den Wechseln Ereignisse, `title` liefert den Titel, `quiet_reply` die Ausgabe eines Hooks ohne Antwort. Wer das
+   Ende einer Sitzung nicht meldet, sagt es mit `says_when_it_ends`; dann gilt der Prozess.
    **Optionale Teile**, je ein eigener Trait, den der Adapter über eine Methode herausgibt: `launcher()` →
    `Launcher` (Starten und Fortsetzen, tmux übernimmt der Kern; `Launched::keeps_id` sagt, ob das Werkzeug
    CodeDecks Sitzungs-ID übernimmt; `running`; `waits_for_prompt` für ein Werkzeug, das sich erst mit dem ersten
@@ -461,7 +466,7 @@ bleibt derselbe.
 Fähigkeiten aus einem Teil trägt der Adapter nicht ein: `capabilities()` fragt, ob er den Teil hat; so können Fähigkeit und Methode nicht auseinanderlaufen. Was eine Sitzung konkret
 anbietet (Türen, Aktionen), entscheidet `doors::ways` aus Werkzeug, Rechner (`platform.rs`), Ort und Eigentum.
 
-**Konten.** Ein Konto ist bei Claude Code und Codex ein Konfigurationsordner (`connections`). Ein Werkzeug ohne Konten liefert
+**Konten.** Ein Konto ist bei Claude Code und Codex ein Konfigurationsordner, bei agy der eine Ordner `~/.gemini` (`connections`). Ein Werkzeug ohne Konten liefert
 keine; seine Sitzungen starten dann ohne Konto, mit der Standardkonfiguration des Werkzeugs. Gestartet wird mit dem
 Werkzeug des zuletzt gewählten Kontos des Projekts, sonst mit dem ersten installierten startfähigen (`projects::start_with`);
 danach richten sich auch Namen und Angebote im Fenster (`AssistantState.harness`). Das Konto einer Session kommt aus ihrer
@@ -574,19 +579,22 @@ Konto, Branch mit Stand, Zustand der tmux-Sitzung, dazu die Sprungziele *Open* (
   vorhandenen Konfigurationen und fragt nur nach Name und Farbe. Angemeldet wird im Werkzeug selbst;
   CodeDeck speichert keine Passwörter oder Schlüssel.
 
-## 4.3 Projektansicht: Spalten und drei Reiter
+## 4.3 Projektansicht: Spalten und vier Reiter
 
 Stand nach dem Umbau „entschlacken“ (E1–E9, Konzept `docs/ENTSCHLACKEN.md`). Die Spalten von links: **Projektleiste**,
 **Sessions**, **Dateien**, **Deck**. Sie lesen sich vom Allgemeinen zum Einzelnen; nichts klappt zu, die Breiten merkt
 sich jedes Projekt. Leitsatz: CodeDeck zeigt, der Chat steuert; CodeDeck liefert Referenzen zum Einfügen, keine eigenen
-Abläufe, und tippt nie in eine Session.
+Abläufe, und tippt nie in eine Session im Terminal. Die Ausnahme ist gewählt, nicht Vorgabe: Eine Session, die
+„Im Deck · inoffiziell“ gestartet wurde, führt man im Reiter Gespräch (D36).
 
-Das Deck hat drei Reiter, die Frage des offenen steht in der Reiterleiste:
+Das Deck hat vier Reiter in der Reihenfolge der Arbeit (vom Auftrag zum Ergebnis), die Frage des offenen steht in der
+Reiterleiste:
 
 | Reiter | Frage | Inhalt |
 |---|---|---|
-| **Änderungen** | Was ist seit dem letzten Push passiert? | je Repository ein Weg mit drei Stationen (unten) |
+| **Gespräch** | Was sagst du der Session, was sagt sie dir? | das Gespräch der in der Sitzungsspalte gewählten Session, sofern sie im Deck geführt wird: je Runde ein Block (Prompt, Arbeit als eine Zeile, Antwort, Dateien der Runde), Anfragen der KI am laufenden Block, unten das Eingabefeld (Strg+Enter schickt, während einer Runde wird eingereiht); Wechsel über die Karte, `Alt+↓`/`Alt+↑` und `Alt+W` (nächste wartende), Stelle, Text und Aufgeklapptes bleiben je Session, Punkt am Reiter für ungelesene fertige Runden; `docs/GESPRAECH.md` |
 | **Werkbank** | Was steht an, was ist entstanden? | Plan und Entwürfe, siehe 4.4 |
+| **Änderungen** | Was ist seit dem letzten Push passiert? | je Repository ein Weg mit drei Stationen (unten) |
 | **Aktivität** | Was haben die Sessions getan, und was hat es gekostet? | Rückblick auf 2 Std bis 7 Tage: Verbrauch, „Deine Anfragen“ mit der Zeitleiste, „Wie du mit der KI gearbeitet hast“; alles aus dem Journal |
 
 Über den Reitern steht in jeder Ansicht **Als Nächstes**: die laufende Etappe der `ROADMAP.md` mit Fortschritt › die
@@ -676,7 +684,7 @@ bekommt nichts, was du nicht siehst. `CLAUDE.md` und `AGENTS.md` werden dafür n
 
 ## 4.6 Andere KI-Werkzeuge
 
-Unterstützt werden Claude Code und Codex CLI; alles Werkzeugspezifische liegt hinter einer Schnittstelle (Trait
+Unterstützt werden Claude Code, Codex CLI und Antigravity CLI (`agy`); alles Werkzeugspezifische liegt hinter einer Schnittstelle (Trait
 `Harness`, Architektur in `docs/KI-ANBINDUNG.md`, neuer Adapter: 2.8). Ein Konto ist deshalb allgemein „Werkzeug +
 Startweise“, und die Oberfläche fragt nach Fähigkeiten statt nach dem Werkzeug (kann es vor dem Schreiben Bescheid
 geben, einen Bericht ohne Fenster schreiben, im Hintergrund laufen?). Zwei Werkzeuge nebeneinander machen die

@@ -1,0 +1,776 @@
+//! `codedeck talk`: holds one session that is led from CodeDeck (docs/GESPRAECH.md). A small
+//! process of its own, so that a turn outlives the windows: it runs the tool as the adapter says
+//! ([`Conversation::command`]), translates through the adapter, and serves a socket the windows
+//! connect to. Like `codedeck hook` it is only transport: it knows no tool.
+//!
+//! On the socket (`talk/<session>.sock` in the folder of the hub's), one JSON per line. To a window: first
+//! `{"hello": …}` (session, tool, the folder it runs in), then everything told so far, then what is told from now on, each as
+//! `{"n": <place>, "told": <Told>}`; a piece of streamed text has no place and is not kept. From a
+//! window: a [`Said`] per line. What is told is also kept in the state folder
+//! (`talk/<session>.jsonl`), so that a session continued later still shows what was said.
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::harness::conversation::{Said, Told};
+use crate::harness::{Conversation, Launch};
+
+/// Names a file the tool's own lines are written to, for diagnosis.
+const RAW_LOG: &str = "CODEDECK_TALK_RAW";
+
+/// Where the holders' sockets are: a folder of their own. `codedeck hook` sends every event to each
+/// socket beside the hub's and waits for its answer; a holder's socket there held every hook of
+/// every session for 20 s (measured 2026-12-17).
+fn socket_dir() -> PathBuf {
+    crate::hook::socket_dir().join("talk")
+}
+
+/// The socket of the holder of a session.
+pub fn socket_of(session: &str) -> PathBuf {
+    socket_dir().join(format!("{session}.sock"))
+}
+
+/// Where what a session told is kept.
+fn log_of(session: &str) -> Option<PathBuf> {
+    Some(crate::journal::state_dir()?.join("talk").join(format!("{session}.jsonl")))
+}
+
+/// The sessions that are held right now, by their sockets.
+pub fn held() -> Vec<String> {
+    let sockets = std::fs::read_dir(socket_dir()).into_iter().flatten().flatten().map(|e| e.path());
+    sockets.filter(|p| p.extension().is_some_and(|x| x == "sock")).filter_map(|p| Some(p.file_stem()?.to_str()?.to_string())).collect()
+}
+
+/// What the holders of a session kept of its conversation, for reading it without a holder.
+/// Closed as a new holder would close it: one that was killed (Stop at the card ends its tmux
+/// session) left its last turn open, and no window may wait for it.
+pub fn kept(session: &str) -> Vec<Told> {
+    let lines = log_of(session).map(|log| kept_before(&log)).unwrap_or_default();
+    lines.iter().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
+/// What a held session is doing, as its holder kept it. A tool led over its interface for programs
+/// may keep no record of a running session that CodeDeck could look at, so after CodeDeck restarted
+/// this is how it knows the session again before it reports.
+#[derive(Debug, PartialEq)]
+pub enum Now {
+    Working,
+    /// What it asks, in a few words
+    Asking(String),
+    Idle,
+}
+
+/// The first prompt a session was asked in the deck: what names it when nothing else does.
+pub fn first_prompt(session: &str) -> Option<String> {
+    kept(session).into_iter().find_map(|t| match t {
+        Told::Asked { text, .. } if !text.trim().is_empty() => Some(text),
+        _ => None,
+    })
+}
+
+pub fn now_of(session: &str) -> Now {
+    let text = log_of(session).and_then(|log| std::fs::read_to_string(log).ok()).unwrap_or_default();
+    now_in(text.lines().filter_map(|l| serde_json::from_str::<Told>(l).ok()))
+}
+
+/// What a session does after what it told, in its order: the holder's word on it, surer than the
+/// hooks of a tool that is led over its interface for programs.
+pub fn now_in(told: impl Iterator<Item = Told>) -> Now {
+    let mut now = Now::Idle;
+    let mut open: Vec<(String, String)> = Vec::new();
+    for told in told {
+        match told {
+            Told::Asked { .. } => now = Now::Working,
+            Told::Request { id, ask, .. } => {
+                let what = match ask {
+                    crate::harness::conversation::Ask::Permission { text, .. } => text,
+                    crate::harness::conversation::Ask::Question { questions } => questions.into_iter().next().map(|q| q.text).unwrap_or_default(),
+                    crate::harness::conversation::Ask::Plan { .. } => "A plan to approve".into(),
+                };
+                open.push((id, what));
+            }
+            Told::Settled { id } => open.retain(|(r, _)| *r != id),
+            Told::TurnDone { .. } | Told::Ended { .. } => {
+                now = Now::Idle;
+                open.clear();
+            }
+            _ => {}
+        }
+    }
+    match open.pop() {
+        Some((_, what)) => Now::Asking(what),
+        None => now,
+    }
+}
+
+/// How big the kept conversation of a session is, in bytes; `None` when none is kept.
+pub fn log_size(session: &str) -> Option<u64> {
+    std::fs::metadata(log_of(session)?).ok().map(|m| m.len())
+}
+
+/// Deletes the kept conversation of a session that is not held (cleaning up, user 2026-12-17). Continued
+/// later it goes on in the terminal, as a session never led from CodeDeck.
+pub fn forget(session: &str) -> Result<(), String> {
+    if held().iter().any(|s| s == session) {
+        return Err("The session still runs: end it first.".into());
+    }
+    let Some(log) = log_of(session) else { return Ok(()) };
+    match std::fs::remove_file(&log) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", log.display())),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the session was led from CodeDeck when it last ran: it goes on the same way.
+pub fn was_held(session: &str) -> bool {
+    log_of(session).is_some_and(|log| log.exists())
+}
+
+/// `codedeck talk --harness <id> --session <id> [--resume] [--account <dir>] [--model <name>]
+/// [--read-only] [--mode <mode>] [--prompt-file <file>]`, run in the project's folder. The file holds a first
+/// prompt and is removed once read. Returns the exit code: the tool's, 2 for a wrong call.
+pub fn main(args: &[String]) -> i32 {
+    let value = |name: &str| args.iter().position(|a| a == name).and_then(|at| args.get(at + 1)).map(String::as_str);
+    let flag = |name: &str| args.iter().any(|a| a == name);
+    let Some(harness) = crate::harness::by_id(value("--harness")) else {
+        eprintln!("codedeck talk: unknown tool");
+        return 2;
+    };
+    let Some(talk) = harness.conversation() else {
+        eprintln!("codedeck talk: {} cannot be led from CodeDeck", harness.name());
+        return 2;
+    };
+    // The id becomes part of file names
+    let Some(session) = value("--session").filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')) else {
+        eprintln!("codedeck talk: --session <id> is missing or not an id");
+        return 2;
+    };
+    // A session that never got a prompt has no conversation at the tool yet: continuing it would fail
+    // ("No conversation found"), it starts anew under its id
+    let asked = kept(session).iter().any(|t| matches!(t, Told::Asked { .. }));
+    let launch = Launch { id: session, resume: flag("--resume") && asked, account: value("--account"), model: value("--model"), read_only: flag("--read-only"), ..Default::default() };
+    // Private to the user like the folder above it
+    use std::os::unix::fs::DirBuilderExt;
+    if let Err(e) = crate::hook::ensure_socket_dir().and_then(|_| std::fs::DirBuilder::new().recursive(true).mode(0o700).create(socket_dir())) {
+        eprintln!("codedeck talk: {e}");
+        return 2;
+    }
+    let first = value("--prompt-file").and_then(|file| {
+        let text = std::fs::read_to_string(file).ok();
+        let _ = std::fs::remove_file(file);
+        text.filter(|t| !t.trim().is_empty())
+    });
+    let mode = value("--mode").map(String::from);
+    match run(talk, harness.id(), &launch, &socket_of(session), log_of(session).as_deref(), mode, first) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("codedeck talk: {e}");
+            2
+        }
+    }
+}
+
+struct Holder {
+    talk: &'static dyn Conversation,
+    inner: Mutex<Inner>,
+}
+
+struct Inner {
+    /// The adapter's own, between the tool's lines and what is written to it
+    memory: Value,
+    tool: Option<ChildStdin>,
+    /// Everything told and kept, each as the JSON of its [`Told`]; its place is its index
+    told: Vec<String>,
+    log: Option<std::fs::File>,
+    windows: Vec<UnixStream>,
+    /// A turn runs: a further prompt waits
+    busy: bool,
+    queue: VecDeque<(String, Said)>,
+    queued: u64,
+}
+
+impl Holder {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        // A thread that panicked while holding it must not silence the session for good
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Tells the windows, and keeps what a later window must still hear.
+    fn tell(&self, inner: &mut Inner, told: Told) {
+        let Ok(text) = serde_json::to_string(&told) else { return };
+        let line = if told.kept() {
+            if let Some(log) = &mut inner.log {
+                let _ = writeln!(log, "{text}");
+            }
+            inner.told.push(text);
+            wire(inner.told.len() - 1, &inner.told[inner.told.len() - 1])
+        } else {
+            format!(r#"{{"n":null,"told":{text}}}"#)
+        };
+        // A window that is gone or does not take it in time is dropped: it connects again and hears all.
+        // Shut, not only forgotten: `serve` holds the same socket, and the window must see it closed
+        inner.windows.retain_mut(|w| {
+            let ok = writeln!(w, "{line}").is_ok();
+            if !ok {
+                let _ = w.shutdown(std::net::Shutdown::Both);
+            }
+            ok
+        });
+    }
+
+    fn write(&self, inner: &mut Inner, lines: Vec<String>) {
+        if let Some(tool) = &mut inner.tool {
+            for line in lines {
+                let _ = writeln!(tool, "{line}");
+            }
+            let _ = tool.flush();
+        }
+    }
+
+    /// A prompt goes to the session: a turn begins.
+    fn ask(&self, inner: &mut Inner, said: &Said) {
+        let Said::Prompt { text, images } = said else { return };
+        let lines = self.talk.write(said, &mut inner.memory);
+        if lines.is_empty() {
+            return;
+        }
+        inner.busy = true;
+        self.tell(inner, Told::Asked { text: text.clone(), images: images.len(), at: Some(crate::now_ms()) });
+        self.write(inner, lines);
+    }
+
+    /// What a window says.
+    fn hear(&self, said: Said) {
+        let inner = &mut *self.lock();
+        match &said {
+            Said::Prompt { text, .. } if inner.busy => {
+                inner.queued += 1;
+                let id = format!("q{}", inner.queued);
+                self.tell(inner, Told::Queued { id: id.clone(), text: text.clone() });
+                inner.queue.push_back((id, said));
+            }
+            Said::Prompt { .. } => self.ask(inner, &said),
+            Said::Unqueue { id } => {
+                if let Some(at) = inner.queue.iter().position(|(q, _)| q == id) {
+                    inner.queue.remove(at);
+                    self.tell(inner, Told::Unqueued { id: id.clone(), back: true });
+                }
+            }
+            // Between turns there is nothing to stop; sent anyway, it would hit the next turn
+            Said::Stop if !inner.busy => {}
+            Said::Answer { request, .. } => {
+                // Two windows may answer the same request: the first counts, the adapter knows it as answered
+                let lines = self.talk.write(&said, &mut inner.memory);
+                if !lines.is_empty() {
+                    self.write(inner, lines);
+                    self.tell(inner, Told::Settled { id: request.clone() });
+                }
+            }
+            _ => {
+                let lines = self.talk.write(&said, &mut inner.memory);
+                self.write(inner, lines);
+            }
+        }
+    }
+
+    /// A line of the tool.
+    fn read(&self, line: &str) {
+        let inner = &mut *self.lock();
+        for mut told in self.talk.read(line, &mut inner.memory) {
+            if let Told::TurnDone { at, .. } | Told::Request { at, .. } = &mut told {
+                *at = Some(crate::now_ms());
+            }
+            let done = match told {
+                Told::TurnDone { stopped, .. } => Some(stopped),
+                _ => None,
+            };
+            self.tell(inner, told);
+            match done {
+                // Stopped: what waited goes back to the field, it was meant to follow what was stopped
+                Some(true) => {
+                    inner.busy = false;
+                    while let Some((id, _)) = inner.queue.pop_front() {
+                        self.tell(inner, Told::Unqueued { id, back: true });
+                    }
+                }
+                Some(false) => {
+                    inner.busy = false;
+                    if let Some((id, next)) = inner.queue.pop_front() {
+                        self.tell(inner, Told::Unqueued { id, back: false });
+                        self.ask(inner, &next);
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// A window connected: it hears everything so far, then what comes; what it says is heard.
+    fn serve(&self, stream: UnixStream, hello: &Value) {
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+        {
+            let inner = &mut *self.lock();
+            let Ok(mut out) = stream.try_clone() else { return };
+            // `kept`: how many lines of what was told before follow, so that whoever listens can take them
+            // in as one and act only on what comes after
+            let mut all = json!({ "hello": hello, "busy": inner.busy, "kept": inner.told.len() }).to_string();
+            for (n, told) in inner.told.iter().enumerate() {
+                all.push('\n');
+                all.push_str(&wire(n, told));
+            }
+            all.push('\n');
+            if out.write_all(all.as_bytes()).is_err() {
+                return;
+            }
+            // Under the lock: nothing told in between is missed or heard twice
+            inner.windows.push(out);
+        }
+        for line in BufReader::new(&stream).lines().map_while(Result::ok) {
+            if let Ok(said) = serde_json::from_str::<Said>(&line) {
+                self.hear(said);
+            }
+        }
+        // It stopped talking: it is gone, or was never a window. Closed for good, so that whoever
+        // is at the other end does not wait, and the next thing told drops it from the list
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+/// One kept message as a window gets it.
+fn wire(n: usize, told: &str) -> String {
+    format!(r#"{{"n":{n},"told":{told}}}"#)
+}
+
+/// What an earlier holder of this session kept. One that did not end it properly (killed, the
+/// computer went down) left a turn or a request open: closed here, so that no window waits for it.
+fn kept_before(log: &Path) -> Vec<String> {
+    let mut told: Vec<String> = std::fs::read_to_string(log).unwrap_or_default().lines().filter(|l| serde_json::from_str::<Told>(l).is_ok()).map(String::from).collect();
+    let ended = told.last().is_none_or(|last| matches!(serde_json::from_str(last), Ok(Told::Ended { .. })));
+    if !ended {
+        told.extend(serde_json::to_string(&Told::Ended { error: None }));
+    }
+    told
+}
+
+/// Runs the session until its tool ends; the tool's exit code. `harness` is told to the windows.
+pub fn run(talk: &'static dyn Conversation, harness: &str, launch: &Launch, socket: &Path, log: Option<&Path>, mode: Option<String>, first: Option<String>) -> std::io::Result<i32> {
+    // Ended from outside (Stop at the card kills its tmux session: SIGHUP; the system: SIGTERM): taken
+    // by a thread of its own, which ends the tool, so that the holder ends as after any end, with
+    // the conversation closed and its socket gone. Blocked before any thread starts, all inherit it
+    let signals = unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        for signal in [libc::SIGHUP, libc::SIGTERM, libc::SIGINT] {
+            libc::sigaddset(&mut set, signal);
+        }
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        set
+    };
+    // One holder per session: two would both write to its conversation
+    if UnixStream::connect(socket).is_ok() {
+        return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "this session is held already"));
+    }
+    let _ = std::fs::remove_file(socket);
+    let listener = UnixListener::bind(socket)?;
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+
+    let told = log.map(kept_before).unwrap_or_default();
+    // The tool's own id of the conversation, where it chose one: continued under it
+    let own = told.iter().rev().find_map(|t| match serde_json::from_str(t) {
+        Ok(Told::Bound { id }) => Some(id),
+        _ => None,
+    });
+    let launch = &Launch { own_id: own.as_deref().filter(|_| launch.resume), ..*launch };
+    let log = log.and_then(|path| {
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        // Written anew with what counts from before: the closing entry, and no line that was unreadable
+        std::fs::write(path, told.iter().map(|t| format!("{t}\n")).collect::<String>()).ok()?;
+        std::fs::OpenOptions::new().append(true).open(path).ok()
+    });
+
+    let started = talk.command(launch);
+    let Some((program, arguments)) = started.argv.split_first() else {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "the tool has no command"));
+    };
+    let mut command = Command::new(program);
+    command.args(arguments).envs(started.env).env(crate::place::LAUNCHED, launch.id).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // The tool goes when its holder goes, however that ends: a session nobody holds could only be killed by hand
+    unsafe {
+        command.pre_exec(move || {
+            // The tool must hear these signals itself, the blocking is the holder's
+            libc::sigprocmask(libc::SIG_UNBLOCK, &signals, std::ptr::null_mut());
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().inspect_err(|_| {
+        let _ = std::fs::remove_file(socket);
+    })?;
+    let out = child.stdout.take().expect("piped");
+    // What the tool says when it fails (not signed in, a conversation it cannot find) is the only
+    // explanation there is: its last lines go with the end, and to the holder's terminal as before
+    let complaints = Arc::new(Mutex::new(VecDeque::<String>::new()));
+    if let Some(err) = child.stderr.take() {
+        let complaints = complaints.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(err).lines().map_while(Result::ok) {
+                eprintln!("{line}");
+                let mut kept = complaints.lock().unwrap_or_else(|e| e.into_inner());
+                kept.push_back(line);
+                if kept.len() > 6 {
+                    kept.pop_front();
+                }
+            }
+        });
+    }
+    let pid = child.id() as libc::pid_t;
+    let from_outside = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reaped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let (from_outside, reaped) = (from_outside.clone(), reaped.clone());
+        std::thread::spawn(move || {
+            use std::sync::atomic::Ordering::SeqCst;
+            let mut got = 0;
+            if unsafe { libc::sigwait(&signals, &mut got) } != 0 {
+                return;
+            }
+            from_outside.store(true, SeqCst);
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+            // A tool that does not end on request ends anyway; never a process that took its id after it
+            std::thread::sleep(Duration::from_secs(3));
+            if !reaped.load(SeqCst) {
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+        });
+    }
+    let holder = Arc::new(Holder { talk, inner: Mutex::new(Inner { memory: Value::Null, tool: child.stdin.take(), told, log, windows: Vec::new(), busy: false, queue: VecDeque::new(), queued: 0 }) });
+    {
+        let inner = &mut *holder.lock();
+        holder.write(inner, talk.greeting(launch));
+    }
+    // The mode it works in, before its first prompt: in the order written, the tool takes it first
+    if let Some(mode) = mode {
+        holder.hear(Said::Mode { mode });
+    }
+    // The prompt the session was started with: asked before any window is there
+    if let Some(text) = first {
+        holder.hear(Said::Prompt { text, images: Vec::new() });
+    }
+
+    // The folder tells the windows whose project the session is
+    let hello = json!({ "session": launch.id, "harness": harness, "pid": std::process::id(), "folder": std::env::current_dir().ok() });
+    let serving = holder.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let (holder, hello) = (serving.clone(), hello.clone());
+            std::thread::spawn(move || holder.serve(stream, &hello));
+        }
+    });
+
+    // For finding out what a newer version of a tool says: its lines as they come, off by default
+    // (they hold the whole conversation)
+    let mut raw = std::env::var_os(RAW_LOG).and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok());
+    for line in BufReader::new(out).lines().map_while(Result::ok) {
+        if let Some(raw) = &mut raw {
+            let _ = writeln!(raw, "{line}");
+        }
+        holder.read(&line);
+    }
+    let status = child.wait()?;
+    reaped.store(true, std::sync::atomic::Ordering::SeqCst);
+    let code = status.code().unwrap_or(1);
+    // Its last words may still be on their way
+    std::thread::sleep(Duration::from_millis(100));
+    {
+        let inner = &mut *holder.lock();
+        inner.tool = None;
+        // Ended from outside on purpose: no failure, whatever the tool's status says
+        let failed = !status.success() && !from_outside.load(std::sync::atomic::Ordering::SeqCst);
+        let said = complaints.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect::<Vec<_>>().join("\n");
+        let error = failed.then(|| if said.trim().is_empty() { format!("The tool ended with {status}.") } else { format!("The tool ended with {status}:\n{said}") });
+        holder.tell(inner, Told::Ended { error });
+    }
+    let _ = std::fs::remove_file(socket);
+    Ok(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::harness::conversation::{Ask, Reply};
+    use crate::harness::fake::Starter;
+
+    /// A holder of the made-up tool in a folder of its own; the thread ends with the tool.
+    struct Held {
+        dir: PathBuf,
+        socket: PathBuf,
+        running: Option<std::thread::JoinHandle<std::io::Result<i32>>>,
+    }
+
+    fn hold(name: &str) -> Held {
+        let dir = std::env::temp_dir().join(format!("codedeck-talk-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut held = Held { socket: dir.join("talk.sock"), dir, running: None };
+        held.start();
+        held
+    }
+
+    impl Held {
+        fn start(&mut self) {
+            let (socket, log) = (self.socket.clone(), self.dir.join("talk.jsonl"));
+            self.running = Some(std::thread::spawn(move || run(&Starter, "starter", &Launch { id: "s1", ..Default::default() }, &socket, Some(&log), None, None)));
+            // Until it listens
+            for _ in 0..200 {
+                if UnixStream::connect(&self.socket).is_ok() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("the holder does not listen");
+        }
+
+        fn window(&self) -> Window {
+            let stream = UnixStream::connect(&self.socket).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            Window { lines: BufReader::new(stream.try_clone().unwrap()), stream }
+        }
+
+        fn ended(&mut self) -> i32 {
+            self.running.take().unwrap().join().unwrap().unwrap()
+        }
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    struct Window {
+        stream: UnixStream,
+        lines: BufReader<UnixStream>,
+    }
+
+    impl Window {
+        fn say(&mut self, said: Said) {
+            writeln!(self.stream, "{}", serde_json::to_string(&said).unwrap()).unwrap();
+        }
+
+        fn prompt(&mut self, text: &str) {
+            self.say(Said::Prompt { text: text.into(), images: Vec::new() });
+        }
+
+        fn line(&mut self) -> Value {
+            let mut line = String::new();
+            self.lines.read_line(&mut line).expect("a line in time");
+            serde_json::from_str(&line).unwrap_or_else(|_| panic!("JSON, got {line:?}"))
+        }
+
+        /// What is told up to and including the first that `last` accepts, with its place.
+        fn until(&mut self, last: fn(&Told) -> bool) -> Vec<(Option<u64>, Told)> {
+            let mut heard = Vec::new();
+            loop {
+                let line = self.line();
+                if line.get("hello").is_some() {
+                    continue;
+                }
+                let told: Told = serde_json::from_value(line["told"].clone()).unwrap();
+                let end = last(&told);
+                heard.push((line["n"].as_u64(), told));
+                if end {
+                    return heard;
+                }
+            }
+        }
+    }
+
+    /// What was told, without the time a prompt went out (it differs from run to run).
+    fn told(heard: Vec<(Option<u64>, Told)>) -> Vec<Told> {
+        heard
+            .into_iter()
+            .map(|(_, t)| match t {
+                Told::Asked { text, images, .. } => Told::Asked { text, images, at: None },
+                Told::TurnDone { ok, stopped, error, .. } => Told::TurnDone { ok, stopped, error, at: None },
+                Told::Request { id, step, ask, .. } => Told::Request { id, step, ask, at: None },
+                t => t,
+            })
+            .collect()
+    }
+
+    fn done() -> Told {
+        Told::TurnDone { ok: true, stopped: false, error: None, at: None }
+    }
+
+    fn text(text: &str) -> Told {
+        Told::Text { text: text.into(), parent: None }
+    }
+
+    #[test]
+    fn a_turn_is_told_live_and_to_a_window_that_comes_later() {
+        let held = hold("turn");
+        let mut first = held.window();
+        assert_eq!(first.line()["hello"]["session"], "s1");
+        first.prompt("say hi");
+        let heard = first.until(|t| matches!(t, Told::TurnDone { .. }));
+        assert!(matches!(heard[0].1, Told::Facts { .. }));
+        assert_eq!(told(heard.clone())[1..], [Told::Asked { text: "say hi".into(), images: 0, at: None }, Told::Piece { text: "hi".into(), parent: None }, text("hi"), done()]);
+        // The piece has no place, the others count on
+        assert_eq!(heard.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [Some(0), Some(1), None, Some(2), Some(3)]);
+
+        let mut later = held.window();
+        let again = later.until(|t| matches!(t, Told::TurnDone { .. }));
+        assert_eq!(again.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [Some(0), Some(1), Some(2), Some(3)]);
+        // And both hear what comes
+        later.prompt("say more");
+        assert_eq!(told(first.until(|t| matches!(t, Told::TurnDone { .. }))).last(), Some(&done()));
+        assert!(told(later.until(|t| matches!(t, Told::TurnDone { .. }))).contains(&text("more")));
+    }
+
+    #[test]
+    fn what_a_held_session_does_is_read_from_what_it_told() {
+        let asked = || Told::Asked { text: "go".into(), images: 0, at: None };
+        let request = Told::Request { at: None, id: "r1".into(), step: None, ask: Ask::Permission { title: "Bash".into(), text: "cargo test".into(), file: None, reason: None, offers: Vec::new() } };
+        assert_eq!(now_in(std::iter::empty()), Now::Idle);
+        assert_eq!(now_in([asked()].into_iter()), Now::Working);
+        assert_eq!(now_in([asked(), request.clone()].into_iter()), Now::Asking("cargo test".into()));
+        assert_eq!(now_in([asked(), request.clone(), Told::Settled { id: "r1".into() }].into_iter()), Now::Working);
+        assert_eq!(now_in([asked(), request, done()].into_iter()), Now::Idle);
+    }
+
+    #[test]
+    fn a_stopped_turn_gives_back_what_waited_and_a_stop_between_turns_is_not_sent() {
+        let held = hold("stop");
+        let mut window = held.window();
+        window.prompt("ask it");
+        window.until(|t| matches!(t, Told::Request { .. }));
+        window.prompt("say after");
+        window.until(|t| matches!(t, Told::Queued { .. }));
+        window.say(Said::Stop);
+        let heard = told(window.until(|t| matches!(t, Told::Unqueued { .. })));
+        assert_eq!(heard[heard.len() - 2..], [Told::TurnDone { ok: true, stopped: true, error: None, at: None }, Told::Unqueued { id: "q1".into(), back: true }]);
+        // Nothing runs: a stop now would end the next turn at once
+        window.say(Said::Stop);
+        window.prompt("say next");
+        assert_eq!(told(window.until(|t| matches!(t, Told::TurnDone { .. }))).last(), Some(&done()));
+    }
+
+    #[test]
+    fn a_prompt_during_a_turn_waits_and_an_answer_settles_the_request() {
+        let held = hold("queue");
+        let mut window = held.window();
+        window.prompt("ask it");
+        let asked = told(window.until(|t| matches!(t, Told::Request { .. })));
+        assert!(matches!(asked.last(), Some(Told::Request { id, ask: Ask::Permission { text, .. }, .. }) if id == "r1" && text == "it"));
+        window.prompt("say later");
+        window.prompt("say never");
+        let waiting = told(window.until(|t| matches!(t, Told::Queued { id, .. } if id == "q2")));
+        assert_eq!(waiting, [Told::Queued { id: "q1".into(), text: "say later".into() }, Told::Queued { id: "q2".into(), text: "say never".into() }]);
+        window.say(Said::Unqueue { id: "q2".into() });
+        window.say(Said::Answer { request: "r1".into(), reply: Reply::Allow { offer: None } });
+        // Answered twice (a second window): only the first counts
+        window.say(Said::Answer { request: "r1".into(), reply: Reply::Deny { why: None } });
+        let rest = told(window.until(|t| matches!(t, Told::Text { text, .. } if text == "later")));
+        assert_eq!(
+            rest,
+            [Told::Unqueued { id: "q2".into(), back: true }, Told::Settled { id: "r1".into() }, text("allowed"), done(), Told::Unqueued { id: "q1".into(), back: false }, Told::Asked { text: "say later".into(), images: 0, at: None }, Told::Piece { text: "later".into(), parent: None }, text("later")]
+        );
+    }
+
+    #[test]
+    fn the_end_of_the_tool_is_told_and_what_was_said_is_there_when_it_is_continued() {
+        let mut held = hold("end");
+        let mut window = held.window();
+        window.prompt("say first");
+        window.until(|t| matches!(t, Told::TurnDone { .. }));
+        // A second holder of the same session is refused while this one runs
+        let second = run(&Starter, "starter", &Launch { id: "s1", ..Default::default() }, &held.socket, None, None, None);
+        assert_eq!(second.map_err(|e| e.kind()), Err(std::io::ErrorKind::AlreadyExists));
+        window.prompt("leave");
+        let end = told(window.until(|t| matches!(t, Told::Ended { .. })));
+        assert!(matches!(end.last(), Some(Told::Ended { error: Some(_) })));
+        assert_eq!(held.ended(), 3);
+        assert!(!held.socket.exists());
+
+        held.start();
+        let mut window = held.window();
+        let before = told(window.until(|t| matches!(t, Told::Ended { .. })));
+        assert!(before.contains(&text("first")) && before.contains(&Told::Asked { text: "leave".into(), images: 0, at: None }));
+        // The new holder's own facts follow what was kept
+        assert!(matches!(told(window.until(|t| matches!(t, Told::Facts { .. }))).last(), Some(Told::Facts { .. })));
+    }
+
+    /// What `codedeck hook` does with every socket it finds: one message, then it waits for the
+    /// answer. Nobody may wait here for long.
+    #[test]
+    fn a_caller_that_is_no_window_is_let_go_at_once() {
+        use std::io::Read;
+        let held = hold("stray");
+        let mut stray = UnixStream::connect(&held.socket).unwrap();
+        stray.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stray.write_all(br#"{"harness":"fake","session":"a1","kind":"turn_done"}"#).unwrap();
+        stray.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut all = String::new();
+        let began = std::time::Instant::now();
+        stray.read_to_string(&mut all).expect("the end, not a timeout");
+        assert!(began.elapsed() < Duration::from_secs(2) && all.contains("hello"));
+        // And the holder goes on
+        let mut window = held.window();
+        window.prompt("say on");
+        assert!(told(window.until(|t| matches!(t, Told::TurnDone { .. }))).contains(&text("on")));
+    }
+
+    /// A tool that chose the id of its conversation itself is continued under that id, which only the
+    /// conversation kept.
+    #[test]
+    fn a_continued_conversation_goes_on_under_the_tools_own_id() {
+        let dir = std::env::temp_dir().join(format!("codedeck-talk-bound-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (socket, log) = (dir.join("talk.sock"), dir.join("talk.jsonl"));
+        let kept = [Told::Asked { text: "x".into(), images: 0, at: None }, Told::Bound { id: "t-7".into() }, done(), Told::Ended { error: None }];
+        std::fs::write(&log, kept.iter().map(|t| serde_json::to_string(t).unwrap() + "\n").collect::<String>()).unwrap();
+        let (s, l) = (socket.clone(), log.clone());
+        let running = std::thread::spawn(move || run(&Starter, "starter", &Launch { id: "s1", resume: true, ..Default::default() }, &s, Some(&l), None, None));
+        let mut window = (0..200)
+            .find_map(|_| {
+                std::thread::sleep(Duration::from_millis(10));
+                UnixStream::connect(&socket).ok()
+            })
+            .map(|stream| {
+                stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                Window { lines: BufReader::new(stream.try_clone().unwrap()), stream }
+            })
+            .expect("the holder listens");
+        let hello = window.line();
+        // What was kept, and what the new holder told before this window came
+        assert!(hello["kept"].as_u64().is_some_and(|n| n >= 4), "what was kept is announced");
+        let heard = told(window.until(|t| matches!(t, Told::Bound { id } if id != "t-7")));
+        assert_eq!(heard.last(), Some(&Told::Bound { id: "again-t-7".into() }));
+        window.prompt("leave");
+        let _ = running.join();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_log_that_ends_in_the_middle_of_a_turn_is_closed() {
+        let dir = std::env::temp_dir().join(format!("codedeck-talk-cut-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("talk.jsonl");
+        let asked = serde_json::to_string(&Told::Asked { text: "x".into(), images: 0, at: None }).unwrap();
+        std::fs::write(&log, format!("{asked}\nnot a line of it\n")).unwrap();
+        let kept: Vec<Told> = kept_before(&log).iter().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(kept, [Told::Asked { text: "x".into(), images: 0, at: None }, Told::Ended { error: None }]);
+        assert!(kept_before(&dir.join("none.jsonl")).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

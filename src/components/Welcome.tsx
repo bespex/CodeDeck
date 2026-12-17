@@ -15,6 +15,17 @@ const URGENCY: Record<Check["urgency"], { label: () => string; means: () => stri
   niceToHave: { label: () => t("nice to have"), means: () => t("It makes working with CodeDeck nicer."), className: "bg-panel text-slate-400" },
 };
 
+/**
+ * What is missing, by name. Coding tools are one need: they are missing only when none is there,
+ * and then named together ("an AI coding tool: A, B or C").
+ */
+export function missingNames(checks: Check[]): string[] {
+  const missing = checks.filter((c) => c.urgency === "essential" && c.status !== "found");
+  const tools = missing.filter((c) => c.kind === "tool").map(nameOf);
+  const rest = missing.filter((c) => c.kind !== "tool").map(nameOf);
+  return tools.length ? [t("an AI coding tool ({names})", { names: tools.length > 1 ? `${tools.slice(0, -1).join(", ")}${t(" or ")}${tools[tools.length - 1]}` : tools[0] }), ...rest] : rest;
+}
+
 /** The name shown: programs by their own name, the rest in the language of the interface. */
 function nameOf(c: Check): string {
   if (c.kind === "terminal") return t("Terminal program");
@@ -136,7 +147,7 @@ export default function Welcome() {
         </header>
         {checks && (
           <p className={missing.length ? "text-problem" : "text-added"}>
-            {missing.length ? t("CodeDeck needs something that is missing: {names}.", { names: missing.map(nameOf).join(", ") }) : t("Everything CodeDeck needs is there.")}
+            {missing.length ? t("CodeDeck needs something that is missing: {names}.", { names: missingNames(checks).join(", ") }) : t("Everything CodeDeck needs is there.")}
           </p>
         )}
         <section className="flex min-h-[132px] flex-col rounded-md bg-panel [flex-shrink:1]!">
@@ -317,9 +328,12 @@ function ScrollingList({ children }: { children: ReactNode }) {
 }
 
 function Row({ check: c }: { check: Check }) {
-  const urgency = URGENCY[c.urgency];
-  const status =
-    c.status === "found" ? (
+  // Another coding tool besides the one there: an offer, not a lack
+  const offer = c.kind === "tool" && c.status !== "found" && c.urgency !== "essential";
+  const urgency = offer ? { label: () => t("also supported"), means: () => t("CodeDeck works with it as well. You do not need it: one AI coding tool is enough."), className: URGENCY.niceToHave.className } : URGENCY[c.urgency];
+  const status = offer ? (
+    <span className="text-slate-500">{t("not installed")}</span>
+  ) : c.status === "found" ? (
       <span className="flex items-center gap-1 text-added">
         <CheckMark className="size-3.5" />
         {t("found")}

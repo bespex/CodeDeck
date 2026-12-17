@@ -3,7 +3,7 @@
 
 import { store } from "./store";
 
-export type ViewId = "activity" | "changes" | "workbench";
+export type ViewId = "conversation" | "activity" | "changes" | "workbench";
 
 /** A project opens in Changes (D14). */
 const view = store<ViewId>("changes");

@@ -75,7 +75,8 @@ const iconButton = (on: boolean, onColor = false) =>
 /** A menu hanging at the right end of the bar. */
 /** A menu under its button, right-aligned with it. Where that would leave the window (a button near
  *  the left edge, e.g. in the project bar top left), it moves right just as far as needed. */
-export function Panel({ children, width = "w-[300px]", up = false }: { children: ReactNode; width?: string; up?: boolean }) {
+/** @param up opens upwards; @param fromLeft opens downwards along the left edge (the narrow project bar) */
+export function Panel({ children, width = "w-[300px]", up = false, fromLeft = false }: { children: ReactNode; width?: string; up?: boolean; fromLeft?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
   useLayoutEffect(() => {
@@ -87,7 +88,7 @@ export function Panel({ children, width = "w-[300px]", up = false }: { children:
     setShift(left < 4 ? 4 - left : 0);
   }, []);
   return (
-    <div ref={box} role="menu" style={shift ? { transform: `translateX(${shift}px)` } : undefined} className={`surface-overlay absolute z-30 overflow-hidden rounded-lg text-[13px] ${up ? "bottom-full left-0 mb-1" : "top-full right-1.5 mt-1"} ${width}`}>
+    <div ref={box} role="menu" style={shift ? { transform: `translateX(${shift}px)` } : undefined} className={`surface-overlay absolute z-30 overflow-hidden rounded-lg text-[13px] ${up ? "bottom-full left-0 mb-1" : fromLeft ? "top-full left-0 mt-1" : "top-full right-1.5 mt-1"} ${width}`}>
       {children}
     </div>
   );
@@ -118,8 +119,8 @@ const Key = ({ children }: { children: string }) => <kbd className="text-[11px] 
  * What one switches in the course of a day, without a dialog; all takes effect at once and is kept
  * for this machine. A dot on the button tells that "do not disturb" is on.
  */
-/** @param below the bottom of the project bar (E8): opens upwards, only the icon, no ▾ */
-export function QuickSettings({ onColor = false, below = false }: { onColor?: boolean; below?: boolean }) {
+/** @param inBar in the project bar (E8, at its top since I28): only the icon, no ▾, opening downwards from the left */
+export function QuickSettings({ onColor = false, inBar = false }: { onColor?: boolean; inBar?: boolean }) {
   const menu = usePopover<HTMLDivElement>();
   const [settings] = useAttentionSettings();
   const unusual = isQuiet(settings);
@@ -134,11 +135,11 @@ export function QuickSettings({ onColor = false, below = false }: { onColor?: bo
         className={iconButton(menu.open, onColor)}
       >
         <SlidersHorizontal className="size-4" />
-        {!below && <ChevronDown className={`size-3 ${onColor ? "opacity-70" : "text-slate-500"}`} />}
+        {!inBar && <ChevronDown className={`size-3 ${onColor ? "opacity-70" : "text-slate-500"}`} />}
         {unusual && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-changed" />}
       </button>
       {menu.open && (
-        <Panel up={below}>
+        <Panel fromLeft={inBar}>
           {/* No heading of its own: the button says what it is (user, 2026-12-03) */}
           <div className="h-1.5" />
           <div className="flex items-center gap-2 px-3 py-1 text-slate-200">
@@ -181,8 +182,8 @@ export async function reportProblem() {
   void openUrl(`${SOURCE_URL}/issues/new?body=${encodeURIComponent(body)}`);
 }
 
-/** @param below the bottom of the project bar (user, 2026-12-09): opens upwards */
-export function AppMenu({ onColor = false, below = false }: { onColor?: boolean; below?: boolean }) {
+/** @param inBar in the project bar (user, 2026-12-09; at its top since I28): opens downwards from the left */
+export function AppMenu({ onColor = false, inBar = false }: { onColor?: boolean; inBar?: boolean }) {
   const menu = usePopover<HTMLDivElement>();
   const [copied, setCopied] = useState(false);
   // What the backend knows, and what only the window knows; for a bug report or a chat
@@ -207,7 +208,7 @@ export function AppMenu({ onColor = false, below = false }: { onColor?: boolean;
         <Menu className="size-4" />
       </button>
       {menu.open && (
-        <Panel width="w-[270px]" up={below}>
+        <Panel width="w-[270px]" fromLeft={inBar}>
           {/* Order and names: user, 2026-11-21; git's commands stay at the status bar and Ctrl+Shift+G */}
           <div className="p-1">
             <Item icon={<Info className="size-4" />} label={t("About CodeDeck")} onClick={run(() => openDialog({ kind: "about" }))} />

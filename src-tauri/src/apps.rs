@@ -402,6 +402,106 @@ pub fn show_markdown(text: &str) -> Result<(), String> {
     pipe_to(&marq, text, &[], &[])
 }
 
+/// What Marq tells in `marq --help`, read once per start of CodeDeck: `marq --help` ends without a
+/// window in every Marq. Never found out by trying `--stdin` itself: an older Marq ignores the option
+/// and opens an empty window.
+fn marq_help() -> Option<&'static str> {
+    static HELP: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    HELP.get_or_init(|| help_of(&markdown_viewer()?, std::time::Duration::from_secs(3))).as_deref()
+}
+
+/// Whether Marq can show what comes over its standard input, live (`--stdin`).
+pub fn marq_live_can() -> bool {
+    marq_help().is_some_and(|h| h.contains("--stdin"))
+}
+
+/// Whether Marq lets the user comment on text from standard input and sends the comments to
+/// `CODEDECK_SOCKET` (`--stdin --annotate`): its help names the socket. An older Marq ignores
+/// `--annotate` with `--stdin`, so it is only given where this holds.
+pub fn marq_comments_can() -> bool {
+    marq_live_can() && marq_help().is_some_and(|h| h.contains("CODEDECK_SOCKET"))
+}
+
+/// Whether `<program> --help` names `option` within `wait`.
+#[cfg(test)]
+fn help_names(program: &Path, option: &str, wait: std::time::Duration) -> bool {
+    help_of(program, wait).is_some_and(|h| h.contains(option))
+}
+
+/// What `<program> --help` prints, if it ends within `wait`; a program that takes longer is stopped.
+fn help_of(program: &Path, wait: std::time::Duration) -> Option<String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = std::process::Command::new(program).arg("--help").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < wait => std::thread::sleep(std::time::Duration::from_millis(30)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    Some(out)
+}
+
+/// The live Marq windows, by what they show (a turn's answer): their standard input.
+static LIVE: std::sync::Mutex<BTreeMap<String, (u32, std::process::ChildStdin)>> = std::sync::Mutex::new(BTreeMap::new());
+
+/// Shows `text` in the live Marq window of `key`: a new version replaces the one shown there, its
+/// place in the text stays. With `start` a window is opened when there is none (`marq --stdin
+/// --title`). Whether the window is open afterwards: closed by the user it simply is not, that is no
+/// error (Marq ends; writing then fails with a broken pipe). With `socket` (where Marq can, see
+/// [`marq_comments_can`]) its blocks may be commented: `--annotate --id <key>`, the comments come
+/// back to the hub (`CODEDECK_SOCKET`).
+pub fn marq_live(key: &str, title: &str, text: &str, start: bool, socket: Option<&Path>) -> Result<bool, String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut live = LIVE.lock().map_err(|_| "the live viewers are locked")?;
+    let document = format!("{text}\0");
+    if let Some((_, input)) = live.get_mut(key) {
+        if input.write_all(document.as_bytes()).and_then(|_| input.flush()).is_ok() {
+            return Ok(true);
+        }
+        live.remove(key);
+    }
+    if !start {
+        return Ok(false);
+    }
+    let marq = markdown_viewer().ok_or("Marq is not installed (it is part of Qiew: sudo apt install marq)")?;
+    let mut command = std::process::Command::new(&marq);
+    command.args(["--stdin", "--title", title]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Some(socket) = socket.filter(|_| marq_comments_can()) {
+        command.args(["--annotate", "--id", key]).env("CODEDECK_SOCKET", socket);
+    }
+    let mut child = own_session(&mut command).spawn().map_err(|e| format!("{}: {e}", marq.display()))?;
+    let mut input = child.stdin.take().ok_or("Marq has no input")?;
+    input.write_all(document.as_bytes()).and_then(|_| input.flush()).map_err(|e| format!("Marq: {e}"))?;
+    let pid = child.id();
+    live.insert(key.to_string(), (pid, input));
+    // Waited for, so it leaves no defunct entry; once it ended, its window is no longer there
+    let key = key.to_string();
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        if let Ok(mut live) = LIVE.lock() {
+            if live.get(&key).is_some_and(|(p, _)| *p == pid) {
+                live.remove(&key);
+            }
+        }
+    });
+    Ok(true)
+}
+
+/// Whether the live Marq window of `key` is still open.
+pub fn marq_live_open(key: &str) -> bool {
+    LIVE.lock().is_ok_and(|live| live.contains_key(key))
+}
+
 /// Starts a program that lives on by itself (a desktop app, a terminal) and returns at once.
 /// Nothing ties it to CodeDeck: no inherited pipes, and a session of its own without a controlling
 /// terminal. Started from a terminal, a child in CodeDeck's process group that touches that terminal
@@ -457,6 +557,15 @@ fn pipe_to(viewer: &Path, text: &str, extra: &[String], env: &[(&str, &std::ffi:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_offers_an_option_if_its_help_names_it_in_time() {
+        let wait = std::time::Duration::from_secs(3);
+        // GNU echo answers --help with its help, which names --help, not --stdin
+        assert!(help_names(Path::new("/bin/echo"), "--help", wait));
+        assert!(!help_names(Path::new("/bin/echo"), "--stdin", wait));
+        assert!(!help_names(Path::new("/nonexistent/marq"), "--stdin", wait));
+    }
 
     #[test]
     fn earlier_choices_are_taken_over_once_and_shared_ones_win() {

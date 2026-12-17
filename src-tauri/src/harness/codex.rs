@@ -115,6 +115,7 @@ impl Harness for Codex {
             desktop: false,
             read_only: true,
             report: true,
+            converse: false,
         }
     }
 
@@ -149,7 +150,7 @@ impl Harness for Codex {
 
 
     fn follow_program(&self) -> Vec<String> {
-        let Ok(current) = std::env::current_exe() else { return Vec::new() };
+        let Ok(current) = crate::hook::own_exe() else { return Vec::new() };
         account_dirs()
             .into_iter()
             .filter(|d| {

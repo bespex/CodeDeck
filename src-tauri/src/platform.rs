@@ -138,7 +138,7 @@ pub fn abilities() -> Abilities {
         tray: p.tray,
         toggle_command: format!(
             "{} {}",
-            std::env::current_exe().map_or_else(|_| "codedeck".into(), |p| crate::tmux::word(&p.to_string_lossy())),
+            crate::hook::own_exe().map_or_else(|_| "codedeck".into(), |p| crate::tmux::word(&p.to_string_lossy())),
             crate::hub::TOGGLE
         ),
     }

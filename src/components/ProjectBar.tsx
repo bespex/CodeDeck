@@ -8,14 +8,13 @@
 
 import { BAR_HEIGHT } from "./StatusBar";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowDown, ArrowUp, ListTree, ListX, Pin, PinOff, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, LayoutGrid, ListTree, ListX, Pin, PinOff, Search } from "lucide-react";
 import { machineSettings, pinProjects, removeProject, reorderBar, setMachineSetting, setProject, type OverviewProject } from "../backend";
 import { needsYou, useNow } from "../attention";
 import { ProjectMark, recentOf, relevant, reportOf, statusOf, useOverview, windowItems, type InWindow } from "./OverviewApp";
 import { dropAt, followDrag, moved, type DropAt } from "../drag";
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
 import { useContextMenu } from "./ContextMenu";
-import { AppMenu, QuickSettings } from "./HeaderBar";
 import { plural, t } from "../i18n";
 
 const HEADING = "px-1.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase";
@@ -49,6 +48,12 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
   const pinned = projects.filter((p) => p.pinned).sort((a, b) => (a.barPlace ?? 1e6) - (b.barPlace ?? 1e6));
   const order = pinned.map((p) => p.path);
   const list = useRef<HTMLUListElement>(null);
+  // The button for all projects at the foot: the picker opens beside it, as high as fits
+  const allButton = useRef<HTMLButtonElement>(null);
+  const pickAll = () => {
+    const r = allButton.current?.getBoundingClientRect();
+    setPicking(picking || !r ? null : { x: r.right + 8, y: r.bottom });
+  };
   const [drag, setDrag] = useState<{ from: string; over: DropAt | null; ghost: { left: number; top: number; width: number } } | null>(null);
   const arrange = (next: string[]) => {
     // Shown at once; the backend's answer follows with the next state
@@ -129,15 +134,22 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
           </>
         )}
       </ul>
-      {/* A small toolbar at the foot of the bar (user, 2026-12-03): the CodeDeck menu and the quick settings
-          (user, 2026-12-09), both opening upwards. Inside the bar, so a right click here opens every project too */}
-      <div className={`zone-bar flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center gap-0.5 border-t border-line bg-panel`}>
-        <div className="relative">
-          <AppMenu below />
-        </div>
-        <div className="relative">
-          <QuickSettings below />
-        </div>
+      {/* At the foot of the bar (I28, user 2026-12-17: swapped with the menu and quick settings, which went to
+          its top): all projects, opening upwards. Inside the bar, so a right click here opens every project too */}
+      <div className={`zone-bar flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center border-t border-line bg-panel`}>
+        <button
+          ref={allButton}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={picking !== null}
+          title={t("All projects: search, open, pin to the bar")}
+          // Mouse down, not click: the picker closes at a mouse down outside it, and this one should not open it again
+          onMouseDown={(e) => (e.stopPropagation(), pickAll())}
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pickAll())}
+          className={`rounded-md p-1.5 transition-colors hover:bg-raised hover:text-slate-100 ${picking ? "bg-raised text-slate-100" : "text-slate-400"}`}
+        >
+          <LayoutGrid className="size-4" />
+        </button>
       </div>
       {drag && dragged && (
         <div style={drag.ghost} className="surface-overlay pointer-events-none fixed z-50 flex flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 shadow-lg select-none">

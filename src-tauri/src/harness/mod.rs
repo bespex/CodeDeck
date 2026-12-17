@@ -3,9 +3,12 @@
 //! [`Harness`] for everything it does on its own. Each tool is one adapter in this folder,
 //! compiled in; nothing outside an adapter names a tool, its files or its message fields.
 
+mod agy;
 mod claude;
+mod claude_talk;
 mod codex;
 mod common;
+pub mod conversation;
 #[cfg(test)]
 pub mod fake;
 
@@ -13,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+pub use conversation::Conversation;
 
 /// One coding tool, as far as CodeDeck needs it.
 pub trait Harness: Send + Sync {
@@ -50,6 +55,7 @@ pub trait Harness: Send + Sync {
             desktop: desktop.is_some(),
             desktop_profiles: desktop.is_some_and(|d| d.new_profile("probe").is_some()),
             usage: self.allowance().is_some(),
+            converse: self.conversation().is_some(),
             ..self.declared()
         }
     }
@@ -72,11 +78,21 @@ pub trait Harness: Send + Sync {
     fn allowance(&self) -> Option<&dyn Allowance> {
         None
     }
+    /// Leading a session from CodeDeck over the tool's interface for programs (docs/GESPRAECH.md).
+    fn conversation(&self) -> Option<&dyn Conversation> {
+        None
+    }
 
     /* What every tool has: how it is connected, what it reports, its logs and files. */
 
     /// Whether the tool reports to CodeDeck, per account.
     fn connections(&self) -> Vec<Connection>;
+    /// The name of an account the user has not named; `None`: its folder's name without the dot
+    /// (`~/.claude-private` is "claude-private"). For a tool whose folder is named after another
+    /// one (agy keeps its accounts in `~/.gemini`, the folder of the Gemini CLI).
+    fn account_name(&self, _dir: &Path) -> Option<String> {
+        None
+    }
     /// Where in the tool the user approves new hooks, for a tool that runs a hook only once the
     /// user trusted it (e.g. a command typed there); `None`: hooks run as soon as they are set.
     fn hook_review(&self) -> Option<&'static str> {
@@ -99,6 +115,22 @@ pub trait Harness: Send + Sync {
     /// What `codedeck hook` prints for the tool after the windows answered: how text handed
     /// over (with a prompt) or the start rules (with the start of a session) reach the session.
     fn reply(&self, event: &Event, handed: &[String]) -> Option<String>;
+    /// What `codedeck hook` prints when CodeDeck has nothing to say to a message, for a tool that
+    /// reads every hook's output (e.g. as JSON); `None`: nothing at all.
+    fn quiet_reply(&self) -> Option<&'static str> {
+        None
+    }
+    /// For a tool that runs a command of CodeDeck's as its terminal's title command
+    /// (`codedeck hook --title`): the title, from what the tool told that command; `None`: no title.
+    fn title(&self, _raw: &Value) -> Option<String> {
+        None
+    }
+    /// Whether the tool reports the end of a session. One that does not leaves it to its process:
+    /// gone, the session is over (`place::alive`).
+    #[cfg(test)]
+    fn says_when_it_ends(&self) -> bool {
+        true
+    }
     /// Sessions of the last day in or around the project, from the tool's logs.
     fn past_sessions(&self, project: &Path) -> Vec<SessionInfo>;
     /// What one log says about its session.
@@ -136,8 +168,9 @@ pub trait Harness: Send + Sync {
         AccountKind::Used
     }
     /// A link that reaches the session from another device or the browser, read from the
-    /// environment its hooks run in (`var` looks a variable up); `None` while there is none.
-    fn remote_link(&self, _var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    /// environment its hooks run in (`var` looks a variable up) or from what its process (`pid`, the
+    /// tool's) shows; `None` while there is none.
+    fn remote_link(&self, _var: &dyn Fn(&str) -> Option<String>, _pid: Option<u32>) -> Option<String> {
         None
     }
     /// The folder the session was started in, read like [`Self::remote_link`]. Unlike an event's
@@ -279,6 +312,9 @@ pub struct Capabilities {
     /// A session can run as a report: without anyone at it, only reading, to its end, with its
     /// answer as its last message ([`Launch::report`]; the second opinion "as a report")
     pub report: bool,
+    /// A session can be led from CodeDeck: prompts, answers and its questions in the deck, without
+    /// its terminal. Follows from [`Harness::conversation`]
+    pub converse: bool,
 }
 
 impl Capabilities {
@@ -368,7 +404,7 @@ pub enum AccountKind {
 }
 
 /// A session CodeDeck starts.
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub struct Launch<'a> {
     /// The session's id, chosen by CodeDeck (a UUID), or the one of the conversation to continue.
     /// A tool may choose the id of a new session itself (see [`Launched::keeps_id`]): this one is then
@@ -388,6 +424,9 @@ pub struct Launch<'a> {
     pub model: Option<&'a str>,
     /// The first prompt: the session begins working at once
     pub prompt: Option<&'a str>,
+    /// Continuing a conversation led from CodeDeck whose tool chose its id itself: that id, as the
+    /// tool told it ([`conversation::Told::Bound`]); `id` stays CodeDeck's
+    pub own_id: Option<&'a str>,
     /// As a report ([`Capabilities::report`]): it works through the first prompt only reading, asks
     /// nobody and ends; its answer is its last message. Only asked of a tool that can, with a prompt
     pub report: bool,
@@ -549,7 +588,7 @@ impl HarnessInfo {
 
 /// Every tool CodeDeck supports; the first is the one it expects by default.
 pub fn all() -> &'static [&'static dyn Harness] {
-    &[&claude::Claude, &codex::Codex]
+    &[&claude::Claude, &codex::Codex, &agy::Agy]
 }
 
 /// The tool of that id; without one, the default.
@@ -602,9 +641,10 @@ mod tests {
             }
             let has = |kind: EventKind| events.iter().any(|e| e.kind == kind);
             if c.live_status {
-                for kind in [SessionStarted, PromptSubmitted, Waiting, TurnDone, SessionEnded] {
+                for kind in [SessionStarted, PromptSubmitted, Waiting, TurnDone] {
                     assert!(has(kind), "{}: no sample becomes {kind:?}", h.id());
                 }
+                assert_eq!(has(SessionEnded), h.says_when_it_ends(), "{}: the end of a session", h.id());
             }
             if c.before_write {
                 assert!(has(BeforeWrite) && has(AfterWrite), "{}: writes", h.id());
@@ -615,6 +655,49 @@ mod tests {
     }
 
     /// A sign goes into an `<svg>` the interface makes: only its inside, drawn, no colours of its own.
+    /// A tool that can be led must tell the turn and its end, and take a prompt, a stop and the
+    /// answer to what it asked; what it does not understand it leaves out.
+    #[test]
+    fn a_conversation_tells_what_its_samples_say() {
+        use conversation::{Reply, Said, Told};
+        let mut led = 0;
+        // The startable test tool is the one that talks
+        for h in adapters().into_iter().chain([&fake::Starter as &'static dyn Harness]) {
+            let Some(talk) = h.conversation() else { continue };
+            led += 1;
+            assert!(h.capabilities().converse, "{}", h.id());
+            assert!(!talk.command(&Launch { id: "s1", ..Default::default() }).argv.is_empty(), "{}", h.id());
+            let mut memory = Value::Null;
+            let mut told = Vec::new();
+            for (line, expected) in talk.samples() {
+                let got = talk.read(line, &mut memory);
+                assert_eq!(got, expected, "{}: {line}", h.id());
+                told.extend(got);
+            }
+            let has = |what: fn(&Told) -> bool| told.iter().any(what);
+            assert!(has(|t| matches!(t, Told::Facts { .. })), "{}: facts", h.id());
+            assert!(has(|t| matches!(t, Told::Piece { .. })) && has(|t| matches!(t, Told::Text { .. })), "{}: text", h.id());
+            assert!(has(|t| matches!(t, Told::TurnDone { .. })), "{}: end of a turn", h.id());
+            // What every tool takes
+            let mut memory = Value::Null;
+            assert!(!talk.write(&Said::Prompt { text: "Hello".into(), images: Vec::new() }, &mut memory).is_empty(), "{}: prompt", h.id());
+            assert!(!talk.write(&Said::Stop, &mut memory).is_empty(), "{}: stop", h.id());
+            // An answer goes to what was asked, once; to nothing asked it says nothing
+            let allow = |id: &str| Said::Answer { request: id.to_string(), reply: Reply::Allow { offer: None } };
+            assert!(talk.write(&allow("never-asked"), &mut memory).is_empty(), "{}", h.id());
+            let (line, id) = talk
+                .samples()
+                .into_iter()
+                .find_map(|(line, told)| told.iter().find_map(|t| if let Told::Request { id, .. } = t { Some((line, id.clone())) } else { None }))
+                .unwrap_or_else(|| panic!("{}: a request among the samples", h.id()));
+            let mut memory = Value::Null;
+            talk.read(line, &mut memory);
+            assert!(!talk.write(&allow(&id), &mut memory).is_empty(), "{}: answer", h.id());
+            assert!(talk.write(&allow(&id), &mut memory).is_empty(), "{}: answered twice", h.id());
+        }
+        assert!(led >= 2, "the real one and the test one");
+    }
+
     #[test]
     fn a_sign_is_only_the_inside_of_an_svg() {
         for h in adapters() {

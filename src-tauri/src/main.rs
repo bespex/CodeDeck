@@ -15,6 +15,11 @@ fn main() {
             let args: Vec<String> = std::env::args().skip(2).collect();
             std::process::exit(codedeck_lib::hook::statusline(&args));
         }
+        // `codedeck talk`: holds a session that is led from CodeDeck, started by CodeDeck itself
+        Some("talk") => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            std::process::exit(codedeck_lib::talk::main(&args));
+        }
         Some("--version" | "-V") => println!("codedeck {VERSION} · be spex"),
         Some("--help" | "-h") => print!(
             "CodeDeck – AI session radar for Linux · be spex
@@ -28,6 +33,7 @@ Usage:
                        key in your desktop's keyboard settings (needed under Wayland)
   codedeck hook        what a coding tool's hooks run; CodeDeck sets this up itself
   codedeck statusline  what a coding tool's status line runs to tell the usage; set up on request
+  codedeck talk        holds a session led from CodeDeck (unofficial); CodeDeck starts it itself
   codedeck --version
   codedeck --help
 
