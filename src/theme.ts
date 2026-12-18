@@ -27,11 +27,11 @@ const look = (theme: string, style: Partial<Style> = {}): Appearance => normaliz
 /** The themes before the kit (machine setting `theme`), each as colour theme, style and events. */
 const LEGACY: Record<string, { appearance: Appearance; events: Events }> = {
   codedeck: { appearance: DEFAULT_APPEARANCE, events: "clear" },
-  paper: { appearance: look("paper", { shape: "round", color: "tinted", effects: "subtle" }), events: "clear" },
+  paper: { appearance: look("sonne", { shape: "round", color: "tinted", effects: "subtle" }), events: "clear" },
   colorful: { appearance: look("colorful", { shape: "round", color: "colorful", effects: "rich" }), events: "loud" },
   moon: { appearance: look("moon", { shape: "round", structure: "depth", effects: "subtle" }), events: "clear" },
   forest: { appearance: look("forest", { shape: "round" }), events: "clear" },
-  elegance: { appearance: look("elegance", { shape: "round", effects: "subtle" }), events: "clear" },
+  elegance: { appearance: look("venus", { shape: "round", effects: "subtle" }), events: "clear" },
   fancy: { appearance: look("neon", { color: "neutral", effects: "rich" }), events: "loud" },
   contrast: { appearance: look("contrast", { shape: "sharp", structure: "lines", color: "neutral" }), events: "loud" },
 };
@@ -75,7 +75,7 @@ export function setAppearance(value: Appearance) {
   void setMachineSetting("theme", null);
 }
 
-/** Only the colour theme, the style stays (for `tools/shot.mjs`: `eval:theme("paper")`). */
+/** Only the colour theme, the style stays (for `tools/shot.mjs`: `eval:theme("sonne")`). */
 function setTheme(id: string) {
   setAppearance({ ...appearance, theme: LEGACY[id]?.appearance.theme ?? id });
 }

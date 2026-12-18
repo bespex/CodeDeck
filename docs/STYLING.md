@@ -1,5 +1,11 @@
 # Styling: Farbschemata zum Auswählen
 
+**Stand 2026-12-18: zweite Runde** (Kit 0.5.0: Sonne, Kirschblüte, Klippe, Venus, Mond, Wald, Schiefer, Dämmerung;
+`../kit/docs/themen-natur.md` §6). „Automatisch“ zeigt Sonne und Venus. Schiefer ersetzt Vulkan unter der Id
+`graphite` (CodeDecks Vorgabe), Dämmerung ersetzt Fjord; Düne, Bernstein und Fjord sind entfallen, eine solche Wahl
+fällt auf „Automatisch“ zurück. Die früheren Themes `paper` und `elegance` von CodeDeck führen jetzt zu Sonne und
+Venus.
+
 **Stand 2026-12-09: acht Farbthemen aus der Natur** (Kit 0.4.0: Düne, Klippe, Kirschblüte, Vulkan, Fjord, Wald, Mond,
 Bernstein; Rollen und Farben in `../kit/docs/themen-natur.md`). Frost, Studio und Terminal sind entfallen, eine solche
 Wahl fällt auf „Automatisch“ zurück. Die Beschreibungen der Themes weiter unten sind Herkunft, nicht der heutige Stand.
