@@ -218,10 +218,10 @@ function ReadyCard({ prompt: p, age, isNew, starter, from, onSeen, onOpen, onFai
   const [text, setText] = useState<string | undefined>(undefined);
   const [dragging, setDragging] = useState(false);
   const { offered, switched, busy } = starter;
-  const start = async (account: Account | null, body?: string, readOnly?: boolean) => {
+  const start = async (account: Account | null, body?: string, readOnly?: boolean, deck?: boolean) => {
     try {
       onSeen();
-      const tmux = await starter.start(account, body ?? (await promptRead(p.name)), readOnly);
+      const tmux = await starter.start(account, body ?? (await promptRead(p.name)), readOnly, deck);
       field.setOpen(false);
       if (tmux) await promptStarted(p.name, { tmux });
       onDone();
@@ -326,7 +326,7 @@ function ReadyCard({ prompt: p, age, isNew, starter, from, onSeen, onOpen, onFai
           <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={() => void promptTrash(p.name).then(onDone, onFail)} />
         </HoverTools>
         {/* At the foot of the column the field opens upwards, floating over the window: the box would cut it off */}
-        {field.open && <StartField starter={starter} initialText={text} below={false} anchor={field.ref.current} onStart={(a, body, r) => void start(a, body, r)} onClose={() => field.setOpen(false)} />}
+        {field.open && <StartField starter={starter} initialText={text} below={false} anchor={field.ref.current} onStart={(a, body, r, d) => void start(a, body, r, d)} onClose={() => field.setOpen(false)} />}
       </div>
     </li>
   );

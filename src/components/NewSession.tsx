@@ -66,14 +66,17 @@ export function useStarter(project: ProjectInfo | null, assistant: AssistantStat
   const toolOf = (a: Account | null) => tools.find((h) => h.id === (a?.harness ?? tools[0]?.id));
   // Whether a session of this account can be led from the deck (and that is not switched off for its tool)
   const canConverse = (a: Account | null) => !!toolOf(a)?.capabilities.converse && !deckOff.includes(toolOf(a)?.id ?? "");
-  /** Starts a session; the tmux session it runs in (null: one runs there already). */
-  const start = async (account: Account | null, prompt?: string, readOnly?: boolean): Promise<string | null> => {
+  /** Starts a session; the tmux session it runs in (null: one runs there already). `deck`: where the start
+   *  field said it runs; without it the place chosen last counts. */
+  const start = async (account: Account | null, prompt?: string, readOnly?: boolean, deck?: boolean): Promise<string | null> => {
     if (!project || busy) return null;
     setBusy(true);
     try {
       // Remembered first: the backend starts with the project's account
       if (account && account.dir !== remembered?.dir) await setProject(project.path, "account", account.dir);
-      const inDeck = startsInDeck(toolOf(account)?.id ?? "", canConverse(account));
+      // The field's own choice, not the setting read back: that may still be the one before (user, 2026-12-18:
+      // started "In the deck", ran in a terminal)
+      const inDeck = deck === undefined ? startsInDeck(toolOf(account)?.id ?? "", canConverse(account)) : deck && canConverse(account);
       if (inDeck) awaitDeckStart();
       return await startSession(project.path, true, prompt, readOnly, inDeck);
     } finally {
@@ -100,12 +103,12 @@ export function NewSession({ project, assistant }: { project: ProjectInfo | null
     const timer = setTimeout(() => setNote(null), 6000);
     return () => clearTimeout(timer);
   }, [note]);
-  const start = async (account: Account | null, prompt?: string, readOnly?: boolean) => {
+  const start = async (account: Account | null, prompt?: string, readOnly?: boolean, deck?: boolean) => {
     try {
-      const name = await starter.start(account, prompt, readOnly);
+      const name = await starter.start(account, prompt, readOnly, deck);
       field.setOpen(false);
       // One in the deck shows itself: its conversation opens
-      if (name && startsInDeck(account?.harness ?? "", starter.canConverse(account))) setNote(null);
+      if (name && (deck ?? startsInDeck(account?.harness ?? "", starter.canConverse(account)))) setNote(null);
       else setNote(name ? t("Started in tmux {name}", { name }) : t("A session runs there already"));
     } catch (e) {
       setNote(String(e));
@@ -154,7 +157,7 @@ export function NewSession({ project, assistant }: { project: ProjectInfo | null
           <ChevronDown className="size-3" />
         </button>
       </div>
-      {field.open && <StartField starter={starter} onStart={(a, p, r) => void start(a, p, r)} onClose={() => field.setOpen(false)} />}
+      {field.open && <StartField starter={starter} onStart={(a, p, r, d) => void start(a, p, r, d)} onClose={() => field.setOpen(false)} />}
       {note && !field.open && <p className="selectable surface-overlay absolute top-full left-1.5 z-30 mt-1 max-w-[340px] rounded-md px-2.5 py-1.5 text-[12px] text-slate-200">{note}</p>}
     </div>
   );
@@ -163,7 +166,7 @@ export function NewSession({ project, assistant }: { project: ProjectInfo | null
 /** The start field under the button (variant A of `.scratch/start-neu`): where it runs first, as two tiles, the
  *  accounts that can run there, a first prompt (none, a prepared one or own text), only reading. Enter (Ctrl+Enter
  *  in the text) starts. */
-export function StartField({ starter, initialText, below = true, anchor, onStart, onClose }: { starter: Starter; initialText?: string; below?: boolean; anchor?: HTMLElement | null; onStart: (account: Account | null, prompt: string, readOnly: boolean) => void; onClose: () => void }) {
+export function StartField({ starter, initialText, below = true, anchor, onStart, onClose }: { starter: Starter; initialText?: string; below?: boolean; anchor?: HTMLElement | null; onStart: (account: Account | null, prompt: string, readOnly: boolean, deck: boolean) => void; onClose: () => void }) {
   // Given an anchor, the field floats over the whole window above it: inside a box that scrolls or clips
   // (Ready to start, at the foot of the column) it was cut off (user, 2026-12-17)
   const [at, setAt] = useState<{ left: number; bottom: number } | null>(null);
@@ -207,7 +210,7 @@ export function StartField({ starter, initialText, below = true, anchor, onStart
   };
   const blocked = chosen ? standing(chosen).blocked : null;
   const reading = canReadOnly(chosen);
-  const go = () => !busy && blocked === null && onStart(chosen, from === NONE ? "" : text, reading && readOnly);
+  const go = () => !busy && blocked === null && onStart(chosen, from === NONE ? "" : text, reading && readOnly, inDeck);
   const place = (deck: boolean) => {
     if (deck && !deckPossible) return;
     setDeckSettings({ start: deck });
