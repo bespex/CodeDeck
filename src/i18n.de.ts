@@ -592,6 +592,7 @@ export const de: Record<string, string> = {
   Ask: "Fragen",
   "Edit files": "Dateien ändern",
   "Default": "Standard",
+  "Runs in the account {account} ({dir})": "Läuft im Konto {account} ({dir})",
   "Default · {model}": "Standard · {model}",
   "The model the tool recommends; it may change with the tool's updates": "Das Modell, das das Werkzeug empfiehlt; es kann sich mit dessen Updates ändern",
   Auto: "Auto",

@@ -8,6 +8,8 @@ import { t } from "../../../i18n";
 import { draftOf, keepDraft, onGivenBack, say, setDeckSettings, useDeckSettings } from "../../../talk";
 import { busy, waitingOn, type Choice, type Command, type Talk } from "../../../talkModel";
 import { DropUp } from "../../DropUp";
+import { AccountMark } from "../../ProjectMark";
+import { accountLook, useAccounts } from "../../../accounts";
 import { useEscape } from "../../DialogFrame";
 
 /** A mode in CodeDeck's words (the adapter says which kind it is); one CodeDeck does not know under the tool's own name. */
@@ -34,6 +36,18 @@ export function modelWords(model: Choice): { label: string; about?: string } {
     label: model.label ? t("Default · {model}", { model: model.label }) : t("Default"),
     about: t("The model the tool recommends; it may change with the tool's updates"),
   };
+}
+
+/** The account the session runs in, apart from what can be chosen beside it (user, 2026-12-18): it is no
+ *  choice, it cannot change during a session. */
+function AccountChip({ dir }: { dir: string }) {
+  const look = accountLook(useAccounts(), dir);
+  return (
+    <span title={t("Runs in the account {account} ({dir})", { account: look.name, dir })} className="flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-md border border-line px-1.5 text-[12px] text-slate-300">
+      <AccountMark account={look} size={12} />
+      <span className="truncate">{look.name}</span>
+    </span>
+  );
 }
 
 /** A picture to go with the prompt, as the tool takes it. */
@@ -114,7 +128,7 @@ function useHeldKey(): "ctrl" | "alt" | null {
 /** Where one writes to the session. Between turns Ctrl+Enter and Alt+Enter send; during a turn
  *  Ctrl+Enter (and a click) queue it for after the turn, Alt+Enter puts it into the turn, where the
  *  tool can (`interjects`). */
-export function Composer({ session, harness, talk, open, joined, escOnce = false, context = null, interjects = false }: { session: string; harness: string; talk: Talk; open: boolean; joined: boolean; escOnce?: boolean; context?: SessionContext | null; interjects?: boolean }) {
+export function Composer({ session, harness, talk, open, joined, escOnce = false, context = null, interjects = false, account = null }: { session: string; harness: string; talk: Talk; open: boolean; joined: boolean; escOnce?: boolean; context?: SessionContext | null; interjects?: boolean; account?: string | null }) {
   const held = useHeldKey();
   const [text, setText] = useState(() => draftOf(session));
   const [pictures, setPictures] = useState<Picture[]>([]);
@@ -293,6 +307,7 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
             className="block w-full resize-none bg-transparent px-3 pt-2 pb-1 text-[13px] leading-relaxed outline-none disabled:opacity-60"
           />
           <div className="flex h-8 items-center gap-3 px-1.5 text-[12px] whitespace-nowrap text-slate-500">
+            {account && <AccountChip dir={account} />}
             {open && <WorkChoices session={session} harness={harness} talk={talk} onFailed={setFailed} />}
             {open && (
               <label title={t("Add a picture; pasting or dropping one into the field works too")} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-raised hover:text-slate-100">

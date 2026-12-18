@@ -80,7 +80,7 @@ export function ConversationView({ assistant }: { assistant: AssistantState }) {
           </div>
           {/* Another session asks meanwhile: a line above the field, answered right there (T113) */}
           <Interjections sessions={assistant.sessions} shown={session.id} />
-          <Composer key={`c-${session.id}`} escOnce={!!escAt && running} context={session.context} session={session.id} harness={session.harness} talk={state.talk} interjects={session.capabilities.interject && !!state.interject} open={state.open} joined={panel && state.talk.turns.length > 0} />
+          <Composer key={`c-${session.id}`} escOnce={!!escAt && running} context={session.context} session={session.id} harness={session.harness} talk={state.talk} interjects={session.capabilities.interject && !!state.interject} account={session.account} open={state.open} joined={panel && state.talk.turns.length > 0} />
         </>
       )}
     </div>
