@@ -1051,7 +1051,7 @@ export interface Capabilities {
 /** A way into a session: its desktop app, or a terminal (attached to tmux, joining it in the background, or its own window to the front) */
 export type Door = "desktop" | "tmux" | "attach" | "window" | "browser" | "deck";
 /** What can be done to a session's process from CodeDeck */
-type SessionAction = "continue" | "restart" | "stop";
+type SessionAction = "continue" | "restart" | "stop" | "toDeck" | "toTerminal";
 
 export const isTerminalDoor = (d: Door) => d === "tmux" || d === "attach" || d === "window";
 
@@ -1278,7 +1278,7 @@ const withMinimal = new URLSearchParams(window.location.search).get("tool") === 
 /** The mock's stand-in for `doors.rs` `ways`: what is offered for a session on the preview's computer. */
 function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | "noDoor" | "noContinue"> {
   // `?deck=ask`: the session that asks is led from the deck, its question at the end of its conversation (T113)
-  if (mockDeckAsk && s.id === MOCK_DECK_ASKS && s.status !== "ended") return { doors: ["deck"], actions: ["stop"], noDoor: null };
+  if (mockDeckAsk && s.id === MOCK_DECK_ASKS && s.status !== "ended") return { doors: ["deck"], actions: ["toTerminal", "stop"], noDoor: null };
   const c = s.capabilities;
   const background = !!s.place?.background;
   const over = s.status === "ended" || s.alive === false || (!c.liveStatus && s.alive !== true);
@@ -1287,7 +1287,8 @@ function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | 
   if (over) {
     const can = background ? c.background && !!p.terminal : c.launch && !!p.tmux;
     const noContinue = can || moved ? null : background ? (c.background ? "noTerminal" : "noTool") : c.launch ? "noTmux" : "noTool";
-    return { ...none, actions: can && !moved ? ["continue"] : [], noContinue } as ReturnType<typeof mockWays>;
+    const elsewhere: SessionAction[] = !background && c.converse ? ["toDeck"] : [];
+    return { ...none, actions: can && !moved ? ["continue", ...elsewhere] : [], noContinue } as ReturnType<typeof mockWays>;
   }
   if (moved || !s.place) return none;
   const place = s.place;
@@ -1296,7 +1297,7 @@ function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | 
   if (door) doors.push(door);
   const noDoor = door ? null : background || place.tmux ? (p.terminal ? null : "noTerminal") : place.pid != null ? "ownTerminal" : null;
   const ours = !!place.launched && !!place.tmux?.session && s.status !== "working";
-  const actions: SessionAction[] = ours ? [...(c.launch && p.tmux ? (["restart"] as const) : []), "stop"] : [];
+  const actions: SessionAction[] = ours ? [...(c.launch && p.tmux ? (["restart", ...(c.converse ? (["toDeck"] as const) : [])] as const) : []), "stop"] : [];
   return { doors, actions, noDoor };
 }
 
@@ -1731,6 +1732,14 @@ export function sessionSeen(id: string): Promise<void> {
 }
 
 /** Continues this one conversation in tmux (not the latest, as `startSession` does): the tmux session's name. */
+/** Goes on with a session at the other place: led from the deck or in its terminal. A running one is ended and
+ *  continued there, an ended one continued there; the tmux session it runs in now. */
+export function moveSession(project: string, session: string, deck: boolean): Promise<string> {
+  if (live) return invoke("move_session", { project, session, deck });
+  console.info("move session", session, deck ? "to the deck" : "to its terminal");
+  return Promise.resolve(`codedeck-${project.split("/").pop()}`);
+}
+
 export function resumeSession(project: string, session: string): Promise<string> {
   if (live) return invoke("resume_session", { project, session });
   return Promise.resolve(`codedeck-${project.split("/").pop()}`);
@@ -1962,6 +1971,9 @@ const MOCK_DECK_ASKS = "b07e11d4-6c3a-4f2e-8d90-1a2b3c4d5e6f";
 function mockTalkSample(session?: string): Told[] {
   if (mockDeckAsk && session === MOCK_DECK_ASKS)
     return [
+      { kind: "asked", text: "Which settings does the limiter read?", images: 0, at: Date.now() - 9 * 60_000 },
+      { kind: "text", text: "Three, all from the environment:\n\n| Variable | Default | Meaning |\n|:---------|--------:|---------|\n| `LIMIT_RPS` | 20 | requests per second and client |\n| `LIMIT_BURST` | 40 | what may come at once |\n| `LIMIT_OFF` | *unset* | switches it off for tests |\n\n> The names follow [the twelve-factor app](https://12factor.net/config); see also https://example.com/limits.", parent: null },
+      { kind: "turn_done", ok: true, stopped: false, error: null, at: Date.now() - 8 * 60_000 },
       { kind: "asked", text: "Document the limiter", images: 0, at: Date.now() - 4 * 60_000 },
       { kind: "step", id: "doc-step", parent: null, what: "command", title: "cargo test --all -- --nocapture", file: null, detail: "Runs all tests to quote their output" },
       { kind: "request", id: "doc-ask", step: "doc-step", at: Date.now() - 3 * 60_000, ask: { about: "permission", title: "Bash", text: "cargo test --all -- --nocapture", file: null, reason: "Runs all tests to quote their output", offers: [] } },
@@ -1977,7 +1989,7 @@ function mockTalkSample(session?: string): Told[] {
     { kind: "step_done", id: "t2", output: "The file src/config.rs has been updated.", failed: false },
     { kind: "step", id: "t3", parent: null, what: "command", title: "cargo test config", file: null, detail: "Runs the tests of the configuration" },
     { kind: "step_done", id: "t3", output: "test result: ok. 4 passed", failed: false },
-    { kind: "text", text: "The defaults now come from the environment: `src/config.rs` reads `APP_PORT` and `APP_HOST` and falls back to the old values.\n\nNot done yet: the README does not name the new variables.", parent: null },
+    { kind: "text", text: "The defaults now come from the environment: `src/config.rs` reads `APP_PORT` and `APP_HOST` and falls back to the old values.\n\n| Variable | Default | Read in |\n|:---------|--------:|---------|\n| `APP_PORT` | 8080 | `src/config.rs` |\n| `APP_HOST` | 127.0.0.1 | `src/config.rs` |\n\n> Not done yet: the README does not name the new variables (see [the twelve-factor app](https://12factor.net/config)).", parent: null },
     { kind: "turn_done", ok: true, stopped: false, error: null, at: Date.now() - 19 * 60_000 },
   ];
 }
@@ -3154,6 +3166,8 @@ export interface PendingSession {
   door: boolean;
   /** Its tool started and waits for the first prompt, before which it reports nothing (Codex) */
   ready: boolean;
+  /** Started led from the deck: nothing to answer in its terminal */
+  deck?: boolean;
   /** The role it was started in and the title CodeDeck gave it, for a handover */
   role: string | null;
   subject: string | null;

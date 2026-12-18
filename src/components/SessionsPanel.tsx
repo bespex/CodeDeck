@@ -347,8 +347,10 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
   const [failed, setFailed] = useState<string | null>(null);
   const commands = useSessionCommands(projectPath, pending.name);
   const act = (end: boolean) => projectPath && pendingSession(projectPath, pending.name, end).catch((e) => setFailed(String(e)));
-  // Without a terminal program the tmux command in the tooltip is the way in
-  const terminal = pending.door;
+  // Without a terminal program the tmux command in the tooltip is the way in. Led from the deck there is
+  // nothing to answer in its terminal: its conversation shows in the deck once it reports
+  const deck = !!pending.deck;
+  const terminal = pending.door && !deck;
   return (
     <li className="group/pending flex items-center gap-2.5 rounded-md py-2 pr-2.5 pl-2.5 hover:bg-raised/40">
       {/* Its sign opens its terminal, as a session's sign goes to it (user, 2026-11-30) */}
@@ -368,12 +370,14 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
           {pending.role && <RoleChip role={pending.role} className="ml-auto" />}
           {/* At first it starts; a tool silent for long most likely asks something */}
           {/* A guess, so a coloured word, not the amber pill of a real question */}
-          <span className={`${pending.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium ${pending.waits ? "text-changed" : PILL.quiet}`}>
-            {pending.ready ? t("waits for your prompt") : pending.waits ? t("may be asking") : t("starting")}
+          <span className={`${pending.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium ${pending.waits && !deck ? "text-changed" : PILL.quiet}`}>
+            {pending.ready && !deck ? t("waits for your prompt") : pending.waits && !deck ? t("may be asking") : t("starting")}
           </span>
         </span>
         <span className="truncate text-[12px] text-slate-400">
-          {pending.ready
+          {deck
+            ? t("Starts in the deck: its conversation opens in a moment.")
+            : pending.ready
             ? t("Write your first prompt in its terminal: it reports only then.")
             : pending.waits
               ? t("Nothing reported yet: it may ask a question, e.g. whether to trust the folder.")
@@ -381,9 +385,16 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
         </span>
         {/* As every session: where it runs, the tools on the right while the mouse is on it */}
         <span className="flex h-[22px] items-center gap-1.5 text-[11px] text-slate-500">
-          <span title={t("Runs in tmux ({name}). Attach with: tmux attach -t {name}", { name: pending.name })} className="flex h-[18px] shrink-0 items-center rounded border border-line px-1 leading-none text-slate-300">
-            tmux
-          </span>
+          {deck ? (
+            <span title={t("Led from the deck: CodeDeck runs it in tmux ({name}), there is nothing to type there", { name: pending.name })} className="flex h-[18px] shrink-0 items-center gap-1 rounded border border-ai/50 px-1 leading-none text-ai">
+              <MessagesSquare className="size-3 shrink-0" />
+              {t("In the deck")}
+            </span>
+          ) : (
+            <span title={t("Runs in tmux ({name}). Attach with: tmux attach -t {name}", { name: pending.name })} className="flex h-[18px] shrink-0 items-center rounded border border-line px-1 leading-none text-slate-300">
+              tmux
+            </span>
+          )}
           <span className="flex-1" />
           <HoverTools show="group-hover/pending:flex">
             {terminal && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} hint={t("Also: click its sign")} onClick={() => void act(false)} />}
@@ -807,7 +818,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 onDoubleClick={(e) => e.stopPropagation()}
                 // Once started, a click shows its terminal (the backend starts no second process): the
                 // tool may wait for an answer there before it reports
-                title={starting ? t("Already being continued in tmux: opens its terminal") : t("Continue this conversation in a new process, in tmux")}
+                title={starting ? t("Already being continued in tmux: opens its terminal") : s.actions.includes("toTerminal") ? t("Continue this conversation in the deck, where it ran last · elsewhere: its menu") : t("Continue this conversation in a new process, in tmux · elsewhere: its menu")}
                 className="flex h-[20px] shrink-0 items-center gap-1 rounded border border-line px-1.5 leading-none font-medium text-slate-300 hover:bg-overlay-hover hover:text-slate-50 disabled:opacity-60"
               >
                 {resuming || starting ? <Loader className="size-3 shrink-0 animate-spin" /> : <Play className="size-3 shrink-0" />}

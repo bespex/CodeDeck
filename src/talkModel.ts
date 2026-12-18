@@ -60,7 +60,9 @@ export type Told =
   | { kind: "bound"; id: string }
   /** Holder, at the end of a turn: what changed in `.scratch/` meanwhile, also by a command; `beside`: the top
    *  of a folder there in which only something further down changed */
-  | { kind: "scratched"; changed: string[]; beside?: string[] };
+  | { kind: "scratched"; changed: string[]; beside?: string[] }
+  /** Holder: the conversation came here from its terminal; what ran there is not told here */
+  | { kind: "arrived"; at: number };
 
 export type Reply = { is: "allow"; offer?: string | null } | { is: "deny"; why?: string | null } | { is: "chosen"; answers: { labels: string[]; text?: string | null }[] };
 
@@ -129,6 +131,8 @@ export interface Command {
 
 export interface Talk {
   turns: Turn[];
+  /** Where it came into the deck from its terminal: before which turn (its count of turns then), and when */
+  arrivals: { before: number; at: number }[];
   /** Prompts waiting for the running turn; `now`: meant for it, they go in at its next step */
   queued: { id: string; text: string; now?: boolean }[];
   /** Prompts that waited and were not asked (taken back, the turn before stopped, the session ended):
@@ -146,7 +150,7 @@ export interface Talk {
   ended: boolean;
 }
 
-export const EMPTY_TALK: Talk = { turns: [], queued: [], back: [], models: [], modes: [], model: null, mode: null, commands: [], trouble: [], ended: false };
+export const EMPTY_TALK: Talk = { turns: [], arrivals: [], queued: [], back: [], models: [], modes: [], model: null, mode: null, commands: [], trouble: [], ended: false };
 
 const newTurn = (prompt: string, images: number, at: number | null = null): Turn => ({ prompt, at, images, steps: [], texts: [], writing: "", interjected: [], requests: [], scratched: [], beside: [], done: null });
 
@@ -186,6 +190,8 @@ export function taken(talk: Talk, told: Told): Talk {
       return inTurn((t) => ({ ...t, requests: [...t.requests, { id: told.id, step: told.step, ask: told.ask, at: told.at ?? null, open: true }] }));
     case "settled":
       return { ...talk, turns: talk.turns.map((t) => (t.requests.some((r) => r.id === told.id && r.open) ? { ...t, requests: t.requests.map((r) => (r.id === told.id ? { ...r, open: false } : r)) } : t)) };
+    case "arrived":
+      return { ...talk, arrivals: [...talk.arrivals, { before: talk.turns.length, at: told.at }] };
     case "scratched":
       return inTurn((t) => ({ ...t, scratched: [...new Set([...t.scratched, ...told.changed])], beside: [...new Set([...t.beside, ...(told.beside ?? [])])] }));
     case "turn_done":

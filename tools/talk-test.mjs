@@ -124,6 +124,13 @@ test("a turn's drafts: folders right below .scratch with something to look at on
   assert.equal(draftsIn([".scratch/icons/a.svg"])[0].revised, false);
 });
 
+test("coming into the deck from its terminal is noted before the turn that follows", () => {
+  const done = { kind: "turn_done", ok: true, stopped: false, error: null, at: 3000 };
+  const talk = talkOf([asked("first"), done, { kind: "arrived", at: 5000 }, asked("again"), done]);
+  assert.deepEqual(talk.arrivals, [{ before: 1, at: 5000 }]);
+  assert.equal(talk.turns.length, 2);
+});
+
 test("a draft changed by a command or only further down is the turn's draft, revised", () => {
   const done = { kind: "turn_done", ok: true, stopped: false, error: null, at: 5000 };
   const talk = talkOf([

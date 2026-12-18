@@ -2,8 +2,9 @@
 // commit, handing it on and finishing it as buttons of their own, everything else one can do with it behind ⋯.
 
 import { useState } from "react";
-import { ArrowUpRight, CheckCheck, Copy, Forward, MoreHorizontal, Pencil, Quote, RotateCcw, ScanSearch, Square, Trash2, X } from "lucide-react";
-import { stopSession, type Session } from "../../../backend";
+import { ArrowUpRight, CheckCheck, Copy, Forward, MessagesSquare, MoreHorizontal, Pencil, Quote, RotateCcw, ScanSearch, Square, SquareTerminal, Trash2, X } from "lucide-react";
+import { moveSession, stopSession, type Session } from "../../../backend";
+import { awaitDeckStart, useDeckSettings } from "../../../talk";
 import { useSessionMarks } from "../../../assistant";
 import { askHandOn, canHandOn } from "../../../handOn";
 import { plural, t } from "../../../i18n";
@@ -51,6 +52,20 @@ export function useSessionActions(session: Session, root: string, onRename?: () 
     });
   const ended = session.status === "ended";
   const canStop = session.actions.includes("stop") && !ended;
+  // To the other place (user, 2026-12-18): said as what happens, a running one is ended and continued there
+  const deckOff = useDeckSettings().off.includes(session.harness);
+  const move = (deck: boolean) => {
+    if (deck) awaitDeckStart();
+    void moveSession(root, session.id, deck).catch(fail);
+  };
+  const places: MenuItem[] = [
+    ...(session.actions.includes("toDeck") && !deckOff
+      ? [{ icon: MessagesSquare, label: ended ? t("Continue in the deck") : t("Move to the deck"), hint: ended ? t("its conversation in the Conversation tab") : t("same conversation, in the deck"), run: () => move(true) }]
+      : []),
+    ...(session.actions.includes("toTerminal")
+      ? [{ icon: SquareTerminal, label: ended ? t("Continue in a terminal") : t("Move to a terminal"), hint: ended ? t("in tmux, also for the desktop app") : t("same conversation, in tmux"), run: () => move(false) }]
+      : []),
+  ];
   const work: MenuItem[] = [
     { icon: Forward, ai: true, label: t("Hand on to a new session"), hint: t("it writes the prompt itself"), disabled: !canHandOn(session), why: t("Only while it runs"), run: handOn },
     {
@@ -71,6 +86,7 @@ export function useSessionActions(session: Session, root: string, onRename?: () 
     // Only on the card: in the conversation its title renames it already, in the head and on the card (user, 2026-12-17)
     ...(onRename ? [{ icon: Pencil, label: t("Rename"), run: onRename }] : []),
     ...(card?.restart && !ended ? [{ icon: RotateCcw, label: t("Restart"), hint: t("same conversation, fresh process"), run: card.restart }] : []),
+    ...places,
     // Finishing ends it in order, so it stands right above ending it plainly (user, 2026-12-17)
     { icon: CheckCheck, label: t("Finish the session…"), hint: t("commit, tidy up, end"), disabled: ended, why: t("Only while it runs"), run: () => setFinishing(true) },
     ...(canStop ? [{ icon: Square, label: t("End the session"), hint: t("its conversation is kept"), run: () => void stopSession(root, session.id, false).catch(fail) }] : []),

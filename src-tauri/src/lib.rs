@@ -1621,6 +1621,7 @@ pub fn run() {
             tidy_sessions,
             session_seen,
             sessions::resume_session,
+            sessions::move_session,
             harness_connections,
             set_harness_connection,
             review_hooks,

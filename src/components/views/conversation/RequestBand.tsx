@@ -2,6 +2,7 @@
 // coloured area of the tab with the answers right at it (docs/GESPRAECH.md 4.3).
 
 import { useState } from "react";
+import { openUrl } from "../../../backend";
 import { revealInTree } from "../../../fileView";
 import { t } from "../../../i18n";
 import { relativeTo } from "../../../paths";
@@ -35,7 +36,7 @@ export function RequestBand({ session, request }: { session: string; request: Re
           <p className="mb-1.5 text-[12px] font-semibold text-changed">{ask.about === "plan" ? t("A plan to approve") : t("May the session do this?")}</p>
           {ask.about === "plan" ? (
             <div className="deck-well mb-2.5 max-h-80 overflow-y-auto px-3 py-2">
-              <MarkdownText text={ask.text} onPath={(path) => revealInTree(relativeTo(root, path))} />
+              <MarkdownText text={ask.text} onPath={(path) => revealInTree(relativeTo(root, path))} onLink={(url) => void openUrl(url)} />
             </div>
           ) : (
             <>

@@ -136,6 +136,7 @@ pub async fn start_handover(project: String, account: String, request: HandoverR
         subject: Some(&title),
         report: request.report && capabilities.report,
         deck: false,
+        from_terminal: false,
     };
     tmux::start(&root, tool, Some(&account), None, &with)?;
     let handover = handover_of(&request, &relative, &id, handovers::Stage::Given);
@@ -277,15 +278,41 @@ pub async fn resume_session(project: String, session: String, app: AppHandle) ->
     let (tool, account) = bridge.resume_info(&session)?;
     let tool = harness::by_id(Some(tool)).ok_or("unknown tool")?;
     let account = account_to_go_on(&root, account);
-    let (_, name, _) = tmux::start(&root, tool, account.as_deref(), Some(&session), &go_on_as(tool, &session))?;
+    let (_, name, _) = tmux::start(&root, tool, account.as_deref(), Some(&session), &go_on_as(tool, &session, None))?;
     started(&app);
     Ok(name)
 }
 
-/// How a conversation goes on: led from the deck if it was when it last ran (and its tool still can
-/// be), else in its terminal.
-fn go_on_as<'a>(tool: &dyn harness::Harness, session: &str) -> tmux::StartWith<'a> {
-    tmux::StartWith { deck: tool.capabilities().converse && crate::talk::was_held(session), ..Default::default() }
+/// How a conversation goes on: where `deck` says, else where it last ran (and in the deck only
+/// where its tool can be led from there).
+fn go_on_as<'a>(tool: &dyn harness::Harness, session: &str, deck: Option<bool>) -> tmux::StartWith<'a> {
+    tmux::StartWith { deck: tool.capabilities().converse && deck.unwrap_or_else(|| crate::talk::in_deck_last(session)), ..Default::default() }
+}
+
+/// Moves a session to the other place (user, 2026-12-18): led from the deck or in its terminal. A
+/// running one CodeDeck started is ended and its conversation continued there, an ended one is
+/// continued there. Not while it works, like ending it.
+#[tauri::command]
+pub async fn move_session(project: String, session: String, deck: bool, app: AppHandle) -> Result<String, String> {
+    let root = Project::open(Path::new(&project))?.root;
+    let bridge = windows::bridge_for(&app, &root);
+    let wanted = if deck { doors::Action::ToDeck } else { doors::Action::ToTerminal };
+    if !bridge.ways_of(&session).unwrap_or_default().actions.contains(&wanted) {
+        return Err(if deck { "this session cannot go on in the deck from here" } else { "this session cannot go on in a terminal from here" }.into());
+    }
+    let (tool, account) = bridge.resume_info(&session)?;
+    let tool = harness::by_id(Some(tool)).ok_or("unknown tool")?;
+    // Running: its tmux session ends first, the conversation is kept by the tool
+    if let Some(name) = bridge.session_place(&session).and_then(|(_, _, p)| p?.tmux?.session).filter(|_| tmux::started_for(&root).iter().any(|s| s.id == session)) {
+        tmux::stop(&name)?;
+        std::thread::sleep(std::time::Duration::from_millis(600));
+    }
+    let account = account_to_go_on(&root, account);
+    // Into the deck after its terminal: the conversation there says that what ran before is not shown
+    let from_terminal = deck && !crate::talk::in_deck_last(&session);
+    let (_, name, _) = tmux::start(&root, tool, account.as_deref(), Some(&session), &tmux::StartWith { from_terminal, ..go_on_as(tool, &session, Some(deck)) })?;
+    started(&app);
+    Ok(name)
 }
 
 /// The account a conversation goes on in: its own, where the tool keeps it; the project's only when
@@ -317,7 +344,7 @@ pub async fn stop_session(project: String, session: String, restart: bool, app: 
         std::thread::sleep(std::time::Duration::from_millis(600));
         let tool = harness::by_id(Some(harness_id)).ok_or("unknown tool")?;
         let account = account_to_go_on(&root, account);
-        tmux::start(&root, tool, account.as_deref(), Some(&session), &go_on_as(tool, &session))?;
+        tmux::start(&root, tool, account.as_deref(), Some(&session), &go_on_as(tool, &session, None))?;
         started(&app);
     }
     Ok(())
@@ -339,6 +366,8 @@ pub struct Pending {
     door: bool,
     /// Its tool started and waits for the first prompt, before which it reports nothing
     ready: bool,
+    /// Started led from the deck: nothing to answer in its terminal, its conversation shows in the deck
+    deck: bool,
     /// The role it was started in and the title CodeDeck gave it, for a handover: its card says
     /// what it is for from the start
     role: Option<String>,
@@ -359,7 +388,8 @@ pub async fn pending_sessions(project: String, app: AppHandle) -> Vec<Pending> {
         .map(|s| {
             let tool = harness::all().iter().find(|h| h.id() == s.harness);
             let ready = tool.and_then(|h| h.launcher()).is_some_and(|l| l.waits_for_prompt(&s.title));
-            Pending { command: tmux::command_of(&s.name), name: s.name, id: s.id, since: s.since, door: platform::get().terminal.is_some(), ready, role: s.role, subject: s.subject }
+            let deck = crate::talk::holds(&s.id) || crate::talk::in_deck_last(&s.id);
+            Pending { command: tmux::command_of(&s.name), name: s.name, id: s.id, since: s.since, door: platform::get().terminal.is_some(), ready, deck, role: s.role, subject: s.subject }
         })
         .collect()
 }

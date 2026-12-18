@@ -188,8 +188,37 @@ pub fn was_held(session: &str) -> bool {
     log_of(session).is_some_and(|log| log.exists())
 }
 
+/// Whether a holder of this session runs: its socket is there. A fact from before the tool starts
+/// (the holder listens first), unlike following it, which comes a moment later (user, 2026-12-18:
+/// a new session showed "Terminal" until then).
+pub fn holds(session: &str) -> bool {
+    socket_of(session).exists()
+}
+
+/// Where each session was started last, kept when CodeDeck starts it (`tmux::start`): in the deck
+/// or in its terminal. Not guessed afterwards from what runs.
+fn places_file() -> Option<PathBuf> {
+    Some(crate::journal::state_dir()?.join("talk").join("places.json"))
+}
+
+/// Remembers where a session was started now: led from the deck or in its terminal.
+pub fn remember_place(session: &str, deck: bool) {
+    let Some(file) = places_file() else { return };
+    let _ = crate::store::update(&file, |all: &mut std::collections::BTreeMap<String, String>| {
+        all.insert(session.to_string(), if deck { "deck" } else { "terminal" }.to_string());
+        Ok(())
+    });
+}
+
+/// Whether a session last ran led from the deck: as CodeDeck started it, else (started before
+/// CodeDeck kept the place) whether a holder ever kept its conversation.
+pub fn in_deck_last(session: &str) -> bool {
+    let kept: std::collections::BTreeMap<String, String> = places_file().map(|f| crate::store::read(&f)).unwrap_or_default();
+    kept.get(session).map_or_else(|| was_held(session), |place| place == "deck")
+}
+
 /// `codedeck talk --harness <id> --session <id> [--resume] [--account <dir>] [--model <name>]
-/// [--read-only] [--mode <mode>] [--prompt-file <file>]`, run in the project's folder. The file holds a first
+/// [--read-only] [--mode <mode>] [--prompt-file <file>] [--from-terminal]`, run in the project's folder. The file holds a first
 /// prompt and is removed once read. Returns the exit code: the tool's, 2 for a wrong call.
 pub fn main(args: &[String]) -> i32 {
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|at| args.get(at + 1)).map(String::as_str);
@@ -223,6 +252,14 @@ pub fn main(args: &[String]) -> i32 {
         text.filter(|t| !t.trim().is_empty())
     });
     let mode = value("--mode").map(String::from);
+    // Moved here from its terminal: said where its conversation in the deck goes on, kept with it
+    if flag("--from-terminal")
+        && let Some(log) = log_of(session)
+        && let Ok(line) = serde_json::to_string(&Told::Arrived { at: crate::now_ms() })
+    {
+        let _ = log.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::OpenOptions::new().create(true).append(true).open(&log).and_then(|mut f| writeln!(f, "{line}"));
+    }
     match run(talk, harness.id(), &launch, &socket_of(session), log_of(session).as_deref(), mode, first) {
         Ok(code) => code,
         Err(e) => {

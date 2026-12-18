@@ -38,6 +38,8 @@ pub struct StartWith<'a> {
     /// Led from the deck (docs/GESPRAECH.md): the tmux session runs the holder `codedeck talk`, which
     /// runs the tool; nobody types there, and a first prompt is said by the holder
     pub deck: bool,
+    /// Led from the deck from now on, after it ran in its terminal: the holder says so in the conversation
+    pub from_terminal: bool,
 }
 
 /// What the terminal of a session led from the deck says: someone who attaches to it by hand must
@@ -117,6 +119,7 @@ pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: 
         argv.extend(account.into_iter().flat_map(|a| ["--account".to_string(), a.to_string()]));
         argv.extend(with.model.into_iter().flat_map(|m| ["--model".to_string(), m.to_string()]));
         argv.extend(with.read_only.then(|| "--read-only".to_string()));
+        argv.extend(with.from_terminal.then(|| "--from-terminal".to_string()));
         // The mode last chosen in the deck for this tool (`deckTalk.modes` of the machine's settings):
         // the first prompt must not ask what the user always allows
         let mode = crate::config::machine_settings().get("deckTalk").and_then(|d| d["modes"][harness.id()].as_str()).map(String::from);
@@ -144,6 +147,11 @@ pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: 
     // What exactly ran, to be shown (nothing happens out of sight) and to be run by hand
     let shown = std::iter::once(command.get_program()).chain(command.get_args()).map(|a| word(&a.to_string_lossy())).collect::<Vec<_>>().join(" ");
     run(&mut command)?;
+    // Where it runs, kept as a fact from now on: the card must not guess it from what reports first.
+    // A report is neither: it is not continued
+    if !with.report {
+        crate::talk::remember_place(&id, with.deck);
+    }
     // Which session it is, kept with the tmux session: it outlives a restart of CodeDeck (B10)
     let _ = run(Command::new("tmux").args(["set-option", "-t", &format!("={name}:"), "@codedeck", &id]));
     // And for which project, so that "does one run there?" can ask tmux itself

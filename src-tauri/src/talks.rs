@@ -149,6 +149,7 @@ impl Talks {
             }
             drop(links);
             tell(&app, &link, CHANGED, json!({ "session": session, "open": false }));
+            doors_changed(&app, &session);
         });
         true
     }
@@ -207,6 +208,16 @@ impl Talks {
 fn caught_up(app: &AppHandle, link: &Link, session: &str) {
     tell(app, link, CHANGED, json!({ "session": session, "open": true }));
     report(app, link, session);
+    doors_changed(app, session);
+}
+
+/// Held from now on, or no longer: the session's way in changes (the deck or its terminal), even where
+/// what it does stays the same. Known before its holder was followed, its card showed the terminal
+/// until something else changed (user, 2026-12-18).
+fn doors_changed(app: &AppHandle, session: &str) {
+    for bridge in app.state::<crate::windows::Bridges>().all().iter().filter(|b| b.knows(session)) {
+        bridge.notify(app);
+    }
 }
 
 /// Tells the projects that know the session what it does now, as its holder says: the sure word on

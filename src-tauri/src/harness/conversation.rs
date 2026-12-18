@@ -135,6 +135,9 @@ pub enum Told {
     /// `.scratch/` while the turn ran, by the files' times, so also what a command wrote there.
     /// `beside`: the files at the top of a folder right below `.scratch/` in which only something
     /// further down changed (a draft revised in its assets is still that draft). Absolute paths
+    /// Holder: the conversation came here from its terminal (moved to the deck). What ran there is
+    /// not told here, the tool still knows all of it. `at`: Unix ms
+    Arrived { at: u64 },
     Scratched {
         changed: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

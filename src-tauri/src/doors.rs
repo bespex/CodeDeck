@@ -145,6 +145,10 @@ pub enum Action {
     /// Same conversation, fresh process
     Restart,
     Stop,
+    /// Go on led from the deck: a running one is ended and continued there, an ended one continues there
+    ToDeck,
+    /// Go on in its terminal, the same way
+    ToTerminal,
 }
 
 /// Why an ended session offers no "Continue".
@@ -192,6 +196,8 @@ pub struct Facts<'a> {
     pub moved: bool,
     /// CodeDeck leads it: a holder runs between it and the windows
     pub held: bool,
+    /// It last ran led from the deck (for an ended one: where "Continue" takes it)
+    pub deck_last: bool,
 }
 
 /// Decides the ways for a session: tool (its capabilities) × computer (`platform`) × where it
@@ -207,6 +213,13 @@ pub fn ways(f: &Facts, platform: &crate::platform::Platform) -> Ways {
         let can = if background { c.background && terminal } else { c.launch && platform.tmux.is_some() };
         if can && !f.moved {
             w.actions.push(Action::Continue);
+            // Elsewhere than where it last ran, said as such (not in the background: that one is joined there)
+            if !background {
+                w.actions.push(if f.deck_last { Action::ToTerminal } else { Action::ToDeck });
+            }
+            if !c.converse {
+                w.actions.retain(|a| *a != Action::ToDeck);
+            }
         } else if !f.moved {
             // (A moved one says where it went on, on its card)
             w.no_continue = Some(if background {
@@ -255,6 +268,12 @@ pub fn ways(f: &Facts, platform: &crate::platform::Platform) -> Ways {
     if ours && f.status != Status::Working {
         if c.launch && platform.tmux.is_some() {
             w.actions.push(Action::Restart);
+            // Moved from where it runs to the other place: ended and continued there, the same conversation
+            if f.held {
+                w.actions.push(Action::ToTerminal);
+            } else if c.converse {
+                w.actions.push(Action::ToDeck);
+            }
         }
         w.actions.push(Action::Stop);
     }
@@ -284,7 +303,7 @@ mod ways_tests {
     }
 
     fn facts<'a>(place: Option<&'a Place>, status: Status, alive: Option<bool>) -> Facts<'a> {
-        Facts { place, status, alive, capabilities: caps(), moved: false, held: false }
+        Facts { place, status, alive, capabilities: caps(), moved: false, held: false, deck_last: false }
     }
 
     #[test]
@@ -299,6 +318,24 @@ mod ways_tests {
         assert!(w.actions.contains(&Action::Stop));
         // Without a terminal program it still has its door
         assert_eq!(ways(&f, &machine(false, true, true)).no_door, None);
+    }
+
+    #[test]
+    fn a_session_moves_to_the_other_place_its_tool_can_run_in_and_continues_where_it_last_ran() {
+        let converse = crate::harness::Capabilities { converse: true, ..caps() };
+        let place = tmux_place(true);
+        let running = |held: bool, c| ways(&Facts { held, capabilities: c, ..facts(Some(&place), Status::Idle, Some(true)) }, &machine(true, true, true)).actions;
+        assert!(running(true, converse).contains(&Action::ToTerminal) && !running(true, converse).contains(&Action::ToDeck));
+        assert!(running(false, converse).contains(&Action::ToDeck));
+        // A tool that cannot be led from the deck does not go there
+        assert!(!running(false, caps()).contains(&Action::ToDeck));
+        // Not while it works, as with ending it
+        let working = ways(&Facts { capabilities: converse, ..facts(Some(&place), Status::Working, Some(true)) }, &machine(true, true, true));
+        assert!(!working.actions.iter().any(|a| matches!(a, Action::ToDeck | Action::ToTerminal)));
+        // Ended: "Continue" takes it where it last ran, the other place is offered beside it
+        let ended = |deck_last| ways(&Facts { deck_last, capabilities: converse, ..facts(None, Status::Ended, None) }, &machine(true, true, true)).actions;
+        assert_eq!(ended(true), [Action::Continue, Action::ToTerminal]);
+        assert_eq!(ended(false), [Action::Continue, Action::ToDeck]);
     }
 
     fn tmux_place(ours: bool) -> Place {

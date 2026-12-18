@@ -1,9 +1,9 @@
 // The conversation as turns in the flow: a quiet line between them, the prompt, the work as one line
 // that opens, the answer, and what the session asks at the end of the running turn.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ChevronDown, ChevronRight, Check, Flag } from "lucide-react";
-import type { PublishedPage } from "../../../backend";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowDown, ChevronDown, ChevronRight, Check, Flag, SquareTerminal } from "lucide-react";
+import { openUrl, type PublishedPage } from "../../../backend";
 import { revealInTree } from "../../../fileView";
 import { LOCALE, plural, t } from "../../../i18n";
 import { baseName, relativeTo } from "../../../paths";
@@ -106,8 +106,12 @@ export function Turns({
         </p>
       ))}
       {talk.turns.map((turn, i) => (
-        <TurnBlock key={i} talk={talk} turn={turn} at={i} session={session} root={root} small={i < full} current={i === current} color={color} pages={pages} onChoose={() => onCurrent(i)} />
+        <Fragment key={i}>
+          {talk.arrivals.filter((a) => a.before === i).map((a) => <Arrived key={`a${a.at}`} at={a.at} first={i === 0} />)}
+          <TurnBlock talk={talk} turn={turn} at={i} session={session} root={root} small={i < full} current={i === current} color={color} pages={pages} onChoose={() => onCurrent(i)} />
+        </Fragment>
       ))}
+      {talk.arrivals.filter((a) => a.before >= talk.turns.length).map((a) => <Arrived key={`a${a.at}`} at={a.at} first={talk.turns.length === 0} />)}
       {talk.ended && talk.turns.length > 0 && <p className="pt-4 text-center text-[12px] text-slate-500">{t("The session ended here.")}</p>}
       {footAway && last && !last.done && (
         <div className="pointer-events-none sticky bottom-1.5 z-10 flex justify-end">
@@ -116,6 +120,20 @@ export function Turns({
           </span>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Where the conversation came into the deck from its terminal (user, 2026-12-18): what ran there is missing
+ *  here, the AI still has all of it. */
+function Arrived({ at, first }: { at: number; first: boolean }) {
+  return (
+    <div className="my-2 flex items-start gap-2.5 rounded-md border border-dashed border-line px-3 py-2 text-[12px] text-slate-400">
+      <SquareTerminal className="mt-0.5 size-3.5 shrink-0 text-slate-500" />
+      <span>
+        <span className="font-medium text-slate-200">{t("From its terminal into the deck · {time}", { time: turnTime(at) })}</span>
+        <span className="block">{first ? t("What it did in its terminal is not shown here. The AI knows the whole conversation and goes on from there.") : t("Turns from its terminal since then are not shown here. The AI knows the whole conversation and goes on from there.")}</span>
+      </span>
     </div>
   );
 }
@@ -258,7 +276,7 @@ function TurnBlock({
       ))}
       {answer !== null || turn.writing ? (
         <>
-          <MarkdownText className="mt-2.5" text={turn.writing || answer || ""} onPath={(path) => revealInTree(inProject(path))} />
+          <MarkdownText className="mt-2.5" text={turn.writing || answer || ""} onPath={(path) => revealInTree(inProject(path))} onLink={(url) => void openUrl(url)} />
           <AnswerTools text={turn.writing || answer || ""} done={answer} viewKey={`${session}:${at}`} title={`${sessionTitle} · ${t("Turn {n}", { n: at + 1 })}`} />
         </>
       ) : (

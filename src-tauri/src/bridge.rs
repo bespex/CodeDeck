@@ -175,7 +175,7 @@ impl Session {
     /// What can be offered for it now, by tool, computer, place and who started it.
     fn ways(&self) -> crate::doors::Ways {
         let alive = self.place.as_ref().and_then(crate::place::alive);
-        let facts = crate::doors::Facts { place: self.place.as_ref(), status: self.status, alive, capabilities: self.capabilities, moved: self.moved_to.is_some(), held: crate::talks::is_held(&self.id) };
+        let facts = crate::doors::Facts { place: self.place.as_ref(), status: self.status, alive, capabilities: self.capabilities, moved: self.moved_to.is_some(), held: crate::talks::is_held(&self.id) || crate::talk::holds(&self.id), deck_last: crate::talk::in_deck_last(&self.id) };
         crate::doors::ways(&facts, crate::platform::get())
     }
 
