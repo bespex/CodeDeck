@@ -40,6 +40,7 @@ mod tray;
 mod updates;
 mod usage;
 mod watch;
+mod web;
 mod scratch;
 mod prompts;
 mod sessions;
@@ -1439,6 +1440,7 @@ pub fn run() {
         .manage(Windows::default())
         .manage(windows::Bridges::default())
         .manage(talks::Talks::default())
+        .manage(web::Web::default())
         .manage(window::Shortcuts::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1506,6 +1508,8 @@ pub fn run() {
             windows::listen_to_my_projects(app.handle());
             bridge::Bridge::watch_all(app.handle());
             tray::start(app.handle());
+            // Web access, if the user wants it: also when only the tray is there
+            web::start_if_on(app.handle());
             if let Some(project) = project {
                 windows::open(app.handle(), project)?;
             }
@@ -1539,6 +1543,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            web::web_status,
+            web::web_switch,
+            web::web_pair,
+            web::web_unpair,
+            web::web_rename_device,
             project_info,
             store_problems,
             journal_lines,

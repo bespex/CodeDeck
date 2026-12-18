@@ -8,6 +8,7 @@ import { t } from "../../../i18n";
 import { draftOf, keepDraft, onGivenBack, say, setDeckSettings, useDeckSettings } from "../../../talk";
 import { busy, waitingOn, type Choice, type Command, type Talk } from "../../../talkModel";
 import { DropUp } from "../../DropUp";
+import { useEscape } from "../../DialogFrame";
 
 /** A mode in CodeDeck's words (the adapter says which kind it is); one CodeDeck does not know under the tool's own name. */
 export function modeWords(mode: Choice): { label: string; about?: string } {
@@ -23,6 +24,16 @@ export function modeWords(mode: Choice): { label: string; about?: string } {
     default:
       return { label: mode.label };
   }
+}
+
+/** A model as the field names it: the tool's default by the model it stands for (user, 2026-12-18:
+ *  "Default" alone tells nobody what runs). */
+export function modelWords(model: Choice): { label: string; about?: string } {
+  if (!model.standard) return { label: model.label };
+  return {
+    label: model.label ? t("Default · {model}", { model: model.label }) : t("Default"),
+    about: t("The model the tool recommends; it may change with the tool's updates"),
+  };
 }
 
 /** A picture to go with the prompt, as the tool takes it. */
@@ -57,6 +68,14 @@ function commandsFor(text: string, commands: Command[]): Command[] {
 }
 
 /** How full the session's context is, for a line beside the field. */
+const SEND_WORDS = ["Send", "Queue", "Interject"] as const;
+
+/** What a click on the send button does now: between turns it sends, whatever is held. */
+function sendWord(running: boolean, interjects: boolean, held: "ctrl" | "alt" | null): (typeof SEND_WORDS)[number] {
+  if (!running) return "Send";
+  return held === "alt" && interjects ? "Interject" : "Queue";
+}
+
 function contextWords(context: SessionContext): { short: string; title: string } {
   const k = (n: number) => `${Math.round(n / 1000)}k`;
   if (!context.window) return { short: t("Context {used}", { used: k(context.used) }), title: t("{used} tokens in the context", { used: context.used.toLocaleString() }) };
@@ -64,8 +83,39 @@ function contextWords(context: SessionContext): { short: string; title: string }
   return { short: t("Context {share} %", { share }), title: t("{used} of {window} tokens in the context", { used: k(context.used), window: k(context.window) }) };
 }
 
-/** Where one writes to the session. During a turn a prompt waits in line; Ctrl+Enter sends. */
-export function Composer({ session, harness, talk, open, joined, escOnce = false, context = null }: { session: string; harness: string; talk: Talk; open: boolean; joined: boolean; escOnce?: boolean; context?: SessionContext | null }) {
+/** Which modifier is held, for the send button to say what a click does (T140). Forgotten when the
+ *  window loses the keyboard, else a key released elsewhere would stay "held". */
+function useHeldKey(): "ctrl" | "alt" | null {
+  const [held, setHeld] = useState<"ctrl" | "alt" | null>(null);
+  useEffect(() => {
+    // On the release of a modifier its own flag may still be set (WebKitGTK): the released key counts as up
+    const look = (e: KeyboardEvent | PointerEvent) => {
+      const up = e.type === "keyup" ? (e as KeyboardEvent).key : null;
+      const alt = e.altKey && up !== "Alt";
+      const ctrl = (e.ctrlKey && up !== "Control") || (e.metaKey && up !== "Meta");
+      setHeld(alt ? "alt" : ctrl ? "ctrl" : null);
+    };
+    const off = () => setHeld(null);
+    window.addEventListener("keydown", look);
+    window.addEventListener("keyup", look);
+    // A key released while another window had the keyboard: the pointer tells the truth again
+    window.addEventListener("pointermove", look);
+    window.addEventListener("blur", off);
+    return () => {
+      window.removeEventListener("keydown", look);
+      window.removeEventListener("keyup", look);
+      window.removeEventListener("pointermove", look);
+      window.removeEventListener("blur", off);
+    };
+  }, []);
+  return held;
+}
+
+/** Where one writes to the session. Between turns Ctrl+Enter and Alt+Enter send; during a turn
+ *  Ctrl+Enter (and a click) queue it for after the turn, Alt+Enter puts it into the turn, where the
+ *  tool can (`interjects`). */
+export function Composer({ session, harness, talk, open, joined, escOnce = false, context = null, interjects = false }: { session: string; harness: string; talk: Talk; open: boolean; joined: boolean; escOnce?: boolean; context?: SessionContext | null; interjects?: boolean }) {
+  const held = useHeldKey();
   const [text, setText] = useState(() => draftOf(session));
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [chosen, setChosen] = useState(0);
@@ -100,7 +150,25 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
   }, [text]);
   // Comments made in Marq on its answers: they go before the prompt, the quoted block with the remark
   const notes = useAnswerNotes(session);
-  const send = () => {
+  // A long press or a right click on the button offers both (T140): on Linux the window manager
+  // often takes Alt with the mouse button for itself
+  const [choosing, setChoosing] = useState(false);
+  const pressed = useRef<{ timer: number; long: boolean } | null>(null);
+  const canChoose = running && interjects;
+  const chooser = useRef<HTMLSpanElement>(null);
+  useEscape(() => setChoosing(false), choosing);
+  useEffect(() => {
+    if (!choosing) return;
+    const away = (e: PointerEvent) => !chooser.current?.contains(e.target as Node) && setChoosing(false);
+    window.addEventListener("pointerdown", away);
+    return () => window.removeEventListener("pointerdown", away);
+  }, [choosing]);
+  // The turn ended while choosing: there is nothing to choose any more
+  useEffect(() => {
+    if (!canChoose) setChoosing(false);
+  }, [canChoose]);
+  const send = (into = false) => {
+    setChoosing(false);
     const typed = text.trim();
     if ((!typed && pictures.length === 0 && notes.length === 0) || !open) return;
     const prompt = notes.length ? [notesText(notes), typed].filter(Boolean).join("\n\n") : typed;
@@ -109,7 +177,7 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
     setPictures([]);
     setFailed(null);
     if (notes.length) sentAnswerNotes(session);
-    say(session, { kind: "prompt", text: prompt, images: going.map(({ media, data }) => ({ media, data })) }).catch((e) => {
+    say(session, { kind: into && running && interjects ? "interject" : "prompt", text: prompt, images: going.map(({ media, data }) => ({ media, data })) }).catch((e) => {
       // Not lost: it is back in the field
       setText(prompt);
       setPictures(going);
@@ -127,7 +195,7 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
         {talk.queued.map((q) => (
           // Taking it back is a button of its own (user, 2026-12-17: as bare text it did not look clickable)
           <p key={q.id} className="mb-1.5 flex items-center gap-2 text-[12px] text-slate-400">
-            <span className="shrink-0">{t("Waits for this turn to end:")}</span>
+            <span className="shrink-0">{q.now ? t("Goes into this turn at its next step:") : t("Waits for this turn to end:")}</span>
             <span className="min-w-0 truncate text-slate-200">{q.text}</span>
             <button
               type="button"
@@ -216,9 +284,9 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
                   return setListOff(text);
                 }
               }
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey || e.altKey)) {
                 e.preventDefault();
-                send();
+                send(e.altKey);
               }
             }}
             placeholder={open ? t("Write to the session …") : t("The session has ended. Continue it to write to it.")}
@@ -250,16 +318,55 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
                   {t("Stop this turn")}
                 </button>
               )}
+              <span ref={chooser} className="relative flex">
+                {choosing && canChoose && (
+                  <span role="menu" className="surface-overlay absolute right-0 bottom-full z-30 mb-1.5 flex w-64 flex-col rounded-lg p-1 text-[12px] whitespace-normal">
+                    <button type="button" role="menuitem" onClick={() => send(false)} className="flex flex-col items-start rounded-md px-2.5 py-1.5 text-left hover:bg-raised">
+                      <span className="font-semibold text-slate-100">{t("Queue")}</span>
+                      <span className="text-slate-400">{t("After this turn")} · {t("Ctrl+Enter")}</span>
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => send(true)} className="flex flex-col items-start rounded-md px-2.5 py-1.5 text-left hover:bg-raised">
+                      <span className="font-semibold text-slate-100">{t("Interject")}</span>
+                      <span className="text-slate-400">{t("Into this turn, read at its next step")} · Alt+Enter</span>
+                    </button>
+                  </span>
+                )}
               <button
                 type="button"
                 disabled={!open || (!text.trim() && pictures.length === 0 && notes.length === 0)}
-                onClick={send}
-                title={t("Ctrl+Enter")}
+                onPointerDown={(e) => {
+                  if (!canChoose || e.button !== 0) return;
+                  const press = { long: false, timer: 0 };
+                  press.timer = window.setTimeout(() => ((press.long = true), setChoosing(true)), 450);
+                  pressed.current = press;
+                }}
+                onPointerUp={() => pressed.current && clearTimeout(pressed.current.timer)}
+                onPointerLeave={() => pressed.current && clearTimeout(pressed.current.timer)}
+                onContextMenu={(e) => {
+                  if (!canChoose) return;
+                  e.preventDefault();
+                  setChoosing(true);
+                }}
+                onClick={(e) => {
+                  // The release of a long press is no click
+                  const long = pressed.current?.long;
+                  pressed.current = null;
+                  if (!long) send(e.altKey);
+                }}
+                title={running ? (interjects ? t("Click or Ctrl+Enter: after this turn · Alt+Enter, a long press or a right click: into this turn") : t("Ctrl+Enter: after this turn")) : t("Ctrl+Enter or Alt+Enter")}
                 className="flex h-6 items-center gap-1.5 rounded-md bg-brand-fill px-2.5 font-semibold text-on-accent hover:bg-brand-fill-hover disabled:opacity-50"
               >
                 <CornerDownLeft className="size-3.5" />
-                {running ? t("Queue") : t("Send")}
+                {/* All its words in one cell, only one seen: held keys change the word, never the width */}
+                <span className="grid">
+                  {SEND_WORDS.map((w) => (
+                    <span key={w} className={`col-start-1 row-start-1 ${w === sendWord(running, interjects, held) ? "" : "invisible"}`}>
+                      {t(w)}
+                    </span>
+                  ))}
+                </span>
               </button>
+              </span>
             </span>
           </div>
         </div>
@@ -279,6 +386,7 @@ function WorkChoices({ session, harness, talk, onFailed }: { session: string; ha
   // The ones offered first; one chosen from further down stays in sight
   const models = talk.models.filter((m) => !m.more || m.id === talk.model);
   const mode = talk.modes.find((m) => m.id === talk.mode);
+  const shownModel = models.find((m) => m.id === talk.model);
   return (
     <span className="flex shrink-0 items-center gap-1">
       {talk.modes.length > 0 && (
@@ -299,8 +407,8 @@ function WorkChoices({ session, harness, talk, onFailed }: { session: string; ha
           label={t("Model")}
           title={t("Model")}
           value={talk.model}
-          shown={models.find((m) => m.id === talk.model)?.label ?? talk.model ?? t("Model")}
-          options={models.map((m) => ({ id: m.id, label: m.label }))}
+          shown={shownModel ? modelWords(shownModel).label : (talk.model ?? t("Model"))}
+          options={models.map((m) => ({ id: m.id, ...modelWords(m) }))}
           onChoose={(model) => say(session, { kind: "model", model }).catch(fail)}
         />
       )}

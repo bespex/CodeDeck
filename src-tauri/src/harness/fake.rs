@@ -38,6 +38,7 @@ impl Harness for Fake {
             read_only: false,
             report: false,
             converse: false,
+            interject: false,
         }
     }
 
@@ -163,7 +164,9 @@ impl Harness for Starter {
 }
 
 /// The made-up tool as a program to talk to: a shell loop that answers words with words. `say x`
-/// is answered at once, `ask x` asks first and waits for `yes` or `no`, `stop` ends the turn.
+/// is answered at once, `ask x` asks first and waits for `yes` or `no`, `stop` ends the turn. `work x`
+/// opens a step and waits; `also x` is an interjection, answered within the turn, which then ends (`also late`:
+/// as if it came just after the step, the tool ends the turn and begins one of its own with it).
 const TALKING_TOOL: &str = r#"while read -r verb rest; do case "$verb" in
   facts) echo "facts fake-1 fake-2";;
   say) echo "part $rest"; echo "text $rest"; echo done;;
@@ -173,6 +176,8 @@ const TALKING_TOOL: &str = r#"while read -r verb rest; do case "$verb" in
   stop) echo stopped;;
   bind) echo "bound again-$rest";;
   leave) exit 3;;
+  work) echo "step w1 $rest";;
+  also) if [ "$rest" = late ]; then echo "stepdone w1"; echo done; echo "text late"; echo done; else echo "text also $rest"; echo "stepdone w1"; echo done; fi;;
 esac; done"#;
 
 impl super::Conversation for Starter {
@@ -190,7 +195,7 @@ impl super::Conversation for Starter {
         let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
         match verb {
             "facts" => {
-                let models = rest.split(' ').map(|m| Choice { id: m.into(), label: m.into(), more: false, kind: None }).collect();
+                let models = rest.split(' ').map(|m| Choice { id: m.into(), label: m.into(), more: false, kind: None, standard: false }).collect();
                 vec![Told::Facts { models, modes: Vec::new(), model: None, mode: None, commands: Vec::new() }]
             }
             "part" => vec![Told::Piece { text: rest.into(), parent: None }],
@@ -203,6 +208,11 @@ impl super::Conversation for Starter {
             "done" => vec![Told::TurnDone { ok: true, stopped: false, error: None, at: None }],
             "stopped" => vec![Told::TurnDone { ok: true, stopped: true, error: None, at: None }],
             "bound" => vec![Told::Bound { id: rest.into() }],
+            "step" => {
+                let (id, what) = rest.split_once(' ').unwrap_or((rest, ""));
+                vec![Told::Step { id: id.into(), parent: None, what: super::conversation::StepKind::Command, title: what.into(), file: None, detail: None }]
+            }
+            "stepdone" => vec![Told::StepDone { id: rest.into(), output: None, failed: false }],
             _ => Vec::new(),
         }
     }
@@ -217,16 +227,21 @@ impl super::Conversation for Starter {
                     _ => format!("yes {request}"),
                 }]
             }
+            Said::Interject { text, .. } => vec![format!("also {text}")],
             Said::Stop => vec!["stop".into()],
             Said::Model { model } => vec![format!("model {model}")],
             _ => Vec::new(),
         }
     }
 
+    fn interjects(&self) -> bool {
+        true
+    }
+
     fn samples(&self) -> Vec<(&'static str, Vec<Told>)> {
         let permission = Ask::Permission { title: "Do".into(), text: "it".into(), file: None, reason: None, offers: Vec::new() };
         vec![
-            ("facts fake-1", vec![Told::Facts { models: vec![Choice { id: "fake-1".into(), label: "fake-1".into(), more: false, kind: None }], modes: Vec::new(), model: None, mode: None, commands: Vec::new() }]),
+            ("facts fake-1", vec![Told::Facts { models: vec![Choice { id: "fake-1".into(), label: "fake-1".into(), more: false, kind: None, standard: false }], modes: Vec::new(), model: None, mode: None, commands: Vec::new() }]),
             ("part Hel", vec![Told::Piece { text: "Hel".into(), parent: None }]),
             ("text Hello", vec![Told::Text { text: "Hello".into(), parent: None }]),
             ("wants r1 it", vec![Told::Request { at: None, id: "r1".into(), step: None, ask: permission }]),

@@ -16,7 +16,7 @@ const UNKNOWN: HarnessInfo = {
   id: "",
   name: "The assistant",
   shortName: "Assistant",
-  capabilities: { liveStatus: false, beforeWrite: false, startRules: false, pastSessions: false, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false, converse: false },
+  capabilities: { liveStatus: false, beforeWrite: false, startRules: false, pastSessions: false, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false, converse: false, interject: false },
 };
 
 /** The tool texts and offers in the window go by: the project's (`AssistantState.harness`, the one

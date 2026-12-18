@@ -16,7 +16,7 @@ const ESC_TWICE = 800;
 import { openStartField } from "../../NewSession";
 import { SessionBadge } from "../../SessionBadge";
 import { TitleField } from "../../SessionsPanel";
-import { Composer, modeWords } from "./Composer";
+import { Composer, modelWords, modeWords } from "./Composer";
 import { TurnPanel, usePanelShown } from "./TurnPanel";
 import { SessionMenu } from "./WholeSession";
 import { Interjections } from "./QuickAnswer";
@@ -80,20 +80,21 @@ export function ConversationView({ assistant }: { assistant: AssistantState }) {
           </div>
           {/* Another session asks meanwhile: a line above the field, answered right there (T113) */}
           <Interjections sessions={assistant.sessions} shown={session.id} />
-          <Composer key={`c-${session.id}`} escOnce={!!escAt && running} context={session.context} session={session.id} harness={session.harness} talk={state.talk} open={state.open} joined={panel && state.talk.turns.length > 0} />
+          <Composer key={`c-${session.id}`} escOnce={!!escAt && running} context={session.context} session={session.id} harness={session.harness} talk={state.talk} interjects={session.capabilities.interject && !!state.interject} open={state.open} joined={panel && state.talk.turns.length > 0} />
         </>
       )}
     </div>
   );
 }
 
-/** No conversation to show: what this session is instead, and how one gets a session to talk to here. */
-function NotHere({ session, converse, root }: { session: Session | null; converse: boolean; root: string }) {
+/** No conversation to show: what this session is instead, and how one gets a session to talk to here.
+ *  Also the "?" at the greyed-out tab shows it (`floating`), closing with `onDone` once one acts. */
+export function NotHere({ session, converse, root, floating = false, onDone }: { session: Session | null; converse: boolean; root: string; floating?: boolean; onDone?: () => void }) {
   const [failed, setFailed] = useState<string | null>(null);
   const canGo = !!session && session.doors.length > 0 && session.doors[0] !== "deck";
   return (
-    <div className="flex justify-center px-6 py-10">
-      <div className="deck-card flex max-w-md flex-col gap-4 rounded-lg px-6 py-5 text-[13px] text-slate-300">
+    <div className={floating ? "" : "flex justify-center px-6 py-10"}>
+      <div className={`deck-card flex max-w-md flex-col gap-4 rounded-lg px-6 py-5 text-[13px] text-slate-300 ${floating ? "border border-line shadow-xl" : ""}`}>
         {session ? (
           <div>
             <p className="mb-1 text-[14px] font-semibold text-slate-100">{t("This session runs in its terminal")}</p>
@@ -101,7 +102,7 @@ function NotHere({ session, converse, root }: { session: Session | null; convers
             {canGo && (
               <button
                 type="button"
-                onClick={() => openSession(root, session.id, "auto").catch((e) => setFailed(String(e)))}
+                onClick={() => openSession(root, session.id, "auto").then(() => onDone?.(), (e) => setFailed(String(e)))}
                 className="mt-2.5 rounded-md border border-line px-3 py-1 text-[12px] hover:bg-raised"
               >
                 {t("Go to it")}
@@ -111,8 +112,9 @@ function NotHere({ session, converse, root }: { session: Session | null; convers
           </div>
         ) : (
           <div>
-            <p className="mb-1 text-[14px] font-semibold text-slate-100">{t("No conversation chosen")}</p>
-            <p className="text-slate-400">{t("Click a session in the sessions column, or use Alt+↓ and Alt+↑.")}</p>
+            {/* At the greyed-out tab there is no session of the deck to choose */}
+            <p className="mb-1 text-[14px] font-semibold text-slate-100">{floating ? t("No session in the deck") : t("No conversation chosen")}</p>
+            <p className="text-slate-400">{floating ? t("The Conversation tab shows only sessions started in the deck.") : t("Click a session in the sessions column, or use Alt+↓ and Alt+↑.")}</p>
           </div>
         )}
         {converse ? (
@@ -135,6 +137,7 @@ function NotHere({ session, converse, root }: { session: Session | null; convers
               onClick={() => {
                 setDeckSettings({ start: true });
                 openStartField();
+                onDone?.();
               }}
               className="mt-3 rounded-md bg-brand-fill px-3 py-1 text-[12px] font-semibold text-on-accent hover:bg-brand-fill-hover"
             >
@@ -152,7 +155,8 @@ function NotHere({ session, converse, root }: { session: Session | null; convers
 /** Whom one talks to: the same sign as on its card, so that it is never a guess. */
 function Head({ session, talk, open, panel, onPanel, root, renaming, setRenaming }: { session: Session; talk: Talk; open: boolean; panel: boolean; onPanel: () => void; root: string; renaming: boolean; setRenaming: (on: boolean) => void }) {
   const mark = useSessionMarks().of(session.id);
-  const model = talk.models.find((m) => m.id === talk.model)?.label ?? talk.model;
+  const shownModel = talk.models.find((m) => m.id === talk.model);
+  const model = shownModel ? modelWords(shownModel).label : talk.model;
   const chosen = talk.modes.find((m) => m.id === talk.mode);
   const mode = chosen && modeWords(chosen).label;
   return (

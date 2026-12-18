@@ -15,6 +15,8 @@ export interface Choice {
   more: boolean;
   /** For a mode: what it is, in CodeDeck's words */
   kind?: ModeKind | null;
+  /** A model: the tool's own default; `label` names the model it stands for now, empty if unknown */
+  standard?: boolean;
 }
 
 export interface Offer {
@@ -39,7 +41,10 @@ export type Ask =
 export type Told =
   | { kind: "facts"; models: Choice[]; modes: Choice[]; model: string | null; mode: string | null; commands?: Command[] }
   | { kind: "asked"; text: string; images: number; at?: number | null }
-  | { kind: "queued"; id: string; text: string }
+  /** `now`: meant for the running turn, goes in at its next step */
+  | { kind: "queued"; id: string; text: string; now?: boolean }
+  /** Went into the running turn, read at its next step */
+  | { kind: "interjected"; text: string; images: number; at?: number | null }
   | { kind: "unqueued"; id: string; back?: boolean }
   | { kind: "piece"; text: string; parent: string | null }
   | { kind: "text"; text: string; parent: string | null }
@@ -52,13 +57,18 @@ export type Told =
   | { kind: "trouble"; text: string }
   | { kind: "ended"; error: string | null }
   /** The tool's own id of the conversation: only for the holder, nothing to show */
-  | { kind: "bound"; id: string };
+  | { kind: "bound"; id: string }
+  /** Holder, at the end of a turn: what changed in `.scratch/` meanwhile, also by a command; `beside`: the top
+   *  of a folder there in which only something further down changed */
+  | { kind: "scratched"; changed: string[]; beside?: string[] };
 
 export type Reply = { is: "allow"; offer?: string | null } | { is: "deny"; why?: string | null } | { is: "chosen"; answers: { labels: string[]; text?: string | null }[] };
 
 /** What is said to a session. */
 export type Said =
   | { kind: "prompt"; text: string; images?: { media: string; data: string }[] }
+  /** Into the running turn (`Capabilities.interject`); between turns it is a prompt */
+  | { kind: "interject"; text: string; images?: { media: string; data: string }[] }
   | { kind: "answer"; request: string; reply: Reply }
   | { kind: "stop" }
   | { kind: "model"; model: string }
@@ -99,7 +109,13 @@ export interface Turn {
   texts: { text: string; parent: string | null }[];
   /** Text being written right now, not whole yet */
   writing: string;
+  /** What went into the turn while it ran; `after`: how many of its steps there were then */
+  interjected: { text: string; images: number; at: number | null; after: number }[];
   requests: Request[];
+  /** What changed in `.scratch/` while it ran, by the files' times (also what a command wrote), and the top
+   *  of a folder there changed only further down; absolute, as the holder tells them */
+  scratched: string[];
+  beside: string[];
   /** `null` while it runs */
   done: { ok: boolean; stopped: boolean; error: string | null; at?: number | null } | null;
 }
@@ -113,8 +129,8 @@ export interface Command {
 
 export interface Talk {
   turns: Turn[];
-  /** Prompts waiting for the running turn */
-  queued: { id: string; text: string }[];
+  /** Prompts waiting for the running turn; `now`: meant for it, they go in at its next step */
+  queued: { id: string; text: string; now?: boolean }[];
   /** Prompts that waited and were not asked (taken back, the turn before stopped, the session ended):
    *  they go back into the field */
   back: { id: string; text: string }[];
@@ -132,7 +148,7 @@ export interface Talk {
 
 export const EMPTY_TALK: Talk = { turns: [], queued: [], back: [], models: [], modes: [], model: null, mode: null, commands: [], trouble: [], ended: false };
 
-const newTurn = (prompt: string, images: number, at: number | null = null): Turn => ({ prompt, at, images, steps: [], texts: [], writing: "", requests: [], done: null });
+const newTurn = (prompt: string, images: number, at: number | null = null): Turn => ({ prompt, at, images, steps: [], texts: [], writing: "", interjected: [], requests: [], scratched: [], beside: [], done: null });
 
 /** The conversation after one more message. Gives a new object, changes nothing in place. */
 export function taken(talk: Talk, told: Told): Talk {
@@ -152,7 +168,9 @@ export function taken(talk: Talk, told: Told): Talk {
     case "asked":
       return { ...talk, ended: false, turns: [...talk.turns, newTurn(told.text, told.images, told.at ?? null)] };
     case "queued":
-      return { ...talk, queued: [...talk.queued, { id: told.id, text: told.text }] };
+      return { ...talk, queued: [...talk.queued, { id: told.id, text: told.text, ...(told.now ? { now: true } : {}) }] };
+    case "interjected":
+      return inTurn((t) => ({ ...t, interjected: [...t.interjected, { text: told.text, images: told.images, at: told.at ?? null, after: t.steps.length }] }));
     case "unqueued":
       return { ...talk, queued: talk.queued.filter((q) => q.id !== told.id), back: told.back ? [...talk.back, ...talk.queued.filter((q) => q.id === told.id)] : talk.back };
     case "piece":
@@ -168,6 +186,8 @@ export function taken(talk: Talk, told: Told): Talk {
       return inTurn((t) => ({ ...t, requests: [...t.requests, { id: told.id, step: told.step, ask: told.ask, at: told.at ?? null, open: true }] }));
     case "settled":
       return { ...talk, turns: talk.turns.map((t) => (t.requests.some((r) => r.id === told.id && r.open) ? { ...t, requests: t.requests.map((r) => (r.id === told.id ? { ...r, open: false } : r)) } : t)) };
+    case "scratched":
+      return inTurn((t) => ({ ...t, scratched: [...new Set([...t.scratched, ...told.changed])], beside: [...new Set([...t.beside, ...(told.beside ?? [])])] }));
     case "turn_done":
       return inTurn((t) => closed(t, { ok: told.ok, stopped: told.stopped, error: told.error, at: told.at ?? null }));
     case "trouble":
@@ -232,9 +252,10 @@ const OWN = ["handovers", "reviews", "prompts"];
 
 /**
  * The drafts among the files a turn wrote (project-relative): each folder right below `.scratch/` it
- * wrote something to look at into, at its top. `before`: what earlier turns wrote, for "revised".
+ * wrote something to look at into, at its top, or anything at all further down: then `beside` names its top
+ * (it was there before, so the draft is revised). `before`: what earlier turns wrote, for "revised".
  */
-export function draftsIn(files: string[], before: string[] = []): TurnDraft[] {
+export function draftsIn(files: string[], before: string[] = [], beside: string[] = []): TurnDraft[] {
   const folderOf = (path: string) => {
     const parts = path.split("/");
     return parts[0] === ".scratch" && parts.length >= 3 && !OWN.includes(parts[1]) ? `.scratch/${parts[1]}` : null;
@@ -246,11 +267,13 @@ export function draftsIn(files: string[], before: string[] = []): TurnDraft[] {
   }
   const index = (p: string) => (/\/index\.[^/]+$/i.test(p) ? 0 : 1);
   const drafts: TurnDraft[] = [];
-  for (const [folder, list] of folders) {
+  for (const [folder, wrote] of folders) {
+    const kept = beside.filter((f) => folderOf(f) === folder);
+    const list = [...new Set([...wrote, ...kept])];
     const entries = list.filter((f) => !f.slice(folder.length + 1).includes("/") && VIEWABLE.test(f)).sort((a, b) => index(a) - index(b) || a.localeCompare(b, undefined, { numeric: true }));
     const pictures = list.filter((f) => PICTURE.test(f));
     if (entries.length === 0) continue;
-    drafts.push({ folder, entries, pictures, revised: before.some((f) => folderOf(f) === folder) });
+    drafts.push({ folder, entries, pictures, revised: kept.length > 0 || before.some((f) => folderOf(f) === folder) });
   }
   return drafts;
 }
@@ -272,8 +295,10 @@ export interface TurnResults {
 export function resultsOf(talk: Talk, at: number, rel: (path: string) => string): TurnResults {
   const turn = talk.turns[at];
   const files = writtenIn(turn).map(rel);
-  const before = talk.turns.slice(0, at).flatMap((t) => writtenIn(t).map(rel));
-  const drafts = draftsIn(files, before);
+  // What a command changed in `.scratch/` counts for the drafts too (the holder tells it at the turn's end)
+  const touched = (t: Turn) => [...writtenIn(t), ...(t.scratched ?? [])].map(rel);
+  const before = talk.turns.slice(0, at).flatMap(touched);
+  const drafts = draftsIn([...new Set(touched(turn))], before, (turn.beside ?? []).map(rel));
   const inDraft = (f: string) => drafts.some((d) => f.startsWith(`${d.folder}/`));
   const read = [...new Set(turn.steps.filter((s) => (s.what === "read" || s.what === "search") && s.file).map((s) => rel(s.file as string)))].filter((f) => !files.includes(f));
   const asked = turn.requests.filter((r) => !r.open).map((r) => (r.ask.about === "permission" ? r.ask.text : r.ask.about === "plan" ? "plan" : (r.ask.questions[0]?.text ?? "")));

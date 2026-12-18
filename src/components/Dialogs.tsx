@@ -16,6 +16,7 @@ import { EventsChoice, ThemeChoice } from "./ThemeChoice";
 import { useWindowHelp, WindowHelp } from "./WindowHelp";
 import { AttentionChoice, QuietChoice } from "./AttentionChoice";
 import { DialogFrame, useEscape } from "./DialogFrame";
+import { WebAccess } from "./WebAccess";
 
 /** The page of the app; bespex.run/codedeck once the website has moved to bespex.run. */
 export const HOME_URL = "https://bespex.github.io/codedeck/";
@@ -218,6 +219,7 @@ const SECTIONS: [SettingsSection, string][] = [
   ["notifications", "Notifications"],
   ["files", "Files and folders"],
   ["tools", "Coding agents"],
+  ["web", "Web access"],
 ];
 
 /**
@@ -278,6 +280,7 @@ export function SettingsWindow() {
           {section === "theme" && <ThemeSettings />}
           {section === "notifications" && <Notifications />}
           {section === "files" && <FilesAndFolders />}
+          {section === "web" && <WebAccess />}
           {section === "tools" && !shownTool && <Tools harnesses={harnesses} open={setTool} />}
           {section === "tools" && shownTool && <ToolPage harness={shownTool} />}
         </div>

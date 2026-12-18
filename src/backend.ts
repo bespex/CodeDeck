@@ -1044,6 +1044,8 @@ export interface Capabilities {
   report: boolean;
   /** A session can be led from CodeDeck: prompts, answers and its questions in the deck (docs/GESPRAECH.md) */
   converse: boolean;
+  /** A message can go into a running turn of a session led from the deck (`Conversation::interjects`) */
+  interject: boolean;
 }
 
 /** A way into a session: its desktop app, or a terminal (attached to tmux, joining it in the background, or its own window to the front) */
@@ -1264,13 +1266,13 @@ export interface PublishedPage {
   at: number;
 }
 
-const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, startRules: true, pastSessions: true, usage: true, desktopProfiles: true, launch: true, background: true, desktop: true, readOnly: true, report: true, converse: true };
+const MOCK_CAPABILITIES: Capabilities = { liveStatus: true, beforeWrite: true, startRules: true, pastSessions: true, usage: true, desktopProfiles: true, launch: true, background: true, desktop: true, readOnly: true, report: true, converse: true, interject: true };
 
 /** A second tool for the preview (`?tool=minimal`, docs/SITZUNGEN-PRUEFUNG.md K7): no start, no desktop
  *  app, no live status. Nothing it cannot do may be offered; the project then runs with it. */
-const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false, converse: false };
+const MINIMAL: Capabilities = { liveStatus: false, beforeWrite: false, startRules: false, pastSessions: true, usage: false, desktopProfiles: false, launch: false, background: false, desktop: false, readOnly: false, report: false, converse: false, interject: false };
 /** Codex as its adapter declares it: no desktop app, nothing in the background. */
-const CODEX: Capabilities = { ...MOCK_CAPABILITIES, desktopProfiles: false, background: false, desktop: false, converse: false };
+const CODEX: Capabilities = { ...MOCK_CAPABILITIES, desktopProfiles: false, background: false, desktop: false, converse: false, interject: false };
 const withMinimal = new URLSearchParams(window.location.search).get("tool") === "minimal";
 
 /** The mock's stand-in for `doors.rs` `ways`: what is offered for a session on the preview's computer. */
@@ -1651,7 +1653,7 @@ export function startRules(): Promise<StartRulesNow> {
   const shoqe = new URLSearchParams(window.location.search).get("shoqe") !== "none";
   const base =
     "Rules from CodeDeck, the app the user watches this project with. They are always the same and the user sees them there:\n" +
-    "- Put drafts, mock-ups, throwaway scripts and test data into .scratch/ in this project, not into /tmp or your home folder. Git ignores that folder; the user sees it in CodeDeck. Give each draft a folder of its own (.scratch/<name>/): the files the user should open sit at its top (index.html or the main document first, variants beside it), everything else goes into subfolders. Delete throwaway scripts and test data once you no longer need them; keep what the user should look at.\n" +
+    "- Put drafts, mock-ups, throwaway scripts and test data into .scratch/ in this project, not into /tmp or your home folder. Git ignores that folder; the user sees it in CodeDeck. Give each draft a folder of its own (.scratch/<name>/): the files the user should open sit at its top (index.html or the main document first, variants beside it), everything else goes into subfolders. When you go on with a draft, change it in its folder instead of making a new one; a new folder only for something new. Delete throwaway scripts and test data once you no longer need them; keep what the user should look at.\n" +
     "- A comment that starts with @ai in a file is an instruction from the user. Once you have done what it asks, delete the comment.\n" +
     "- When you publish a page somewhere else (a shared document, an artifact, a gist, a paste), say so in your answer and give its link.\n" +
     "- When you write a prompt for a later session, in this project or another one, save it as a Markdown file in .scratch/prompts/ of that project, named after what it asks for. The user finds it there in CodeDeck.";
@@ -1896,6 +1898,8 @@ export interface TalkHeard {
   open: boolean;
   /** The tool that is led; empty without a holder */
   harness: string;
+  /** Its holder takes a message into a running turn (one of an older CodeDeck does not) */
+  interject?: boolean;
 }
 
 /** One more message of a conversation; `n` is its place, `null` for a piece of streamed text. */
@@ -1963,7 +1967,7 @@ function mockTalkSample(session?: string): Told[] {
       { kind: "request", id: "doc-ask", step: "doc-step", at: Date.now() - 3 * 60_000, ask: { about: "permission", title: "Bash", text: "cargo test --all -- --nocapture", file: null, reason: "Runs all tests to quote their output", offers: [] } },
     ];
   return [
-    { kind: "facts", models: [{ id: "default", label: "Default (recommended)", more: false }, { id: "haiku", label: "Haiku 5.5", more: false }], modes: [{ id: "plan", label: "plan", more: false, kind: "plan" }, { id: "default", label: "default", more: false, kind: "ask" }, { id: "acceptEdits", label: "acceptEdits", more: false, kind: "edits_free" }, { id: "auto", label: "auto", more: false, kind: "auto" }], model: null, mode: "default", commands: [{ name: "compact", about: "Clear conversation history but keep a summary in context" }, { name: "context", about: "Show current context usage" }, { name: "cost", about: "Show the total cost and duration of the current session" }, { name: "review", about: "Review a pull request", hint: "<pr>" }, { name: "init", about: "Initialize a new CLAUDE.md file with codebase documentation" }] },
+    { kind: "facts", models: [{ id: "default", label: "Opus 5.5", more: false, standard: true }, { id: "haiku", label: "Haiku 5.5", more: false }], modes: [{ id: "plan", label: "plan", more: false, kind: "plan" }, { id: "default", label: "default", more: false, kind: "ask" }, { id: "acceptEdits", label: "acceptEdits", more: false, kind: "edits_free" }, { id: "auto", label: "auto", more: false, kind: "auto" }], model: null, mode: "default", commands: [{ name: "compact", about: "Clear conversation history but keep a summary in context" }, { name: "context", about: "Show current context usage" }, { name: "cost", about: "Show the total cost and duration of the current session" }, { name: "review", about: "Review a pull request", hint: "<pr>" }, { name: "init", about: "Initialize a new CLAUDE.md file with codebase documentation" }] },
     { kind: "asked", text: "Make the config read its defaults from the environment, keep the old values as fallback.", images: 0, at: Date.now() - 22 * 60_000 },
     { kind: "state", model: "default", mode: null },
     { kind: "step", id: "t1", parent: null, what: "read", title: "config.rs", file: "src/config.rs", detail: null },
@@ -1981,12 +1985,14 @@ function mockTalkSample(session?: string): Told[] {
 /** The conversation of a session that is, or was, led from CodeDeck: everything told so far. */
 export function talkHeard(session: string): Promise<TalkHeard> {
   if (live) return invoke("talk_heard", { session });
-  return Promise.resolve({ told: [...mockTalkOf(session)], open: true, harness: "claude" });
+  return Promise.resolve({ told: [...mockTalkOf(session)], open: true, harness: "claude", interject: true });
 }
 
 /** Says something to a session led from CodeDeck: a prompt, the answer to what it asked, stop. */
 export function talkSay(session: string, said: Said): Promise<void> {
   if (live) return invoke("talk_say", { session, said });
+  if (said.kind === "interject" && mockBusy.has(session)) mockTell(session, { kind: "interjected", text: said.text, images: said.images?.length ?? 0, at: Date.now() });
+  else if (said.kind === "interject") mockAnswer(session, said.text);
   if (said.kind === "prompt" && mockBusy.has(session)) {
     const queued = { id: `q${Date.now()}`, text: said.text };
     mockQueue.set(session, [...(mockQueue.get(session) ?? []), queued]);
@@ -3222,4 +3228,85 @@ export function onSessionsStarted(callback: () => void): () => void {
 export function pendingSession(project: string, name: string, end: boolean): Promise<void> {
   if (live) return invoke("pending_session", { project, name, end });
   return Promise.resolve();
+}
+
+// ---------------------------------------------------------------- web access (docs/WEBZUGRIFF.md)
+
+export interface WebDevice {
+  id: string;
+  name: string;
+  pairedMs: number;
+  seenMs: number;
+}
+
+export interface WebStatus {
+  on: boolean;
+  running: boolean;
+  /** The port asked for */
+  port: number;
+  /** The port it got, another when that one was taken */
+  portUsed: number | null;
+  host: string;
+  /** The address devices are sent to */
+  address: string | null;
+  error: string | null;
+  devices: WebDevice[];
+}
+
+export interface WebPairing {
+  code: string;
+  /** What the QR code holds */
+  url: string;
+  svg: string;
+  untilMs: number;
+}
+
+const mockWeb: WebStatus = { on: false, running: false, port: 7420, portUsed: null, host: "bert-desktop", address: null, error: null, devices: [{ id: "c1", name: "Chromebook · Chrome", pairedMs: Date.now() - 5 * 86400000, seenMs: Date.now() - 2 * 86400000 }] };
+const mockWebListeners = new Set<() => void>();
+const mockWebChanged = () => mockWebListeners.forEach((f) => f());
+
+export function webStatus(): Promise<WebStatus> {
+  if (live) return invoke("web_status");
+  return Promise.resolve({ ...mockWeb, devices: [...mockWeb.devices] });
+}
+
+/** Switches web access on or off; `port` changes the port asked for. */
+export function webSwitch(on: boolean, port?: number): Promise<void> {
+  if (live) return invoke("web_switch", { on, port: port ?? null });
+  Object.assign(mockWeb, { on, running: on, port: port ?? mockWeb.port, portUsed: on ? (port ?? mockWeb.port) : null, address: on ? "192.168.178.20" : null });
+  mockWebChanged();
+  return Promise.resolve();
+}
+
+/** A one-time code and QR code for pairing a device. */
+export function webPair(): Promise<WebPairing> {
+  if (live) return invoke("web_pair");
+  const url = `http://192.168.178.20:${mockWeb.port + 1}/?code=K7Q4-M2XP`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29" width="200" height="200"><rect width="29" height="29" fill="#fff"/><path d="M2 2h7v7H2zM20 2h7v7h-7zM2 20h7v7H2z" fill="none" stroke="#000" stroke-width="1"/><path d="M4 4h3v3H4zM22 4h3v3h-3zM4 22h3v3H4zM12 12h5v5h-5z" fill="#000"/></svg>`;
+  return Promise.resolve({ code: "K7Q4-M2XP", url, svg, untilMs: Date.now() + 5 * 60000 });
+}
+
+/** Removes a paired device, or all (`null`). */
+export function webUnpair(id: string | null): Promise<void> {
+  if (live) return invoke("web_unpair", { id });
+  mockWeb.devices = id ? mockWeb.devices.filter((d) => d.id !== id) : [];
+  mockWebChanged();
+  return Promise.resolve();
+}
+
+export function webRenameDevice(id: string, name: string): Promise<void> {
+  if (live) return invoke("web_rename_device", { id, name });
+  mockWeb.devices = mockWeb.devices.map((d) => (d.id === id ? { ...d, name } : d));
+  mockWebChanged();
+  return Promise.resolve();
+}
+
+/** Calls back when web access changed: started, stopped, a device paired or removed. */
+export function onWebChanged(callback: () => void): () => void {
+  if (live) {
+    const unlisten = listen("web_changed", () => callback());
+    return () => void unlisten.then((stop) => stop());
+  }
+  mockWebListeners.add(callback);
+  return () => void mockWebListeners.delete(callback);
 }

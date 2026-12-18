@@ -116,6 +116,7 @@ impl Harness for Codex {
             read_only: true,
             report: true,
             converse: false,
+            interject: false,
         }
     }
 

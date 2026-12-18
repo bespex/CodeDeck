@@ -109,6 +109,7 @@ impl Harness for Agy {
             read_only: true,
             report: true,
             converse: false,
+            interject: false,
         }
     }
 

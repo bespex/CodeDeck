@@ -56,6 +56,7 @@ pub trait Harness: Send + Sync {
             desktop_profiles: desktop.is_some_and(|d| d.new_profile("probe").is_some()),
             usage: self.allowance().is_some(),
             converse: self.conversation().is_some(),
+            interject: self.conversation().is_some_and(|c| c.interjects()),
             ..self.declared()
         }
     }
@@ -315,6 +316,9 @@ pub struct Capabilities {
     /// A session can be led from CodeDeck: prompts, answers and its questions in the deck, without
     /// its terminal. Follows from [`Harness::conversation`]
     pub converse: bool,
+    /// While a turn of a session led from CodeDeck runs, a message can go into that turn, read at
+    /// its next step, rather than wait for its end. Follows from [`Conversation::interjects`]
+    pub interject: bool,
 }
 
 impl Capabilities {

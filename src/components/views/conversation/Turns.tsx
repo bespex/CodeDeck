@@ -244,6 +244,18 @@ function TurnBlock({
       )}
       {turn.steps.length > 0 && <WorkLine turn={turn} open={work || !!request} onToggle={() => setWork(!work)} />}
       {(work || request) && <Steps turn={turn} inProject={inProject} />}
+      {/* What went into the turn while it ran (T140): after the work so far, where the turn is now, with the step it came after */}
+      {turn.interjected.map((i, n) => (
+        <p key={n} className="selectable mb-2.5 ml-3 border-l-2 border-dashed border-brand/70 pl-2.5 whitespace-pre-wrap text-slate-200">
+          <span className="mb-0.5 block text-[11px] text-slate-500">
+            {t("Interjected")}
+            {i.after > 0 && <> · {t("after step {n}", { n: i.after })}</>}
+            {i.at !== null && <> · {new Date(i.at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}</>}
+          </span>
+          {i.text}
+          {i.images > 0 && <span className="ml-2 rounded border border-line px-1.5 text-[11px] whitespace-nowrap text-slate-400">▣ {plural(i.images, "picture")}</span>}
+        </p>
+      ))}
       {answer !== null || turn.writing ? (
         <>
           <MarkdownText className="mt-2.5" text={turn.writing || answer || ""} onPath={(path) => revealInTree(inProject(path))} />

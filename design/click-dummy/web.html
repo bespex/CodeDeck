@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeDeck on the web: click dummy</title>
+<script src="lucide-icons.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; background: #0d0f11; color: #e8eaec; font: 14px/1.45 system-ui, "Inter", "Noto Sans", sans-serif; }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; cursor: pointer; padding: 0; }
+  code { font-family: ui-monospace, "JetBrains Mono", monospace; font-size: 12.5px; }
+  svg.i { width: 18px; height: 18px; flex-shrink: 0; }
+  svg.i.s { width: 15px; height: 15px; }
+
+  /* ---------- Not part of the product ---------- */
+  .lab { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 14px; background: #f0efe9; color: #2a2a2a; font-size: 12px; }
+  .lab .grp { display: flex; align-items: center; gap: 4px; }
+  .lab b { margin-right: 2px; }
+  .lab button { height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid #b9b7ad; background: #fff; }
+  .lab button.on { background: #2a2a2a; color: #fff; border-color: #2a2a2a; }
+  .note { flex-shrink: 0; padding: 6px 14px; background: #fbf3e0; color: #5a4a1f; font-size: 12px; border-bottom: 1px solid #e3d6ae; min-height: 30px; }
+  .stage { flex: 1; min-height: 0; display: flex; gap: 24px; align-items: flex-start; justify-content: center; padding: 20px; overflow: auto; background: radial-gradient(circle at 30% 10%, #262c36, #0d0f11 70%); }
+  .device { flex-shrink: 0; border: 10px solid #08090a; border-radius: 28px; box-shadow: 0 20px 60px #000c; overflow: hidden; background: #1b1e22; position: relative; }
+  .device.laptop { border-radius: 10px; border-width: 8px; border-bottom-width: 22px; }
+  .device.free { border: 1px solid #3a3f46; border-radius: 8px; width: 100% !important; height: 100% !important; }
+  .idea { display: inline-block; font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 0 4px; border-radius: 3px; background: #e8892c; color: #1b1e22; vertical-align: middle; margin-left: 4px; }
+  .noideas .idea, .noideas .later { display: none !important; }
+  .pc { width: 420px; flex-shrink: 0; border-radius: 10px; background: #24272c; border: 1px solid #3a3f46; box-shadow: 0 20px 60px #000a; overflow: hidden; }
+  .pc .bar { height: 30px; display: flex; align-items: center; padding: 0 12px; background: #2b2f35; font-size: 12px; color: #c4c9ce; gap: 8px; }
+  .pc .in { padding: 16px; display: flex; flex-direction: column; gap: 14px; font-size: 13px; }
+
+  /* ---------- The product ---------- */
+  .app { --base: #1b1e22; --panel: #24272c; --raised: #2e3238; --line: #3a3f46; --card: #202327; --overlay: #32373e;
+         --t1: #f5f6f7; --t2: #d2d6da; --t3: #a9afb5; --t4: #959ca4;
+         --ai: #818cf8; --accent: #f26500; --accent-ink: #ff8a3c; --accent-fill: #bd4f00;
+         --warn: #e0a868; --ok: #9cc39a; --bad: #e66a78;
+         height: 100%; display: flex; background: var(--base); color: var(--t2); position: relative; overflow: hidden; }
+  .app.phone { flex-direction: column-reverse; }
+  .ib { width: 34px; height: 34px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--t3); flex-shrink: 0; }
+  .ib:hover { background: var(--raised); color: var(--t1); }
+  .btn { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--raised); color: var(--t1); display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500; white-space: nowrap; }
+  .btn:hover { background: #3a3f46; }
+  .btn.pri { background: linear-gradient(135deg, var(--accent-fill), #a94600); border-color: transparent; color: #fff; }
+  .btn.danger { color: var(--bad); }
+  .btn.big { height: 44px; font-size: 15px; flex: 1; }
+  .muted { color: var(--t4); }
+  .app button:disabled, .app textarea:disabled { opacity: .45; cursor: not-allowed; }
+  .small { font-size: 12px; }
+  .action-text { color: var(--t1); border-radius: 4px; padding: 0 3px; margin: 0 -3px; }
+  .action-text:hover { background: var(--raised); }
+
+  .areas { flex-shrink: 0; display: flex; background: var(--panel); border-color: var(--line); }
+  .phone .areas { height: 58px; border-top: 1px solid var(--line); justify-content: space-around; padding: 0 4px; }
+  .app:not(.phone) .areas { width: 64px; flex-direction: column; align-items: center; padding: 10px 0; gap: 4px; border-right: 1px solid var(--line); }
+  .area { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10.5px; color: var(--t4); width: 60px; height: 50px; border-radius: 10px; }
+  .area:hover { color: var(--t1); }
+  .area.on { color: var(--t1); }
+  .area.on svg { color: var(--accent-ink); }
+  .area.later { opacity: .45; }
+  .area .pill { position: absolute; top: 3px; right: 10px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 4px; }
+  .logo { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #3a3f46, #24272c); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; margin-bottom: 8px; }
+  .logo i { width: 12px; height: 12px; border-radius: 3px; background: linear-gradient(135deg, var(--ai), var(--accent)); }
+  .rail-gap { flex: 1; }
+
+  .main { flex: 1; min-width: 0; min-height: 0; display: flex; }
+  .col { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .col.list { background: var(--panel); }
+  .app:not(.phone) .col.list { width: 320px; flex-shrink: 0; border-right: 1px solid var(--line); }
+  .app.wide .col.list { width: 300px; }
+  .phone .col { flex: 1; }
+  .col.talk { flex: 1; }
+  .col.side { width: 360px; flex-shrink: 0; border-left: 1px solid var(--line); background: var(--panel); }
+  .head { flex-shrink: 0; height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); }
+  .head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .head .sp { flex: 1; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; }
+  .conn { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 6px 14px; font-size: 12.5px; border-bottom: 1px solid var(--line); }
+  .conn.bad { background: color-mix(in srgb, var(--bad) 16%, var(--panel)); color: var(--bad); }
+
+  .sect { display: flex; align-items: center; gap: 8px; padding: 14px 14px 6px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--t3); }
+  .sect .dot { width: 9px; height: 9px; border-radius: 3px; }
+  .sect .sp { flex: 1; }
+  .sc { margin: 4px 10px; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+  .sc:hover { border-color: #4d545c; }
+  .sc.sel { box-shadow: 0 0 0 1.5px var(--ai); border-color: transparent; }
+  .sc.wait { background: var(--raised); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+  .sc .top { display: flex; align-items: center; gap: 8px; }
+  .sc .ttl { flex: 1; min-width: 0; color: var(--t1); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sc .what { font-size: 13px; color: var(--t2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .sc .who { font-size: 11.5px; color: var(--t4); display: flex; gap: 8px; }
+  .badge { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: #111; flex-shrink: 0; }
+  .st { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+  .st.ask { color: var(--warn); } .st.run { color: var(--ai); } .st.done { color: var(--ok); } .st.idle { color: var(--t4); }
+  .st .pulse { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+
+  .tabs { flex-shrink: 0; display: flex; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  .tab { height: 30px; padding: 0 12px; border-radius: 7px; color: var(--t3); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+  .tab.on { background: var(--raised); color: var(--t1); }
+  .tab .n { font-size: 11px; color: var(--accent-ink); }
+  .flow { max-width: 760px; margin: 0 auto; padding: 8px 16px 24px; }
+  .phone .flow { padding: 6px 12px 20px; }
+  .turnline { display: flex; align-items: center; gap: 8px; margin: 18px 0 10px; font-size: 11.5px; color: var(--t4); }
+  .turnline::before, .turnline::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .prompt { margin-left: auto; max-width: 88%; width: fit-content; padding: 9px 12px; border-radius: 12px 12px 4px 12px; background: var(--raised); color: var(--t1); white-space: pre-wrap; }
+  .prompt .from { display: block; font-size: 11px; color: var(--t4); margin-top: 3px; text-align: right; }
+  .work { margin: 10px 0 6px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ai); cursor: pointer; }
+  .worklist { margin: 4px 0 8px 26px; font-size: 12.5px; color: var(--t3); display: flex; flex-direction: column; gap: 3px; }
+  .answer { color: var(--t2); }
+  .answer p { margin: 6px 0; }
+  .answer ul { margin: 6px 0; padding-left: 20px; }
+  .path { color: var(--t1); text-decoration: underline; text-decoration-color: var(--t4); cursor: pointer; }
+  .tools { display: flex; gap: 2px; margin-top: 4px; }
+  .rcards { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+  .rcard { flex: 1 1 220px; max-width: 340px; display: flex; gap: 10px; align-items: center; padding: 9px 11px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--card)); cursor: pointer; }
+  .rcard:hover { border-color: var(--accent); }
+  .rcard .k { width: 34px; height: 34px; border-radius: 7px; background: var(--raised); display: flex; align-items: center; justify-content: center; color: var(--accent-ink); flex-shrink: 0; }
+  .rcard b { display: block; color: var(--t1); font-weight: 500; font-size: 13px; }
+  .rcard span { font-size: 11.5px; color: var(--t4); }
+  .new { font-size: 10px; font-weight: 700; color: var(--accent-ink); text-transform: uppercase; letter-spacing: .05em; margin-left: 4px; }
+  .foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12.5px; }
+  .typing { display: inline-flex; gap: 3px; } .typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--ai); animation: pulse 1s infinite; } .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+
+  .bottom { flex-shrink: 0; border-top: 1px solid var(--line); background: var(--panel); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .app:not(.phone) .bottom { padding: 12px 16px 14px; }
+  .bottom > * { width: 100%; max-width: 760px; margin: 0 auto; }
+  .req { border-radius: 12px; border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent); background: color-mix(in srgb, var(--warn) 9%, var(--card)); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .req .q { display: flex; gap: 8px; align-items: flex-start; color: var(--t1); font-weight: 500; }
+  .req .q svg { color: var(--warn); margin-top: 1px; }
+  .req pre { margin: 0; padding: 8px 10px; border-radius: 7px; background: var(--base); overflow: auto; font-size: 12.5px; color: var(--t2); }
+  .req .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .req .opt { display: flex; gap: 10px; align-items: flex-start; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); text-align: left; width: 100%; }
+  .req .opt:hover { border-color: var(--warn); }
+  .req .opt b { color: var(--t1); font-weight: 500; display: block; }
+  .req .opt span { font-size: 12px; color: var(--t4); }
+  .comp { border-radius: 12px; border: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; }
+  .comp:focus-within { border-color: color-mix(in srgb, var(--ai) 60%, transparent); }
+  .comp textarea { border: 0; background: none; resize: none; outline: none; padding: 10px 12px 4px; min-height: 44px; max-height: 160px; color: var(--t1); }
+  .comp .bar { display: flex; align-items: center; gap: 2px; padding: 4px 6px 6px; }
+  .comp .bar .sp { flex: 1; }
+  .chipsel { height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12px; color: var(--t3); display: inline-flex; align-items: center; gap: 4px; }
+  .chipsel:hover { background: var(--raised); color: var(--t1); }
+  .send { width: 36px; height: 36px; border-radius: 9px; background: linear-gradient(135deg, var(--accent-fill), #a94600); color: #fff; display: flex; align-items: center; justify-content: center; }
+  .send.stop { background: var(--raised); color: var(--bad); border: 1px solid var(--line); }
+  .queued { font-size: 12px; color: var(--t3); display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 8px; background: var(--card); border: 1px dashed var(--line); }
+
+  .pane { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .pane h4 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--t3); display: flex; align-items: center; gap: 6px; }
+  .flist { display: flex; flex-direction: column; }
+  .frow { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; cursor: pointer; font-size: 13px; color: var(--t2); }
+  .frow:hover { background: var(--raised); }
+  .frow .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .frow .dir { color: var(--t4); }
+  .frow .pm { font-size: 11.5px; color: var(--warn); } .frow .pm.add { color: var(--ok); }
+  .frow.sel { background: color-mix(in srgb, var(--ai) 16%, transparent); color: var(--t1); }
+  .preview { border-radius: 10px; border: 1px solid var(--line); background: var(--base); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+  .preview .ph { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--t2); }
+  .preview .ph .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preview .pb { flex: 1; overflow: auto; }
+  .preview iframe { width: 100%; height: 100%; min-height: 360px; border: 0; background: #fff; display: block; }
+  .md { padding: 12px 16px; color: var(--t2); }
+  .md h1 { font-size: 18px; color: var(--t1); margin: 4px 0 8px; } .md h2 { font-size: 15px; color: var(--t1); margin: 14px 0 6px; }
+  .md pre { background: var(--panel); padding: 8px 10px; border-radius: 6px; overflow: auto; }
+  .imgbox { padding: 14px; display: flex; justify-content: center; }
+  .imgbox svg { max-width: 100%; height: auto; border-radius: 6px; }
+
+  .layer { position: absolute; inset: 0; z-index: 20; background: var(--base); display: flex; flex-direction: column; }
+  .scrim { position: absolute; inset: 0; z-index: 30; background: #000a; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .phone .scrim { align-items: flex-end; padding: 0; }
+  .sheet { width: 420px; max-width: 100%; max-height: 90%; overflow: auto; background: var(--overlay); border: 1px solid #4d545c; border-radius: 14px; box-shadow: 0 16px 48px #000c; padding: 8px; display: flex; flex-direction: column; }
+  .phone .sheet { width: 100%; border-radius: 16px 16px 0 0; padding-bottom: 16px; }
+  .sheet .grab { width: 40px; height: 4px; border-radius: 2px; background: #4d545c; margin: 4px auto 8px; }
+  .mi { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 9px; text-align: left; color: var(--t1); }
+  .mi:hover { background: #424850; }
+  .mi svg { color: var(--t3); }
+  .mi small { display: block; color: var(--t4); font-size: 12px; }
+  .mi.later { opacity: .5; }
+  .sep { height: 1px; background: #4d545c; margin: 6px 4px; }
+  .dlg { padding: 10px 10px 6px; display: flex; flex-direction: column; gap: 12px; }
+  .dlg h3 { margin: 0; font-size: 16px; color: var(--t1); }
+  .dlg p { margin: 0; color: var(--t2); }
+  .dlg input[type=text], .dlg textarea { width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--base); color: var(--t1); outline: none; }
+  .dlg .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .check { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; background: var(--panel); font-size: 13px; }
+  .check input { margin-top: 3px; accent-color: var(--accent); }
+  .toast { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 50; background: var(--overlay); border: 1px solid #4d545c; color: var(--t1); padding: 9px 14px; border-radius: 10px; box-shadow: 0 10px 30px #000a; font-size: 13px; display: flex; gap: 10px; align-items: center; max-width: 90%; }
+  .app:not(.phone) .toast { bottom: 24px; }
+  .phone .toast { bottom: auto; top: 60px; }
+
+  .pair { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; overflow: auto; }
+  .pair h1 { margin: 0; font-size: 20px; color: var(--t1); }
+  .pair p { margin: 0; max-width: 380px; color: var(--t2); }
+  .pair .box { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+  .stepn { display: flex; gap: 10px; align-items: flex-start; }
+  .stepn i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; background: var(--raised); display: flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; color: var(--t1); }
+  .stepn.ok i { background: color-mix(in srgb, var(--ok) 30%, var(--raised)); color: var(--ok); }
+  .qr { width: 156px; height: 156px; background: #fff; padding: 8px; border-radius: 8px; display: grid; grid-template-columns: repeat(21, 1fr); }
+  .qr b { background: #111; } .qr s { background: #fff; text-decoration: none; }
+  .devrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: #1f2226; }
+  .devrow .nm { flex: 1; } .devrow small { display: block; color: #959ca4; font-size: 11.5px; }
+  .switch { width: 34px; height: 20px; border-radius: 10px; background: #bd4f00; position: relative; flex-shrink: 0; }
+  .switch::after { content: ""; position: absolute; right: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+  .empty { padding: 40px 24px; text-align: center; color: var(--t4); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .tree { font-size: 13px; }
+  .tree .frow { padding: 5px 8px; }
+</style>
+</head>
+<body>
+<div class="lab">
+  
+  <div class="grp"><b>Gerät</b>
+    <button data-dev="phone">Handy</button><button data-dev="tablet">Tablett</button><button data-dev="laptop">Chromebook</button><button data-dev="free">Fensterbreite</button>
+  </div>
+  <div class="grp"><b>Szene</b>
+    <button data-scene="pair">1 Koppeln</button><button data-scene="day">2 Alltag</button><button data-scene="ask">KI fragt</button><button data-scene="question">KI hat eine Rückfrage</button><button data-scene="lost">Verbindung weg</button>
+  </div>
+  <div class="grp"><button id="ideas">Ideen zeigen</button></div>
+</div>
+<div class="note" id="note"></div>
+<div class="stage" id="stage"></div>
+
+<script>
+const I = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${(window.LUCIDE || {})[n] || ""}</svg>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const TONES = ["#7f95ff", "#c08cf5", "#4fc9bd", "#e391d0", "#62b6ee", "#c3cf6c"];
+
+const PROJECTS = [
+  { id: "orbit", name: "orbit-api", color: "#4fc9bd" },
+  { id: "shop", name: "web-shop", color: "#e391d0" },
+];
+const HTML_DRAFT = `<!doctype html><html><body style="margin:0;font:14px system-ui;background:#f6f4ef;color:#222">
+<div style="padding:18px"><h2 style="margin:0 0 12px">Checkout: two variants</h2>
+<div style="display:flex;gap:12px;flex-wrap:wrap">
+<div style="flex:1;min-width:140px;background:#fff;border-radius:10px;padding:12px;box-shadow:0 2px 8px #0002"><b>A · one page</b><p style="color:#666">Address, shipping and payment on one page, summary on the right.</p><button style="background:#bd4f00;color:#fff;border:0;border-radius:6px;padding:8px 12px">Pay 84,90 €</button></div>
+<div style="flex:1;min-width:140px;background:#fff;border-radius:10px;padding:12px;box-shadow:0 2px 8px #0002"><b>B · three steps</b><p style="color:#666">Address → Shipping → Payment, progress bar on top.</p><button style="background:#3a3f46;color:#fff;border:0;border-radius:6px;padding:8px 12px">Continue</button></div>
+</div></div></body></html>`;
+const SHOT = `<svg viewBox="0 0 320 200" width="320" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="200" fill="#f6f4ef"/><rect x="16" y="16" width="288" height="22" rx="4" fill="#ddd"/><rect x="16" y="50" width="180" height="134" rx="8" fill="#fff"/><rect x="206" y="50" width="98" height="134" rx="8" fill="#fff"/><rect x="28" y="64" width="120" height="10" rx="3" fill="#ccc"/><rect x="28" y="84" width="150" height="10" rx="3" fill="#e5e5e5"/><rect x="28" y="104" width="140" height="10" rx="3" fill="#e5e5e5"/><rect x="218" y="150" width="74" height="22" rx="5" fill="#bd4f00"/></svg>`;
+
+function freshSessions() {
+  return [
+    { id: "s1", project: "orbit", title: "Token refresh", short: "TR", tone: 0, model: "Opus 5.5", account: "Work", mode: "Ask first",
+      status: "run", since: "2 min", what: "Running the tests after the refresh rewrite",
+      turns: [
+        { n: 1, at: "09:12", dur: "6 min", prompt: "The refresh token is renewed on every request. Renew it only when it is older than 10 minutes, and add tests.", work: ["Read src/auth/refresh.ts", "Read src/auth/session.ts", "Edited src/auth/refresh.ts", "Wrote test/auth/refresh.test.ts", "Ran npm test (12 passed)"],
+          answer: "<p>The refresh now checks the age of the token first (<span class='path'>src/auth/refresh.ts</span>, <code>shouldRenew</code>). Tests cover fresh, old and missing tokens.</p>",
+          files: [["src/auth/refresh.ts", "+18 −7"], ["test/auth/refresh.test.ts", "+64"]], results: [] },
+        { n: 2, at: "09:31", dur: "", prompt: "Good. Now the same for the API keys, they have the same problem.", work: ["Read src/keys/rotate.ts", "Edited src/keys/rotate.ts"], running: true, files: [["src/keys/rotate.ts", "+9 −4"]], results: [] },
+      ] },
+    { id: "s2", project: "orbit", title: "Release notes 2.4", short: "RN", tone: 1, model: "Sonnet 5.5", account: "Work", mode: "Edit files",
+      status: "idle", since: "40 min", what: "Release notes are in CHANGELOG.md, waiting for your review",
+      turns: [
+        { n: 1, at: "08:40", dur: "3 min", prompt: "Write the release notes for 2.4 from the commits since v2.3.", work: ["Ran git log v2.3..HEAD", "Edited CHANGELOG.md"],
+          answer: "<p>Release notes for 2.4 are in <span class='path'>CHANGELOG.md</span>: 3 features, 5 fixes, one breaking change (the <code>/v1/keys</code> route).</p>", files: [["CHANGELOG.md", "+31"]], results: [] },
+      ] },
+    { id: "s3", project: "shop", title: "Checkout layout", short: "CO", tone: 2, model: "Opus 5.5", account: "Private", mode: "Ask first",
+      status: "done", since: "5 min", what: "Two variants as a draft, with a screenshot of today's page",
+      turns: [
+        { n: 1, at: "09:05", dur: "11 min", prompt: "Our checkout is too long. Sketch two variants as HTML so I can compare them on my phone.", work: ["Read src/pages/checkout.tsx", "Ran npx playwright screenshot", "Wrote .scratch/checkout-variants/index.html", "Wrote .scratch/checkout-variants/notes.md"],
+          answer: "<p>Two variants are in the draft <b>Checkout variants</b>:</p><ul><li><b>A</b> puts everything on one page, with the summary on the right.</li><li><b>B</b> keeps three steps but shows progress.</li></ul><p>On a phone, A gets long; I would take B there. Notes on the trade-offs are in <span class='path'>notes.md</span>.</p>",
+          files: [[".scratch/checkout-variants/index.html", "+88"], [".scratch/checkout-variants/notes.md", "+22"], [".scratch/checkout-variants/today.png", "new"]],
+          results: [{ title: "Checkout variants", sub: "index.html · notes.md · today.png", file: ".scratch/checkout-variants/index.html" }] },
+      ] },
+    { id: "s4", project: "shop", title: "Docs cleanup", short: "DC", tone: 3, model: "Haiku 5.5", account: "Private", mode: "Edit files",
+      status: "idle", since: "yesterday", what: "Merged the two install guides",
+      turns: [{ n: 1, at: "16:20", dur: "4 min", prompt: "Merge docs/install.md and docs/setup.md, they say the same.", work: ["Edited docs/install.md", "Deleted docs/setup.md"], answer: "<p>Merged into <span class='path'>docs/install.md</span>, <code>setup.md</code> is gone; links in the README point to the new place.</p>", files: [["docs/install.md", "+12 −3"], ["docs/setup.md", "deleted"]], results: [] }] },
+  ];
+}
+
+const FILES = {
+  ".scratch/checkout-variants/index.html": { kind: "html", body: HTML_DRAFT },
+  ".scratch/checkout-variants/notes.md": { kind: "md", body: "<h1>Checkout variants</h1><p>Both keep the payment providers as they are.</p><h2>A · one page</h2><ul><li>Fewer clicks, everything visible</li><li>Long on phones (about 3 screens)</li></ul><h2>B · three steps</h2><ul><li>Each step fits one screen</li><li>Needs a back button that keeps the input</li></ul>" },
+  ".scratch/checkout-variants/today.png": { kind: "img", body: SHOT },
+  "CHANGELOG.md": { kind: "md", body: "<h1>2.4.0</h1><h2>Features</h2><ul><li>Keys can be rotated without downtime</li><li>Rate limits per key</li><li>Audit log export</li></ul><h2>Breaking</h2><ul><li><code>/v1/keys</code> is gone, use <code>/v2/keys</code></li></ul>" },
+  "src/auth/refresh.ts": { kind: "code", body: "export function shouldRenew(token: Token, now = Date.now()) {\n  if (!token) return true;\n  // Renewing on every request wrote the session store on every call\n  return now - token.issuedAt > 10 * 60_000;\n}" },
+};
+
+const S = {
+  dev: "phone", scene: "day", ideas: false,
+  area: "sessions", open: null, tab: "talk", preview: null, sheet: null, toast: null,
+  paired: false, lost: false, draft: "", queued: null, sessions: freshSessions(), request: null, filesProject: "shop",
+};
+const sess = (id) => S.sessions.find((s) => s.id === id);
+const proj = (id) => PROJECTS.find((p) => p.id === id);
+
+const NOTES = {
+  pair: "Koppeln: Am Rechner unter Einstellungen → Webzugriff einschalten und „Gerät koppeln“. Das Handy scannt den QR-Code, installiert einmal CodeDecks Zertifizierungsstelle und ist gekoppelt. „Scannen“ im Handy spielt das durch.",
+  day: "Alltag: Sessions aller Projekte, „Wartet auf dich“ oben. Antippen öffnet das Gespräch. Auf dem Chromebook steht daneben „Diese Runde“ mit Ergebnissen, Dateien und Vorschau. Ergebnis-Karten und Pfade öffnen die Vorschau.",
+  ask: "Die KI fragt um Erlaubnis: Band über dem Eingabefeld, Session springt nach oben, Tab-Titel zählt mit, das Handy vibriert. Wer zuerst antwortet, gilt.",
+  question: "Rückfrage der KI: Optionen als große Flächen, eigene Antwort möglich.",
+  lost: "Verbindung weg: Die Seite zeigt das Gesagte weiter, sperrt Senden und Antworten und verbindet sich von selbst neu. Ein getippter Prompt bleibt im Feld.",
+};
+
+function devSize() { return { phone: [390, 800], tablet: [900, 680], laptop: [1366, 720], free: [0, 0] }[S.dev]; }
+function modeOf(w) { return w < 700 ? "phone" : w < 1100 ? "tablet" : "wide"; }
+let width = 390;
+function waiting() { return S.sessions.filter((s) => s.status === "ask" || s.status === "done"); }
+
+function render() {
+  document.querySelectorAll("[data-dev]").forEach((b) => b.classList.toggle("on", b.dataset.dev === S.dev));
+  document.querySelectorAll("[data-scene]").forEach((b) => b.classList.toggle("on", b.dataset.scene === S.scene));
+  document.getElementById("ideas").classList.toggle("on", S.ideas);
+  document.body.classList.toggle("noideas", !S.ideas);
+  document.getElementById("note").textContent = NOTES[S.scene] || "";
+  const stage = document.getElementById("stage");
+  const [w, h] = devSize();
+  width = S.dev === "free" ? stage.clientWidth - 40 : w;
+  const mode = modeOf(width);
+  const device = `<div class="device ${S.dev === "laptop" ? "laptop" : ""} ${S.dev === "free" ? "free" : ""}" style="width:${w + (S.dev === "laptop" ? 16 : 20)}px;height:${h + (S.dev === "laptop" ? 30 : 20)}px">
+    <div class="app ${mode}" id="app">${S.paired ? appBody(mode) : pairing(mode)}</div></div>`;
+  stage.innerHTML = (S.scene === "pair" ? pcSide() : "") + device;
+  if (S.scrollEnd) { S.scrollEnd = false; scrollDown(); }
+}
+
+function areas(mode) {
+  const n = waiting().length;
+  const a = [
+    { k: "sessions", icon: "messages-square", label: "Sessions", pill: n },
+    { k: "files", icon: "folder-open", label: "Files" },
+    { k: "plan", icon: "list-checks", label: "Plan", later: true },
+    { k: "changes", icon: "git-compare", label: "Changes", later: true },
+    { k: "conn", icon: "wifi", label: "Connection" },
+  ];
+  const items = a.map((x) => `<button class="area ${S.area === x.k ? "on" : ""} ${x.later ? "later" : ""}" data-area="${x.k}">
+      ${I(x.icon)}<span>${x.label}</span>${x.pill ? `<span class="pill">${x.pill}</span>` : ""}</button>`).join("");
+  return `<nav class="areas">${mode === "phone" ? "" : `<div class="logo"><i></i></div>`}${items}${mode === "phone" ? "" : `<div class="rail-gap"></div>`}</nav>`;
+}
+
+function connBar() {
+  if (!S.lost) return "";
+  return `<div class="conn bad">${I("wifi-off", "s")}<span style="flex:1">Connection lost. Trying again… <span class="muted small">(3 s)</span></span><button class="action-text small" data-act="reconnect">Now</button></div>`;
+}
+
+function appBody(mode) {
+  let main = "";
+  if (S.area === "files") main = filesArea(mode);
+  else if (S.area === "conn") main = connArea();
+  else if (S.area === "plan" || S.area === "changes") main = laterArea();
+  else main = sessionsArea(mode);
+  return `${areas(mode)}<div class="col" style="flex:1;min-width:0">${connBar()}<div class="main">${main}</div></div>${overlays(mode)}`;
+}
+
+function sessionsArea(mode) {
+  const list = `<div class="col list"><div class="head"><h2>Sessions</h2><span class="sp"></span>
+      <button class="ib later" title="New session: later">${I("plus")}<span class="idea">idea</span></button></div><div class="scroll">${sessionList()}</div></div>`;
+  const s = sess(S.open);
+  if (mode === "phone") {
+    if (!s) return list;
+    if (S.tab === "results") return `<div class="col talk">${sessionHead(s, mode)}${tabs(s)}<div class="scroll">${resultsPane(s, mode)}</div></div>`;
+    return `<div class="col talk">${sessionHead(s, mode)}${tabs(s)}${talk(s)}</div>`;
+  }
+  const middle = s ? `<div class="col talk">${sessionHead(s, mode)}${mode === "tablet" ? tabs(s) : ""}${mode === "tablet" && S.tab === "results" ? `<div class="scroll">${resultsPane(s, mode)}</div>` : talk(s)}</div>`
+                   : `<div class="col talk"><div class="empty">${I("messages-square")}<div>Pick a session on the left.</div></div></div>`;
+  const side = mode === "wide" && s ? `<div class="col side"><div class="head"><h2>This turn</h2></div><div class="scroll">${resultsPane(s, mode)}</div></div>` : "";
+  return list + middle + side;
+}
+
+function statusOf(s) {
+  if (s.status === "ask") return `<span class="st ask">${I("hand", "s")} asks · ${s.since}</span>`;
+  if (s.status === "run") return `<span class="st run"><span class="pulse"></span> working · ${s.since}</span>`;
+  if (s.status === "done") return `<span class="st done">${I("check", "s")} done · ${s.since}</span>`;
+  return `<span class="st idle">idle · ${s.since}</span>`;
+}
+
+function card(s) {
+  const wait = s.status === "ask" || s.status === "done";
+  return `<div class="sc ${wait ? "wait" : ""} ${S.open === s.id ? "sel" : ""}" data-open="${s.id}">
+    <div class="top"><span class="badge" style="background:${TONES[s.tone]}">${s.short}</span><span class="ttl">${esc(s.title)}</span>${statusOf(s)}</div>
+    <div class="what">${s.status === "ask" ? `<b style="color:var(--warn);font-weight:500">${esc(S.request?.title || "")}</b> ` : ""}${esc(s.what)}</div>
+    <div class="who"><span>${s.account}</span><span>${s.model}</span></div></div>`;
+}
+
+function sessionList() {
+  const w = waiting();
+  let html = "";
+  if (w.length) html += `<div class="sect">${I("bell", "s")} Waiting for you <span class="sp"></span>${w.length}</div>` + w.map(card).join("");
+  for (const p of PROJECTS) {
+    const ss = S.sessions.filter((s) => s.project === p.id && !w.includes(s));
+    if (!ss.length) continue;
+    html += `<div class="sect"><span class="dot" style="background:${p.color}"></span>${p.name}<span class="sp"></span></div>` + ss.map(card).join("");
+  }
+  html += `<div class="sect" style="margin-top:8px">Only sessions in the deck</div><div class="small muted" style="padding:0 14px 20px">Sessions in a terminal or the desktop app are not shown here.</div>`;
+  return html;
+}
+
+function sessionHead(s, mode) {
+  const p = proj(s.project);
+  return `<div class="head">${mode === "phone" ? `<button class="ib" data-act="back">${I("arrow-left")}</button>` : ""}
+    <span class="badge" style="background:${TONES[s.tone]}">${s.short}</span>
+    <div style="min-width:0;flex:1"><h2>${esc(s.title)}</h2><div class="small muted" style="margin-top:-2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="color:${p.color}">●</span> ${p.name} · ${statusOf(s)}</div></div>
+    <button class="ib" data-act="menu" title="More">${I("ellipsis-vertical")}</button></div>`;
+}
+
+function tabs(s) {
+  const n = s.turns.reduce((a, t) => a + t.results.length + t.files.length, 0);
+  return `<div class="tabs"><button class="tab ${S.tab === "talk" ? "on" : ""}" data-tab="talk">${I("message-square", "s")}Conversation</button>
+    <button class="tab ${S.tab === "results" ? "on" : ""}" data-tab="results">${I("layers", "s")}Results <span class="n">${n}</span></button></div>`;
+}
+
+function talk(s) {
+  return `<div class="scroll" id="flow"><div class="flow">${s.turns.map((t) => turn(s, t)).join("")}</div></div>${bottom(s)}`;
+}
+
+function turn(s, t) {
+  const open = S.workOpen === s.id + t.n;
+  const work = `<div class="work" data-work="${s.id + t.n}">${I(t.running ? "loader" : "wrench", "s")}<span>${t.work.length} steps · ${t.files.length} file${t.files.length === 1 ? "" : "s"}</span>${I(open ? "chevron-up" : "chevron-down", "s")}</div>
+    ${open ? `<div class="worklist">${t.work.map((w) => `<div>${esc(w)}</div>`).join("")}</div>` : ""}`;
+  const results = t.results.map((r) => `<div class="rcard" data-preview="${r.file}"><div class="k">${I("panels-top-left")}</div><div style="min-width:0"><b>${esc(r.title)}<span class="new">new</span></b><span>Draft · ${esc(r.sub)}</span></div></div>`).join("");
+  const body = t.running
+    ? `<div class="foot st run"><span class="typing"><i></i><i></i><i></i></span> ${t.work[t.work.length - 1]} …</div>`
+    : `<div class="answer">${t.answer}</div>${results ? `<div class="rcards">${results}</div>` : ""}
+       <div class="tools"><button class="ib" title="Copy answer" data-toast="Answer copied">${I("copy", "s")}</button><button class="ib" title="Copy reference" data-toast="Reference copied: session ${s.short}, turn ${t.n}">${I("at-sign", "s")}</button></div>`;
+  return `<div class="turnline">Turn ${t.n} · ${t.at}${t.dur ? " · " + t.dur : ""}</div>
+    <div class="prompt">${esc(t.prompt)}${t.from ? `<span class="from">from ${t.from}</span>` : ""}</div>${work}${body}`;
+}
+
+function bottom(s) {
+  const busy = s.status === "run" || s.status === "ask";
+  const req = s.status === "ask" && S.request?.session === s.id ? requestBand(S.request) : "";
+  const queued = S.queued && S.queued.session === s.id ? `<div class="queued">${I("clock", "s")}<span style="flex:1">Queued for after this turn: “${esc(S.queued.text)}”</span><button class="action-text small" data-act="unqueue">Take back</button></div>` : "";
+  const lock = S.lost ? "disabled" : "";
+  return `<div class="bottom">${req}${queued}
+    <div class="comp"><textarea id="draft" rows="1" ${lock} placeholder="${S.lost ? "Waiting for the connection…" : busy ? "Queue a prompt for after this turn…" : "Next prompt…"}">${esc(S.draft)}</textarea>
+      <div class="bar"><button class="ib" title="Photo or image">${I("image-plus", "s")}</button><button class="ib" title="Slash commands">${I("slash", "s")}</button>
+        <button class="chipsel" title="Mode">${I("shield", "s")}${s.mode}${I("chevron-up", "s")}</button><button class="chipsel" title="Model">${s.model}${I("chevron-up", "s")}</button>
+        <span class="sp"></span>
+        ${busy ? `<button class="send stop" data-act="stop" title="Stop the turn" ${lock}>${I("square", "s")}</button>` : ""}
+        <button class="send" data-act="send" title="${busy ? "Queue" : "Send"}" ${lock}>${I(busy ? "list-plus" : "arrow-up", "s")}</button></div></div></div>`;
+}
+
+function requestBand(r) {
+  const lock = S.lost ? "disabled" : "";
+  if (r.kind === "permission") return `<div class="req"><div class="q">${I("shield-exclamation-point")}<span>${esc(r.title)}</span></div><pre>${esc(r.command)}</pre>
+      <div class="small muted">${esc(r.why)}</div>
+      <div class="row"><button class="btn big pri" data-answer="allow" ${lock}>Allow</button><button class="btn big" data-answer="always" ${lock}>Always for <code>npm test</code></button><button class="btn big danger" data-answer="deny" ${lock}>Deny…</button></div></div>`;
+  return `<div class="req"><div class="q">${I("message-circle-question-mark")}<span>${esc(r.title)}</span></div>
+    ${r.options.map((o, i) => `<button class="opt" data-answer="opt${i}" ${lock}>${I("circle", "s")}<div><b>${esc(o[0])}</b><span>${esc(o[1])}</span></div></button>`).join("")}
+    <div class="small muted">Or write your own answer below.</div></div>`;
+}
+
+function resultsPane(s, mode) {
+  const t = s.turns[s.turns.length - 1];
+  const results = s.turns.flatMap((x) => x.results);
+  const files = s.turns.flatMap((x) => x.files);
+  const pv = mode === "wide" && S.preview ? previewBox(S.preview, false) : "";
+  return `<div class="pane">
+    ${results.length ? `<h4>${I("panels-top-left", "s")} Drafts</h4><div class="rcards" style="margin:0">${results.map((r) => `<div class="rcard" data-preview="${r.file}" style="max-width:none"><div class="k">${I("panels-top-left")}</div><div style="min-width:0"><b>${esc(r.title)}</b><span>${esc(r.sub)}</span></div></div>`).join("")}</div>` : ""}
+    ${pv}
+    <h4>${I("file-pen", "s")} Written in this session</h4>
+    <div class="flist">${files.map(([f, pm]) => fileRow(f, pm)).join("")}</div>
+    <div class="small muted">Turn ${t.n} of ${s.turns.length}. Changes and commits stay on the computer for now <span class="idea">later: Changes</span></div></div>`;
+}
+
+function fileRow(f, pm) {
+  const i = f.lastIndexOf("/");
+  const kind = f.endsWith(".png") ? "image" : f.endsWith(".html") ? "globe" : f.endsWith(".md") ? "file-text" : "file-code";
+  return `<div class="frow ${S.preview === f ? "sel" : ""}" data-preview="${f}">${I(kind, "s")}<span class="nm">${esc(f.slice(i + 1))} <span class="dir small">${esc(f.slice(0, i + 1))}</span></span>${pm ? `<span class="pm ${(pm.startsWith("+") && !pm.includes("−")) || pm === "new" ? "add" : ""}">${pm}</span>` : ""}</div>`;
+}
+
+function previewBox(f, full) {
+  const file = FILES[f];
+  const name = f.slice(f.lastIndexOf("/") + 1);
+  let body;
+  if (!file) body = `<div class="empty">${I("file")}<div>${esc(name)}</div><div class="small">Not shown here: only HTML, Markdown, images and text.</div></div>`;
+  else if (file.kind === "html") body = `<iframe sandbox srcdoc="${esc(file.body)}"></iframe>`;
+  else if (file.kind === "md") body = `<div class="md">${file.body}</div>`;
+  else if (file.kind === "img") body = `<div class="imgbox">${file.body}</div>`;
+  else body = `<div class="md"><pre><code>${esc(file.body)}</code></pre></div>`;
+  return `<div class="preview" style="${full ? "flex:1;border:0;border-radius:0" : "max-height:520px"}">
+    <div class="ph">${full ? `<button class="ib" data-act="closepreview">${I("arrow-left")}</button>` : I("eye", "s")}<span class="nm">${esc(name)}</span>
+      <button class="ib" title="Open in its own tab" data-toast="Opens ${esc(name)} in a new browser tab">${I("external-link", "s")}</button>
+      <button class="ib" title="Copy reference" data-toast="Reference copied: ${esc(f)}">${I("at-sign", "s")}</button>
+      ${full ? "" : `<button class="ib" data-act="closepreview" title="Close">${I("x", "s")}</button>`}</div>
+    <div class="pb">${body}</div></div>`;
+}
+
+function filesArea(mode) {
+  const p = proj(S.filesProject);
+  const projects = PROJECTS.map((x) => `<button class="tab ${x.id === S.filesProject ? "on" : ""}" data-fproj="${x.id}"><span style="color:${x.color}">●</span>${x.name}</button>`).join("");
+  const drafts = S.filesProject === "shop"
+    ? fileRow(".scratch/checkout-variants/index.html", "") + fileRow(".scratch/checkout-variants/notes.md", "") + fileRow(".scratch/checkout-variants/today.png", "")
+    : `<div class="small muted" style="padding:4px 8px">No drafts.</div>`;
+  const recent = S.filesProject === "shop" ? fileRow("docs/install.md", "+12 −3") : fileRow("src/auth/refresh.ts", "+18 −7") + fileRow("test/auth/refresh.test.ts", "+64") + fileRow("CHANGELOG.md", "+31");
+  const tree = ["src", "docs", "test", ".scratch"].map((d) => `<div class="frow">${I("folder", "s")}<span class="nm">${d}</span>${I("chevron-right", "s")}</div>`).join("") + `<div class="frow" data-preview="${S.filesProject === "orbit" ? "CHANGELOG.md" : "README.md"}">${I("file-text", "s")}<span class="nm">${S.filesProject === "orbit" ? "CHANGELOG.md" : "README.md"}</span></div>`;
+  const list = `<div class="col list" style="${mode === "phone" ? "" : "width:360px"}"><div class="head"><h2>Files</h2><span class="sp"></span><button class="ib" title="Search">${I("search")}</button></div>
+    <div class="tabs">${projects}</div><div class="scroll"><div class="pane">
+      <h4>${I("panels-top-left", "s")} Drafts</h4><div class="flist">${drafts}</div>
+      <h4>${I("pencil", "s")} Changed, not committed</h4><div class="flist">${recent}</div>
+      <h4>${I("folder-tree", "s")} ${p.name}</h4><div class="flist tree">${tree}</div>
+      <div class="small muted">Read only. Only projects with a session in the deck.</div></div></div></div>`;
+  if (mode === "phone") return list;
+  return list + `<div class="col talk" style="padding:14px">${S.preview ? previewBox(S.preview, false).replace("max-height:520px", "flex:1") : `<div class="empty">${I("eye")}<div>Pick a file to see it.</div></div>`}</div>`;
+}
+
+function connArea() {
+  return `<div class="col talk"><div class="head"><h2>Connection</h2></div><div class="scroll"><div class="pane" style="max-width:520px">
+    <div class="devrow" style="background:var(--panel)">${I(S.lost ? "wifi-off" : "wifi")}<div class="nm"><b style="color:var(--t1);font-weight:500">${S.lost ? "Not connected" : "Connected"} to bert-desktop</b><small>https://192.168.178.20:7420 · bert-desktop.local</small></div></div>
+    <div class="devrow" style="background:var(--panel)">${I("smartphone")}<div class="nm">This device: <b style="color:var(--t1);font-weight:500">Pixel 8 (Chrome)</b><small>Paired 17 Dec 2026 · rename on the computer</small></div></div>
+    <div class="devrow" style="background:var(--panel)">${I("bell")}<div class="nm">Vibrate and sound when a session asks<small>While this page is open</small></div><span class="switch"></span></div>
+    <div class="devrow later" style="background:var(--panel);opacity:.5">${I("bell-ring")}<div class="nm">Notifications with the page closed<span class="idea">later</span><small>Web Push</small></div></div>
+    <div class="small muted">Everything you send from here runs on the computer as if you sat there. Keep a screen lock on this device.</div>
+    <button class="btn danger" style="align-self:flex-start" data-act="unpair">${I("log-out", "s")}Unpair this device</button></div></div></div>`;
+}
+
+function laterArea() {
+  return `<div class="col talk"><div class="empty">${I(S.area === "plan" ? "list-checks" : "git-compare")}<div><b style="color:var(--t2)">${S.area === "plan" ? "Plan" : "Changes"}</b> <span class="idea">later</span></div>
+    <div class="small" style="max-width:360px">The area is prepared so that more of CodeDeck can come to the web later. Nothing of it is built yet.</div></div></div>`;
+}
+
+function overlays(mode) {
+  let html = "";
+  if (S.preview && mode === "phone") html += `<div class="layer">${previewBox(S.preview, true)}</div>`;
+  if (S.preview && mode === "tablet" && S.area === "sessions") html += `<div class="scrim" data-act="closepreview"><div class="sheet" style="width:760px;height:90%;padding:0">${previewBox(S.preview, false).replace("max-height:520px", "flex:1;height:100%")}</div></div>`;
+  if (S.sheet) html += `<div class="scrim" data-act="closesheet"><div class="sheet">${mode === "phone" ? `<div class="grab"></div>` : ""}${sheet(S.sheet)}</div></div>`;
+  if (S.toast) html += `<div class="toast">${I("check", "s")}${esc(S.toast)}</div>`;
+  return html;
+}
+
+function sheet(k) {
+  const s = sess(S.open);
+  if (k === "menu") return `
+    <button class="mi" data-sheet="rename">${I("pencil")}<div>Rename…</div></button>
+    <button class="mi" data-sheet="sign">${I("palette")}<div>Colour and short name…</div></button>
+    <div class="sep"></div>
+    <button class="mi" data-sheet="handon">${I("arrow-right-left")}<div>Hand on to a fresh session…<small>Like /clear, but the session writes what the next one needs to know</small></div></button>
+    <button class="mi" data-sheet="finish">${I("flag")}<div>Finish…<small>Last look, commit, its drafts, end</small></div></button>
+    <div class="sep"></div>
+    <button class="mi" data-toast="Reference copied: session ${s.short}">${I("at-sign")}<div>Copy reference</div></button>
+    <button class="mi" data-toast="CodeDeck on bert-desktop shows ${esc(s.title)}">${I("monitor")}<div>Show on the computer</div></button>
+    <button class="mi later">${I("terminal")}<div>Continue in a terminal<span class="idea">later</span></div></button>`;
+  if (k === "rename") return `<div class="dlg"><h3>Rename session</h3><input type="text" id="newname" value="${esc(s.title)}"><div class="row"><button class="btn" data-act="closesheet">Cancel</button><button class="btn pri" data-act="dorename">Rename</button></div></div>`;
+  if (k === "sign") return `<div class="dlg"><h3>Colour and short name</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${TONES.map((c, i) => `<button class="badge" data-tone="${i}" style="width:34px;height:34px;background:${c};${i === s.tone ? "box-shadow:0 0 0 2px #fff" : ""}">${s.short}</button>`).join("")}</div>
+    <input type="text" value="${s.short}" maxlength="3" style="width:90px"><div class="row"><button class="btn pri" data-act="closesheet">Done</button></div></div>`;
+  if (k === "handon") return `<div class="dlg"><h3>Hand on to a fresh session</h3>
+    <p>${esc(s.title)} writes a hand-over prompt: what is done, what is open, which files matter. A new session in the deck starts with it, in the same project and account. The old one ends; its conversation stays readable here.</p>
+    <label class="check"><input type="checkbox" checked><span>Show me the prompt before the new session starts</span></label>
+    <label class="check"><input type="checkbox"><span>Keep the old session running</span></label>
+    <div class="row"><button class="btn" data-act="closesheet">Cancel</button><button class="btn pri" data-act="dohandon">Ask for the hand-over</button></div></div>`;
+  if (k === "handon2") return `<div class="dlg"><h3>Hand-over prompt</h3><textarea rows="8">Continue the token work in orbit-api.
+
+Done: refresh tokens renew only after 10 minutes (src/auth/refresh.ts, tests in test/auth/refresh.test.ts).
+Open: the same for API keys in src/keys/rotate.ts; the change is started, tests are missing.
+Read first: src/keys/rotate.ts, test/auth/refresh.test.ts as a pattern.</textarea>
+    <div class="row"><button class="btn" data-act="closesheet">Cancel</button><button class="btn pri" data-act="dohandon2">Start the fresh session</button></div></div>`;
+  if (k === "finish") return `<div class="dlg"><h3>Finish ${esc(s.title)}</h3>
+    <label class="check"><input type="checkbox"><span>Ask for a closing word first<br><span class="small muted">What was done, what is open</span></span></label>
+    <label class="check"><input type="checkbox" checked><span>Commit its 3 files<br><span class="small muted">Without push · message from the session</span></span></label>
+    <label class="check"><input type="checkbox" checked><span>Keep its draft <b>Checkout variants</b></span></label>
+    <div class="row"><button class="btn" data-act="closesheet">Cancel</button><button class="btn pri" data-act="dofinish">Finish</button></div></div>`;
+  return "";
+}
+
+function pairing() {
+  const step = S.pairStep || 0;
+  if (step === 0) return `<div class="pair"><div class="logo" style="width:48px;height:48px;border-radius:12px"><i style="width:22px;height:22px"></i></div>
+    <h1>CodeDeck on the web</h1><p>Scan the code that CodeDeck shows on your computer under Settings → Web access → Pair a device.</p>
+    <button class="btn pri big" style="flex:none;width:220px" data-act="scan">${I("scan-line")}Scan (dummy)</button>
+    <button class="action-text small">Type the code instead</button></div>`;
+  if (step === 1) return `<div class="pair"><h1>Trust this computer once</h1>
+    <p>CodeDeck on <b>bert-desktop</b> made its own certificate authority. Install it once on this phone, then the connection is encrypted and your browser stops warning.</p>
+    <div class="box"><div class="stepn ok"><i>✓</i><div>Download <code>codedeck-bert-desktop.crt</code></div></div>
+      <div class="stepn"><i>2</i><div>Android: Settings → Security → Encryption &amp; credentials → Install a certificate → CA certificate</div></div>
+      <div class="stepn"><i>3</i><div>Come back here and tap “Check”</div></div></div>
+    <button class="btn pri big" style="flex:none;width:220px" data-act="trust">Check</button></div>`;
+  return `<div class="pair"><h1>Pair this device</h1>
+    <div class="box"><label class="small muted">Name on the computer</label><input type="text" value="Pixel 8 (Chrome)" style="padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--base);color:var(--t1)">
+    <div class="small" style="color:var(--warn)">${I("lock", "s")} Whoever holds this device can run commands on bert-desktop through your sessions. Keep a screen lock on it.</div></div>
+    <button class="btn pri big" style="flex:none;width:220px" data-act="paired">Pair</button></div>`;
+}
+
+function qr() {
+  let cells = "", seed = 7;
+  for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {
+    const finder = (a, b) => x >= a && x < a + 7 && y >= b && y < b + 7;
+    let on;
+    if (finder(0, 0) || finder(14, 0) || finder(0, 14)) {
+      const lx = x >= 14 ? x - 14 : x, fy = y >= 14 ? y - 14 : y;
+      on = lx === 0 || lx === 6 || fy === 0 || fy === 6 || (lx >= 2 && lx <= 4 && fy >= 2 && fy <= 4);
+    } else { seed = (seed * 1103515245 + 12345) & 0x7fffffff; on = seed % 3 === 0; }
+    cells += on ? "<b></b>" : "<s></s>";
+  }
+  return `<div class="qr">${cells}</div>`;
+}
+
+function pcSide() {
+  return `<div class="pc"><div class="bar">${I("settings", "s")} CodeDeck · Settings → Web access</div><div class="in">
+    <div style="display:flex;align-items:center;gap:10px"><b style="flex:1;color:#f5f6f7">Reach the deck from your phone and other computers</b><span class="switch"></span></div>
+    <div style="color:#a9afb5">Only in your local network: https://192.168.178.20:7420 · bert-desktop.local. Only sessions in the deck.</div>
+    <div style="display:flex;gap:14px;align-items:center">${qr()}<div style="display:flex;flex-direction:column;gap:6px"><b style="color:#f5f6f7">Pair a device</b><span style="color:#a9afb5">Scan with the phone's camera. Valid for 5 minutes, once.</span><span style="color:#a9afb5">Or type <code style="color:#f5f6f7">K7Q4-M2XP</code></span></div></div>
+    <div><div style="font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:#a9afb5;margin-bottom:6px">Paired devices</div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        ${S.paired ? `<div class="devrow">${I("smartphone", "s")}<div class="nm">Pixel 8 (Chrome)<small>Paired just now · connected</small></div><button class="btn" style="height:28px">Remove</button></div>` : ""}
+        <div class="devrow">${I("laptop", "s")}<div class="nm">Chromebook (Chrome)<small>Paired 12 Dec · seen 2 days ago</small></div><button class="btn" style="height:28px">Remove</button></div></div></div>
+    <div style="color:#959ca4;font-size:12px">Every prompt, permission and stop from a device is in the journal with the device's name.</div></div></div>`;
+}
+
+function scene(k) {
+  S.scene = k; S.sheet = null; S.toast = null; S.preview = null; S.lost = false; S.request = null; S.queued = null; S.area = "sessions"; S.tab = "talk";
+  S.sessions = freshSessions();
+  if (k === "pair") { S.paired = false; S.pairStep = 0; S.open = null; } else S.paired = true;
+  if (k === "day") S.open = modeOf(currentWidth()) === "phone" ? null : "s3";
+  if (k === "ask") ask("permission");
+  if (k === "question") ask("question");
+  S.scrollEnd = true;
+  if (k === "lost") { S.open = "s1"; S.lost = true; S.draft = "Also check the cron job that rotates keys at night"; }
+  render();
+}
+function currentWidth() { const [w] = devSize(); return S.dev === "free" ? document.getElementById("stage").clientWidth - 40 : w; }
+
+function ask(kind) {
+  const s = sess("s1");
+  s.status = "ask"; s.since = "now";
+  S.request = kind === "permission"
+    ? { session: "s1", kind, title: "May I run this command?", command: "npm test -- keys", why: "Runs the key tests after the rotate change." }
+    : { session: "s1", kind, title: "Rotated keys: how long should the old key keep working?", options: [["5 minutes", "Enough for running requests"], ["1 hour", "Clients with a cached key keep working"], ["Until the next rotation", "Most lenient, longest exposure"]] };
+  s.what = kind === "permission" ? "npm test -- keys" : "Grace period for old keys";
+  S.open = "s1";
+}
+
+function flash(t) { S.toast = t; render(); clearTimeout(flash.t); flash.t = setTimeout(() => { S.toast = null; render(); }, 2600); }
+
+document.addEventListener("click", (e) => {
+  if (e.target.closest(".sheet") && !e.target.closest("[data-act],[data-sheet],[data-toast],[data-tone],[data-preview]")) return;
+  const el = e.target.closest("[data-dev],[data-scene],#ideas,[data-area],[data-open],[data-act],[data-tab],[data-preview],[data-work],[data-sheet],[data-answer],[data-toast],[data-fproj],[data-tone]");
+  if (!el) return;
+  const d = el.dataset;
+  if (d.dev) { S.dev = d.dev; render(); return; }
+  if (d.scene) { scene(d.scene); return; }
+  if (el.id === "ideas") { S.ideas = !S.ideas; render(); return; }
+  if (d.area) { S.area = d.area; S.preview = null; render(); return; }
+  if (d.open) { S.scrollEnd = true; S.open = d.open; S.tab = "talk"; S.preview = null; const s = sess(d.open); if (s.status === "done") { s.status = "idle"; s.since = "just now"; } render(); return; }
+  if (d.tab) { S.tab = d.tab; render(); return; }
+  if (d.fproj) { S.filesProject = d.fproj; S.preview = null; render(); return; }
+  if (d.preview) { S.preview = d.preview; render(); return; }
+  if (d.work) { S.workOpen = S.workOpen === d.work ? null : d.work; render(); return; }
+  if (d.sheet) { S.sheet = d.sheet; render(); return; }
+  if (d.tone) { sess(S.open).tone = +d.tone; render(); return; }
+  if (d.toast) { S.sheet = null; flash(d.toast); return; }
+  if (d.answer) { answer(d.answer); return; }
+  if (d.act) act(d.act);
+});
+document.addEventListener("input", (e) => { if (e.target.id === "draft") S.draft = e.target.value; });
+
+function act(a) {
+  const s = sess(S.open);
+  if (a === "back") { S.open = null; S.preview = null; }
+  else if (a === "menu") S.sheet = "menu";
+  else if (a === "closesheet") S.sheet = null;
+  else if (a === "closepreview") S.preview = null;
+  else if (a === "dorename") { s.title = document.getElementById("newname").value || s.title; S.sheet = null; flash("Renamed, on the computer too"); return; }
+  else if (a === "dohandon") S.sheet = "handon2";
+  else if (a === "dohandon2") {
+    S.sheet = null; s.status = "idle"; s.since = "just now"; s.what = "Handed on to a fresh session";
+    const n = { id: "s5", project: s.project, title: s.title + " (2)", short: "T2", tone: 4, model: s.model, account: s.account, mode: s.mode, status: "run", since: "now", what: "Reading src/keys/rotate.ts",
+      turns: [{ n: 1, at: "09:44", dur: "", prompt: "Continue the token work in orbit-api. …", from: "hand-over", work: ["Read src/keys/rotate.ts"], running: true, files: [], results: [] }] };
+    S.sessions.splice(S.sessions.indexOf(s) + 1, 0, n); S.open = "s5"; flash("Fresh session started with the hand-over"); return;
+  }
+  else if (a === "dofinish") { S.sheet = null; S.sessions = S.sessions.filter((x) => x !== s); S.open = null; flash("Finished: committed without push, draft kept"); return; }
+  else if (a === "send") send(s);
+  else if (a === "stop") { const t = s.turns[s.turns.length - 1]; t.running = false; t.answer = "<p><i>Stopped.</i></p>"; s.status = "idle"; s.since = "now"; S.request = null; if (S.queued) { S.draft = S.queued.text; S.queued = null; } flash("Turn stopped; the queued prompt is back in the field"); return; }
+  else if (a === "unqueue") { S.draft = S.queued.text; S.queued = null; }
+  else if (a === "reconnect") { S.lost = false; flash("Connected again"); return; }
+  else if (a === "unpair") { S.paired = false; S.pairStep = 0; S.scene = "pair"; }
+  else if (a === "scan") S.pairStep = 1;
+  else if (a === "trust") S.pairStep = 2;
+  else if (a === "paired") { S.paired = true; S.scene = "day"; S.open = null; render(); flash("Paired. CodeDeck shows this device under Web access"); return; }
+  render();
+}
+
+function send(s) {
+  const text = S.draft.trim();
+  if (!text) return;
+  S.draft = "";
+  if (s.status === "run" || s.status === "ask") { S.queued = { session: s.id, text }; render(); return; }
+  const t = { n: s.turns.length + 1, at: "09:50", dur: "", prompt: text, from: "Pixel 8", work: ["Read src/keys/rotate.ts"], running: true, files: [], results: [] };
+  s.turns.push(t); s.status = "run"; s.since = "now"; s.what = text;
+  render(); scrollDown();
+  setTimeout(() => { t.work.push("Edited src/keys/rotate.ts"); render(); }, 1200);
+  setTimeout(() => { t.running = false; t.dur = "3 s"; t.answer = "<p>Done (dummy answer).</p>"; t.files = [["src/keys/rotate.ts", "+3 −1"]]; s.status = "done"; s.since = "now"; s.what = "Done (dummy answer)."; render(); scrollDown(); }, 2600);
+}
+
+function answer(k) {
+  const s = sess(S.request.session);
+  const t = s.turns[s.turns.length - 1];
+  if (k === "deny") { S.request = null; s.status = "run"; s.since = "now"; t.work.push("Denied: npm test -- keys"); s.what = "Thinking about another way"; flash("Denied. On the computer: “answered from Pixel 8”"); return; }
+  const label = k === "allow" ? "Allowed: npm test -- keys" : k === "always" ? "Always allowed: npm test" : "Answered: " + S.request.options[+k.slice(3)][0];
+  t.work.push(label); S.request = null; s.status = "run"; s.since = "now"; s.what = "Running the key tests";
+  flash(label + " · on the computer: “answered from Pixel 8”");
+  setTimeout(() => { t.running = false; t.dur = "19 min"; t.answer = "<p>API keys now rotate only when older than 24 hours; the old key keeps working for the grace period. Tests: 7 new, all pass.</p>"; t.files.push(["test/keys/rotate.test.ts", "+41"]); s.status = "done"; s.since = "now"; s.what = "Keys rotate after 24 h, 7 new tests pass"; render(); scrollDown(); }, 2400);
+}
+
+function scrollDown() { const f = document.getElementById("flow"); if (f) f.scrollTop = f.scrollHeight; }
+window.addEventListener("resize", () => { if (S.dev === "free") render(); });
+scene("day");
+</script>
+</body>
+</html>

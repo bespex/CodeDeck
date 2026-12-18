@@ -50,6 +50,16 @@ ksni = "0.3"
 libc = "0.2"
 toml_edit = "0.19"
 gtk = "0.18"
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "ring"] }
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+hyper = { version = "1.13.1", features = ["server", "http1"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+http-body-util = "0.1.5"
+tokio = { version = "1.54.2", features = ["net", "rt", "sync", "time", "io-util"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+ring = "0.17.14"
+bytes = "1.12.2"
+time = "0.3.55"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

@@ -898,6 +898,11 @@ impl Bridge {
     }
 
     /// Whether a session with this id is known (it reported, or its log was read).
+    /// The account a session runs in, as it told.
+    pub fn account_of(&self, id: &str) -> Option<String> {
+        self.inner.locked().sessions.get(id).and_then(|s| s.account.clone())
+    }
+
     pub fn knows(&self, id: &str) -> bool {
         self.inner.locked().heard_of(id, 0)
     }
@@ -951,13 +956,18 @@ impl Bridge {
 
     /// How full one session's context is, as its status line said. The status line is redrawn often:
     /// the windows hear only of a change.
-    pub fn take_context(&self, app: &AppHandle, session: &str, context: harness::Context) {
+    pub fn take_context(&self, app: &AppHandle, session: &str, mut context: harness::Context) {
         let changed = match self.inner.locked().sessions.get_mut(session) {
-            Some(s) if s.context != Some(context) => {
+            Some(s) => {
+                // A log knows the tokens but not the model's window: the window told before stays
+                if context.window.is_none() {
+                    context.window = s.context.and_then(|c| c.window);
+                }
+                let changed = s.context != Some(context);
                 s.context = Some(context);
-                true
+                changed
             }
-            _ => false,
+            None => false,
         };
         if changed {
             self.tell(app, ASSISTANT_CHANGED, self.state());

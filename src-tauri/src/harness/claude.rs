@@ -88,6 +88,7 @@ impl Harness for Claude {
             read_only: true,
             report: true,
             converse: true,
+            interject: false,
         }
     }
 
@@ -511,7 +512,7 @@ fn model_name(id: &str) -> String {
 
 /// What one answer read: its input, written to the cache and read from it. `None` when the usage is
 /// missing or all zero (right after `/compact` until the next answer).
-fn input_tokens(usage: &Value) -> Option<u64> {
+pub(super) fn input_tokens(usage: &Value) -> Option<u64> {
     let total: u64 = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].iter().filter_map(|k| usage[*k].as_u64()).sum();
     (total > 0).then_some(total)
 }

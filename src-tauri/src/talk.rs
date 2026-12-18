@@ -9,7 +9,7 @@
 //! window: a [`Said`] per line. What is told is also kept in the state folder
 //! (`talk/<session>.jsonl`), so that a session continued later still shows what was said.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -42,6 +42,59 @@ pub fn socket_of(session: &str) -> PathBuf {
 /// Where what a session told is kept.
 fn log_of(session: &str) -> Option<PathBuf> {
     Some(crate::journal::state_dir()?.join("talk").join(format!("{session}.jsonl")))
+}
+
+/// How much of `.scratch/` is looked through at the end of a turn, at most: a copied repository or
+/// a build there must not hold up the turn's end.
+const SCRATCH_FILES: usize = 5000;
+const SCRATCH_DEPTH: usize = 8;
+
+/// What changed in `<folder>/.scratch/` since `since` (Unix ms), as [`Told::Scratched`]; `None`
+/// if nothing did. Folders of tools (`.git`, `node_modules`) are left out.
+fn scratched(folder: &Path, since: u64) -> Option<Told> {
+    let root = folder.join(".scratch");
+    // A second of slack: some file systems keep coarse times
+    let since = std::time::UNIX_EPOCH + Duration::from_millis(since.saturating_sub(1000));
+    let mut changed = Vec::new();
+    let mut seen = 0;
+    let mut todo = vec![(root.clone(), 0)];
+    while let Some((dir, depth)) = todo.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            seen += 1;
+            if seen > SCRATCH_FILES {
+                break;
+            }
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                let name = entry.file_name();
+                if depth < SCRATCH_DEPTH && name != ".git" && name != "node_modules" {
+                    todo.push((path, depth + 1));
+                }
+            } else if kind.is_file() && entry.metadata().and_then(|m| m.modified()).is_ok_and(|m| m >= since) {
+                changed.push(path);
+            }
+        }
+    }
+    if changed.is_empty() {
+        return None;
+    }
+    // A folder right below `.scratch/` where only something further down changed: its top, to know the draft by
+    let below = |p: &Path| p.strip_prefix(&root).ok().map(|r| r.components().count());
+    let mut deep: Vec<PathBuf> = changed.iter().filter(|p| below(p).is_some_and(|n| n > 2)).filter_map(|p| p.strip_prefix(&root).ok()?.components().next().map(|c| root.join(c))).collect();
+    deep.sort();
+    deep.dedup();
+    let top_changed = |d: &Path| changed.iter().any(|p| p.parent() == Some(d));
+    let mut beside: Vec<String> = deep
+        .iter()
+        .filter(|d| !top_changed(d))
+        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|k| k.is_file())).map(|e| e.path()))
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    beside.sort();
+    let mut changed: Vec<String> = changed.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    changed.sort();
+    Some(Told::Scratched { changed, beside })
 }
 
 /// The sessions that are held right now, by their sockets.
@@ -196,6 +249,15 @@ struct Inner {
     busy: bool,
     queue: VecDeque<(String, Said)>,
     queued: u64,
+    /// Steps of the running turn not done yet: an interjection written now is read when one is done
+    steps: HashSet<String>,
+    /// Interjections waiting for a step to open (written without one, the tool would make each a turn of its own)
+    held: VecDeque<(String, Said)>,
+    /// What was interjected since the last prompt: should the tool still begin a turn of its own with it
+    /// (written just as its step ended), that turn is known by it
+    loose: Vec<(String, usize)>,
+    /// When the running turn began (Unix ms): what changed in `.scratch/` since then is told at its end
+    began: Option<u64>,
 }
 
 impl Holder {
@@ -244,24 +306,59 @@ impl Holder {
             return;
         }
         inner.busy = true;
-        self.tell(inner, Told::Asked { text: text.clone(), images: images.len(), at: Some(crate::now_ms()) });
+        inner.loose.clear();
+        inner.began = Some(crate::now_ms());
+        self.tell(inner, Told::Asked { text: text.clone(), images: images.len(), at: inner.began });
         self.write(inner, lines);
     }
 
     /// What a window says.
     fn hear(&self, said: Said) {
         let inner = &mut *self.lock();
+        self.hear_locked(inner, said);
+    }
+
+    /// A message goes into the running turn: the tool reads it when its open step is done.
+    fn interject(&self, inner: &mut Inner, said: &Said) {
+        let Said::Interject { text, images } = said else { return };
+        let lines = self.talk.write(said, &mut inner.memory);
+        if lines.is_empty() {
+            return;
+        }
+        inner.loose.push((text.clone(), images.len()));
+        self.tell(inner, Told::Interjected { text: text.clone(), images: images.len(), at: Some(crate::now_ms()) });
+        self.write(inner, lines);
+    }
+
+    fn hear_locked(&self, inner: &mut Inner, said: Said) {
         match &said {
             Said::Prompt { text, .. } if inner.busy => {
                 inner.queued += 1;
                 let id = format!("q{}", inner.queued);
-                self.tell(inner, Told::Queued { id: id.clone(), text: text.clone() });
+                self.tell(inner, Told::Queued { id: id.clone(), text: text.clone(), now: false });
                 inner.queue.push_back((id, said));
             }
             Said::Prompt { .. } => self.ask(inner, &said),
+            // Between turns, or to a tool that cannot take it into a turn, an interjection is a prompt
+            Said::Interject { text, images } if !inner.busy || !self.talk.interjects() => {
+                self.hear_locked(inner, Said::Prompt { text: text.clone(), images: images.clone() })
+            }
+            Said::Interject { .. } if !inner.steps.is_empty() => self.interject(inner, &said),
+            Said::Interject { text, .. } => {
+                inner.queued += 1;
+                let id = format!("q{}", inner.queued);
+                self.tell(inner, Told::Queued { id: id.clone(), text: text.clone(), now: true });
+                inner.held.push_back((id, said));
+            }
             Said::Unqueue { id } => {
-                if let Some(at) = inner.queue.iter().position(|(q, _)| q == id) {
-                    inner.queue.remove(at);
+                let mut found = false;
+                for waiting in [&mut inner.queue, &mut inner.held] {
+                    if let Some(at) = waiting.iter().position(|(q, _)| q == id) {
+                        waiting.remove(at);
+                        found = true;
+                    }
+                }
+                if found {
                     self.tell(inner, Told::Unqueued { id: id.clone(), back: true });
                 }
             }
@@ -289,21 +386,62 @@ impl Holder {
             if let Told::TurnDone { at, .. } | Told::Request { at, .. } = &mut told {
                 *at = Some(crate::now_ms());
             }
-            let done = match told {
-                Told::TurnDone { stopped, .. } => Some(stopped),
+            // The tool began a turn nobody asked for: an interjection came too late for the turn it was
+            // meant for. That turn is known by what was interjected
+            let in_turn = matches!(told, Told::Piece { .. } | Told::Text { .. } | Told::Step { .. } | Told::Request { .. } | Told::TurnDone { .. });
+            if in_turn && !inner.busy && !inner.loose.is_empty() {
+                let loose = std::mem::take(&mut inner.loose);
+                let text = loose.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join("\n\n");
+                inner.busy = true;
+                inner.began = Some(crate::now_ms());
+                self.tell(inner, Told::Asked { text, images: loose.iter().map(|(_, n)| n).sum(), at: inner.began });
+            }
+            let done = match &told {
+                Told::TurnDone { stopped, .. } => Some(*stopped),
                 _ => None,
             };
+            let opened = match &told {
+                Told::Step { id, .. } => Some(id.clone()),
+                Told::StepDone { id, .. } => {
+                    inner.steps.remove(id);
+                    None
+                }
+                _ => None,
+            };
+            // A draft changed by a command has no step that says so: the files' times do
+            if let Some(since) = if done.is_some() { inner.began.take() } else { None } {
+                let folder = std::env::current_dir().unwrap_or_default();
+                if let Some(scratched) = scratched(&folder, since) {
+                    self.tell(inner, scratched);
+                }
+            }
             self.tell(inner, told);
+            if let Some(id) = opened {
+                inner.steps.insert(id);
+                // A step runs: what waited to go into this turn can go now
+                while let Some((id, said)) = inner.held.pop_front() {
+                    self.tell(inner, Told::Unqueued { id, back: false });
+                    self.interject(inner, &said);
+                }
+            }
+            if done.is_some() {
+                inner.steps.clear();
+            }
             match done {
                 // Stopped: what waited goes back to the field, it was meant to follow what was stopped
                 Some(true) => {
                     inner.busy = false;
-                    while let Some((id, _)) = inner.queue.pop_front() {
+                    while let Some((id, _)) = inner.held.pop_front().or_else(|| inner.queue.pop_front()) {
                         self.tell(inner, Told::Unqueued { id, back: true });
                     }
                 }
                 Some(false) => {
                     inner.busy = false;
+                    // What was meant for the turn and found no step in it comes first: as the next prompt
+                    while let Some((id, said)) = inner.held.pop_back() {
+                        let Said::Interject { text, images } = said else { continue };
+                        inner.queue.push_front((id, Said::Prompt { text, images }));
+                    }
                     if let Some((id, next)) = inner.queue.pop_front() {
                         self.tell(inner, Told::Unqueued { id, back: false });
                         self.ask(inner, &next);
@@ -452,7 +590,7 @@ pub fn run(talk: &'static dyn Conversation, harness: &str, launch: &Launch, sock
             }
         });
     }
-    let holder = Arc::new(Holder { talk, inner: Mutex::new(Inner { memory: Value::Null, tool: child.stdin.take(), told, log, windows: Vec::new(), busy: false, queue: VecDeque::new(), queued: 0 }) });
+    let holder = Arc::new(Holder { talk, inner: Mutex::new(Inner { memory: Value::Null, tool: child.stdin.take(), told, log, windows: Vec::new(), busy: false, queue: VecDeque::new(), queued: 0, steps: HashSet::new(), held: VecDeque::new(), loose: Vec::new(), began: None }) });
     {
         let inner = &mut *holder.lock();
         holder.write(inner, talk.greeting(launch));
@@ -467,7 +605,8 @@ pub fn run(talk: &'static dyn Conversation, harness: &str, launch: &Launch, sock
     }
 
     // The folder tells the windows whose project the session is
-    let hello = json!({ "session": launch.id, "harness": harness, "pid": std::process::id(), "folder": std::env::current_dir().ok() });
+    // `interjects`: this holder takes a message into a running turn; an older one does not know the word
+    let hello = json!({ "session": launch.id, "harness": harness, "pid": std::process::id(), "folder": std::env::current_dir().ok(), "interjects": talk.interjects() });
     let serving = holder.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
@@ -514,6 +653,29 @@ mod tests {
         dir: PathBuf,
         socket: PathBuf,
         running: Option<std::thread::JoinHandle<std::io::Result<i32>>>,
+    }
+
+    #[test]
+    fn a_turn_tells_what_changed_in_scratch_with_the_top_of_a_draft_changed_only_further_down() {
+        let dir = std::env::temp_dir().join(format!("codedeck-scratched-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let scratch = dir.join(".scratch");
+        for d in ["dummy/assets", "new", "repo/.git"] {
+            std::fs::create_dir_all(scratch.join(d)).unwrap();
+        }
+        std::fs::write(scratch.join("dummy/index.html"), "old").unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(scratch.join("dummy/index.html")).unwrap().set_modified(old).unwrap();
+        let since = crate::now_ms() + 2000;
+        assert_eq!(scratched(&dir, since), None, "nothing changed since");
+        // Changed "now": the slack of a second covers it
+        let now = crate::now_ms();
+        for f in ["dummy/assets/app.js", "new/index.html", "repo/.git/HEAD"] {
+            std::fs::write(scratch.join(f), "x").unwrap();
+        }
+        let s = |f: &str| scratch.join(f).to_string_lossy().into_owned();
+        assert_eq!(scratched(&dir, now), Some(Told::Scratched { changed: vec![s("dummy/assets/app.js"), s("new/index.html")], beside: vec![s("dummy/index.html")] }));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn hold(name: &str) -> Held {
@@ -600,6 +762,7 @@ mod tests {
             .into_iter()
             .map(|(_, t)| match t {
                 Told::Asked { text, images, .. } => Told::Asked { text, images, at: None },
+                Told::Interjected { text, images, .. } => Told::Interjected { text, images, at: None },
                 Told::TurnDone { ok, stopped, error, .. } => Told::TurnDone { ok, stopped, error, at: None },
                 Told::Request { id, step, ask, .. } => Told::Request { id, step, ask, at: None },
                 t => t,
@@ -674,7 +837,7 @@ mod tests {
         window.prompt("say later");
         window.prompt("say never");
         let waiting = told(window.until(|t| matches!(t, Told::Queued { id, .. } if id == "q2")));
-        assert_eq!(waiting, [Told::Queued { id: "q1".into(), text: "say later".into() }, Told::Queued { id: "q2".into(), text: "say never".into() }]);
+        assert_eq!(waiting, [Told::Queued { id: "q1".into(), text: "say later".into(), now: false }, Told::Queued { id: "q2".into(), text: "say never".into(), now: false }]);
         window.say(Said::Unqueue { id: "q2".into() });
         window.say(Said::Answer { request: "r1".into(), reply: Reply::Allow { offer: None } });
         // Answered twice (a second window): only the first counts
@@ -684,6 +847,42 @@ mod tests {
             rest,
             [Told::Unqueued { id: "q2".into(), back: true }, Told::Settled { id: "r1".into() }, text("allowed"), done(), Told::Unqueued { id: "q1".into(), back: false }, Told::Asked { text: "say later".into(), images: 0, at: None }, Told::Piece { text: "later".into(), parent: None }, text("later")]
         );
+    }
+
+    #[test]
+    fn an_interjection_goes_into_the_running_turn_while_a_step_is_open_and_is_the_next_prompt_otherwise() {
+        let held = hold("interject");
+        let mut window = held.window();
+        let into = |text: &str| Said::Interject { text: text.into(), images: Vec::new() };
+        let asked = |text: &str| Told::Asked { text: text.into(), images: 0, at: None };
+        let interjected = |text: &str| Told::Interjected { text: text.into(), images: 0, at: None };
+        let step_done = Told::StepDone { id: "w1".into(), output: None, failed: false };
+        // Between turns it is a prompt
+        window.say(into("say hi"));
+        assert!(told(window.until(|t| matches!(t, Told::TurnDone { .. }))).contains(&asked("say hi")));
+        // A step runs: it goes in at once
+        window.prompt("work it");
+        window.until(|t| matches!(t, Told::Step { .. }));
+        window.say(into("now"));
+        assert_eq!(told(window.until(|t| matches!(t, Told::Text { .. }))), [interjected("now"), text("also now")]);
+        window.until(|t| matches!(t, Told::TurnDone { .. }));
+        // No step yet: it waits for one, then goes in
+        window.prompt("ask it");
+        window.until(|t| matches!(t, Told::Request { .. }));
+        window.say(into("say soon"));
+        window.until(|t| matches!(t, Told::Queued { now: true, .. }));
+        window.say(Said::Answer { request: "r1".into(), reply: Reply::Allow { offer: None } });
+        window.until(|t| matches!(t, Told::TurnDone { .. }));
+        // ... the turn ended without a step: it is the next prompt
+        let next = told(window.until(|t| matches!(t, Told::Asked { .. })));
+        assert_eq!(next[next.len() - 2..], [Told::Unqueued { id: "q1".into(), back: false }, asked("say soon")]);
+        window.until(|t| matches!(t, Told::TurnDone { .. }));
+        window.prompt("work again");
+        window.until(|t| matches!(t, Told::Step { .. }));
+        window.say(into("late"));
+        // Too late for its turn: the tool begins one of its own, known by what was interjected
+        let late = told(window.until(|t| matches!(t, Told::Text { text, .. } if text == "late")));
+        assert_eq!(late, [interjected("late"), step_done, done(), asked("late"), text("late")]);
     }
 
     #[test]

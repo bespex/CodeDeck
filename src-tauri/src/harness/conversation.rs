@@ -24,6 +24,12 @@ pub trait Conversation: Send + Sync {
     fn read(&self, line: &str, memory: &mut Value) -> Vec<Told>;
     /// The lines to write for what is said to the session; none: the tool has no word for it.
     fn write(&self, said: &Said, memory: &mut Value) -> Vec<String>;
+    /// Whether a message written while a step of a turn runs goes into that turn (read when the
+    /// step is done) rather than starting a turn of its own after it. Then [`Self::write`] takes
+    /// [`Said::Interject`]; the holder writes it only while a step is open
+    fn interjects(&self) -> bool {
+        false
+    }
     /// Lines as the tool writes them, with what they must tell: the conformance test of all
     /// adapters reads them in this order with one memory.
     #[cfg(test)]
@@ -53,8 +59,21 @@ pub enum Told {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<u64>,
     },
-    /// Holder: this prompt waits for the running turn to end
-    Queued { id: String, text: String },
+    /// Holder: this prompt waits for the running turn to end. `now`: it was meant for the running
+    /// turn and goes in at its next step; if the turn ends first, it is the next prompt
+    Queued {
+        id: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        now: bool,
+    },
+    /// Holder: this message went into the running turn (the tool does not tell it back)
+    Interjected {
+        text: String,
+        images: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+    },
     /// Holder: a waiting prompt left the queue. `back`: it was not asked (taken back, or the turn
     /// before it was stopped) and goes back to whoever wrote it; else it is asked now (an
     /// [`Told::Asked`] follows)
@@ -98,16 +117,35 @@ pub enum Told {
     Trouble { text: String },
     /// Holder: the tool's process is gone
     Ended { error: Option<String> },
+    /// What the tool said about its account's limits and the session's context, where it says it in
+    /// the conversation (a session led from CodeDeck has no status line to say it). Not part of the
+    /// conversation: CodeDeck takes it into the account's usage and the session's context. Not kept:
+    /// an old figure must not come back when a window reads the conversation later
+    Measured {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        limits: Vec<crate::usage::Window>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<super::Context>,
+    },
     /// The tool's own id of this conversation, where it chose one itself and not CodeDeck's
     /// ([`super::Launched::keeps_id`] false). Kept like everything told, so that a later holder can
     /// continue that conversation ([`super::Launch::own_id`]); the windows do nothing with it
     Bound { id: String },
+    /// Holder, at the end of a turn, just before [`Told::TurnDone`]: what changed in the session's
+    /// `.scratch/` while the turn ran, by the files' times, so also what a command wrote there.
+    /// `beside`: the files at the top of a folder right below `.scratch/` in which only something
+    /// further down changed (a draft revised in its assets is still that draft). Absolute paths
+    Scratched {
+        changed: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        beside: Vec<String>,
+    },
 }
 
 impl Told {
     /// Whether a window that comes later must still hear it.
     pub fn kept(&self) -> bool {
-        !matches!(self, Told::Piece { .. })
+        !matches!(self, Told::Piece { .. } | Told::Measured { .. })
     }
 }
 
@@ -149,6 +187,10 @@ pub struct Choice {
     /// What a mode is, in CodeDeck's words; `None` for a model
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<ModeKind>,
+    /// A model: the tool's own default rather than one by name. The windows call it "Default" in
+    /// their own words; `label` then names the model it stands for now, empty if the tool does not say
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub standard: bool,
 }
 
 /// What a mode lets the session do without asking, as far as CodeDeck tells modes apart. A tool's
@@ -224,6 +266,13 @@ pub enum Said {
     Stop,
     Model { model: String },
     Mode { mode: String },
+    /// Into the running turn, read at its next step ([`Conversation::interjects`]); between turns
+    /// the holder asks it as a prompt, with a tool that cannot it waits like a prompt
+    Interject {
+        text: String,
+        #[serde(default)]
+        images: Vec<Image>,
+    },
     /// Holder: take a waiting prompt back
     Unqueue { id: String },
 }

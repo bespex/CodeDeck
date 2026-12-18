@@ -1,6 +1,6 @@
 # TODO
 
-<!-- Nächste Kennungen: T127, I30. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T142, I31. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
@@ -47,8 +47,32 @@
   - Handshake geprüft (2026-12-17), Rest offen; erst testbar, wenn das Kontingent wieder reicht.
   - Siehe: docs/GESPRAECH.md#8-adapter
 
+- [ ] T129 Webzugriff: Probe eigene Zertifizierungsstelle auf Android, iPhone und Chromebook
+  - Wegwerf-Server in `.scratch/web-ca-probe/`; geprüft wird: keine Warnung, Benachrichtigungen erlaubt, als App installierbar.
+  - 2026-12-17: Android (Pixel 6, Android 17) alles grün, nach Berechtigung „lokales Netz“ für Chrome. Offen: iPhone, Chromebook.
+  - Siehe: docs/WEBZUGRIFF.md#3-verbindung-und-sicherheit
+- [~] T139 Web-Ansicht als App installierbar (Manifest, Symbole, Service Worker)
+  - Warum: Auf dem Handy wie eine App: eigenes Symbol, eigenes Fenster, sofortiger Start, Grundlage für Web Push
+  - Fertig, wenn: Chrome auf Android „App installieren“ anbietet und die App ohne Browser-Rahmen startet, auch ohne Verbindung mit ihrem Gerüst
+  - [ ] Offen: Rechnername `<rechner>.local` statt IP, damit eine neue IP im WLAN die App nicht abhängt (auf dem Handy prüfen)
+  - Siehe: docs/WEBZUGRIFF.md#5-die-ansicht
+- [~] T136 Web-Ansicht: Menü der Session (Umbenennen, Farbe, Übergabe, Abschließen, Referenz, am Rechner zeigen)
+  - Steht: Kopfzeilen mit ☰ und ⋯, Umbenennen mit Kurzname und Farbe, Referenz kopieren, Am Rechner zeigen
+  - [ ] An eine frische Session übergeben (Prompt vorher ansehen)
+  - [ ] Abschließen (Schlusswort, Commit ohne Push, Entwürfe behalten)
+- [ ] T137 Web-Ansicht: Bereich Dateien (Entwürfe, nicht Committetes, Baum, nur lesen)
+- [ ] T138 Web-Ansicht: Bereich Verbindung, Vibration und Ton, „vom Gerät“ im Fenster und im Journal
+- [~] T140 Gespräch im Deck: Nachricht in die laufende Runde einwerfen
+  - Warum: Bisher reihte der Halter alles bis zum Rundenende ein; Hinweise wie „nimm die andere Datei“ kamen zu spät.
+  - Steht: Fähigkeit `interject`, `Said::Interject`/`Told::Interjected`, Halter schickt nur bei offenem Schritt (sonst wartet es, endet die Runde vorher, wird es der nächste Prompt), Alt+Enter und Knopfwort im Fenster, langes Drücken in der Web-Ansicht, Anzeige in der Runde; Tests im Halter und im Modell.
+  - Fertig, wenn: mit einer echten Deck-Session aus dem Dev-Build geprüft (Fenster und Handy).
+  - Siehe: docs/GESPRAECH.md (Während der Runde)
+
 ## Ideen
 <!-- Entwürfe. Nicht ohne ausdrückliche Freigabe umsetzen. Sortiert nach Kosten/Nutzen, das günstigste zuerst (2026-11-30). -->
+- I30 Webzugriff ohne Zertifikat-Installation: echtes Zertifikat über eine Domain von be spex
+  - Wie Plex (`*.plex.direct`): CodeDeck bekommt einen Namen unter `bespex.run`, der auf die lokale Adresse zeigt, mit Let's-Encrypt-Zertifikat; andere Nutzer koppeln dann nur per QR-Code. Braucht einen kleinen Dienst für DNS und Zertifikate bei be spex; Router mit DNS-Rebind-Schutz (FritzBox) brauchen eine Ausnahme. Angehen, sobald andere CodeDeck nutzen (Nutzer, 2026-12-17).
+  - Siehe: docs/WEBZUGRIFF.md#32-ein-leichterer-weg-für-andere
 - I23 Darstellung im Reiter Gespräch einstellbar
   - Nutzer (2026-12-17): manche wollen kleinen, andere größeren Text. Vorschlag: Schriftgröße (klein, normal, groß) für Verlauf und Eingabefeld; Lesebreite (ganze Breite oder etwa 80 Zeichen, mittig); Dichte (kompakt: Runden ohne Karte, nur Trennlinien); Eingabefeld beim Fokus größer. Als Schnelleinstellung am Reiter, je Rechner.
 - I1 Kennnummer je Kommentar

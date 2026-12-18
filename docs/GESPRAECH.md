@@ -141,8 +141,11 @@ sind hier oft lang; einstellbar).
 - **Bilder:** Einfügen aus der Zwischenablage und Ziehen; kleine Vorschau am Feld.
 - **Vorbereitete Prompts:** „Bereit zum Start“ lässt sich hierher ziehen (ersetzt Zwischenablage plus Terminal).
 - **`@ai`-Kommentare:** Knopf „3 Kommentare schicken“, sobald es offene gibt (die Referenz mit Kommentaren).
-- **Während der Runde:** Das Feld bleibt offen. Schicken reiht ein („kommt nach dieser Runde“, zurückholbar);
-  „Stopp“ (Esc, zweimal) bricht ab.
+- **Während der Runde:** Das Feld bleibt offen. Schicken (Klick, Strg+Enter) reiht ein („kommt nach dieser Runde“,
+  zurückholbar); Alt+Enter, langes Drücken oder Rechtsklick auf den Knopf (Wahl Einreihen/Einwerfen) wirft ein (Alt+Klick nur, wo der Fenstermanager Alt mit der Maus nicht selbst nimmt): die Nachricht geht in die laufende Runde und wird nach dem nächsten
+  Schritt gelesen (nur wo das Werkzeug das kann, `Capabilities.interject`). Der Knopf zeigt bei gehaltener Taste
+  „Einreihen“ oder „Einwerfen“ und behält seine Breite; zwischen Runden schickt jede Taste einfach ab. In der
+  Web-Ansicht bietet langes Drücken beides an. „Stopp“ (Esc, zweimal) bricht ab.
 - **Leise Zeile darunter:** Modell, Modus (Planen · Nachfragen · Dateien ohne Nachfrage · Automatisch), Denkaufwand;
   rechts Kontext in Prozent (Klick: Aufschlüsselung, „Zusammenfassen“) und der Stand des Kontos.
 
@@ -245,6 +248,12 @@ So gebaut (E23, `src-tauri/src/talk.rs`):
   Gestreamte Textstücke haben keinen Platz und werden nicht aufbewahrt, der ganze Text folgt.
 - Das Gesagte steht auch in `~/.local/state/codedeck/talk/<session>.jsonl`: Eine später fortgesetzte Session zeigt,
   was war. Endete ein Halter mitten in einer Runde, schließt der nächste sie ab (`Ended`).
+- Einwerfen (`Said::Interject`): Der Halter schreibt die Nachricht nur, während ein Schritt offen ist; dann liest das
+  Werkzeug sie sicher in derselben Runde. Ohne offenen Schritt wartet sie (`Queued` mit `now`) bis zum nächsten
+  Schritt; endet die Runde vorher, ist sie der nächste Prompt. Geschrieben meldet er `Interjected` (das Werkzeug sagt
+  sie nicht zurück); im Verlauf steht sie unter der Arbeit der Runde. Ein Halter meldet im `hello`, ob er einwerfen kann
+  (`interjects`); einem älteren schickt CodeDeck sie als Prompt, er würde das Wort sonst verwerfen. Beginnt das Werkzeug trotzdem eine Runde von sich aus (die Nachricht kam, als der Schritt gerade
+  endete), meldet der Halter sie als `Asked` mit dem Eingeworfenen.
 - Der Halter, nicht das Werkzeug, reiht Prompts während einer Runde ein (`Queued`, zurückholbar) und meldet den
   Prompt (`Asked`) und die erledigte Anfrage (`Settled`), damit alle Fenster dasselbe sehen. Antworten zwei Fenster
   auf dieselbe Anfrage, gilt die erste.

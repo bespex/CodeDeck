@@ -12,8 +12,13 @@ export default defineConfig(() => ({
 
   // The app loads its script from disk, not over a network: one chunk of about 1.2 MB costs a few
   // milliseconds to parse, so the 500 kB warning meant for web pages only adds noise to the build
+  // Two pages: the windows (index.html) and the web view devices in the local network open, served
+  // by CodeDeck itself (web.html, docs/WEBZUGRIFF.md)
   build: {
     chunkSizeWarningLimit: 1500,
+    rollupOptions: {
+      input: { main: "index.html", web: "web.html" },
+    },
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

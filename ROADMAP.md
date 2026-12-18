@@ -246,8 +246,45 @@ Voraussetzung: E25, E22
 
 Prüfung: dieselben Prüfungen wie E24 und E25 mit einer agy-Session.
 
+## E29: Webzugriff: Konzept und Dummy
+
+Status: in Arbeit
+
+Ziel: Wie Deck-Sessions im lokalen Netz bedient werden, ist abgestimmt: Sicherheit, Koppeln, Aufbau und eine responsive Ansicht als Click-Dummy.
+
+- [x] T127 Webzugriff: Konzept
+- [x] T128 Webzugriff: Click-Dummy, responsiv vom Handy bis zum Chromebook
+- [ ] T129 Webzugriff: Probe eigene Zertifizierungsstelle auf Android, iPhone und Chromebook
+
+Prüfung: Der Nutzer gibt Konzept und Dummy frei; die Probe zeigt auf seinem Handy HTTPS ohne Warnung.
+
+## E30: Webzugriff: Server und Koppeln
+
+Status: erledigt
+
+Ergebnis: CodeDeck stellt auf Wunsch HTTPS im lokalen Netz bereit (eigene Zertifizierungsstelle, Koppeln per QR-Code, Geräteliste unter Einstellungen → Webzugriff); Pixel 6 gekoppelt, ohne Gerät 401, fremder Host 421, entferntes Gerät nach 25 ms getrennt.
+
+## E31: Webzugriff: Die Ansicht
+
+Status: in Arbeit
+
+Ziel: Vom Handy bis zum Chromebook lassen sich Deck-Sessions verfolgen und führen, wie im Dummy `design/click-dummy/web.html`.
+
+Voraussetzung: E30
+
+- [x] T133 Web-Ansicht: Gerüst und Sessions
+- [x] T134 Web-Ansicht: Gespräch mit Anfragen, Eingabe, Einreihen, Stopp, Modus und Modell
+- [x] T135 Web-Ansicht: Ergebnisse, Seitenleiste „Diese Runde“ und Vorschau (HTML, Bilder, Markdown)
+- [~] T139 Web-Ansicht als App installierbar (Manifest, Symbole, Service Worker)
+- [~] T136 Web-Ansicht: Menü der Session (Umbenennen, Farbe, Übergabe, Abschließen, Referenz, am Rechner zeigen)
+- [ ] T137 Web-Ansicht: Bereich Dateien (Entwürfe, nicht Committetes, Baum, nur lesen)
+- [ ] T138 Web-Ansicht: Bereich Verbindung, Vibration und Ton, „vom Gerät“ im Fenster und im Journal
+
+Prüfung: Eine echte Aufgabe vom Handy aus zu Ende geführt (mit Erlaubnis und Rückfrage), am Chromebook mit Ergebnissen und Vorschau nebeneinander.
+
 ## Später
 
+- Webzugriff: Benachrichtigungen per Web Push, Zugang über Tailscale, neue Sessions und weitere Teile des Projektfensters im Browser (`docs/WEBZUGRIFF.md` 7).
 - Gespräch: Codex über `codex app-server`; zwei Gespräche nebeneinander (`docs/GESPRAECH.md` 5.4).
 
 - Andere bespex-Projekte auf das neue Leitdatei-Format umstellen.

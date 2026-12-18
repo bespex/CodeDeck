@@ -97,10 +97,26 @@ impl Conversation for Claude {
                 memory["stopping"] = json!(false);
                 let ok = m["subtype"] == "success" && m["is_error"] != true;
                 let error = (!ok && !stopped).then(|| text(&m["result"]).filter(|t| !t.is_empty()).or_else(|| text(&m["subtype"]))).flatten();
-                vec![Told::TurnDone { ok: ok || stopped, stopped, error, at: None }]
+                // How full the context is comes first: the turn's end is when the windows look
+                let mut told: Vec<Told> = context_of(&m).map(|context| Told::Measured { limits: Vec::new(), context: Some(context) }).into_iter().collect();
+                told.push(Told::TurnDone { ok: ok || stopped, stopped, error, at: None });
+                told
+            }
+            // The account's limits, as the status line would show them (probed 2026-12-17, Claude
+            // Code with `unifiedWindows`); an event without figures (`{"status":"allowed"}`) says nothing
+            "rate_limit_event" => {
+                let limits = limits_of(&m["rate_limit_info"]);
+                if limits.is_empty() { Vec::new() } else { vec![Told::Measured { limits, context: None }] }
             }
             _ => Vec::new(),
         }
+    }
+
+    /// A user message written while the turn runs is taken into it when the model is called next;
+    /// after a tool step that is certain, without one it would start a turn of its own (probe
+    /// 2026-12-18, docs/NOTIZEN.md)
+    fn interjects(&self) -> bool {
+        true
     }
 
     fn write(&self, said: &Said, memory: &mut Value) -> Vec<String> {
@@ -110,9 +126,12 @@ impl Conversation for Claude {
             json!({ "type": "control_request", "request_id": format!("codedeck-{n}"), "request": request }).to_string()
         };
         match said {
-            Said::Prompt { text, images } => {
-                // A stop that came after its turn had ended must not mark this one as stopped
-                memory["stopping"] = json!(false);
+            Said::Prompt { text, images } | Said::Interject { text, images } => {
+                // A stop that came after its turn had ended must not mark this one as stopped; an
+                // interjection belongs to the running turn, a stop asked for still counts
+                if matches!(said, Said::Prompt { .. }) {
+                    memory["stopping"] = json!(false);
+                }
                 let content = if images.is_empty() {
                     json!(text)
                 } else {
@@ -212,6 +231,18 @@ fn choice_of(memory: &Value, model: String) -> String {
     chosen.or_else(|| choices.iter().find(|c| fits(c))).and_then(|c| c["value"].as_str()).map_or(model.clone(), String::from)
 }
 
+/// A model by its id as a person names it: as the tool lists it, else from the id itself
+/// (`claude-opus-5-5` → "Opus 5.5", a date at its end left out).
+fn model_name(models: &[Value], id: &str) -> String {
+    if let Some(name) = models.iter().find(|m| m["value"] == id).and_then(|m| m["displayName"].as_str()) {
+        return name.into();
+    }
+    let mut parts = id.strip_prefix("claude-").unwrap_or(id).split('-').filter(|p| p.len() < 8);
+    let family = parts.next().map(|f| f[..1].to_uppercase() + &f[1..]).unwrap_or_default();
+    let version = parts.collect::<Vec<_>>().join(".");
+    if version.is_empty() { family } else { format!("{family} {version}") }
+}
+
 /// What the session offers, from its answer to the greeting. Without the models it is not the
 /// answer this adapter knows. The models are remembered, to name the one it runs by its choice.
 fn facts(told: &Value, memory: &mut Value) -> Told {
@@ -224,7 +255,13 @@ fn facts(told: &Value, memory: &mut Value) -> Told {
     memory["choices"] = json!(models.iter().map(|m| json!({ "value": m["value"], "resolved": m["resolvedModel"] })).collect::<Vec<_>>());
     let offered = models
         .iter()
-        .filter_map(|m| Some(Choice { id: m["value"].as_str()?.into(), label: m["displayName"].as_str().or(m["value"].as_str())?.into(), more: m["overflow"] == true, kind: None }))
+        .filter_map(|m| {
+            let id = m["value"].as_str()?;
+            // "Default (recommended)" says nothing about what runs: named by the model it resolves to
+            let standard = id == "default";
+            let label = if standard { m["resolvedModel"].as_str().map(|r| model_name(models, r)).unwrap_or_default() } else { m["displayName"].as_str().unwrap_or(id).into() };
+            Some(Choice { id: id.into(), label, more: m["overflow"] == true, kind: None, standard })
+        })
         .collect();
     // Its modes are not told; these are the ones a conversation needs, the last only where a model
     // offers it. What each is, CodeDeck says in its own words (`ModeKind`)
@@ -232,7 +269,7 @@ fn facts(told: &Value, memory: &mut Value) -> Told {
     let modes = [("plan", ModeKind::Plan), ("default", ModeKind::Ask), (EDITS_FREE, ModeKind::EditsFree)]
         .iter()
         .chain(&auto)
-        .map(|(id, kind)| Choice { id: id.to_string(), label: id.to_string(), more: false, kind: Some(*kind) })
+        .map(|(id, kind)| Choice { id: id.to_string(), label: id.to_string(), more: false, kind: Some(*kind), standard: false })
         .collect();
     let commands = told["commands"]
         .as_array()
@@ -358,6 +395,36 @@ fn forget(memory: &mut Value, request: &str) {
     }
 }
 
+/// The limits a `rate_limit_event` states: each window with its share used and when it starts over.
+fn limits_of(info: &Value) -> Vec<crate::usage::Window> {
+    let window = |name: &str, w: &Value| {
+        let minutes = match name {
+            "five_hour" => 300,
+            "seven_day" => 7 * 1440,
+            _ => return None,
+        };
+        Some(crate::usage::Window { minutes, used: w["utilization"].as_f64()? * 100.0, resets_at: w["resetsAt"].as_u64()? })
+    };
+    let mut limits: Vec<_> = match info["unifiedWindows"].as_object() {
+        Some(all) => all.iter().filter_map(|(name, w)| window(name, w)).collect(),
+        // Older events name only the limit they warn about
+        None => info["rateLimitType"].as_str().and_then(|name| window(name, info)).into_iter().collect(),
+    };
+    limits.sort_by_key(|w| w.minutes);
+    limits
+}
+
+/// How full the context is at a turn's end: what its last request to the model carried, and the
+/// model's window. With subagents several models answer; the conversation's own is the one that
+/// carried the most.
+fn context_of(result: &Value) -> Option<super::Context> {
+    let last = result["usage"]["iterations"].as_array().and_then(|i| i.last()).unwrap_or(&result["usage"]);
+    let used = super::claude::input_tokens(last)?;
+    let carried = |m: &Value| ["inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"].iter().filter_map(|k| m[*k].as_u64()).sum::<u64>();
+    let window = result["modelUsage"].as_object().and_then(|models| models.values().max_by_key(|m| carried(m))).and_then(|m| m["contextWindow"].as_u64()).filter(|w| *w > 0);
+    Some(super::Context { used, window })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,13 +433,13 @@ mod tests {
     /// Lines as Claude Code 2.1.351 wrote them (2026-12-17), shortened to the fields in use and
     /// with made-up paths and ids.
     pub fn samples() -> Vec<(&'static str, Vec<Told>)> {
-        let choice = |id: &str, label: &str, more: bool| Choice { id: id.into(), label: label.into(), more, kind: None };
+        let choice = |id: &str, label: &str, more: bool| Choice { id: id.into(), label: label.into(), more, kind: None, standard: false };
         let mode = |id: &str, kind: ModeKind| Choice { kind: Some(kind), ..choice(id, id, false) };
         vec![
             (
                 r#"{"type":"control_response","response":{"subtype":"success","request_id":"codedeck-init","response":{"commands":[{"name":"compact","description":"Free up context"}],"models":[{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)","supportsAutoMode":true},{"value":"claude-opus-4-6","displayName":"Opus 4.6","overflow":true}],"current_permission_mode":"default"}}}"#,
                 vec![Told::Facts {
-                    models: vec![choice("default", "Default (recommended)", false), choice("claude-opus-4-6", "Opus 4.6", true)],
+                    models: vec![Choice { standard: true, ..choice("default", "Opus 5.5", false) }, choice("claude-opus-4-6", "Opus 4.6", true)],
                     modes: vec![
                         mode("plan", ModeKind::Plan),
                         mode("default", ModeKind::Ask),
@@ -412,6 +479,25 @@ mod tests {
                 vec![Told::StepDone { id: "toolu_1".into(), output: Some("File created successfully at: /p/a.txt".into()), failed: false }],
             ),
             (r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"},"session_id":"s1"}"#, vec![]),
+            // As Claude Code sent it (probe 2026-12-17): both windows, the share as a fraction
+            (
+                r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1797595200,"rateLimitType":"seven_day","utilization":0.79,"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":1797555600,"status":"allowed"},"seven_day":{"utilization":0.79,"resetsAt":1797595200,"status":"allowed_warning"}}},"session_id":"s1"}"#,
+                vec![Told::Measured {
+                    limits: vec![
+                        crate::usage::Window { minutes: 300, used: 20.0, resets_at: 1797555600 },
+                        crate::usage::Window { minutes: 10080, used: 79.0, resets_at: 1797595200 },
+                    ],
+                    context: None,
+                }],
+            ),
+            // A turn's end with what the last request carried and the model's window
+            (
+                r#"{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s1","usage":{"input_tokens":9,"iterations":[{"input_tokens":2,"cache_read_input_tokens":12450,"cache_creation_input_tokens":26700}]},"modelUsage":{"claude-haiku-5-5":{"inputTokens":2,"cacheReadInputTokens":12450,"cacheCreationInputTokens":26700,"contextWindow":1000000}}}"#,
+                vec![
+                    Told::Measured { limits: Vec::new(), context: Some(crate::harness::Context { used: 39152, window: Some(1_000_000) }) },
+                    Told::TurnDone { ok: true, stopped: false, error: None, at: None },
+                ],
+            ),
             (
                 r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"ls nosuchfile","description":"List a file"}}]},"parent_tool_use_id":null,"session_id":"s1"}"#,
                 vec![Told::Step { id: "toolu_2".into(), parent: None, what: StepKind::Command, title: "ls nosuchfile".into(), file: None, detail: Some("List a file".into()) }],

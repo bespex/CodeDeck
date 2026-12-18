@@ -29,6 +29,7 @@ echte App täte.
 | `themes.html` | Theme-Labor (`docs/STYLING.md`): CodeDeck, Paper, Graphite, Signal; Wahl mit Vorschau beim Überfahren (im Dummy in den Schnelleinstellungen, in der App nur im Einstellungsdialog), Theme-Datei live bearbeiten, Prüfbericht, inaktives Fenster |
 | `overview.html` | Eine Übersicht für alle Projekte (`docs/UEBERSICHT.md`): ersetzt die Leiste je Projekt, ist die Startseite; Projekt-Blöcke, Today, Taskleiste mit Titel und Icon je Fenster; Marke je Projekt mit Auswahldialog (Klick auf den Kreis). `lucide-icons.js` sind die Umrisse aller Lucide-Icons, erzeugt aus `node_modules/lucide-react` |
 | `attention.html` | „Wartet auf dich“ im Theme „CodeDeck“: heutiger Stand und drei Alternativen (Kante und Schild, Karte, Überschrift und „neu“), neue Einträge per Knopf |
+| `web.html` | Webzugriff (`docs/WEBZUGRIFF.md` 5, E31): Deck-Sessions vom Handy bis zum Chromebook; Gerät (Handy, Tablett, Chromebook, Fensterbreite) und Szenen (Koppeln, Alltag, KI fragt, Rückfrage, Verbindung weg); Bereiche Sessions, Dateien, Verbindung; „Ideen zeigen“ blendet Vorbereitetes ein |
 
 `Main.dc.html` ist für die Design-Leinwand auf claude.ai geschrieben (Fassung dort:
 https://claude.ai/artifact/RD82dLeX2U3xf2vPRipzE2, privat). Das Format: `{{name}}` holt einen Wert aus

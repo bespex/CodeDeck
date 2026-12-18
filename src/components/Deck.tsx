@@ -1,10 +1,10 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { drawn } from "../perf";
 import { hintKey, lookingAtWorkbench, outsideKey, pageKey, reportNews, useNews } from "../news";
-import { Bell } from "lucide-react";
+import { Bell, CircleHelp } from "lucide-react";
 import { ActivityView } from "./views/ActivityView";
 import { ChangesView } from "./views/ChangesView";
-import { ConversationView } from "./views/conversation/ConversationView";
+import { ConversationView, NotHere } from "./views/conversation/ConversationView";
 import { NoticesPanel } from "./NoticesPanel";
 import { WorkbenchView } from "./views/WorkbenchView";
 import { useScratchExpiry } from "../scratchExpiry";
@@ -13,7 +13,10 @@ import { projectHarness } from "../assistant";
 import type { GitView } from "../git";
 import { useHistory, type Point } from "../history";
 import { useMarkers } from "../markers";
-import { useView, type ViewId } from "../view";
+import { currentView, useView, type ViewId } from "../view";
+
+/** How soon after a project is shown its session in the deck may still make it open in Conversation. */
+const OPENS_WITHIN = 5000;
 import { plural, t } from "../i18n";
 import { Tooltip, ToolTipBody } from "./Tooltip";
 import { usePerProject } from "../projectMemory";
@@ -21,7 +24,8 @@ import { ReviewHost } from "./ReviewPicker";
 import { PassOnHost } from "./PassOnDialog";
 import { NextLine } from "./NextLine";
 import { useProjectLook } from "../projectLook";
-import { shownIn, unseenDraftIn, useDraftSeen, useShownSession, useTalkFact } from "../talk";
+import { shownIn, unseenDraftIn, useDeckSettings, useDraftSeen, useShownSession, useTalkFact } from "../talk";
+import { useEscape } from "./DialogFrame";
 
 
 /** Four views for the questions that come up when working with an assistant, from the order given to what came of it
@@ -92,6 +96,42 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
               ? { word: t("finished"), tone: "text-added", dot: "bg-added" }
               : null;
   const unread = assistant.sessions.filter((s) => s.doors[0] === "deck" && s.needs === "done" && !s.seen && s.id !== talking?.id).length;
+  // The Conversation tab is there only for a session led from the deck (user, 2026-12-18): then it is
+  // where a project opens, else it is greyed out and its "?" says why and how to start one
+  const canTalk = !!deckId;
+  const [whyNot, setWhyNot] = useState(false);
+  useEscape(() => setWhyNot(false), whyNot);
+  const whyBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!whyNot) return;
+    const away = (e: MouseEvent) => !whyBox.current?.contains(e.target as Node) && setWhyNot(false);
+    window.addEventListener("mousedown", away);
+    return () => window.removeEventListener("mousedown", away);
+  }, [whyNot]);
+  useEffect(() => {
+    if (canTalk) setWhyNot(false);
+  }, [canTalk]);
+  const off = useDeckSettings().off;
+  const converse = assistant.harnesses.some((h) => h.capabilities.converse && !off.includes(h.id));
+  // A project opens in Changes (D14) unless a session led from the deck is there: then in Conversation.
+  // Decided once per project and window, in the first seconds (the sessions are read after the window)
+  const firstSeen = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (!projectPath) return;
+    const first = firstSeen.current.get(projectPath) ?? Date.now();
+    firstSeen.current.set(projectPath, first);
+    if (first < 0 || !canTalk) return;
+    firstSeen.current.set(projectPath, -1);
+    if (Date.now() - first < OPENS_WITHIN && currentView() === "changes") setView("conversation");
+  }, [projectPath, canTalk, setView]);
+  // A session chosen that is not led from the deck, while its tab is open: on to Changes. A session
+  // that ends while one reads it stays: its conversation is still worth reading
+  const chosen = useRef(shownSession);
+  useEffect(() => {
+    if (chosen.current === shownSession) return;
+    chosen.current = shownSession;
+    if (!canTalk && currentView() === "conversation") setView("changes");
+  }, [shownSession, canTalk, setView]);
 
   const select = (next: Point) => {
     setPoint(next);
@@ -167,6 +207,29 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
             if (tab === "conversation" && unread > 0) lines.push(t("The dot: {what}.", { what: plural(unread, "session with a finished turn you have not read", "sessions with a finished turn you have not read") }));
             return lines.length ? lines.join(" ") : null;
           };
+          // Greyed out without a session of the deck; while one reads a conversation that ended, it stays
+          const closed = id === "conversation" && !canTalk && !active;
+          if (closed)
+            return (
+              <span key={id} className="flex shrink-0 items-center">
+                <Tooltip pointer className="flex shrink-0" content={<ToolTipBody label={t(label)} says={t("Only for a session started in the deck. The ? says how to start one.")} />}>
+                  <button type="button" role="tab" aria-selected={false} aria-disabled disabled className="flex h-7 shrink-0 cursor-default items-center rounded-md py-0 pr-1 pl-3 font-medium whitespace-nowrap text-slate-600">
+                    {t(label)}
+                  </button>
+                </Tooltip>
+                <button
+                  type="button"
+                  aria-label={t("Why is Conversation greyed out?")}
+                  aria-expanded={whyNot}
+                  title={t("Why is Conversation greyed out?")}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={() => setWhyNot(!whyNot)}
+                  className={`rounded-md p-1 text-slate-500 hover:bg-raised hover:text-slate-200 ${whyNot ? "bg-raised text-slate-200" : ""}`}
+                >
+                  <CircleHelp className="size-3.5" />
+                </button>
+              </span>
+            );
           return (
             <Tooltip
               key={id}
@@ -224,6 +287,11 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
         </button>
       </nav>
       </Tooltip>
+      {whyNot && (
+        <div ref={whyBox} className="absolute top-11 left-2 z-40 mt-1">
+          <NotHere session={talking} converse={converse && (!talking || talking.capabilities.converse)} root={projectPath ?? ""} floating onDone={() => setWhyNot(false)} />
+        </div>
+      )}
 
       <NextLine project={projectPath} />
 

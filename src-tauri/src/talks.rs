@@ -31,6 +31,8 @@ pub struct Heard {
     pub open: bool,
     /// The tool that is led, as the holder names it; empty without a holder
     pub harness: String,
+    /// Its holder takes a message into a running turn (a holder of an older CodeDeck does not)
+    pub interject: bool,
 }
 
 impl Heard {
@@ -39,6 +41,7 @@ impl Heard {
         let line: Value = serde_json::from_str(line).ok()?;
         if let Some(hello) = line.get("hello") {
             self.harness = hello["harness"].as_str().unwrap_or_default().to_string();
+            self.interject = hello["interjects"].as_bool().unwrap_or(false);
             return None;
         }
         let told: Told = serde_json::from_value(line["told"].clone()).ok()?;
@@ -123,6 +126,10 @@ impl Talks {
                     }
                     continue;
                 }
+                if let Some((_, Told::Measured { limits, context })) = told {
+                    measured(&app, &session, limits, context);
+                    continue;
+                }
                 if let Some((n, told)) = told {
                     let turns = matches!(told, Told::Asked { .. } | Told::Request { .. } | Told::Settled { .. } | Told::TurnDone { .. });
                     tell(&app, &link, TOLD, json!({ "session": session, "n": n, "told": told }));
@@ -163,10 +170,33 @@ impl Talks {
         }
     }
 
+    /// The sessions held right now: id, folder, tool, what they do, and whether a message can go
+    /// into a running turn.
+    pub fn held(&self) -> Vec<(String, PathBuf, String, crate::talk::Now, bool)> {
+        let links: Vec<(String, Arc<Link>)> = self.links.locked().iter().map(|(s, l)| (s.clone(), l.clone())).collect();
+        links
+            .into_iter()
+            .map(|(session, link)| {
+                let heard = link.heard.locked();
+                let now = crate::talk::now_in(heard.told.iter().cloned());
+                (session, link.folder.locked().clone(), heard.harness.clone(), now, heard.interject)
+            })
+            .collect()
+    }
+
     /// Says something to a session.
     pub fn say(&self, app: &AppHandle, session: &str, said: &Said) -> Result<(), String> {
         self.follow(app, session);
         let link = self.links.locked().get(session).cloned().ok_or("This session is not led from CodeDeck right now.")?;
+        // A holder of an older CodeDeck does not know the word and would drop it: there it waits like a prompt
+        let plain;
+        let said = match said {
+            Said::Interject { text, images } if !link.heard.locked().interject => {
+                plain = Said::Prompt { text: text.clone(), images: images.clone() };
+                &plain
+            }
+            _ => said,
+        };
         let line = serde_json::to_string(said).map_err(|e| e.to_string())?;
         let mut to = link.to.locked();
         writeln!(to, "{line}").and_then(|_| to.flush()).map_err(|e| e.to_string())
@@ -196,8 +226,25 @@ fn report(app: &AppHandle, link: &Link, session: &str) {
     }
 }
 
+/// The tool said how much of its account's limits is used and how full the context is: taken in as
+/// from a status line, for every window and the web view.
+fn measured(app: &AppHandle, session: &str, limits: Vec<crate::usage::Window>, context: Option<crate::harness::Context>) {
+    let bridges = app.state::<crate::windows::Bridges>().all();
+    let Some(bridge) = bridges.iter().find(|b| b.knows(session)) else { return };
+    if let Some(context) = context {
+        bridge.take_context(app, session, context);
+    }
+    let Some(account) = bridge.account_of(session) else { return };
+    if let Some(usage) = crate::usage::Usage::of(account, limits)
+        && crate::usage::take(usage)
+    {
+        bridges.iter().for_each(|b| b.usage_changed(app));
+    }
+}
+
 /// Sends an event to the windows that show a project the session's folder is in.
 fn tell(app: &AppHandle, link: &Link, event: &str, payload: Value) {
+    crate::web::told(event, &payload);
     let folder = link.folder.locked().clone();
     for win in app.state::<crate::windows::Windows>().all().iter().filter(|w| concerns(&w.current.get().root, &folder)) {
         let _ = app.emit_to(win.label.as_str(), event, payload.clone());

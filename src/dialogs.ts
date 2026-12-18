@@ -4,7 +4,7 @@
 
 import { store } from "./store";
 
-export type SettingsSection = "general" | "interface" | "theme" | "notifications" | "files" | "tools";
+export type SettingsSection = "general" | "interface" | "theme" | "notifications" | "files" | "tools" | "web";
 export type DialogState = { kind: "about" } | { kind: "shortcuts" } | { kind: "windowHelp" } | null;
 
 const dialog = store<DialogState>(null);

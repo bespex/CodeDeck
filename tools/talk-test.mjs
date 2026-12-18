@@ -77,6 +77,16 @@ test("queued prompts wait and leave the queue when asked or taken back", () => {
   assert.deepEqual(talk.turns.map((t) => t.prompt), ["One", "Two"]);
 });
 
+test("an interjection goes into the running turn after the steps so far; one meant for it waits marked", () => {
+  const step = { kind: "step", id: "s1", parent: null, what: "command", title: "ls", file: null, detail: null };
+  let talk = talkOf([asked("One"), step, { kind: "queued", id: "q1", text: "Soon", now: true }]);
+  assert.deepEqual(talk.queued, [{ id: "q1", text: "Soon", now: true }]);
+  talk = [{ kind: "unqueued", id: "q1" }, { kind: "interjected", text: "Soon", images: 0, at: 5 }].reduce(taken, talk);
+  assert.deepEqual(talk.queued, []);
+  assert.deepEqual(talk.turns[0].interjected, [{ text: "Soon", images: 0, at: 5, after: 1 }]);
+  assert.equal(talk.turns.length, 1);
+});
+
 test("facts and state tell model and mode; a state without one keeps it", () => {
   const choice = (id) => ({ id, label: id, more: false });
   const talk = talkOf([{ kind: "facts", models: [choice("a")], modes: [choice("plan")], model: null, mode: "default" }, { kind: "state", model: "a", mode: null }, { kind: "state", model: null, mode: "plan" }]);
@@ -112,6 +122,23 @@ test("a turn's drafts: folders right below .scratch with something to look at on
   assert.deepEqual(drafts, [{ folder: ".scratch/runde", entries: [".scratch/runde/index.html", ".scratch/runde/b.html"], pictures: [".scratch/runde/shots/a.png"], revised: true }]);
   assert.equal(draftsIn([".scratch/icons/a.svg", ".scratch/icons/b.svg"])[0].pictures.length, 2);
   assert.equal(draftsIn([".scratch/icons/a.svg"])[0].revised, false);
+});
+
+test("a draft changed by a command or only further down is the turn's draft, revised", () => {
+  const done = { kind: "turn_done", ok: true, stopped: false, error: null, at: 5000 };
+  const talk = talkOf([
+    { ...asked("go on with the dummy"), at: 1000 },
+    step("c1", "command", "python3 - <<EOF"),
+    { kind: "step_done", id: "c1", output: null, failed: false },
+    { kind: "scratched", changed: ["/p/.scratch/dummy/assets/app.js", "/p/.scratch/run.py"], beside: ["/p/.scratch/dummy/index.html", "/p/.scratch/dummy/notes.txt"] },
+    done,
+  ]);
+  const r = resultsOf(talk, 0, (p) => p.replace("/p/", ""));
+  assert.deepEqual(r.drafts, [{ folder: ".scratch/dummy", entries: [".scratch/dummy/index.html", ".scratch/dummy/notes.txt"], pictures: [], revised: true }]);
+  // Only what the turn's own steps wrote stands under "Written"
+  assert.deepEqual(r.written, []);
+  // Something written further down without a top to look at is no draft
+  assert.deepEqual(draftsIn([".scratch/data/raw/a.json"]), []);
 });
 
 test("the results of a turn: its draft apart from what else it wrote, what it read, ran and was asked", () => {

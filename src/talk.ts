@@ -14,6 +14,8 @@ export interface TalkState {
   talk: Talk;
   /** A holder runs: the session can be talked to */
   open: boolean;
+  /** Its holder takes a message into a running turn */
+  interject?: boolean;
   /** Read from the backend at least once */
   known: boolean;
   /** The place of the latest message taken in: one told twice (read and heard) counts once */
@@ -35,7 +37,7 @@ function read(session: string) {
     .then((heard) =>
       storeOf(session).set((was) =>
         // Heard live in the meantime, further than this answer: it is the older one
-        was.known && was.upTo > heard.told.length - 1 ? { ...was, open: heard.open } : { talk: talkOf(heard.told), open: heard.open, known: true, upTo: heard.told.length - 1 },
+        was.known && was.upTo > heard.told.length - 1 ? { ...was, open: heard.open, interject: !!heard.interject } : { talk: talkOf(heard.told), open: heard.open, interject: !!heard.interject, known: true, upTo: heard.told.length - 1 },
       ),
     )
     .catch((e) => console.warn("conversation not read", session, e));
