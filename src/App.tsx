@@ -51,7 +51,7 @@ export default function App() {
   // sessions' signs, folders and written files), not with each event of a working session
   const marksFrom = JSON.stringify([assistant.identities, assistant.sessions.map((s) => [s.id, s.home, s.cwd, s.color, s.short, s.title, s.touched])]);
   const marks = useMemo(
-    () => sessionMarks(assistant, (cwd) => (project ? elsewhereOf(project.path, cwd, listedProjects) : null)),
+    () => sessionMarks(assistant, (cwd) => (project ? elsewhereOf(project.path, cwd, listedProjects, project.crumbs[0]?.label === "~" ? project.crumbs[0].path : undefined) : null)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [marksFrom, project, listedProjects],
   );

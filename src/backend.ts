@@ -2958,8 +2958,8 @@ export function onAccountsChanged(callback: () => void): () => void {
 /** Starts a session in tmux: a new conversation (`fresh`), else the last one continues. The tmux
  *  session's name, or `null` when one runs there already. */
 /** Starts a session of a project in tmux; a new one (`fresh`) may get its first prompt and start only reading. */
-export function startSession(project: string, fresh: boolean, prompt?: string, readOnly?: boolean, deck?: boolean): Promise<string | null> {
-  if (live) return invoke("start_session", { project, fresh, prompt: prompt ?? null, readOnly: readOnly ?? null, deck: deck ?? null });
+export function startSession(project: string, fresh: boolean, prompt?: string, readOnly?: boolean, deck?: boolean, model?: string | null): Promise<string | null> {
+  if (live) return invoke("start_session", { project, fresh, prompt: prompt ?? null, readOnly: readOnly ?? null, deck: deck ?? null, model: model ?? null });
   return Promise.resolve(`codedeck-${project.split("/").pop()}`);
 }
 

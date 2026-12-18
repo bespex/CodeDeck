@@ -70,12 +70,8 @@
 
 ## Ideen
 <!-- Entwürfe. Nicht ohne ausdrückliche Freigabe umsetzen. Sortiert nach Kosten/Nutzen, das günstigste zuerst (2026-11-30). -->
-- I31 Drei Orte mit festen Namen: Im Deck, Im Terminal, Außerhalb
-  - Aus dem Review der Startwege (2026-12-18): Die Kachel „Remote“ heißt „Im Terminal“ (Unterzeile „auch Desktop und Browser“), „Remote“ bleibt nur ein Hinweis „von überall erreichbar“ an der Karte. Überall dieselben drei Wörter.
-- I32 Der Ort als feste Plakette an der Karte
-  - Neben Konto und Modell: Deck / Terminal / Außerhalb, getrennt vom Knopf, der hineinführt.
-- I33 Ortswahl auf allen Startwegen sichtbar
-  - Knopf „Neu · Im Deck ▾“; Übergabe, Staffel, vorbereiteter Prompt und Fortsetzen zeigen dieselbe Ortswahl. Offen: letzte Wahl je Projekt statt je Rechner.
+- I33 Ortswahl auch bei Übergabe, Staffel und Fortsetzen
+  - Die Sitzungsspalte und vorbereitete Prompts starten seit 2026-12-18 über zwei Knöpfe je Ort (Deck, Remote) mit eigenem Panel; Übergabe, Staffel und Fortsetzen zeigen den Ort noch nicht. Offen: letzte Wahl je Projekt statt je Rechner.
 - I30 Webzugriff ohne Zertifikat-Installation: echtes Zertifikat über eine Domain von be spex
   - Wie Plex (`*.plex.direct`): CodeDeck bekommt einen Namen unter `bespex.run`, der auf die lokale Adresse zeigt, mit Let's-Encrypt-Zertifikat; andere Nutzer koppeln dann nur per QR-Code. Braucht einen kleinen Dienst für DNS und Zertifikate bei be spex; Router mit DNS-Rebind-Schutz (FritzBox) brauchen eine Ausnahme. Angehen, sobald andere CodeDeck nutzen (Nutzer, 2026-12-17).
   - Siehe: docs/WEBZUGRIFF.md#32-ein-leichterer-weg-für-andere

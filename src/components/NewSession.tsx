@@ -1,14 +1,15 @@
-// Starting a new session (U13.0, user 2026-11-30): at the left of the line under the session column's header,
-// and from a prepared prompt's card (`useStarter`, `StartField` with the prompt's text).
-// A click on the button starts at once with the account it shows; ▾ opens the start field: the account (with
-// its usage and state), a first prompt (a prepared one or free text) and "only reading". There is no main
-// account of a project: the account chosen last is remembered as the next one's default.
+// Starting a new session (U13.0, user 2026-11-30; two buttons since 2026-12-18, `.scratch/start-zwei-knoepfe`):
+// at the left of the line under the session column's header there is one button per place, "in the deck"
+// and "remote" (in tmux, reachable from its terminal, the desktop app and the browser). A click starts at
+// once with the account chosen last at that place; ▾ opens that place's start field, which shows only
+// what counts there. A prepared prompt's card starts at the place chosen last, its field can switch.
+// There is no main account of a project: the account chosen last at a place is that place's default.
 
-import { ArrowUpRight, ChevronDown, Loader, MessagesSquare, Plus, Settings } from "lucide-react";
+import { ChevronDown, Loader, MessagesSquare, RadioTower, Settings } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { awaitDeckStart, setDeckSettings, startsInDeck, useDeckSettings } from "../talk";
-import { openSettings, promptRead, setProject, startSession, type Account, type AssistantState, type ProjectInfo } from "../backend";
+import { awaitDeckStart, setDeckSettings, startsInDeck, useDeckSettings, type OpensAfter } from "../talk";
+import { openSession, openSettings, pendingSession, pendingSessions, promptRead, setProject, startSession, type Account, type AssistantState, type ProjectInfo } from "../backend";
 import { useAccounts } from "../accounts";
 import { useNow } from "../attention";
 import { LOCALE, since, t } from "../i18n";
@@ -20,16 +21,20 @@ import { AccountMark } from "./ProjectMark";
 import { store } from "../store";
 import { useSessionMarks } from "../assistant";
 import { SessionBadge } from "./SessionBadge";
+import { modelWords, modeWords } from "./views/conversation/Composer";
 
-
-// Asked from elsewhere (the Conversation tab explains how to start a session there): the start field opens
+// Asked from elsewhere (the Conversation tab explains how to start a session there): the deck's start field opens
 const fieldWanted = store(0);
 
-/** Opens the start field of a new session, as its ▾ does. */
+/** Opens the start field of a new session in the deck, as its ▾ does. */
 export const openStartField = () => fieldWanted.set((n) => n + 1);
 
 /** From this share of a limit on, the button offers another account (as the relay does, docs/ARBEITSMODI.md 4). */
 const TIGHT = 90;
+
+/** The sign of each place, everywhere a place is named: the deck, and remote (reachable from anywhere). */
+export const DeckSign = MessagesSquare;
+export const RemoteSign = RadioTower;
 
 interface Standing {
   limits: Limit[];
@@ -38,10 +43,13 @@ interface Standing {
   tight: boolean;
 }
 
+// The account chosen last at each place, per project and computer
+const placeKey = (project: string, deck: boolean) => `codedeck.startAccount.${deck ? "deck" : "remote"}:${project}`;
+
 /**
- * How a session starts here, for the button and for the cards of prepared prompts: the accounts, the one
- * offered (the one chosen last, another when its limit is nearly used up), and `start`, which remembers the
- * account and gives the tmux session it started in.
+ * How a session starts here, for the buttons and for the cards of prepared prompts: the accounts, the one
+ * offered at a place (the one chosen last there, another when its limit is nearly used up), and `start`,
+ * which remembers the account and gives the tmux session it started in.
  */
 export function useStarter(project: ProjectInfo | null, assistant: AssistantState) {
   const now = useNow();
@@ -55,68 +63,122 @@ export function useStarter(project: ProjectInfo | null, assistant: AssistantStat
     const limits = limitsOf(assistant.usage.find((u) => u.account === a.dir), now);
     return { limits, blocked: blockedUntil(assistant.usage, a.dir, now), tight: limits.some((l) => l.window.used >= TIGHT) };
   };
-  // What a click starts with: the account chosen last, unless its limit is (nearly) used up and another
-  // connected one has room. It says so, it does not switch in silence
-  const fallback = remembered ?? accounts[0] ?? null;
-  const roomy = (a: Account) => a.connected && !standing(a).tight && standing(a).blocked === null;
-  const offered = fallback && !roomy(fallback) ? (accounts.find((a) => a.dir !== fallback.dir && roomy(a)) ?? fallback) : fallback;
-  const switched = !!offered && !!fallback && offered.dir !== fallback.dir;
   const [busy, setBusy] = useState(false);
-  const deckOff = useDeckSettings().off;
+  const settings = useDeckSettings();
   const toolOf = (a: Account | null) => tools.find((h) => h.id === (a?.harness ?? tools[0]?.id));
   // Whether a session of this account can be led from the deck (and that is not switched off for its tool)
-  const canConverse = (a: Account | null) => !!toolOf(a)?.capabilities.converse && !deckOff.includes(toolOf(a)?.id ?? "");
-  /** Starts a session; the tmux session it runs in (null: one runs there already). `deck`: where the start
-   *  field said it runs; without it the place chosen last counts. */
-  const start = async (account: Account | null, prompt?: string, readOnly?: boolean, deck?: boolean): Promise<string | null> => {
+  const canConverse = (a: Account | null) => !!toolOf(a)?.capabilities.converse && !settings.off.includes(toolOf(a)?.id ?? "");
+  const deckable = accounts.filter((a) => canConverse(a));
+  const deckPossible = deckable.length > 0 || (accounts.length === 0 && canConverse(null));
+  const roomy = (a: Account) => a.connected && !standing(a).tight && standing(a).blocked === null;
+  // What a click at a place starts with: the account chosen last there, unless its limit is (nearly) used
+  // up and another connected one has room. It says so, it does not switch in silence
+  const offerIn = (deck: boolean) => {
+    const list = deck ? deckable : accounts;
+    const kept = project ? localStorage.getItem(placeKey(project.path, deck)) : null;
+    const fallback = list.find((a) => a.dir === kept) ?? list.find((a) => a.dir === remembered?.dir) ?? list[0] ?? null;
+    const offered = fallback && !roomy(fallback) ? (list.find((a) => a.dir !== fallback.dir && roomy(a)) ?? fallback) : fallback;
+    return { offered, fallback, switched: !!offered && !!fallback && offered.dir !== fallback.dir };
+  };
+  // The place chosen last: where a prepared prompt starts with one click
+  const lastDeck = settings.start && deckPossible;
+  const { offered, fallback, switched } = offerIn(lastDeck);
+  /** Starts a session; the tmux session it runs in (null: one runs there already). `deck`: the place;
+   *  without it the place chosen last. A remote one then opens where the user chose (`say` tells what
+   *  went wrong there, maybe later). */
+  const start = async (account: Account | null, prompt?: string, readOnly?: boolean, deck?: boolean, model?: string | null, say?: (note: string) => void): Promise<string | null> => {
     if (!project || busy) return null;
     setBusy(true);
     try {
       // Remembered first: the backend starts with the project's account
       if (account && account.dir !== remembered?.dir) await setProject(project.path, "account", account.dir);
-      // The field's own choice, not the setting read back: that may still be the one before (user, 2026-12-18:
+      // The place given, not a setting read back: that may still be the one before (user, 2026-12-18:
       // started "In the deck", ran in a terminal)
       const inDeck = deck === undefined ? startsInDeck(toolOf(account)?.id ?? "", canConverse(account)) : deck && canConverse(account);
+      if (account) localStorage.setItem(placeKey(project.path, inDeck), account.dir);
+      if (settings.start !== inDeck) setDeckSettings({ start: inDeck });
       if (inDeck) awaitDeckStart();
-      return await startSession(project.path, true, prompt, readOnly, inDeck);
+      const name = await startSession(project.path, true, prompt, readOnly, inDeck, inDeck ? model : null);
+      if (name && !inDeck) {
+        const after = settings.after === "desktop" && !toolOf(account)?.capabilities.desktop ? "terminal" : settings.after;
+        void opensAfter(project.path, name, after).then((note) => note && say?.(note));
+      }
+      return name;
     } finally {
       setBusy(false);
     }
   };
-  const canReadOnly = (a: Account | null) => !!tools.find((h) => h.id === (a?.harness ?? tools[0]?.id))?.capabilities.readOnly;
+  const canReadOnly = (a: Account | null) => !!toolOf(a)?.capabilities.readOnly;
   // The backend knows: the project's tool starts sessions, and tmux is there (the bell says what lacks)
-  return { can: assistant.canStart && !!project, accounts, offered, fallback, switched, standing, start, busy, canReadOnly, canConverse, now };
+  return { can: assistant.canStart && !!project, accounts, deckable, deckPossible, offerIn, lastDeck, offered, fallback, switched, standing, start, busy, canReadOnly, canConverse, toolOf, now };
 }
 export type Starter = ReturnType<typeof useStarter>;
 
+/** After a remote start: its terminal at once, or the desktop app as soon as the session is reachable
+ *  there (it tells its link only once it runs). What went wrong, if anything. */
+async function opensAfter(project: string, name: string, after: OpensAfter): Promise<string | null> {
+  if (after === "terminal") return pendingSession(project, name, false).then(() => null, (e) => String(e));
+  if (after !== "desktop") return null;
+  const id = (await pendingSessions(project).catch(() => [])).find((p) => p.name === name)?.id;
+  if (!id) return null;
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    try {
+      await openSession(project, id, "desktop");
+      return null;
+    } catch {
+      // Not reachable there yet: it has not reported, or not told its link
+    }
+  }
+  return t("The desktop app cannot open it yet: open it from its card once it is reachable.");
+}
+
 export function NewSession({ project, assistant }: { project: ProjectInfo | null; assistant: AssistantState }) {
-  const field = usePopover<HTMLDivElement>();
   const starter = useStarter(project, assistant);
-  const { offered, fallback, switched, busy } = starter;
   const [note, setNote] = useState<string | null>(null);
-  const wanted = fieldWanted.use();
-  useEffect(() => {
-    if (wanted > 0) field.setOpen(true);
-  }, [wanted]);
   useEffect(() => {
     if (!note) return;
     const timer = setTimeout(() => setNote(null), 6000);
     return () => clearTimeout(timer);
   }, [note]);
-  const start = async (account: Account | null, prompt?: string, readOnly?: boolean, deck?: boolean) => {
+  if (!assistant.canStart) return null;
+  const start = async (account: Account | null, prompt: string | undefined, readOnly: boolean | undefined, deck: boolean, model?: string | null) => {
     try {
-      const name = await starter.start(account, prompt, readOnly, deck);
-      field.setOpen(false);
+      const name = await starter.start(account, prompt, readOnly, deck, model, setNote);
       // One in the deck shows itself: its conversation opens
-      if (name && (deck ?? startsInDeck(account?.harness ?? "", starter.canConverse(account)))) setNote(null);
+      if (name && deck && starter.canConverse(account)) setNote(null);
       else setNote(name ? t("Started in tmux {name}", { name }) : t("A session runs there already"));
+      return true;
     } catch (e) {
       setNote(String(e));
+      return false;
     }
   };
-  useDeckSettings();
-  const deck = startsInDeck(offered?.harness ?? "", starter.canConverse(offered));
-  if (!assistant.canStart) return null;
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      {starter.deckPossible && <StartButton deck starter={starter} project={project} onStart={start} />}
+      <StartButton deck={false} starter={starter} project={project} onStart={start} />
+      {note && <p className="selectable surface-overlay absolute top-full left-1.5 z-30 mt-1 max-w-[340px] rounded-md px-2.5 py-1.5 text-[12px] text-slate-200">{note}</p>}
+    </div>
+  );
+}
+
+/** One place's button: a click starts at once, ▾ opens the place's start field. */
+function StartButton({ deck, starter, project, onStart }: { deck: boolean; starter: Starter; project: ProjectInfo | null; onStart: (account: Account | null, prompt: string | undefined, readOnly: boolean | undefined, deck: boolean, model?: string | null) => Promise<boolean> }) {
+  const field = usePopover<HTMLDivElement>();
+  const { offered, fallback, switched } = starter.offerIn(deck);
+  const [mine, setMine] = useState(false);
+  const wanted = fieldWanted.use();
+  useEffect(() => {
+    // Asked for the deck's field; without the deck, the remote one is all there is
+    if (wanted > 0 && (deck || !starter.deckPossible)) field.setOpen(true);
+  }, [wanted]);
+  const go = async (account: Account | null, prompt?: string, readOnly?: boolean, model?: string | null) => {
+    setMine(true);
+    const ok = await onStart(account, prompt, readOnly, deck, model).finally(() => setMine(false));
+    if (ok) field.setOpen(false);
+  };
+  const Sign = deck ? DeckSign : RemoteSign;
   const where = deck ? t("in the deck") : t("remote");
   const title = !offered
     ? t("New session {where}", { where })
@@ -125,48 +187,45 @@ export function NewSession({ project, assistant }: { project: ProjectInfo | null
       : t("New session {where} with {account}", { where, account: offered.name });
   return (
     <div ref={field.ref} className="flex min-w-0 items-center">
-      <div className={`flex h-7 min-w-0 items-center rounded-md border ${field.open ? "border-line bg-raised" : "border-line"}`}>
+      <div className={`flex h-7 min-w-0 items-center rounded-md border ${deck ? "border-ai/45" : "border-line"} ${field.open ? "bg-raised" : ""}`}>
         <button
           type="button"
-          disabled={!project || busy}
+          disabled={!project || starter.busy}
           title={title}
-          onClick={() => void start(offered)}
+          onClick={() => void go(offered)}
           className="flex h-full min-w-0 items-center gap-1.5 rounded-l-md px-2 text-[12px] font-medium text-slate-200 hover:bg-raised disabled:opacity-60"
         >
-          {busy ? <Loader className="size-3.5 shrink-0 animate-spin" /> : <Plus className="size-3.5 shrink-0" />}
-          {/* Where a click starts it: the place chosen last, unless the account's tool cannot run there */}
-          {deck ? <MessagesSquare className="size-3.5 shrink-0 text-ai" /> : <ArrowUpRight className="size-3.5 shrink-0 text-slate-400" />}
+          {/* Account first, then the place, then what it does (user, 2026-12-18: no "+") */}
           {offered && (
-            <span className={`flex min-w-0 items-center gap-1 font-normal ${switched ? "text-changed" : "text-slate-400"}`}>
-              <span className="flex shrink-0">
-                <AccountMark account={offered} size={12} />
-              </span>
-              <span className="truncate">{offered.name}</span>
+            <span title={offered.name} className={`flex shrink-0 rounded ${switched ? "ring-1 ring-changed" : ""}`}>
+              <AccountMark account={offered} size={12} />
             </span>
           )}
+          {mine ? <Loader className="size-3.5 shrink-0 animate-spin" /> : <Sign className={`size-3.5 shrink-0 ${deck ? "text-ai" : "text-slate-400"}`} />}
+          <span className="hidden truncate @[19rem]/aline:inline">{t("New session")}</span>
         </button>
         <button
           type="button"
           disabled={!project}
           aria-haspopup="dialog"
           aria-expanded={field.open}
-          title={t("Choose where, the account and a first prompt")}
+          title={deck ? t("New session in the deck: account, mode, model and a first prompt") : t("New remote session: account, what opens, and a first prompt")}
           onClick={() => field.setOpen(!field.open)}
           className="flex h-full items-center rounded-r-md border-l border-line px-1.5 text-slate-500 hover:bg-raised hover:text-slate-100"
         >
           <ChevronDown className="size-3" />
         </button>
       </div>
-      {field.open && <StartField starter={starter} onStart={(a, p, r, d) => void start(a, p, r, d)} onClose={() => field.setOpen(false)} />}
-      {note && !field.open && <p className="selectable surface-overlay absolute top-full left-1.5 z-30 mt-1 max-w-[340px] rounded-md px-2.5 py-1.5 text-[12px] text-slate-200">{note}</p>}
+      {field.open && <StartField starter={starter} deck={deck} onStart={(a, p, r, _d, m) => void go(a, p, r, m)} onClose={() => field.setOpen(false)} />}
     </div>
   );
 }
 
-/** The start field under the button (variant A of `.scratch/start-neu`): where it runs first, as two tiles, the
- *  accounts that can run there, a first prompt (none, a prepared one or own text), only reading. Enter (Ctrl+Enter
- *  in the text) starts. */
-export function StartField({ starter, initialText, below = true, anchor, onStart, onClose }: { starter: Starter; initialText?: string; below?: boolean; anchor?: HTMLElement | null; onStart: (account: Account | null, prompt: string, readOnly: boolean, deck: boolean) => void; onClose: () => void }) {
+/** The start field of a place (`.scratch/start-zwei-knoepfe`): in the deck the accounts that can run there,
+ *  mode and model; remote all accounts and what opens afterwards; both a first prompt (none, a prepared one
+ *  or own text) and only reading. `switchable` (a prepared prompt's card): the place can be changed at its
+ *  top. Enter (Ctrl+Enter in the text) starts; Esc or a click beside it closes it. */
+export function StartField({ starter, deck: given, switchable = false, initialText, below = true, anchor, onStart, onClose }: { starter: Starter; deck: boolean; switchable?: boolean; initialText?: string; below?: boolean; anchor?: HTMLElement | null; onStart: (account: Account | null, prompt: string, readOnly: boolean, deck: boolean, model: string | null) => void; onClose: () => void }) {
   // Given an anchor, the field floats over the whole window above it: inside a box that scrolls or clips
   // (Ready to start, at the foot of the column) it was cut off (user, 2026-12-17)
   const [at, setAt] = useState<{ left: number; bottom: number } | null>(null);
@@ -180,17 +239,17 @@ export function StartField({ starter, initialText, below = true, anchor, onStart
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, [anchor]);
-  const { accounts, offered: first, canReadOnly, canConverse, standing, busy, now } = starter;
+  const { accounts, deckable, deckPossible, offerIn, canReadOnly, toolOf, standing, busy, now } = starter;
   const marks = useSessionMarks();
-  // The place counts first: it decides which accounts can be chosen. In the deck only where an account's tool can be led
-  const deckChosen = useDeckSettings().start;
-  const deckable = accounts.filter((a) => canConverse(a));
-  const deckPossible = deckable.length > 0 || (accounts.length === 0 && canConverse(null));
-  const inDeck = deckChosen && deckPossible;
-  const offeredHere = (list: Account[]) => (first && list.some((a) => a.dir === first.dir) ? first : (list.find((a) => a.connected && standing(a).blocked === null) ?? list[0] ?? null));
+  const settings = useDeckSettings();
+  const [chosenDeck, setChosenDeck] = useState(given);
+  const inDeck = chosenDeck && deckPossible;
+  // Only the accounts that can run at this place (user, 2026-12-18: the others are not offered at all)
   const shownAccounts = inDeck ? deckable : accounts;
-  const [picked, setPicked] = useState<Account | null>(first);
-  const chosen = picked && shownAccounts.some((a) => a.dir === picked.dir) ? picked : offeredHere(shownAccounts);
+  const [picked, setPicked] = useState<Account | null>(null);
+  const chosen = picked && shownAccounts.some((a) => a.dir === picked.dir) ? picked : offerIn(inDeck).offered;
+  const tool = toolOf(chosen);
+  const harness = tool?.id ?? "";
   // A card's own prompt is given with the field: no choice, its text only
   const [from, setFrom] = useState<string>(initialText !== undefined ? OWN : NONE);
   const [text, setText] = useState(initialText ?? "");
@@ -208,17 +267,23 @@ export function StartField({ starter, initialText, below = true, anchor, onStart
       .then((body) => setText(body))
       .catch(() => setText(""));
   };
+  // In the deck: mode and model as the tool offered them in its last conversation (it tells them only once it runs)
+  const known = settings.known?.[harness];
+  const mode = settings.modes[harness] ?? null;
+  const model = settings.models?.[harness] ?? null;
+  const modes = known?.modes.filter((m) => !m.more || m.id === mode) ?? [];
+  const models = known?.models.filter((m) => !m.more || m.id === model) ?? [];
+  const chosenModel = models.find((m) => m.id === model) ?? models.find((m) => m.standard) ?? null;
+  const desktop = !!tool?.capabilities.desktop;
+  const after: OpensAfter = settings.after === "desktop" && !desktop ? "terminal" : settings.after;
   const blocked = chosen ? standing(chosen).blocked : null;
   const reading = canReadOnly(chosen);
-  const go = () => !busy && blocked === null && onStart(chosen, from === NONE ? "" : text, reading && readOnly, inDeck);
-  const place = (deck: boolean) => {
-    if (deck && !deckPossible) return;
-    setDeckSettings({ start: deck });
-  };
+  const go = () => !busy && blocked === null && onStart(chosen, from === NONE ? "" : text, reading && readOnly, inDeck, inDeck && chosenModel && !chosenModel.standard ? chosenModel.id : null);
+  const Sign = inDeck ? DeckSign : RemoteSign;
   const field = (
     <div
       role="dialog"
-      aria-label={t("Start a session")}
+      aria-label={inDeck ? t("New session in the deck") : t("New remote session")}
       // Outside its popover in the DOM when it floats: a click in it must not count as a click elsewhere
       onMouseDown={anchor ? (e) => e.nativeEvent.stopPropagation() : undefined}
       style={anchor ? { position: "fixed", left: at?.left ?? 0, bottom: at?.bottom ?? 0, visibility: at ? "visible" : "hidden" } : undefined}
@@ -229,45 +294,48 @@ export function StartField({ starter, initialText, below = true, anchor, onStart
         e.preventDefault();
         go();
       }}
-      className={`surface-overlay z-30 flex w-[440px] max-w-[calc(100vw-24px)] flex-col gap-3 rounded-lg p-3 text-[12px] whitespace-normal ${anchor ? "z-50" : `absolute left-1.5 ${below ? "top-full mt-1" : "bottom-full mb-1"}`}`}
+      className={`surface-overlay z-30 flex w-[440px] max-w-[calc(100vw-24px)] flex-col gap-3 rounded-lg border-t-2 p-3 text-[12px] whitespace-normal ${inDeck ? "border-t-ai" : "border-t-slate-400"} ${anchor ? "z-50" : `absolute left-1.5 ${below ? "top-full mt-1" : "bottom-full mb-1"}`}`}
     >
-      <section className="flex flex-col gap-1.5">
-        <h3 className={HEAD}>{t("Where")}</h3>
-        <div role="radiogroup" aria-label={t("Where it runs")} className="grid grid-cols-2 gap-2">
-          <PlaceTile
-            on={inDeck}
-            disabled={!deckPossible}
-            onClick={() => place(true)}
-            icon={<MessagesSquare className="size-3.5 text-ai" />}
-            name={t("In the deck")}
-            tag={t("unofficial")}
-            about={deckPossible ? t("You write in the Conversation tab. No terminal.") : t("None of your accounts' tools can be led from CodeDeck.")}
-            title={t("Unofficial: it uses the tool's interface for programs, which the tool does not document and may change.")}
-          />
-          <PlaceTile on={!inDeck} onClick={() => place(false)} icon={<ArrowUpRight className="size-3.5" />} name={t("Remote")} about={t("Runs in tmux: terminal, desktop, browser.")} title={t("As ever: you write to it in its terminal or desktop app")} />
-        </div>
-      </section>
+      <header className="flex flex-col gap-0.5">
+        <span className="flex items-center gap-2">
+          <Sign className={`size-4 shrink-0 ${inDeck ? "text-ai" : "text-slate-300"}`} />
+          <b className="text-[13px] font-semibold text-slate-100">{inDeck ? t("New session in the deck") : t("New remote session")}</b>
+          {inDeck && (
+            <span title={t("Unofficial: it uses the tool's interface for programs, which the tool does not document and may change.")} className="rounded border border-line px-1 text-[10px] text-slate-400">
+              {t("unofficial")}
+            </span>
+          )}
+          {switchable && deckPossible && (
+            <span role="radiogroup" aria-label={t("Where it runs")} className="ml-auto flex overflow-hidden rounded-md border border-line">
+              <Segment on={inDeck} onClick={() => setChosenDeck(true)} title={t("In the deck")}>
+                <DeckSign className="size-3.5 text-ai" />
+              </Segment>
+              <Segment on={!inDeck} onClick={() => setChosenDeck(false)} title={t("Remote")}>
+                <RemoteSign className="size-3.5" />
+              </Segment>
+            </span>
+          )}
+        </span>
+        <span className="text-slate-400">{inDeck ? t("You write in the Conversation tab, also from your phone (web access).") : t("Runs in tmux with Remote Control: you write in its terminal, the desktop app or the browser, also on the go.")}</span>
+      </header>
       <section className="flex flex-col gap-1.5">
         <h3 className={HEAD}>{t("Account")}</h3>
         <div role="radiogroup" aria-label={t("Account")} className="flex flex-wrap gap-1.5">
-          {accounts.map((a) => {
+          {shownAccounts.map((a) => {
             const on = chosen?.dir === a.dir;
-            // In the deck, an account whose tool cannot be led there stays in sight, greyed, and says why
-            const unfit = inDeck && !canConverse(a);
             return (
               <button
                 key={a.dir}
                 type="button"
                 role="radio"
                 aria-checked={on}
-                disabled={unfit}
-                title={unfit ? t("{account} cannot run in the deck: its tool offers no interface CodeDeck can lead a conversation through. Choose Remote to start it.", { account: a.name }) : a.dir}
+                title={a.dir}
                 onClick={() => setPicked(a)}
-                className={`flex items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-1.5 disabled:cursor-not-allowed disabled:border-dashed disabled:opacity-45 ${on ? "border-ai bg-ai/10 text-slate-100" : "border-line text-slate-300 enabled:hover:border-slate-500"}`}
+                className={`flex items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-1.5 ${on ? "border-ai bg-ai/10 text-slate-100" : "border-line text-slate-300 hover:border-slate-500"}`}
               >
                 <AccountMark account={a} size={14} />
                 <span className="max-w-[16ch] truncate">{a.name}</span>
-                {unfit ? <span className="text-[11px] text-slate-500">{t("not in the deck")}</span> : <AccountState account={a} standing={standing(a)} now={now} small />}
+                <AccountState account={a} standing={standing(a)} now={now} small />
               </button>
             );
           })}
@@ -278,11 +346,44 @@ export function StartField({ starter, initialText, below = true, anchor, onStart
           {t("Set up accounts…")}
         </button>
       </section>
+      {inDeck && modes.length > 0 && (
+        <section className="flex flex-col gap-1.5">
+          <h3 className={HEAD}>{t("Mode")}</h3>
+          <Segments
+            label={t("Mode")}
+            value={mode ?? modes.find((m) => m.kind === "ask")?.id ?? null}
+            options={modes.map((m) => ({ id: m.id, ...modeWords(m) }))}
+            onChoose={(id) => setDeckSettings({ modes: { ...settings.modes, [harness]: id } })}
+          />
+          <p className="text-[11px] text-slate-500">{t("Also for the next session in the deck, and it can change in the conversation.")}</p>
+        </section>
+      )}
+      {inDeck && models.length > 0 && (
+        <section className="flex flex-col gap-1.5">
+          <h3 className={HEAD}>{t("Model")}</h3>
+          <Segments label={t("Model")} value={chosenModel?.id ?? null} options={models.map((m) => ({ id: m.id, ...modelWords(m) }))} onChoose={(id) => setDeckSettings({ models: { ...(settings.models ?? {}), [harness]: id } })} />
+        </section>
+      )}
+      {!inDeck && (
+        <section className="flex flex-col gap-1.5">
+          <h3 className={HEAD}>{t("Then open in")}</h3>
+          <Segments
+            label={t("Then open in")}
+            value={after}
+            options={[
+              { id: "terminal", label: t("Terminal"), about: t("Its terminal opens at once.") },
+              ...(desktop ? [{ id: "desktop", label: t("Desktop app"), about: t("Opens in the desktop app as soon as it is reachable there.") }] : []),
+              { id: "none", label: t("Nothing"), about: t("It runs in the background; its card leads into it.") },
+            ]}
+            onChoose={(id) => setDeckSettings({ after: id as OpensAfter })}
+          />
+        </section>
+      )}
       <section className="flex flex-col gap-1.5">
         <h3 className={HEAD}>{t("First prompt")}</h3>
         {initialText === undefined && (
           <div role="radiogroup" aria-label={t("First prompt")} className="flex max-h-[180px] flex-col overflow-y-auto rounded-md border border-line">
-            <PromptRow on={from === NONE} onClick={() => pick(NONE)} name={t("None")} about={t("the session waits for your prompt")} />
+            <PromptRow on={from === NONE} onClick={() => pick(NONE)} name={t("None")} about={inDeck ? t("the conversation waits for your prompt") : t("the session waits for your prompt")} />
             {prompts?.map((p) => {
               const by = marks.of(p.by ?? null);
               return <PromptRow key={p.name} on={from === p.name} onClick={() => pick(p.name)} name={p.name} about={p.preview} badge={by ? <SessionBadge mark={by} /> : undefined} age={since(p.modified, now)} />;
@@ -320,23 +421,50 @@ export function StartField({ starter, initialText, below = true, anchor, onStart
         )}
         {blocked !== null && <span className="text-[11px] text-problem">{t("Used up until {time}", { time: resetAt(blocked, now, LOCALE) })}</span>}
         <span className="flex-1" />
-        <button type="button" onClick={onClose} className="rounded px-2 py-1 text-slate-400 hover:text-slate-100">
-          {t("Cancel")}
-        </button>
+        {/* No "Cancel": Esc or a click beside it closes the field, as every panel (user, 2026-12-18) */}
         <button
           type="button"
           disabled={busy || blocked !== null}
           onClick={go}
           title={t("Also: Enter, in the text Ctrl+Enter")}
-          className="flex items-center gap-1.5 rounded-md bg-brand-fill px-2.5 py-1 font-medium text-on-accent hover:bg-brand-fill-hover disabled:opacity-50"
+          className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium disabled:opacity-50 ${inDeck ? "bg-ai text-white hover:brightness-110" : "bg-brand-fill text-on-accent hover:bg-brand-fill-hover"}`}
         >
-          {busy ? <Loader className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+          {busy ? <Loader className="size-3.5 animate-spin" /> : <Sign className="size-3.5" />}
           {chosen && !chosen.connected ? t("Start unconnected") : inDeck ? t("Start in the deck") : t("Start remote")}
         </button>
       </div>
+      <p className="border-l-2 border-line pl-2 text-[11px] text-slate-400">
+        {inDeck ? t("Its conversation opens in a moment in the Conversation tab. Later: its menu → “Continue remote”.") : starter.canConverse(chosen) ? t("Later: its menu → “Move to the deck”.") : t("Its card leads into it: terminal, desktop app or browser.")}
+      </p>
     </div>
   );
   return anchor ? createPortal(field, document.body) : field;
+}
+
+/** One choice of a row of choices, as a segment. */
+function Segment({ on, onClick, title, children }: { on: boolean; onClick: () => void; title?: string; children: React.ReactNode }) {
+  return (
+    <button type="button" role="radio" aria-checked={on} title={title} onClick={onClick} className={`flex items-center gap-1 border-l border-line px-2.5 py-1 first:border-l-0 ${on ? "bg-ai/15 text-slate-100" : "text-slate-300 hover:bg-overlay-hover/60"}`}>
+      {children}
+    </button>
+  );
+}
+
+/** A row of choices (mode, model, what opens), with what the chosen one means under it. */
+function Segments({ label, value, options, onChoose }: { label: string; value: string | null; options: { id: string; label: string; about?: string }[]; onChoose: (id: string) => void }) {
+  const chosen = options.find((o) => o.id === value);
+  return (
+    <>
+      <span role="radiogroup" aria-label={label} className="flex flex-wrap self-start overflow-hidden rounded-md border border-line">
+        {options.map((o) => (
+          <Segment key={o.id} on={o.id === value} title={o.about} onClick={() => onChoose(o.id)}>
+            {o.label}
+          </Segment>
+        ))}
+      </span>
+      {chosen?.about && <p className="text-[11px] leading-snug text-slate-500">{chosen.about}</p>}
+    </>
+  );
 }
 
 /** The field's width in px, as in its class: to keep it inside the window when it floats. */
@@ -345,27 +473,6 @@ const HEAD = "text-[10.5px] font-semibold tracking-[0.08em] text-slate-500 upper
 // The first prompt's choices besides the prepared ones (a prompt's name never starts with a NUL)
 const NONE = "\u0000none";
 const OWN = "\u0000own";
-
-function PlaceTile({ on, disabled = false, onClick, icon, name, tag, about, title }: { on: boolean; disabled?: boolean; onClick: () => void; icon: React.ReactNode; name: string; tag?: string; about: string; title: string }) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={on}
-      disabled={disabled}
-      title={title}
-      onClick={onClick}
-      className={`flex flex-col gap-0.5 rounded-lg border px-2.5 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50 ${on ? "border-ai bg-ai/10" : "border-line hover:border-slate-500"}`}
-    >
-      <span className="flex items-center gap-1.5 font-semibold text-slate-100">
-        {icon}
-        {name}
-        {tag && <span className="ml-auto rounded border border-line px-1 text-[10px] font-normal text-slate-400">{tag}</span>}
-      </span>
-      <span className="text-[11px] leading-snug text-slate-400">{about}</span>
-    </button>
-  );
-}
 
 function PromptRow({ on, onClick, name, about, badge, age }: { on: boolean; onClick: () => void; name: string; about?: string; badge?: React.ReactNode; age?: string }) {
   return (

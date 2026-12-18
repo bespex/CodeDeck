@@ -144,7 +144,7 @@ export interface SubCandidate {
  * outside `root`): one below `root` (the innermost) or, failing that, the one outside it that holds
  * the folder (above `root` or beside it). `null` when it runs in `root` itself.
  */
-export function elsewhereOf(root: string, cwd: string, projects: SubCandidate[]): Elsewhere | null {
+export function elsewhereOf(root: string, cwd: string, projects: SubCandidate[], home?: string): Elsewhere | null {
   if (!cwd) return null;
   const at = cwd.startsWith("/") ? cwd : `${root}/${cwd}`;
   const holds = (p: SubCandidate) => at === p.path || at.startsWith(`${p.path}/`);
@@ -156,9 +156,13 @@ export function elsewhereOf(root: string, cwd: string, projects: SubCandidate[])
   // umbrella too, but it is this project's (practice test 2026-11-30: after a restart, when the folder came
   // from the log's latest entry, a session in a subfolder said "runs in bespex (above)")
   const inRoot = at === root || at.startsWith(`${root}/`);
-  const other = inRoot ? undefined : longest(listed.filter(holds));
-  if (!other) return null;
-  return { name: other.name, color: other.color, where: root.startsWith(`${other.path}/`) ? "above" : "beside" };
+  if (inRoot) return null;
+  const other = longest(listed.filter(holds));
+  if (other) return { name: other.name, color: other.color, where: root.startsWith(`${other.path}/`) ? "above" : "beside" };
+  // A folder that is no project on the list (the home folder, a folder of projects): said as its path, so
+  // that no such session looks like one of this project's (user, 2026-12-18: one from ~ said nothing)
+  const name = home && (at === home || at.startsWith(`${home}/`)) ? `~${at.slice(home.length)}` : at;
+  return { name, color: "var(--color-slate-500, #64748b)", where: at === "/" || root.startsWith(`${at}/`) ? "above" : "beside" };
 }
 
 /** The sessions' marks for every component, and the session the mouse is on in the list. */

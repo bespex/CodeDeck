@@ -624,10 +624,13 @@ gewählten Datei (Verlauf mit „Stand davor“, Befunde, Vorschau für Bilder, 
 Kommentaren“). Der Bereich ist immer gleich hoch, damit beim Anklicken nichts springt; seine Höhe zieht man an der
 Trennlinie (Doppelklick: Standard). Oben die Werkzeugleiste mit dem Branch und seinen Git-Aktionen und dem Protokoll aller Git-Befehle.
 
-**Sessions:** oben *Neue Session* (ein Klick startet mit dem zuletzt gewählten Konto; ▾ öffnet das Startfeld mit
-Konto, erstem Prompt und „nur lesend“). Darunter die Sessions in Startreihenfolge: eine, die fragt oder fertig ist,
+**Sessions:** oben zweimal *Neue Session*, je Ort ein Knopf: im Deck und Remote (in tmux, erreichbar über Terminal,
+Desktop-App und Browser). Ein Klick startet mit dem zuletzt dort gewählten Konto; ▾ öffnet das Panel des Orts: im Deck
+Konto, Modus, Modell, erster Prompt und „nur lesend“, Remote Konto, was sich danach öffnet, erster Prompt und „nur
+lesend“. Darunter die Sessions in Startreihenfolge: eine, die fragt oder fertig ist,
 steht als erhabene Karte mit Frage bzw. Schlussworten und der Handlung daran; sonst zwei Zeilen (Titel mit Zustand, das
-eine, was gerade zählt) und eine leise Zeile mit Konto, Modell und Zeit. Ein Hauptkonto je Projekt gibt es nicht. Das
+eine, was gerade zählt) und eine leise Zeile mit Ort (Deck, Remote, Außerhalb), Konto, Modell und Zeit. Sessions aus Ordnern über oder neben dem Projekt stehen darunter
+zugeklappt unter „Aus anderen Ordnern“. Ein Hauptkonto je Projekt gibt es nicht. Das
 Zeichen der Session geht zu ihr (Desktop-App, sonst Terminal; Mittelklick: Terminal), ein Rechtsklick darauf stellt
 Farbe und Kurzname ein; der Titel benennt sie um; ein Doppelklick tut nichts. Beendete, nur aus dem Log bekannte und
 seit Stunden untätige Sessions liegen zugeklappt unter *Früher* (Fortsetzen, Entfernen, Aufräumen). Darunter

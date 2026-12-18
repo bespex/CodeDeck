@@ -5,7 +5,7 @@ import { CornerDownLeft, ImagePlus, MessageSquareQuote, Square, Undo2, X } from 
 import { dropAnswerNote, notesText, sentAnswerNotes, useAnswerNotes, type AnswerNote } from "../../../answerNotes";
 import type { SessionContext } from "../../../backend";
 import { t } from "../../../i18n";
-import { draftOf, keepDraft, onGivenBack, say, setDeckSettings, useDeckSettings } from "../../../talk";
+import { draftOf, keepDraft, onGivenBack, rememberChoices, say, setDeckSettings, useDeckSettings } from "../../../talk";
 import { busy, waitingOn, type Choice, type Command, type Talk } from "../../../talkModel";
 import { DropUp } from "../../DropUp";
 import { AccountMark } from "../../ProjectMark";
@@ -398,6 +398,8 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
 function WorkChoices({ session, harness, talk, onFailed }: { session: string; harness: string; talk: Talk; onFailed: (why: string) => void }) {
   const modes = useDeckSettings().modes;
   const fail = (e: unknown) => onFailed(String(e));
+  // What the tool offers, kept for the start field of the next session in the deck
+  useEffect(() => rememberChoices(harness, talk.modes, talk.models), [harness, talk.modes, talk.models]);
   // The ones offered first; one chosen from further down stays in sight
   const models = talk.models.filter((m) => !m.more || m.id === talk.model);
   const mode = talk.modes.find((m) => m.id === talk.mode);

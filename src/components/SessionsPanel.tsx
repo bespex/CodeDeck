@@ -58,6 +58,7 @@ import { useReviewFacts } from "../windowFacts";
 import { askHandOn } from "../handOn";
 import { useSessionActions } from "./views/conversation/WholeSession";
 import { CardAsk } from "./views/conversation/QuickAnswer";
+import { DeckSign, RemoteSign } from "./NewSession";
 
 interface Props {
   assistant: AssistantState;
@@ -265,9 +266,23 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
       />
     );
   };
+  // Started in a folder outside the project (above it, the home folder, beside it): it may change code here,
+  // but it is not one of the project's sessions. In a section of its own, folded at first (user, 2026-12-18:
+  // they made the project's own hard to find). One of a project below stays: it works in this folder
+  const outside = (s: Session) => {
+    const where = marks.of(s.id)?.elsewhere?.where;
+    return where === "above" || where === "beside";
+  };
   const current = state.sessions.filter((s) => !isEarlier(s));
   useSessionKeys(current, waiting);
-  const listed: ReactNode[] = current.map((s) => item(s));
+  const listed: ReactNode[] = current.filter((s) => !outside(s)).map((s) => item(s));
+  const others = current.filter(outside);
+  const [showOthers, setShowOthers] = useState(false);
+  const OthersFold = showOthers ? ChevronDown : ChevronRight;
+  // Its question does not mark this project as waiting (`Session::waits_in`), so it is said here
+  const othersAsk = others.filter((s) => s.status === "waiting").length;
+  // Files it wrote here are project-relative; elsewhere absolute
+  const othersWrite = others.filter((s) => s.touched.some((f) => !f.path.startsWith("/"))).length;
   return (
     // No tint of its own (user, 2026-11-17); a theme with zones colours the column
     <section className="flex min-h-0 flex-col border-b border-line">
@@ -291,6 +306,25 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
               </ul>
             ) : (
               <p className="px-3 pb-2 text-[12px] text-slate-500">{t("No AI session is at work here right now.")}</p>
+            )}
+            {others.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={showOthers}
+                  onClick={() => setShowOthers(!showOthers)}
+                  title={t("Sessions started in a folder outside this project, e.g. one above it: they may change code here")}
+                  className="flex w-full min-w-0 items-center gap-1.5 px-3 py-1.5 text-left text-[11px] font-semibold tracking-wider text-slate-500 uppercase hover:text-slate-300"
+                >
+                  <OthersFold className="size-3.5 shrink-0" />
+                  <span className="truncate">{t("From other folders")}</span>
+                  <span className="font-normal tracking-normal normal-case">{others.length}</span>
+                  {/* What counts, also while folded: a question is not missed, and work here is said */}
+                  {othersAsk > 0 && <span className="shrink-0 rounded-full bg-changed/20 px-1.5 font-medium tracking-normal text-changed normal-case">{plural(othersAsk, "asks", "ask")}</span>}
+                  {othersWrite > 0 && <span className="shrink-0 rounded-full bg-ai/15 px-1.5 font-medium tracking-normal text-ai normal-case">{plural(othersWrite, "writes here", "write here")}</span>}
+                </button>
+                {showOthers && <ul className="flex flex-col gap-1.5 px-2 pt-1.5 pb-2">{others.map((s) => item(s))}</ul>}
+              </>
             )}
             {earlier.length + started.length > 0 && (
               <>
@@ -871,11 +905,12 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                   title={door === "deck" ? t("Open its conversation in the deck") : door === "desktop" ? t("Open in the desktop app") : t("Open in a terminal")}
                   // Where it runs, named on every card as a chip (user, 2026-12-17: deck, desktop or terminal
                   // must be told apart at a glance); the deck in the colour of what CodeDeck leads itself
-                  className={`flex h-[20px] shrink-0 items-center gap-1 rounded border px-1.5 leading-none font-medium ${door === "deck" ? "border-ai/50 text-ai hover:bg-overlay-hover" : "border-line text-slate-300 hover:bg-overlay-hover hover:text-slate-50"}`}
+                  // Filled, so that it reads as a button beside the quiet place word before the account (user, 2026-12-18)
+                  className={`flex h-[20px] shrink-0 items-center gap-1 rounded border px-1.5 leading-none font-medium shadow-sm ${door === "deck" ? "border-ai/50 bg-ai/15 text-ai hover:bg-ai/25" : "border-line bg-raised text-slate-200 hover:bg-overlay-hover hover:text-slate-50"}`}
                 >
                   {door === "deck" ? <MessagesSquare className="size-3 shrink-0" /> : door === "desktop" ? <Monitor className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
                   {/* A second opinion as a report has nobody at its terminal: one only reads along there */}
-                  <span className="hidden @[13rem]/card:inline">{door === "deck" ? t("In the deck") : door === "desktop" ? t("Desktop") : s.status !== "ended" && handoversTo(s, handovers).some((h) => h.report) ? t("Read along") : t("Terminal")}</span>
+                  <span className="hidden @[13rem]/card:inline">{door === "deck" ? t("Conversation") : door === "desktop" ? t("Desktop") : s.status !== "ended" && handoversTo(s, handovers).some((h) => h.report) ? t("Read along") : t("Terminal")}</span>
                 </button>
               )
             )}
@@ -1018,14 +1053,45 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  * latest answer, read from its log, so a `/model` in the session shows after its next answer. Without a known
  * account the tool's name stands in.
  */
+/** Where a session lives (user, 2026-12-18): led from the deck, remote (started by CodeDeck in tmux), or
+ *  outside (started by hand, CodeDeck only hears it). An ended one: where it ran last, if it can go on. */
+type Whereabouts = "deck" | "remote" | "outside";
+function whereaboutsOf(s: Session): Whereabouts | null {
+  if (s.status === "ended") return s.actions.includes("toTerminal") ? "deck" : s.actions.includes("toDeck") ? "remote" : null;
+  if (s.doors.includes("deck")) return "deck";
+  // In the background it has a chip of its own
+  if (!s.place || s.place.background) return null;
+  return s.place.launched ? "remote" : "outside";
+}
+
+/** The place, as a quiet word before the account: a fact, not a button (the ways in are the buttons). */
+function Whereabouts({ place }: { place: Whereabouts }) {
+  const Sign = place === "deck" ? DeckSign : place === "remote" ? RemoteSign : null;
+  const title =
+    place === "deck"
+      ? t("Led from the deck: you write in the Conversation tab")
+      : place === "remote"
+        ? t("Started by CodeDeck in tmux: reachable from its terminal, the desktop app and the browser")
+        : t("Started outside CodeDeck: CodeDeck only hears it")
+  return (
+    <span title={title} className="flex shrink-0 cursor-default items-center gap-1 text-slate-500">
+      {Sign && <Sign className={`size-3 shrink-0 ${place === "deck" ? "text-ai" : ""}`} />}
+      <span className="hidden @[15rem]/card:inline">{place === "deck" ? t("Deck") : place === "remote" ? t("Remote") : t("Outside")}</span>
+      <span className="text-slate-600">·</span>
+    </span>
+  );
+}
+
 function Who({ session: s, toolShort }: { session: Session; toolShort: string }) {
   const accounts = useAccounts();
   const look = s.account ? accountLook(accounts, s.account) : null;
-  if (!look && !s.model) return null;
+  const place = whereaboutsOf(s);
+  if (!look && !s.model && !place) return null;
   const name = look?.name ?? toolShort;
   return (
     // Too narrow for both, the account's name gives way first: the mark still tells the account
     <span title={[s.account ? `${name} (${s.account})` : name, s.model].filter(Boolean).join(" · ")} className="flex min-w-0 items-center gap-1 text-[11px] text-slate-400">
+      {place && <Whereabouts place={place} />}
       {look && (
         <span className="flex shrink-0">
           <AccountMark account={look} size={12} />

@@ -1396,7 +1396,7 @@ impl Inner {
             return false;
         }
         e.file.as_deref().map(Path::new).is_some_and(inside)
-            || e.cwd.as_deref().map(Path::new).is_some_and(|c| inside(c) || root.starts_with(c))
+            || e.cwd.as_deref().map(Path::new).is_some_and(|c| inside(c) || (root.starts_with(c) && !everywhere(c)))
             || self.sessions.contains_key(&e.session)
     }
 
@@ -1884,6 +1884,13 @@ fn save_open(file: &Path, root: &Path, open: &HashMap<String, Vec<OpenTurn>>, no
 pub use crate::now_ms;
 
 
+/// A folder above every project, the home folder or `/`: a session there would belong to all of them.
+/// It belongs to a project only once it touches a file in it (user, 2026-12-18: one started in ~ stood in
+/// every project's list).
+fn everywhere(folder: &Path) -> bool {
+    folder == Path::new("/") || std::env::home_dir().is_some_and(|home| folder == home)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2119,6 +2126,23 @@ mod tests {
         let started = std::fs::read_to_string(root.join(".scratch/prompts/.started.json")).unwrap();
         assert!(started.contains("Continue the limiter") && started.contains("b2"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_session_in_the_home_folder_belongs_to_a_project_only_once_it_touches_it() {
+        let home = std::env::home_dir().expect("a home folder");
+        let root = home.join("projects/p");
+        let mut inner = Inner::default();
+        let started = Fake.translate(&serde_json::json!({"who":"h1","did":"started","in":home})).unwrap();
+        assert!(!inner.concerns(&started, &root), "started in ~: not every project's");
+        let mut wrote = started.clone();
+        wrote.kind = EventKind::AfterWrite;
+        wrote.file = Some(root.join("src/main.rs").display().to_string());
+        assert!(inner.concerns(&wrote, &root));
+        // A folder of projects above it still holds it
+        let above = Fake.translate(&serde_json::json!({"who":"a1","did":"started","in":home.join("projects")})).unwrap();
+        assert!(inner.concerns(&above, &root));
+        assert!(everywhere(Path::new("/")) && everywhere(&home) && !everywhere(&root));
     }
 
     #[test]

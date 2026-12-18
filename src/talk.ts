@@ -7,7 +7,7 @@ import { onTalkChanged, onTalkTold, setMachineSetting, talkHeard, talkSay } from
 import { followMachine } from "./machine";
 import { store, type Store } from "./store";
 import { openView } from "./view";
-import { EMPTY_TALK, pagesIn, resultsOf, taken, talkOf, waitingOn, type Request, type Said, type Talk } from "./talkModel";
+import { EMPTY_TALK, pagesIn, resultsOf, taken, talkOf, waitingOn, type Choice, type Request, type Said, type Talk } from "./talkModel";
 import { relativeTo } from "./paths";
 
 export interface TalkState {
@@ -83,16 +83,27 @@ export function awaitDeckStart() {
   awaited = Date.now() + 30_000;
 }
 
-// Where a new session starts: in its terminal (the default) or in the deck; the last choice counts,
-// for this computer. And the tools for which leading from the deck is switched off altogether
+/** What opens after a remote start: its terminal, the desktop app once it is reachable there, or nothing. */
+export type OpensAfter = "terminal" | "desktop" | "none";
+
+// For this computer: the place a new session started in last (the start of a prepared prompt takes it;
+// the two buttons in the session column each start at their own place), the tools for which leading
+// from the deck is switched off altogether, and what the start fields remember
 interface DeckSettings {
   start: boolean;
   off: string[];
   /** The mode last chosen per tool: a new session in the deck starts in it (`tmux.rs` reads it) */
   modes: Record<string, string>;
+  /** The model a new session in the deck starts with, per tool; none or "default": the tool's own */
+  models: Record<string, string>;
+  /** The modes and models a tool offered in its last conversation: the start field offers them before
+   *  any session of it runs (the tool tells them only once it runs) */
+  known: Record<string, { modes: Choice[]; models: Choice[] }>;
+  /** What opens after a remote start */
+  after: OpensAfter;
 }
 const DECK_KEY = "deckTalk";
-const DECK_DEFAULTS: DeckSettings = { start: false, off: [], modes: {} };
+const DECK_DEFAULTS: DeckSettings = { start: false, off: [], modes: {}, models: {}, known: {}, after: "terminal" };
 const deck = store<DeckSettings>(DECK_DEFAULTS);
 followMachine((m) => deck.set({ ...DECK_DEFAULTS, ...((m[DECK_KEY] as Partial<DeckSettings> | undefined) ?? {}) }));
 
@@ -102,6 +113,15 @@ export function setDeckSettings(change: Partial<DeckSettings>) {
   const next = { ...deck.get(), ...change };
   deck.set(next);
   void setMachineSetting(DECK_KEY, next);
+}
+
+/** Keeps what a tool offers (from a running conversation), for the start field; written only when it changed. */
+export function rememberChoices(harness: string, modes: Choice[], models: Choice[]) {
+  if (!harness || (modes.length === 0 && models.length === 0)) return;
+  const known = deck.get().known ?? {};
+  const now = { modes, models };
+  if (JSON.stringify(known[harness]) === JSON.stringify(now)) return;
+  setDeckSettings({ known: { ...known, [harness]: now } });
 }
 
 /** Whether a new session of this tool starts in the deck, as things are chosen now. */

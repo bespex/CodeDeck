@@ -245,10 +245,12 @@ fn started(app: &AppHandle) {
 /// start only reading (the start field of the session column, U13.0).
 /// `deck`: led from the Conversation tab instead of a terminal (docs/GESPRAECH.md, unofficial).
 #[tauri::command]
-pub async fn start_session(project: String, fresh: bool, prompt: Option<String>, read_only: Option<bool>, deck: Option<bool>, app: AppHandle) -> Result<Option<String>, String> {
+pub async fn start_session(project: String, fresh: bool, prompt: Option<String>, read_only: Option<bool>, deck: Option<bool>, model: Option<String>, app: AppHandle) -> Result<Option<String>, String> {
     let root = Project::open(Path::new(&project))?.root;
     let prompt = prompt.filter(|p| fresh && !p.trim().is_empty());
-    let with = tmux::StartWith { prompt: prompt.as_deref(), read_only: fresh && read_only.unwrap_or(false), deck: fresh && deck.unwrap_or(false), ..Default::default() };
+    // A model chosen in the start field of the deck; none: the tool's own default
+    let model = model.filter(|m| fresh && !m.trim().is_empty());
+    let with = tmux::StartWith { prompt: prompt.as_deref(), read_only: fresh && read_only.unwrap_or(false), deck: fresh && deck.unwrap_or(false), model: model.as_deref(), ..Default::default() };
     start_in(&app, &root, fresh, &with)
 }
 

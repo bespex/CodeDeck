@@ -14,7 +14,7 @@ import { PromptEditor } from "./PromptEditor";
 import { HoverTools, SignsWithTools, Tool, ToolGap } from "./RowTools";
 import { SessionBadge } from "./SessionBadge";
 import { AccountMark } from "./ProjectMark";
-import { StartField, useStarter, type Starter } from "./NewSession";
+import { DeckSign, RemoteSign, StartField, useStarter, type Starter } from "./NewSession";
 import { usePopover } from "./ProjectHeader";
 import { useSessionMarks } from "../assistant";
 import { useWantedPrompts } from "../prompts";
@@ -218,10 +218,10 @@ function ReadyCard({ prompt: p, age, isNew, starter, from, onSeen, onOpen, onFai
   const [text, setText] = useState<string | undefined>(undefined);
   const [dragging, setDragging] = useState(false);
   const { offered, switched, busy } = starter;
-  const start = async (account: Account | null, body?: string, readOnly?: boolean, deck?: boolean) => {
+  const start = async (account: Account | null, body?: string, readOnly?: boolean, deck?: boolean, model?: string | null) => {
     try {
       onSeen();
-      const tmux = await starter.start(account, body ?? (await promptRead(p.name)), readOnly, deck);
+      const tmux = await starter.start(account, body ?? (await promptRead(p.name)), readOnly, deck, model, onFail);
       field.setOpen(false);
       if (tmux) await promptStarted(p.name, { tmux });
       onDone();
@@ -287,6 +287,8 @@ function ReadyCard({ prompt: p, age, isNew, starter, from, onSeen, onOpen, onFai
             >
               {busy ? <Loader className="size-3.5 shrink-0 animate-spin" /> : <Play className="size-3.5 shrink-0" />}
               <span className="shrink-0">{t("Start it")}</span>
+              {/* Where: the place a session started in last */}
+              {starter.lastDeck ? <DeckSign className="size-3.5 shrink-0 text-ai" /> : <RemoteSign className="size-3.5 shrink-0 text-slate-400" />}
               {offered && (
                 <span className={`flex min-w-0 items-center gap-1 font-normal ${switched ? "text-changed" : "text-slate-400"}`}>
                   <AccountMark account={offered} size={12} />
@@ -326,7 +328,7 @@ function ReadyCard({ prompt: p, age, isNew, starter, from, onSeen, onOpen, onFai
           <Tool icon={Trash2} label={t("Move to the trash")} danger onClick={() => void promptTrash(p.name).then(onDone, onFail)} />
         </HoverTools>
         {/* At the foot of the column the field opens upwards, floating over the window: the box would cut it off */}
-        {field.open && <StartField starter={starter} initialText={text} below={false} anchor={field.ref.current} onStart={(a, body, r, d) => void start(a, body, r, d)} onClose={() => field.setOpen(false)} />}
+        {field.open && <StartField starter={starter} deck={starter.lastDeck} switchable initialText={text} below={false} anchor={field.ref.current} onStart={(a, body, r, d, m) => void start(a, body, r, d, m)} onClose={() => field.setOpen(false)} />}
       </div>
     </li>
   );

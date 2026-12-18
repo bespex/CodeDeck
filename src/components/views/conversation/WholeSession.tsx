@@ -2,7 +2,7 @@
 // commit, handing it on and finishing it as buttons of their own, everything else one can do with it behind ⋯.
 
 import { useState } from "react";
-import { ArrowUpRight, CheckCheck, Copy, Forward, MessagesSquare, MoreHorizontal, Pencil, Quote, RotateCcw, ScanSearch, Square, SquareTerminal, Trash2, X } from "lucide-react";
+import { ArrowUpRight, CheckCheck, Copy, Forward, MessagesSquare, MoreHorizontal, Pencil, Quote, RadioTower, RotateCcw, ScanSearch, Square, Trash2, X } from "lucide-react";
 import { moveSession, stopSession, type Session } from "../../../backend";
 import { awaitDeckStart, useDeckSettings } from "../../../talk";
 import { useSessionMarks } from "../../../assistant";
@@ -63,7 +63,7 @@ export function useSessionActions(session: Session, root: string, onRename?: () 
       ? [{ icon: MessagesSquare, label: ended ? t("Continue in the deck") : t("Move to the deck"), hint: ended ? t("its conversation in the Conversation tab") : t("same conversation, in the deck"), run: () => move(true) }]
       : []),
     ...(session.actions.includes("toTerminal")
-      ? [{ icon: SquareTerminal, label: ended ? t("Continue in a terminal") : t("Move to a terminal"), hint: ended ? t("in tmux, also for the desktop app") : t("same conversation, in tmux"), run: () => move(false) }]
+      ? [{ icon: RadioTower, label: t("Continue remote"), hint: ended ? t("in tmux: terminal, desktop app, browser") : t("same conversation, in tmux"), run: () => move(false) }]
       : []),
   ];
   const work: MenuItem[] = [
