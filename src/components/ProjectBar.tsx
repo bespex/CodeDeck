@@ -8,7 +8,9 @@
 
 import { BAR_HEIGHT } from "./StatusBar";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowDown, ArrowUp, LayoutGrid, ListTree, ListX, Pin, PinOff, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, History, LayoutGrid, ListTree, ListX, Pin, PinOff, Search } from "lucide-react";
+import { Panel, QuickSettings } from "./HeaderBar";
+import { usePopover } from "./ProjectHeader";
 import { machineSettings, pinProjects, removeProject, reorderBar, setMachineSetting, setProject, type OverviewProject } from "../backend";
 import { needsYou, useNow } from "../attention";
 import { ProjectMark, recentOf, relevant, reportOf, statusOf, useOverview, windowItems, type InWindow } from "./OverviewApp";
@@ -77,12 +79,17 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
   const pinned = recent ? lastUsed(projects) : projects.filter((p) => p.pinned).sort((a, b) => (a.barPlace ?? 1e6) - (b.barPlace ?? 1e6));
   const order = pinned.map((p) => p.path);
   const list = useRef<HTMLUListElement>(null);
-  // The button for all projects at the foot: the picker opens beside it, as high as fits
+  // The button for all projects on top: the picker opens beside it, downwards as far as fits
   const allButton = useRef<HTMLButtonElement>(null);
   const pickAll = () => {
     const r = allButton.current?.getBoundingClientRect();
-    setPicking(picking || !r ? null : { x: r.right + 8, y: r.bottom });
+    setPicking(picking || !r ? null : { x: r.right + 8, y: r.top });
   };
+  // "Last used" reads as a history (user, 2026-12-19): the open ones first with a stroke, a line, then the
+  // others fading the longer ago they were used
+  const openOnes = recent ? pinned.filter((p) => p.label).length : 0;
+  const before = pinned.length - openOnes;
+  const fadeOf = (i: number) => (!recent || i < openOnes || before < 2 ? 1 : 1 - (0.5 * (i - openOnes)) / (before - 1));
   const [drag, setDrag] = useState<{ from: string; over: DropAt | null; ghost: { left: number; top: number; width: number } } | null>(null);
   const arrange = (next: string[]) => {
     // Shown at once; the backend's answer follows with the next state
@@ -122,10 +129,12 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
   });
   const dragged = drag && pinned.find((p) => p.path === drag.from);
   const nameOf = (p: OverviewProject) => shortNameOf(projects, p.path) ?? p.name;
-  const entry = (p: OverviewProject, passingBy: boolean) => (
+  const entry = (p: OverviewProject, passingBy: boolean, i = 0) => (
     <BarEntry
       key={p.path}
       project={p}
+      open={recent && !passingBy && !!p.label}
+      fade={passingBy ? 1 : fadeOf(i)}
       name={nameOf(p)}
       shown={inWindow.current === p.path}
       passing={passingBy}
@@ -155,18 +164,11 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
       className="flex min-h-0 w-full flex-1 flex-col items-center"
     >
       {picking && <Picker at={picking} projects={projects} inWindow={inWindow} onManage={onManage} onClose={() => setPicking(null)} />}
-      <ul ref={list} className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto pt-1.5 pb-2 [scrollbar-width:none]">
-        {pinned.map((p) => entry(p, false))}
-        {passing.length > 0 && (
-          <>
-            <li aria-hidden className="my-1 w-6 border-t border-line" />
-            {passing.map((p) => entry(p, true))}
-          </>
-        )}
-      </ul>
-      {/* At the foot of the bar (I28, user 2026-12-17: swapped with the menu and quick settings, which went to
-          its top): all projects, opening upwards. Inside the bar, so a right click here opens every project too */}
-      <div className={`zone-bar flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center border-t border-line bg-panel`}>
+      {/* On top again (user, 2026-12-19: at the foot it was overlooked): all projects, and beside it what the
+          bar holds, shown and switched in one (a sign on the button was too small). Inside the bar, so a right
+          click here opens every project too */}
+      {/* Two columns, as the logo and the menu above: the projects under the logo, the mode under the menu */}
+      <div className={`grid ${BAR_HEIGHT} w-full shrink-0 grid-cols-2 place-items-center border-b border-line px-0.5`}>
         <button
           ref={allButton}
           type="button"
@@ -180,6 +182,27 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
         >
           <LayoutGrid className="size-4" />
         </button>
+        <BarModeSelect />
+      </div>
+      <ul ref={list} className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto pt-1.5 pb-2 [scrollbar-width:none]">
+        {pinned.map((p, i) => (
+          <Fragment key={p.path}>
+            {recent && i === openOnes && i > 0 && <li aria-hidden className="my-0.5 w-6 border-t border-line" />}
+            {entry(p, false, i)}
+          </Fragment>
+        ))}
+        {passing.length > 0 && (
+          <>
+            <li aria-hidden className="my-1 w-6 border-t border-line" />
+            {passing.map((p) => entry(p, true))}
+          </>
+        )}
+      </ul>
+      {/* At the foot, in the row of the other columns' status bars: the quick settings, opening upwards */}
+      <div onContextMenu={(e) => e.stopPropagation()} className={`zone-bar flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center border-t border-line bg-panel`}>
+        <div className="relative">
+          <QuickSettings inBar />
+        </div>
       </div>
       {drag && dragged && (
         <div style={drag.ghost} className="surface-overlay pointer-events-none fixed z-50 flex flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 shadow-lg select-none">
@@ -220,6 +243,10 @@ function BarEntry(props: {
   passing: boolean;
   /** The bar shows the projects used last, not the pinned ones */
   recent: boolean;
+  /** In "Last used": the project has a window open (a stroke at its side) */
+  open: boolean;
+  /** In "Last used": the longer ago, the fainter (1 = full) */
+  fade: number;
   report: { asks: number; done: boolean };
   /** Some project of the bar is being dragged */
   dragging: boolean;
@@ -236,6 +263,7 @@ function BarEntry(props: {
   const why = !props.passing ? null : props.recent ? (props.shown ? null : t("Not among the last used: here until you looked at it")) : props.shown ? t("Not pinned: here while it is shown") : t("Not pinned: here until you looked at it");
   return (
     <li data-project={props.onPress ? p.path : undefined} className={`relative w-full px-1 ${props.dragged ? "opacity-35" : ""}`}>
+      {props.open && <span aria-hidden title={t("Open in a window")} className="absolute top-2.5 left-0 h-5 w-[3px] rounded-r-full bg-slate-400" />}
       {props.line && <span className={`pointer-events-none absolute right-1 left-1 z-10 h-0.5 rounded-full bg-ai ${props.line === "before" ? "-top-[3px]" : "-bottom-[3px]"}`} />}
       <button
         type="button"
@@ -246,7 +274,9 @@ function BarEntry(props: {
         onClick={(e) => (p.missing ? props.onMenu(e) : props.onOpen(e.ctrlKey || e.metaKey))}
         onAuxClick={(e) => e.button === 1 && !p.missing && props.onOpen(true)}
         onContextMenu={props.onMenu}
-        className={`flex w-full flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 ${props.dragging ? "cursor-grabbing" : ""} ${props.shown ? "project-shown bg-raised" : props.dragging ? "" : "hover:bg-raised/60"}`}
+        // Faded but whole again under the pointer, and never while it asks or is done: that must stand out
+        style={props.fade < 1 && !props.shown && !report.asks && !report.done ? { opacity: props.fade } : undefined}
+        className={`flex w-full flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 transition-opacity hover:!opacity-100 ${props.dragging ? "cursor-grabbing" : ""} ${props.shown ? "project-shown bg-raised" : props.dragging ? "" : "hover:bg-raised/60"}`}
       >
         <span className={`relative flex size-8 items-center justify-center rounded-md ${p.missing ? "opacity-40 grayscale" : ""} ${props.shown ? "ring-2 ring-brand" : ""} ${props.passing ? "outline-1 outline-offset-1 outline-slate-500 outline-dashed" : ""}`}>
           <ProjectMark project={p} size={24} />
@@ -421,6 +451,57 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
           />
         </label>
       </div>
+    </div>
+  );
+}
+
+/**
+ * What the bar holds, as a choice (user, 2026-12-19: a bare pin read as "pin this", not as a state): its
+ * sign on a set-in ground with ▾, a click lists both ways with a check at the one that holds.
+ */
+function BarModeSelect() {
+  const mode = useBarMode();
+  const menu = usePopover<HTMLDivElement>();
+  const ways: [BarMode, typeof Pin, string][] = [
+    ["pinned", Pin, t("Pinned")],
+    ["recent", History, t("Last used")],
+  ];
+  const Sign = mode === "recent" ? History : Pin;
+  return (
+    <div ref={menu.ref} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        aria-label={t("Project bar")}
+        title={`${t("Project bar")}: ${mode === "recent" ? t("Last used") : t("Pinned")}`}
+        onClick={() => menu.setOpen(!menu.open)}
+        className={`flex h-6 items-center rounded-md border border-line bg-base/60 pr-0.5 pl-1 text-slate-300 transition-colors hover:border-slate-500 hover:text-slate-100 ${menu.open ? "border-slate-500 text-slate-100" : ""}`}
+      >
+        <Sign className="size-3.5" />
+        <ChevronDown className="size-2.5 text-slate-500" />
+      </button>
+      {menu.open && (
+        <Panel width="w-[200px]" fromLeft>
+          <div className="px-3 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">{t("Project bar")}</div>
+          <div className="p-1 pt-0" role="radiogroup">
+            {ways.map(([id, Icon, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={mode === id}
+                onClick={() => (setBarMode(id), menu.setOpen(false))}
+                className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-overlay-hover ${mode === id ? "text-slate-50" : "text-slate-300"}`}
+              >
+                <Icon className="size-4 text-slate-400" />
+                <span className="flex-1">{label}</span>
+                {mode === id && <Check className="size-3.5 text-ai" />}
+              </button>
+            ))}
+          </div>
+        </Panel>
+      )}
     </div>
   );
 }

@@ -119,7 +119,7 @@ const Key = ({ children }: { children: string }) => <kbd className="text-[11px] 
  * What one switches in the course of a day, without a dialog; all takes effect at once and is kept
  * for this machine. A dot on the button tells that "do not disturb" is on.
  */
-/** @param inBar in the project bar (E8, at its top since I28): only the icon, no ▾, opening downwards from the left */
+/** @param inBar in the project bar (E8, at its foot since 2026-12-19): only the icon, no ▾, opening upwards */
 export function QuickSettings({ onColor = false, inBar = false }: { onColor?: boolean; inBar?: boolean }) {
   const menu = usePopover<HTMLDivElement>();
   const [settings] = useAttentionSettings();
@@ -139,7 +139,7 @@ export function QuickSettings({ onColor = false, inBar = false }: { onColor?: bo
         {unusual && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-changed" />}
       </button>
       {menu.open && (
-        <Panel fromLeft={inBar}>
+        <Panel up={inBar}>
           {/* No heading of its own: the button says what it is (user, 2026-12-03) */}
           <div className="h-1.5" />
           <div className="flex items-center gap-2 px-3 py-1 text-slate-200">
@@ -182,7 +182,7 @@ export async function reportProblem() {
   void openUrl(`${SOURCE_URL}/issues/new?body=${encodeURIComponent(body)}`);
 }
 
-/** @param inBar in the project bar (user, 2026-12-09; at its top since I28): opens downwards from the left */
+/** @param inBar in the project bar (user, 2026-12-09; beside the logo since 2026-12-19): opens downwards from the left */
 export function AppMenu({ onColor = false, inBar = false }: { onColor?: boolean; inBar?: boolean }) {
   const menu = usePopover<HTMLDivElement>();
   const [copied, setCopied] = useState(false);

@@ -58,10 +58,10 @@ const STEPS: Step[] = [
     says: () => t("Here are the projects you *pinned*, each with its mark and a short name. A number on a mark: an AI session there asks you something; a dot: it has finished.\n\nA project you did not pin shows *for a while below the line* when one of its sessions reports, until you looked at it. A click shows a project in this window; *Ctrl+Tab* takes you back to the previous one."),
     points: () => [
       [logo, t("The CodeDeck logo opens the welcome with the computer check; a red dot on it: something CodeDeck needs is missing")],
-      [icon(LayoutGrid), t("The button under the logo lists every project in its groups: search, open, pin to the bar, manage projects")],
+      [icon(LayoutGrid), t("The button under the logo lists every project in its groups: search, open, pin to the bar, manage projects. The choice beside it (▾) says what the bar holds: a pin for the pinned projects, a clock for the ones used last")],
       [icon(MousePointerClick), t("A right click on a free spot of the bar does the same")],
-      [icon(Menu), t("At the foot of the bar, the CodeDeck menu: settings, welcome, this tour, keyboard shortcuts, manual, close project")],
-      [icon(SlidersHorizontal), t("Quick settings: do not disturb, notifications, all settings")],
+      [icon(Menu), t("Beside the logo, the CodeDeck menu: settings, welcome, this tour, keyboard shortcuts, manual, close project")],
+      [icon(SlidersHorizontal), t("At the foot of the bar, the quick settings: do not disturb, notifications, all settings")],
       [icon(Keyboard), <>{key(t("Ctrl+Shift+P"))} {t("opens and closes the project management: all projects in their groups, with their details; there you add, pin and remove projects")}</>],
     ],
   },
@@ -154,7 +154,7 @@ const STEPS: Step[] = [
   {
     area: null,
     title: () => t("That's the round"),
-    says: () => t("You start an AI session, follow it, look at what it changed, write your next prompt in its chat and commit: that is a *round with CodeDeck*.\n\nEvery symbol explains itself in its *tooltip* when you point at it.\n\nThe keyboard shortcuts, this tour and the welcome are always in the *CodeDeck menu* at the bottom left."),
+    says: () => t("You start an AI session, follow it, look at what it changed, write your next prompt in its chat and commit: that is a *round with CodeDeck*.\n\nEvery symbol explains itself in its *tooltip* when you point at it.\n\nThe keyboard shortcuts, this tour and the welcome are always in the *CodeDeck menu* at the top left, beside the logo."),
   },
 ];
 
