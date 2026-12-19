@@ -8,7 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-const LIMIT: usize = 15;
+/// Room beyond the project bar's ten "Last used", for folders that are gone
+const LIMIT: usize = 20;
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Stored {

@@ -357,6 +357,30 @@ pub fn web_pair(app: AppHandle) -> Result<Pairing, String> {
     Ok(Pairing { code, url, svg, until_ms: now + devices::CODE_MS })
 }
 
+/// The address of one session in the web view, and that address as a QR code (SVG): a paired
+/// phone scans it at the conversation and is right in it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionLink {
+    url: String,
+    svg: String,
+}
+
+#[tauri::command]
+pub fn web_session_link(session: String, app: AppHandle) -> Result<SessionLink, String> {
+    let (address, port) = app.state::<Web>().running.locked().as_ref().map(|r| (r.address.clone(), r.port)).ok_or("Web access is off.")?;
+    // Session ids are tool ids (letters, digits, dashes): nothing to escape, but never trust it
+    let id: String = session.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    let url = format!("https://{address}:{port}/?session={id}");
+    let svg = qrcode::QrCode::new(url.as_bytes())
+        .map_err(|e| e.to_string())?
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(160, 160)
+        .quiet_zone(true)
+        .build();
+    Ok(SessionLink { url, svg })
+}
+
 /// Removes a paired device, or all of them (`None`): its open page stops within seconds.
 #[tauri::command]
 pub fn web_unpair(id: Option<String>, app: AppHandle) -> Result<(), String> {

@@ -188,21 +188,27 @@ function StartButton({ deck, starter, project, onStart }: { deck: boolean; start
   return (
     <div ref={field.ref} className="flex min-w-0 items-center">
       <div className={`flex h-7 min-w-0 items-center rounded-md border ${deck ? "border-ai/45" : "border-line"} ${field.open ? "bg-raised" : ""}`}>
+        {/* The place first, set apart as a field of its own: where the session will run tells the two buttons
+            apart; then what it does, with the account it starts in (user, 2026-12-19) */}
         <button
           type="button"
           disabled={!project || starter.busy}
           title={title}
           onClick={() => void go(offered)}
-          className="flex h-full min-w-0 items-center gap-1.5 rounded-l-md px-2 text-[12px] font-medium text-slate-200 hover:bg-raised disabled:opacity-60"
+          className="group/start flex h-full min-w-0 items-center rounded-l-md text-[12px] font-medium text-slate-200 disabled:opacity-60"
         >
-          {/* Account first, then the place, then what it does (user, 2026-12-18: no "+") */}
-          {offered && (
-            <span title={offered.name} className={`flex shrink-0 rounded ${switched ? "ring-1 ring-changed" : ""}`}>
-              <AccountMark account={offered} size={12} />
-            </span>
-          )}
-          {mine ? <Loader className="size-3.5 shrink-0 animate-spin" /> : <Sign className={`size-3.5 shrink-0 ${deck ? "text-ai" : "text-slate-400"}`} />}
-          <span className="hidden truncate @[19rem]/aline:inline">{t("New session")}</span>
+          <span className={`flex h-full shrink-0 items-center rounded-l-md border-r px-1.5 ${deck ? "border-ai/45 bg-ai/10" : "border-line bg-raised/50"}`}>
+            {mine ? <Loader className="size-3.5 animate-spin" /> : <Sign className={`size-3.5 ${deck ? "text-ai" : "text-slate-400"}`} />}
+          </span>
+          <span className="flex h-full min-w-0 items-center gap-1.5 px-2 group-hover/start:bg-raised">
+            <span className="hidden truncate @[19rem]/aline:inline">{offered ? t("New session with") : t("New session")}</span>
+            {offered && (
+              <span title={offered.name} className={`flex shrink-0 rounded ${switched ? "ring-1 ring-changed" : ""}`}>
+                <AccountMark account={offered} size={12} />
+              </span>
+            )}
+            {!offered && <span className="@[19rem]/aline:hidden">{t("New")}</span>}
+          </span>
         </button>
         <button
           type="button"

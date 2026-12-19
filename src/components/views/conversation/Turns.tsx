@@ -14,6 +14,7 @@ import { answerOf, asidesOf, clockOf, pagesIn, resultsOf, spanOf, workOf, writte
 import { DraftCard, PageCard, draftWord } from "./DraftCard";
 import { MarkdownText } from "../../MarkdownText";
 import { RequestBand } from "./RequestBand";
+import { turnHas, useFindMarks } from "./FindBar";
 
 /** How many of the latest turns stand in full; the ones before shrink to a line that opens. */
 const TURNS_IN_FULL = 2;
@@ -28,6 +29,8 @@ export function Turns({
   onCurrent,
   wanted,
   pages,
+  find = null,
+  onFound,
 }: {
   session: string;
   talk: Talk;
@@ -39,8 +42,14 @@ export function Turns({
   wanted: { at: number; n: number } | null;
   /** Pages the project's sessions published: those of this session go with the turn that named them */
   pages: PublishedPage[];
+  /** The search in the conversation (`FindBar`): what is sought, lower case, and the current match */
+  find?: { needle: string; index: number } | null;
+  onFound?: (count: number, turn: number | null) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const needle = find?.needle ?? "";
+  const found = useFindMarks(box, needle, find?.index ?? 0, talk);
+  useEffect(() => onFound?.(found.count, found.turn), [found.count, found.turn]);
   // The foot of the running turn out of view (one reads further up): a copy of its chip floats at the bottom
   const [footAway, setFootAway] = useState(false);
   const lookAtFoot = () => {
@@ -108,7 +117,7 @@ export function Turns({
       {talk.turns.map((turn, i) => (
         <Fragment key={i}>
           {talk.arrivals.filter((a) => a.before === i).map((a) => <Arrived key={`a${a.at}`} at={a.at} first={i === 0} />)}
-          <TurnBlock talk={talk} turn={turn} at={i} session={session} root={root} small={i < full} current={i === current} color={color} pages={pages} onChoose={() => onCurrent(i)} />
+          <TurnBlock talk={talk} turn={turn} at={i} session={session} root={root} small={i < full && !turnHas(turn, needle)} current={i === current} color={color} pages={pages} onChoose={() => onCurrent(i)} />
         </Fragment>
       ))}
       {talk.arrivals.filter((a) => a.before >= talk.turns.length).map((a) => <Arrived key={`a${a.at}`} at={a.at} first={talk.turns.length === 0} />)}
@@ -255,7 +264,7 @@ function TurnBlock({
       {line}
       {(turn.prompt || turn.images > 0) && (
         <p className="selectable mb-2.5 border-l-2 border-brand pl-2.5 whitespace-pre-wrap text-slate-100">
-          {turn.prompt}
+          <span data-find>{turn.prompt}</span>
           {/* The pictures that went with it are not kept, only how many */}
           {turn.images > 0 && <span className="ml-2 rounded border border-line px-1.5 text-[11px] whitespace-nowrap text-slate-400">▣ {plural(turn.images, "picture")}</span>}
         </p>
@@ -270,13 +279,13 @@ function TurnBlock({
             {i.after > 0 && <> · {t("after step {n}", { n: i.after })}</>}
             {i.at !== null && <> · {new Date(i.at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}</>}
           </span>
-          {i.text}
+          <span data-find>{i.text}</span>
           {i.images > 0 && <span className="ml-2 rounded border border-line px-1.5 text-[11px] whitespace-nowrap text-slate-400">▣ {plural(i.images, "picture")}</span>}
         </p>
       ))}
       {answer !== null || turn.writing ? (
         <>
-          <MarkdownText className="mt-2.5" text={turn.writing || answer || ""} onPath={(path) => revealInTree(inProject(path))} onLink={(url) => void openUrl(url)} />
+          <MarkdownText find className="mt-2.5" text={turn.writing || answer || ""} onPath={(path) => revealInTree(inProject(path))} onLink={(url) => void openUrl(url)} />
           <AnswerTools text={turn.writing || answer || ""} done={answer} viewKey={`${session}:${at}`} title={`${sessionTitle} · ${t("Turn {n}", { n: at + 1 })}`} />
         </>
       ) : (

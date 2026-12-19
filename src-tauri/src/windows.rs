@@ -394,6 +394,28 @@ pub fn closing(window: &tauri::Window) {
 /// Whether the start page has been shown since CodeDeck started.
 static OVERVIEW_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// A project window got the focus: its project counts as used last (the project bar's "Last used", the
+/// project CodeDeck opens at its next start).
+pub fn used(app: &AppHandle, label: &str) {
+    if let Some(win) = app.state::<Windows>().all().into_iter().find(|w| w.label == label) {
+        crate::recent::remember(&win.current.get().root);
+    }
+}
+
+/// The project used last whose folder is still there: the one CodeDeck opens when started without a
+/// folder, unless the start page is wanted (machine setting `startWith`).
+pub fn last_project() -> Option<Project> {
+    if crate::config::machine_settings().get(START_WITH).and_then(|v| v.as_str()) == Some("startPage") {
+        return None;
+    }
+    // Only one still on my list: one taken off it must not come back by itself (review, 2026-12-19)
+    let listed = crate::projects::list();
+    crate::recent::order().into_iter().filter(|p| p.is_dir() && listed.iter().any(|l| &l.path == p)).find_map(|p| Project::open(&p).ok())
+}
+
+/// Machine setting: what a start without a folder shows, the last project (unset) or the start page.
+const START_WITH: &str = "startWith";
+
 /// Shows the start page after the last project window closed, on that window's monitor.
 pub fn start_page_after_close(app: &AppHandle) -> Result<(), String> {
     let monitor = CLOSED_ON.lock().ok().and_then(|mut m| m.take());

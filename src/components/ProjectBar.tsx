@@ -16,6 +16,32 @@ import { dropAt, followDrag, moved, type DropAt } from "../drag";
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
 import { useContextMenu } from "./ContextMenu";
 import { plural, t } from "../i18n";
+import { followMachine } from "../machine";
+import { store } from "../store";
+
+/** What the bar holds (user, 2026-12-19): the pinned projects in an order of one's own, or, for many projects, the
+ *  ones used last. A setting of this computer. */
+export type BarMode = "pinned" | "recent";
+const BAR_KEY = "projectBar";
+const barMode = store<BarMode>("pinned");
+followMachine((m) => barMode.set(m[BAR_KEY] === "recent" ? "recent" : "pinned"));
+export const useBarMode = () => barMode.use();
+export function setBarMode(mode: BarMode) {
+  barMode.set(mode);
+  void setMachineSetting(BAR_KEY, mode === "pinned" ? null : mode);
+}
+
+/** How many projects "Last used" shows. */
+const LAST_USED = 10;
+
+/** The projects used last: those open in a window are in use now and stand first, among themselves by name;
+ *  then the others by when they were last shown. */
+export function lastUsed(projects: OverviewProject[]): OverviewProject[] {
+  const open = projects.filter((p) => p.label && !p.missing).sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
+  // One taken off my list stays off the bar, though it was used lately
+  const before = recentOf(projects, null).filter((p) => !p.label && p.listed);
+  return [...open, ...before].slice(0, LAST_USED);
+}
 
 const HEADING = "px-1.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase";
 
@@ -45,7 +71,10 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
   // Where the list of every project opens: at a right click on a free place of the bar (user, 2026-12-03)
   const [picking, setPicking] = useState<{ x: number; y: number } | null>(null);
   const menu = useContextMenu();
-  const pinned = projects.filter((p) => p.pinned).sort((a, b) => (a.barPlace ?? 1e6) - (b.barPlace ?? 1e6));
+  const mode = useBarMode();
+  const recent = mode === "recent";
+  // In "Last used" the bar keeps its own order: nothing to drag, nothing to pin
+  const pinned = recent ? lastUsed(projects) : projects.filter((p) => p.pinned).sort((a, b) => (a.barPlace ?? 1e6) - (b.barPlace ?? 1e6));
   const order = pinned.map((p) => p.path);
   const list = useRef<HTMLUListElement>(null);
   // The button for all projects at the foot: the picker opens beside it, as high as fits
@@ -87,7 +116,7 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
     return { icon: by < 0 ? ArrowUp : ArrowDown, label: by < 0 ? t("Move up") : t("Move down"), disabled: !next, run: () => void (next && arrange(next)) };
   };
   const passing = projects.filter((p) => {
-    if (p.pinned) return false;
+    if (order.includes(p.path)) return false;
     const r = reportOf(p, now);
     return p.path === inWindow.current || r.asks > 0 || r.done;
   });
@@ -100,16 +129,17 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
       name={nameOf(p)}
       shown={inWindow.current === p.path}
       passing={passingBy}
+      recent={recent}
       report={reportOf(p, now)}
       dragging={drag !== null}
       dragged={drag?.from === p.path}
       line={drag?.over?.path === p.path && moved(order, drag.from, p.path, drag.over.line) ? drag.over.line : null}
-      onPress={passingBy ? undefined : (e) => press(p.path, e)}
+      onPress={passingBy || recent ? undefined : (e) => press(p.path, e)}
       onOpen={(newWindow) => inWindow.onOpen(p.path, newWindow)}
       onMenu={(e) =>
         menu.open(e, p.name, [
-          ...(passingBy ? [] : [step(p, -1), step(p, 1)]),
-          { icon: p.pinned ? PinOff : Pin, label: p.pinned ? t("Unpin from the bar") : t("Pin to the bar"), divider: !passingBy, run: () => void setProject(p.path, "pinned", !p.pinned) },
+          ...(passingBy || recent ? [] : [step(p, -1), step(p, 1)]),
+          ...(recent ? [] : [{ icon: p.pinned ? PinOff : Pin, label: p.pinned ? t("Unpin from the bar") : t("Pin to the bar"), divider: !passingBy, run: () => void setProject(p.path, "pinned", !p.pinned) }]),
           ...windowItems(p, inWindow),
           ...(p.missing ? [{ icon: ListX, label: t("Take off my list (nothing on disk changes)"), run: () => void removeProject(p.path) }] : []),
           { icon: ListTree, label: t("Manage projects…"), divider: true, run: onManage },
@@ -188,6 +218,8 @@ function BarEntry(props: {
   name: string;
   shown: boolean;
   passing: boolean;
+  /** The bar shows the projects used last, not the pinned ones */
+  recent: boolean;
   report: { asks: number; done: boolean };
   /** Some project of the bar is being dragged */
   dragging: boolean;
@@ -201,7 +233,7 @@ function BarEntry(props: {
 }) {
   const { project: p, report } = props;
   const told = report.asks ? t("{n} asking", { n: report.asks }) : report.done ? t("A turn is done") : null;
-  const why = props.passing && !props.shown ? t("Not pinned: here until you looked at it") : props.passing ? t("Not pinned: here while it is shown") : null;
+  const why = !props.passing ? null : props.recent ? (props.shown ? null : t("Not among the last used: here until you looked at it")) : props.shown ? t("Not pinned: here while it is shown") : t("Not pinned: here until you looked at it");
   return (
     <li data-project={props.onPress ? p.path : undefined} className={`relative w-full px-1 ${props.dragged ? "opacity-35" : ""}`}>
       {props.line && <span className={`pointer-events-none absolute right-1 left-1 z-10 h-0.5 rounded-full bg-ai ${props.line === "before" ? "-top-[3px]" : "-bottom-[3px]"}`} />}
@@ -238,7 +270,7 @@ const COLUMN = 290;
  * Every project, in its groups as in the list, with search; a click shows it, the pin keeps it in the bar.
  * The groups spread over up to three columns so that the whole list fits on the screen without scrolling
  * (user, 2026-12-09); the number of columns is fixed when it opens, so the box does not jump while one
- * types. "Manage projects…" stands beside the search, where one sees it.
+ * types. "Manage projects…" and what the bar holds stand on top, the search at the foot.
  */
 export function Picker({ at: where, projects, inWindow, onManage, onClose }: { at: { x: number; y: number }; projects: OverviewProject[]; inWindow: InWindow; onManage: () => void; onClose: () => void }) {
   const [query, setQuery] = useState("");
@@ -246,6 +278,7 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const now = useNow();
+  const mode = useBarMode();
   const needle = query.trim().toLowerCase();
   const found = useMemo(() => projects.filter((p) => !needle || p.name.toLowerCase().includes(needle) || p.path.toLowerCase().includes(needle)), [projects, needle]);
   // In the groups of the list (folders of projects), as before (user, 2026-12-03); the pin tells the pinned
@@ -320,15 +353,18 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
         >
           <ProjectMark project={p} size={18} />
           <span className={`min-w-0 flex-1 truncate ${p.missing ? "text-slate-500 line-through" : ""}`}>{nameIn(p.name, sectionOf(p))}</span>
-          <button
-            type="button"
-            aria-label={p.pinned ? t("Unpin from the bar") : t("Pin to the bar")}
-            title={p.pinned ? t("Unpin from the bar") : t("Pin to the bar")}
-            onClick={(e) => (e.stopPropagation(), void setProject(p.path, "pinned", !p.pinned))}
-            className={`shrink-0 rounded p-1 hover:bg-raised ${p.pinned ? "text-slate-300" : "text-slate-600 opacity-0 group-hover:opacity-100 group-aria-selected:opacity-100"}`}
-          >
-            <Pin className="size-3.5" />
-          </button>
+          {/* Pins only where the bar holds the pinned ones */}
+          {mode === "pinned" && (
+            <button
+              type="button"
+              aria-label={p.pinned ? t("Unpin from the bar") : t("Pin to the bar")}
+              title={p.pinned ? t("Unpin from the bar") : t("Pin to the bar")}
+              onClick={(e) => (e.stopPropagation(), void setProject(p.path, "pinned", !p.pinned))}
+              className={`shrink-0 rounded p-1 hover:bg-raised ${p.pinned ? "text-slate-300" : "text-slate-600 opacity-0 group-hover:opacity-100 group-aria-selected:opacity-100"}`}
+            >
+              <Pin className="size-3.5" />
+            </button>
+          )}
           {/* A column of its own, so the pins before it stand on one line (user, 2026-12-03) */}
           <span className={`w-[72px] shrink-0 truncate text-right text-[11px] ${state?.className ?? ""}`}>{state?.word}</span>
         </div>
@@ -341,23 +377,12 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
       ref={box}
       role="dialog"
       aria-label={t("All projects")}
-      style={{ ...place, width: Math.max(cols * COLUMN, 380) + 12, visibility: columns === null ? "hidden" : undefined }}
+      style={{ ...place, width: Math.max(cols * COLUMN, 470) + 12, visibility: columns === null ? "hidden" : undefined }}
       className="surface-overlay fixed z-50 flex max-h-[calc(100vh-16px)] flex-col rounded-lg p-1.5 text-[13px]"
     >
-      <div className="mb-1.5 flex items-center gap-1.5">
-        <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-overlay-line bg-base px-2">
-          <Search className="size-3.5 shrink-0 text-slate-500" />
-          <input
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={keys}
-            placeholder={t("Search projects…")}
-            spellCheck={false}
-            className="h-7 min-w-0 flex-1 bg-transparent text-slate-100 outline-none placeholder:text-slate-600"
-          />
-        </label>
-        {/* Plain to see, beside the search (user, 2026-12-09): the logo is not the only way there */}
+      {/* On top what one does with the list: manage it, and what the bar holds (user, 2026-12-19) */}
+      <div className="mb-1.5 flex items-center gap-2 border-b border-overlay-line px-0.5 pb-1.5 text-[12px] text-slate-500">
+        {/* Plain to see (user, 2026-12-09): the logo is not the only way there */}
         <button
           type="button"
           onClick={() => (onClose(), onManage())}
@@ -367,6 +392,8 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
           <ListTree className="size-3.5 text-brand" />
           {t("Manage projects…")}
         </button>
+        <span className="ml-auto truncate">{t("Project bar")}</span>
+        <BarModeChoice />
       </div>
       {/* The groups in columns, none split while it fits in one; room for a scrollbar only when even three are too few */}
       <ul ref={list} role="listbox" style={{ columnCount: cols, columnGap: 12 }} className="min-h-0 flex-1 overflow-y-auto">
@@ -379,6 +406,47 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
         ))}
         {order.length === 0 && <li className="px-1.5 py-2 text-[12px] text-slate-500">{t("No project matches")}</li>}
       </ul>
+      {/* The search below the list, beside the button the picker opens from */}
+      <div className="mt-1 flex items-center">
+        <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-overlay-line bg-base px-2">
+          <Search className="size-3.5 shrink-0 text-slate-500" />
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={keys}
+            placeholder={t("Search projects…")}
+            spellCheck={false}
+            className="h-7 min-w-0 flex-1 bg-transparent text-slate-100 outline-none placeholder:text-slate-600"
+          />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/** The bar's two ways: the pinned projects, or the ones used last. Also under Settings → General. */
+export function BarModeChoice() {
+  const mode = useBarMode();
+  const choices: [BarMode, string, string][] = [
+    ["pinned", t("Pinned"), t("The bar holds the projects you pinned, in your order")],
+    ["recent", t("Last used"), t("The bar holds the ten projects used last: open ones first, by name, then by when you last had them open")],
+  ];
+  return (
+    <div className="flex h-7 shrink-0 items-center rounded-md border border-overlay-line p-0.5" role="radiogroup" aria-label={t("Project bar")}>
+      {choices.map(([id, label, about]) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={mode === id}
+          title={about}
+          onClick={() => setBarMode(id)}
+          className={`flex h-full items-center rounded px-2 text-[12px] ${mode === id ? "bg-overlay-hover text-slate-100" : "text-slate-500 hover:text-slate-200"}`}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }

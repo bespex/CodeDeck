@@ -52,9 +52,15 @@ impl Conversation for Claude {
         let text = |v: &Value| v.as_str().map(String::from);
         match m["type"].as_str().unwrap_or_default() {
             "control_response" if m["response"]["request_id"] == INIT => vec![facts(&m["response"]["response"], memory)],
+            // A model it took: it states it again only when the next turn begins, the field says it now
+            "control_response" if m["response"]["subtype"] == "success" && m["response"]["request_id"].as_str().is_some_and(|id| memory["models_asked"][id].is_string()) => {
+                let model = model_asked(memory, &m);
+                state(memory, model, None)
+            }
             // A change it refused (a model it does not have, a mode not allowed here): the choice beside
             // the field would otherwise stay silently on the old one
             "control_response" if m["response"]["subtype"] == "error" => {
+                model_asked(memory, &m);
                 let why = m["response"]["error"].as_str().unwrap_or("no reason given");
                 vec![Told::Trouble { text: format!("The tool refused a change: {why}") }]
             }
@@ -189,7 +195,10 @@ impl Conversation for Claude {
             Said::Model { model } => {
                 // Several of its choices may stand for the same model: the one chosen names it from now on
                 memory["chosen"] = json!(model);
-                vec![control(memory, json!({ "subtype": "set_model", "model": model }))]
+                let line = control(memory, json!({ "subtype": "set_model", "model": model }));
+                let id = format!("codedeck-{}", memory["sent"]);
+                memory["models_asked"][id.as_str()] = json!(model);
+                vec![line]
             }
             Said::Mode { mode } => vec![control(memory, json!({ "subtype": "set_permission_mode", "mode": mode }))],
             Said::Unqueue { .. } => Vec::new(),
@@ -204,6 +213,13 @@ impl Conversation for Claude {
 
 fn blocks(v: &Value) -> impl Iterator<Item = &Value> {
     v.as_array().into_iter().flatten()
+}
+
+/// The model a change asked for, if this answer is to it; taken out, an answer comes once.
+fn model_asked(memory: &mut Value, m: &Value) -> Option<String> {
+    let id = m["response"]["request_id"].as_str()?;
+    let asked = memory["models_asked"].as_object_mut()?.remove(id)?;
+    asked.as_str().map(String::from)
 }
 
 /// Model and mode as the tool states them, as far as they differ from what it stated before.
@@ -645,6 +661,17 @@ mod tests {
         assert_eq!(model[0]["request"], json!({ "subtype": "set_model", "model": "sonnet" }));
         assert_eq!(mode[0]["request"], json!({ "subtype": "set_permission_mode", "mode": "plan" }));
         assert_ne!(model[0]["request_id"], mode[0]["request_id"]);
+    }
+
+    #[test]
+    fn a_model_taken_is_told_at_once_not_only_at_the_next_turn() {
+        let mut memory = Value::Null;
+        let asked = written(&Said::Model { model: "opus".into() }, &mut memory);
+        let id = asked[0]["request_id"].as_str().unwrap().to_string();
+        let ok = json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id } }).to_string();
+        assert_eq!(Claude.read(&ok, &mut memory), vec![Told::State { model: Some("opus".into()), mode: None }]);
+        // Its answer comes once; an answer to anything else says nothing of the model
+        assert_eq!(Claude.read(&ok, &mut memory), vec![]);
     }
 
     #[test]

@@ -726,3 +726,13 @@ body {
     opacity: 0.8;
   }
 }
+
+/* Search in the conversation (FindBar.tsx): every match softly, the current one strong */
+::highlight(cd-find) {
+  background-color: color-mix(in srgb, var(--color-changed) 30%, transparent);
+  color: inherit;
+}
+::highlight(cd-find-current) {
+  background-color: var(--color-changed);
+  color: var(--color-base);
+}

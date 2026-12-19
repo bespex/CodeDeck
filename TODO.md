@@ -1,6 +1,6 @@
 # TODO
 
-<!-- Nächste Kennungen: T142, I34. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T143, I34. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
@@ -67,6 +67,11 @@
   - Steht: Fähigkeit `interject`, `Said::Interject`/`Told::Interjected`, Halter schickt nur bei offenem Schritt (sonst wartet es, endet die Runde vorher, wird es der nächste Prompt), Alt+Enter und Knopfwort im Fenster, langes Drücken in der Web-Ansicht, Anzeige in der Runde; Tests im Halter und im Modell.
   - Fertig, wenn: mit einer echten Deck-Session aus dem Dev-Build geprüft (Fenster und Handy).
   - Siehe: docs/GESPRAECH.md (Während der Runde)
+- [ ] T142 Suche im Gespräch
+  - Nutzer, 2026-12-19
+  - Warum: In langen Sessions findet man eine frühere Antwort nur durch Scrollen.
+  - Suchleiste mittig in der Kopfleiste des Gesprächsreiters (dort ist Platz), dazu Strg+F mit dem Fokus im Reiter; springt durch die Treffer in Prompts und Antworten, auch in älteren Runden.
+  - Fertig, wenn: ein Begriff aus einer frühen Runde gefunden, hervorgehoben und angesprungen wird.
 
 ## Ideen
 <!-- Entwürfe. Nicht ohne ausdrückliche Freigabe umsetzen. Sortiert nach Kosten/Nutzen, das günstigste zuerst (2026-11-30). -->

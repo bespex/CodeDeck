@@ -42,9 +42,9 @@ pub enum Urgency {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Check {
-    /// Unique: "tool:<id>", "git", "tmux", "terminal", "windows", "tray", or a viewer's program
+    /// Unique: "tool:<id>", "git", "tmux", "terminal", "windows", "tray", "clipboard", or a viewer's program
     pub id: String,
-    /// "tool", "git", "tmux", "terminal", "windows", "tray", "viewer"
+    /// "tool", "git", "tmux", "terminal", "windows", "tray", "clipboard", "viewer"
     pub kind: &'static str,
     pub name: String,
     pub url: Option<String>,
@@ -140,6 +140,20 @@ pub fn checks(platform: &Platform) -> Vec<Check> {
         detail: None,
         urgency: Urgency::Helpful,
         install: None,
+    });
+    // Pasting a screenshot or copied files into the prompt of a deck session reads the clipboard
+    // through these (`clipboard.rs`): xclip under X11, wl-paste of wl-clipboard under Wayland
+    let (clip_name, clip_program, clip_package) = if platform.wayland { ("wl-clipboard", "wl-paste", "wl-clipboard") } else { ("xclip", "xclip", "xclip") };
+    let clip_here = crate::platform::find_program(clip_program).is_some();
+    all.push(Check {
+        id: "clipboard".into(),
+        kind: "clipboard",
+        name: clip_name.into(),
+        url: None,
+        status: found(clip_here),
+        detail: None,
+        urgency: Urgency::Helpful,
+        install: (!clip_here).then(|| install(clip_package)).flatten(),
     });
     for (name, program) in VIEWERS {
         let here = crate::platform::find_program(program).is_some();

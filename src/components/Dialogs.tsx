@@ -17,6 +17,7 @@ import { useWindowHelp, WindowHelp } from "./WindowHelp";
 import { AttentionChoice, QuietChoice } from "./AttentionChoice";
 import { DialogFrame, useEscape } from "./DialogFrame";
 import { WebAccess } from "./WebAccess";
+import { BarModeChoice } from "./ProjectBar";
 
 /** The page of the app; bespex.run/codedeck once the website has moved to bespex.run. */
 export const HOME_URL = "https://bespex.github.io/codedeck/";
@@ -186,6 +187,7 @@ export function Shortcuts() {
     [t("Ctrl+Shift+P"), t("Open or close the project management")],
     ["Alt+↓ / Alt+↑", t("Conversation of the next or previous session in the deck")],
     ["Alt+W", t("Conversation of the next session in the deck that waits for you")],
+    [t("Ctrl+F"), t("In the conversation: search prompts and answers; Enter goes to the next match")],
     [t("Ctrl+click"), t("On a project or folder: open it in a new window. On a commit or snapshot in Changes: compare with the point shown")],
     [t("Middle click"), t("On a file: edit it. On a project: open it in a new window")],
     [t("Ctrl+Enter"), t("Commit, save a line comment, or send in the conversation")],
@@ -388,6 +390,37 @@ function StartScreen() {
   );
 }
 
+/** What a start without a folder shows: the project used last (user, 2026-12-19), or the start page. */
+function StartWith() {
+  const [value, setValue] = useState<"last" | "startPage">("last");
+  useEffect(() => void machineSettings().then((m) => setValue(m.startWith === "startPage" ? "startPage" : "last")), []);
+  const choose = (v: "last" | "startPage") => {
+    setValue(v);
+    void setMachineSetting("startWith", v === "last" ? null : v);
+  };
+  return (
+    <div className="flex rounded-md border border-overlay-line p-0.5" role="radiogroup" aria-label={t("Opens with")}>
+      {(
+        [
+          ["last", t("Last project")],
+          ["startPage", t("Start page")],
+        ] as const
+      ).map(([v, label]) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          onClick={() => choose(v)}
+          className={`rounded px-2 py-0.5 text-[12px] ${value === v ? "bg-overlay-hover text-slate-100" : "text-slate-500 hover:text-slate-200"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function General() {
   const global = useGlobalShortcuts();
   return (
@@ -404,6 +437,12 @@ function General() {
         <button type="button" onClick={() => void openWelcome()} className="action-text text-[12px] text-brand-soft">
           {t("Show")}
         </button>
+      </Setting>
+      <Setting label={t("Opens with")} note={t("What CodeDeck shows when started without a folder: the project you used last, or the start page with all projects.")} scope="machine">
+        <StartWith />
+      </Setting>
+      <Setting label={t("Project bar")} note={t("The bar at the left of a project window: the projects you pinned, in your order, or the ten used last. Also in the list of all projects at the foot of the bar.")} scope="machine">
+        <BarModeChoice />
       </Setting>
       <Setting label={t("Starts on")} note={t("The screen CodeDeck opens on. Windows opened later follow the start page.")} scope="machine">
         <StartScreen />

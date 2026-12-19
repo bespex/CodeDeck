@@ -22,6 +22,7 @@ import { Tooltip, ToolTipBody } from "./Tooltip";
 import { usePerProject } from "../projectMemory";
 import { ReviewHost } from "./ReviewPicker";
 import { PassOnHost } from "./PassOnDialog";
+import { FinishingHost } from "./views/conversation/Finishing";
 import { NextLine } from "./NextLine";
 import { useProjectLook } from "../projectLook";
 import { shownIn, unseenDraftIn, useDeckSettings, useDraftSeen, useShownSession, useTalkFact } from "../talk";
@@ -162,6 +163,7 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
       {/* "Review it" asked for where no sessions are at hand, e.g. the file list's menu */}
       {projectPath && <ReviewHost />}
       {projectPath && <PassOnHost />}
+      {projectPath && <FinishingHost />}
       <Tooltip
         area
         className="block shrink-0"

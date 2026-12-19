@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { openView } from "../view";
-import { setUsageConnection, type AssistantState, type Connection } from "../backend";
+import { setUsageConnection, type AccountUsage as AccountUsageFigures, type AssistantState, type Connection } from "../backend";
+import { Gauge } from "lucide-react";
 import { projectHarness, useConnections } from "../assistant";
 import { accountLook, useAccounts as useNamedAccounts } from "../accounts";
 import { useNow } from "../attention";
-import { LOCALE, t } from "../i18n";
+import { LOCALE, plural, t } from "../i18n";
 import { limitsOf, resetAt, span, STANDING_FILL, STANDING_TEXT, worst, type Limit } from "../usage";
 
 /** A small square in the colour of the account's place in the list, to tell the accounts apart (the sessions' colours). */
@@ -239,27 +240,50 @@ export function UsageSummary({ assistant }: { assistant: AssistantState }) {
   const tip = rows.length
     ? rows.map(({ look, limits }) => `${look.name}: ${limits.length ? limits.map((l) => `${l.label} ${Math.round(l.window.used)} %`).join(" · ") : t("no figures yet")}`).join("\n")
     : t("usage: set up");
-  // Three accounts must fit a narrow column (user, 2026-12-03): names are capped and go first when room
-  // runs out (colour and tooltip still say whose it is), the share never does
+  // A status, not a row per account (user, 2026-12-19: with many accounts it was too much): only those running
+  // short are named, the most used first; the account of the conversation shows its own beside the field
+  const tight = rows.filter((r) => r.top && r.standing !== "fine").sort((a, b) => b.top!.window.used - a.top!.window.used);
+  const SHOWN = 2;
   return (
     <button
       type="button"
       aria-label={t("AI usage")}
       title={`${t("AI usage")}\n${tip}\n${t("Click: details in Activity")}`}
       onClick={() => openView("activity")}
-      className="flex h-7 min-w-0 items-center gap-2.5 overflow-hidden rounded-md px-1.5 text-[11.5px] whitespace-nowrap hover:bg-raised"
+      className="flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded-md px-1.5 text-[11.5px] whitespace-nowrap hover:bg-raised"
     >
+      <Gauge className={`size-3.5 shrink-0 ${tight.length ? STANDING_TEXT[tight[0].standing] : "text-slate-500"}`} />
       {rows.length === 0 ? (
         <span className="text-slate-500">{t("usage: set up")}</span>
+      ) : tight.length === 0 ? (
+        <span className="truncate text-slate-400">{plural(rows.length, "account")} · {t("all fine")}</span>
       ) : (
-        rows.map(({ c, look, top, standing }) => (
-          <span key={`${c.harness} ${c.dir}`} className="flex min-w-0 items-center gap-1">
-            <span className="size-2 shrink-0 rounded-[2px]" style={{ background: look.color }} />
-            <span className="max-w-[5.5rem] min-w-0 truncate text-slate-400 @max-[19rem]/sfoot:hidden">{look.name}</span>
-            <span className={`shrink-0 tabular-nums ${top ? STANDING_TEXT[standing] : "text-slate-500"}`}>{top ? `${Math.round(top.window.used)}%` : "–"}</span>
-          </span>
-        ))
+        <>
+          {tight.slice(0, SHOWN).map(({ c, look, top, standing }) => (
+            <span key={`${c.harness} ${c.dir}`} className="flex min-w-0 items-center gap-1">
+              <span className="size-2 shrink-0 rounded-[2px]" style={{ background: look.color }} />
+              <span className="max-w-[5.5rem] min-w-0 truncate text-slate-400">{look.name}</span>
+              <span className={`shrink-0 tabular-nums ${STANDING_TEXT[standing]}`}>{Math.round(top!.window.used)}%</span>
+            </span>
+          ))}
+          {tight.length > SHOWN && <span className="shrink-0 text-slate-500">+{tight.length - SHOWN}</span>}
+          {rows.length > tight.length && <span className="shrink-0 truncate text-slate-500">· {t("{n} fine", { n: rows.length - tight.length })}</span>}
+        </>
       )}
+    </button>
+  );
+}
+
+/** How the account a session runs in stands, for beside its conversation's field: its most used limit. */
+export function AccountUsage({ usage }: { usage: AccountUsageFigures | undefined }) {
+  const now = useNow();
+  const limits = limitsOf(usage, now);
+  if (limits.length === 0) return null;
+  const top = limits.reduce((m, l) => (l.window.used > m.window.used ? l : m));
+  const tip = limits.map((l) => `${l.label}: ${Math.round(l.window.used)} %` + ` · ${t("starts over in {time}", { time: span(l.window.resetsAt - Math.floor(now / 1000)) })}`).join("\n");
+  return (
+    <button type="button" onClick={() => openView("activity")} title={`${tip}\n${t("Click: details in Activity")}`} className={`shrink-0 rounded px-1 tabular-nums hover:bg-raised ${STANDING_TEXT[worst(limits)]}`}>
+      {top.label} {Math.round(top.window.used)} %
     </button>
   );
 }

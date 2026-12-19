@@ -62,6 +62,8 @@ function purposeOf(c: Check): string {
       return t("Under X11 CodeDeck places its windows, holds the global shortcut Ctrl+Alt+L and brings the window of an AI session started by hand to the front. Wayland does not allow that.");
     case "tray":
       return t("The CodeDeck icon in the panel: a click brings CodeDeck to the front, and at login CodeDeck waits there without a window. On GNOME it needs the AppIndicator extension.");
+    case "clipboard":
+      return t("Lets you paste a screenshot or files copied in the file manager into the prompt of a session in the deck. Without it, pictures go along only as a file or by dragging them in.");
     case "viewer":
       return (
         {

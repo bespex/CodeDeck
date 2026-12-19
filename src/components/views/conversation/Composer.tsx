@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CornerDownLeft, ImagePlus, MessageSquareQuote, Square, Undo2, X } from "lucide-react";
 import { dropAnswerNote, notesText, sentAnswerNotes, useAnswerNotes, type AnswerNote } from "../../../answerNotes";
-import type { SessionContext } from "../../../backend";
+import { clipboardPaste, type AccountUsage as AccountUsageFigures, type SessionContext } from "../../../backend";
 import { t } from "../../../i18n";
 import { draftOf, keepDraft, onGivenBack, rememberChoices, say, setDeckSettings, useDeckSettings } from "../../../talk";
 import { busy, waitingOn, type Choice, type Command, type Talk } from "../../../talkModel";
@@ -11,6 +11,7 @@ import { DropUp } from "../../DropUp";
 import { AccountMark } from "../../ProjectMark";
 import { accountLook, useAccounts } from "../../../accounts";
 import { useEscape } from "../../DialogFrame";
+import { AccountUsage } from "../../UsagePanel";
 
 /** A mode in CodeDeck's words (the adapter says which kind it is); one CodeDeck does not know under the tool's own name. */
 export function modeWords(mode: Choice): { label: string; about?: string } {
@@ -40,12 +41,16 @@ export function modelWords(model: Choice): { label: string; about?: string } {
 
 /** The account the session runs in, apart from what can be chosen beside it (user, 2026-12-18): it is no
  *  choice, it cannot change during a session. */
-function AccountChip({ dir }: { dir: string }) {
+function AccountChip({ dir, usage }: { dir: string; usage?: AccountUsageFigures }) {
   const look = accountLook(useAccounts(), dir);
+  // With what it has used: the account this conversation spends is the one that counts here (user, 2026-12-19)
   return (
-    <span title={t("Runs in the account {account} ({dir})", { account: look.name, dir })} className="flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-md border border-line px-1.5 text-[12px] text-slate-300">
-      <AccountMark account={look} size={12} />
-      <span className="truncate">{look.name}</span>
+    <span className="flex h-6 max-w-56 shrink-0 items-center gap-1.5 rounded-md border border-line pl-1.5 text-[12px] text-slate-300">
+      <span title={t("Runs in the account {account} ({dir})", { account: look.name, dir })} className="flex min-w-0 items-center gap-1.5 pr-1.5">
+        <AccountMark account={look} size={12} />
+        <span className="truncate">{look.name}</span>
+      </span>
+      <AccountUsage usage={usage} />
     </span>
   );
 }
@@ -71,6 +76,12 @@ function pictureOf(file: File): Promise<Picture> {
     reader.onerror = () => reject(String(reader.error));
     reader.readAsDataURL(file);
   });
+}
+
+/** Pasted text that names files: every line an absolute path or a `file://` address. */
+function looksLikeFiles(text: string): boolean {
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  return lines.length > 0 && lines.length <= 50 && lines.every((l) => l.startsWith("file://") || (l.startsWith("/") && !/\s{2}/.test(l)));
 }
 
 /** The commands that fit what is typed: only while the field holds `/` and a word, nothing else. */
@@ -128,7 +139,7 @@ function useHeldKey(): "ctrl" | "alt" | null {
 /** Where one writes to the session. Between turns Ctrl+Enter and Alt+Enter send; during a turn
  *  Ctrl+Enter (and a click) queue it for after the turn, Alt+Enter puts it into the turn, where the
  *  tool can (`interjects`). */
-export function Composer({ session, harness, talk, open, joined, escOnce = false, context = null, interjects = false, account = null }: { session: string; harness: string; talk: Talk; open: boolean; joined: boolean; escOnce?: boolean; context?: SessionContext | null; interjects?: boolean; account?: string | null }) {
+export function Composer({ session, harness, talk, open, joined, escOnce = false, context = null, interjects = false, account = null, usage }: { session: string; harness: string; talk: Talk; open: boolean; joined: boolean; escOnce?: boolean; context?: SessionContext | null; interjects?: boolean; account?: string | null; usage?: AccountUsageFigures }) {
   const held = useHeldKey();
   const [text, setText] = useState(() => draftOf(session));
   const [pictures, setPictures] = useState<Picture[]>([]);
@@ -277,9 +288,32 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
             onChange={(e) => setText(e.target.value)}
             onPaste={(e) => {
               const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
-              if (files.length === 0) return;
+              if (files.length > 0) {
+                e.preventDefault();
+                return addPictures(files);
+              }
+              // The webview hands over no screenshot that lives only in the clipboard, and files copied
+              // in a file manager as text at best: then the system's clipboard is asked (`clipboard.rs`)
+              const pasted = e.clipboardData.getData("text/plain");
+              if (pasted && !looksLikeFiles(pasted)) return;
               e.preventDefault();
-              addPictures(files);
+              const el = e.currentTarget;
+              const [from, to] = [el.selectionStart, el.selectionEnd];
+              const put = (s: string) => {
+                setText((was) => was.slice(0, from) + s + was.slice(to));
+                requestAnimationFrame(() => el.setSelectionRange(from + s.length, from + s.length));
+              };
+              clipboardPaste(pasted || null).then(
+                (found) => {
+                  if (found.length === 0) return pasted ? put(pasted) : setFailed(t("Nothing in the clipboard that the session can take."));
+                  const taken = found.filter((f) => f.data && f.media);
+                  setPictures((all) => [...all, ...taken.map((f) => ({ media: f.media!, data: f.data!, name: f.name }))]);
+                  // Documents and other files go by their path: the session reads them itself
+                  const named = found.filter((f) => !(f.data && f.media) && f.path).map((f) => f.path!);
+                  if (named.length) put(named.join(named.length > 1 ? "\n" : " "));
+                },
+                (why) => (pasted ? put(pasted) : setFailed(String(why))),
+              );
             }}
             onKeyDown={(e) => {
               if (offered.length > 0) {
@@ -307,14 +341,8 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
             className="block w-full resize-none bg-transparent px-3 pt-2 pb-1 text-[13px] leading-relaxed outline-none disabled:opacity-60"
           />
           <div className="flex h-8 items-center gap-3 px-1.5 text-[12px] whitespace-nowrap text-slate-500">
-            {account && <AccountChip dir={account} />}
+            {account && <AccountChip dir={account} usage={usage} />}
             {open && <WorkChoices session={session} harness={harness} talk={talk} onFailed={setFailed} />}
-            {open && (
-              <label title={t("Add a picture; pasting or dropping one into the field works too")} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-raised hover:text-slate-100">
-                <ImagePlus className="size-3.5" />
-                <input type="file" accept={PICTURES.join(",")} multiple className="hidden" onChange={(e) => (addPictures([...(e.target.files ?? [])]), (e.target.value = ""))} />
-              </label>
-            )}
             {about && (
               <span title={about.title} className="shrink-0">
                 {about.short}
@@ -322,6 +350,13 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
             )}
             <span className="truncate">{escOnce ? <span className="text-slate-200">{t("Esc again stops the turn")}</span> : waits ? t("The session waits for your answer above.") : running ? t("The session is working.") : ""}</span>
             <span className="ml-auto flex shrink-0 items-center gap-2">
+              {/* What goes along with the prompt sits by the send button, set well apart from it (user, 2026-12-19) */}
+              {open && (
+                <label title={t("Add a picture; pasting one (also a screenshot) or dropping it into the field works too. Pasted files of other kinds go by their path.")} className="mr-4 grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-raised hover:text-slate-100">
+                  <ImagePlus className="size-3.5" />
+                  <input type="file" accept={PICTURES.join(",")} multiple className="hidden" onChange={(e) => (addPictures([...(e.target.files ?? [])]), (e.target.value = ""))} />
+                </label>
+              )}
               {running && (
                 <button
                   type="button"

@@ -2,25 +2,27 @@
 // column. The turns in the flow (`Turns`), beside them what CodeDeck knows of the turn being read
 // (`TurnPanel`), below where one writes (`Composer`).
 
-import { useEffect, useState } from "react";
-import { PanelRight } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { PanelRight, Search } from "lucide-react";
 import { openSession, sessionSeen, type AssistantState, type Session } from "../../../backend";
 import { useSessionMarks } from "../../../assistant";
 import { t } from "../../../i18n";
 import { useProjectLook } from "../../../projectLook";
 import { say, setDeckSettings, shownIn, useDeckSettings, useShownSession, useTalk } from "../../../talk";
-import { busy, type Talk } from "../../../talkModel";
+import { busy } from "../../../talkModel";
 
 /** How soon the second Esc has to follow the first to stop the turn. */
 const ESC_TWICE = 800;
 import { openStartField } from "../../NewSession";
 import { SessionBadge } from "../../SessionBadge";
-import { TitleField } from "../../SessionsPanel";
-import { Composer, modelWords, modeWords } from "./Composer";
+import { TitleField, titleOf } from "../../SessionsPanel";
+import { Composer } from "./Composer";
 import { TurnPanel, usePanelShown } from "./TurnPanel";
 import { SessionMenu } from "./WholeSession";
 import { Interjections } from "./QuickAnswer";
+import { PhoneAccess } from "./PhoneAccess";
 import { Turns } from "./Turns";
+import { FindBar, type Find } from "./FindBar";
 
 export function ConversationView({ assistant }: { assistant: AssistantState }) {
   const shown = useShownSession();
@@ -59,6 +61,26 @@ export function ConversationView({ assistant }: { assistant: AssistantState }) {
     const timer = setTimeout(() => setEscAt(0), ESC_TWICE);
     return () => clearTimeout(timer);
   }, [escAt]);
+  // Ctrl+F searches the conversation (`FindBar`); the query stays when one goes to another session
+  const [find, setFind] = useState<Find | null>(null);
+  const [found, setFound] = useState<{ count: number; turn: number | null }>({ count: 0, turn: null });
+  const view = useRef<HTMLDivElement>(null);
+  const openFind = () => setFind((f) => ({ query: f?.query ?? "", index: f?.index ?? 0, focus: Date.now() }));
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
+      // Not when something lies over the tab (the project management has its own Ctrl+F)
+      const el = view.current;
+      const r = el?.getBoundingClientRect();
+      const top = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (!el || !top || !el.contains(top)) return;
+      e.preventDefault();
+      openFind();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => setFind((f) => f && { ...f, index: 0 }), [session?.id]);
   if (!session) return <NotHere session={null} converse={converse} root={root} />;
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || !running || !state.open) return;
@@ -68,19 +90,23 @@ export function ConversationView({ assistant }: { assistant: AssistantState }) {
     } else setEscAt(Date.now());
   };
   return (
-    <div className="flex h-full min-h-0 flex-col" onKeyDown={onKey}>
-      <Head session={session} talk={state.talk} open={state.open} panel={panel} onPanel={() => setPanel(!panel)} root={root} renaming={renaming} setRenaming={setRenaming} />
+    <div ref={view} className="flex h-full min-h-0 flex-col" onKeyDown={onKey}>
+      <Head session={session} open={state.open} panel={panel} onPanel={() => setPanel(!panel)} onFind={() => (find ? setFind(null) : openFind())} finding={!!find} root={root} renaming={renaming} setRenaming={setRenaming} />
       {!state.known ? null : !state.open && state.talk.turns.length === 0 ? (
         <NotHere session={session} converse={converse && session.capabilities.converse} root={root} />
       ) : (
         <>
           <div className="flex min-h-0 flex-1">
-            <Turns key={session.id} session={session.id} talk={state.talk} root={root} color={color} onEnd={setAtEnd} current={current} onCurrent={setReading} wanted={wanted} pages={assistant.found.pages} />
+            {/* The search bar over the conversation only, not over the side panel (user, 2026-12-19) */}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {find && state.talk.turns.length > 0 && <FindBar find={find} count={found.count} turn={found.turn} onChange={setFind} onClose={() => setFind(null)} />}
+              <Turns key={session.id} session={session.id} talk={state.talk} root={root} color={color} onEnd={setAtEnd} current={current} onCurrent={setReading} wanted={wanted} pages={assistant.found.pages} find={find ? { needle: find.query.trim().toLowerCase(), index: find.index } : null} onFound={(count, turn) => setFound({ count, turn })} />
+            </div>
             {panel && state.talk.turns.length > 0 && <TurnPanel session={session} talk={state.talk} at={current} root={root} pages={assistant.found.pages} onGo={(at) => (setReading(at), setWanted({ at, n: Date.now() }))} />}
           </div>
           {/* Another session asks meanwhile: a line above the field, answered right there (T113) */}
           <Interjections sessions={assistant.sessions} shown={session.id} />
-          <Composer key={`c-${session.id}`} escOnce={!!escAt && running} context={session.context} session={session.id} harness={session.harness} talk={state.talk} interjects={session.capabilities.interject && !!state.interject} account={session.account} open={state.open} joined={panel && state.talk.turns.length > 0} />
+          <Composer key={`c-${session.id}`} escOnce={!!escAt && running} context={session.context} session={session.id} harness={session.harness} talk={state.talk} interjects={session.capabilities.interject && !!state.interject} account={session.account} usage={assistant.usage.find((u) => u.account === session.account)} open={state.open} joined={panel && state.talk.turns.length > 0} />
         </>
       )}
     </div>
@@ -153,12 +179,8 @@ export function NotHere({ session, converse, root, floating = false, onDone }: {
 }
 
 /** Whom one talks to: the same sign as on its card, so that it is never a guess. */
-function Head({ session, talk, open, panel, onPanel, root, renaming, setRenaming }: { session: Session; talk: Talk; open: boolean; panel: boolean; onPanel: () => void; root: string; renaming: boolean; setRenaming: (on: boolean) => void }) {
+function Head({ session, open, panel, onPanel, onFind, finding, root, renaming, setRenaming }: { session: Session; open: boolean; panel: boolean; onPanel: () => void; onFind: () => void; finding: boolean; root: string; renaming: boolean; setRenaming: (on: boolean) => void }) {
   const mark = useSessionMarks().of(session.id);
-  const shownModel = talk.models.find((m) => m.id === talk.model);
-  const model = shownModel ? modelWords(shownModel).label : talk.model;
-  const chosen = talk.modes.find((m) => m.id === talk.mode);
-  const mode = chosen && modeWords(chosen).label;
   return (
     // The stroke in its colour, as on its card in the sessions column
     <div style={mark ? { boxShadow: `inset 3px 0 0 ${mark.color}` } : undefined} className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-4 text-[12px] text-slate-400">
@@ -168,12 +190,17 @@ function Head({ session, talk, open, panel, onPanel, root, renaming, setRenaming
         <TitleField session={session} onDone={() => setRenaming(false)} />
       ) : (
         <button type="button" onClick={() => setRenaming(true)} title={t("Rename")} className="action-text min-w-0 truncate text-left font-semibold text-slate-100">
-          {session.title ?? t("AI session")}
+          {titleOf(session)}
         </button>
       )}
-      {model && <span className="truncate">· {model}</span>}
-      {mode && <span className="truncate">· {mode}</span>}
+      {/* Right behind the title, where one looks (user, 2026-12-19: at the far right it was hidden) */}
+      <button type="button" onClick={onFind} aria-pressed={finding} title={t("Search in the conversation · Ctrl+F")} className={`ml-1 shrink-0 rounded p-1 hover:bg-raised hover:text-slate-100 ${finding ? "bg-raised text-ai" : ""}`}>
+        <Search className="size-3.5" />
+      </button>
+      {/* Model and mode stand below, beside the field, where they are chosen (user, 2026-12-19: not twice) */}
       <span className="ml-auto shrink-0">{open ? t("in the deck · unofficial") : t("ended")}</span>
+      {/* Led from the deck, it can be led from a phone in the local network as well (docs/WEBZUGRIFF.md) */}
+      {open && <PhoneAccess session={session.id} />}
       {/* While the side panel is hidden its foot is too: what one can do with the session, behind ⋯ here */}
       {!panel && <SessionMenu session={session} root={root} />}
       <button

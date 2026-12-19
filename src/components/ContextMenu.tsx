@@ -148,8 +148,9 @@ function ContextMenu({ menu, onMore, onClose }: { menu: MenuState; onMore: (menu
       className={`flex w-full items-center gap-2 py-1.5 pr-3 text-left text-slate-200 outline-none hover:bg-overlay-hover focus-visible:bg-overlay-hover disabled:text-slate-500 disabled:hover:bg-transparent ${nested ? "bg-overlay-hover/30 pl-7" : "pl-3"}`}
     >
       {item.icon ? <item.icon className={`size-3.5 shrink-0 ${item.ai ? "text-ai" : "text-slate-400"}`} /> : <span className="size-3.5 shrink-0" />}
-      <span className="truncate">{item.label}</span>
-      {item.hint && <span className="ml-auto truncate pl-4 text-[11px] text-slate-500">{item.hint}</span>}
+      {/* The label is what one chooses: it stays whole, the hint beside it gives way (user, 2026-12-19) */}
+      <span className="shrink-0 whitespace-nowrap">{item.label}</span>
+      {item.hint && <span title={typeof item.hint === "string" ? item.hint : undefined} className="ml-auto min-w-0 truncate pl-4 text-[11px] text-slate-500">{item.hint}</span>}
       {item.more && <ChevronRight className={`size-3.5 shrink-0 text-slate-500 ${item.hint ? "" : "ml-auto"} ${unfolded[item.label] ? "rotate-90" : ""}`} />}
     </button>
   );
@@ -167,7 +168,7 @@ function ContextMenu({ menu, onMore, onClose }: { menu: MenuState; onMore: (menu
         const i = items.indexOf(document.activeElement as HTMLElement);
         items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
       }}
-      className="surface-overlay fixed z-50 flex max-w-96 min-w-56 flex-col rounded-lg py-1 text-[12px]"
+      className="surface-overlay fixed z-50 flex max-w-[min(32rem,calc(100vw-16px))] min-w-56 flex-col rounded-lg py-1 text-[12px]"
     >
       {/* An empty title: the menu is about the row it opened on, which says what it is */}
       {menu.title ? <div className="shrink-0 truncate px-3 pt-0.5 pb-1 font-mono text-[11px] text-slate-500">{menu.title}</div> : <div className="h-0.5 shrink-0" />}

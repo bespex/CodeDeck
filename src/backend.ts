@@ -573,8 +573,9 @@ export function scratchTwins(): Promise<Twin[]> {
 }
 
 /** Moves files or folders of the scratch folder to the trash. */
-export function scratchTrash(paths: string[]): Promise<void> {
-  if (live) return invoke("scratch_trash", { paths });
+/** `root`: only if the window still shows that project (a run that may outlast what the window shows). */
+export function scratchTrash(paths: string[], root?: string): Promise<void> {
+  if (live) return invoke("scratch_trash", { paths, root: root ?? null });
   // A folder takes everything in it along
   mockScratch = mockScratch.filter((f) => !paths.some((p) => f.path === p || f.path.startsWith(`${p}/`)));
   return Promise.resolve();
@@ -2460,7 +2461,7 @@ export interface Platform {
 /** One thing CodeDeck looked for on this computer, for the welcome (`welcome.rs`). */
 export interface Check {
   id: string;
-  kind: "tool" | "git" | "tmux" | "terminal" | "windows" | "tray" | "viewer";
+  kind: "tool" | "git" | "tmux" | "terminal" | "windows" | "tray" | "clipboard" | "viewer";
   name: string;
   url: string | null;
   status: "found" | "missing" | "limited";
@@ -2484,6 +2485,7 @@ export function checkup(fresh: boolean): Promise<Check[]> {
     { id: "terminal", kind: "terminal", name: "Terminal", url: null, status: p.terminal ? "found" : "missing", detail: p.terminal, urgency: "helpful", install: null },
     { id: "windows", kind: "windows", name: "X11 / Wayland", url: null, status: p.raiseWindows ? "found" : "limited", detail: p.wayland ? "Wayland" : "X11", urgency: "helpful", install: null },
     { id: "tray", kind: "tray", name: "Tray", url: null, status: p.tray ? "found" : "missing", detail: null, urgency: "helpful", install: null },
+    { id: "clipboard", kind: "clipboard", name: p.wayland ? "wl-clipboard" : "xclip", url: null, status: off.includes("noclip") ? "missing" : "found", detail: null, urgency: "helpful", install: off.includes("noclip") ? `sudo apt install ${p.wayland ? "wl-clipboard" : "xclip"}` : null },
     viewer("Marq", "marq", true),
     viewer("Dirq", "dirq", !off.includes("nodirq")),
     viewer("Hyqe", "hyqe", false),
@@ -3298,6 +3300,33 @@ export function webPair(): Promise<WebPairing> {
   const url = `http://192.168.178.20:${mockWeb.port + 1}/?code=K7Q4-M2XP`;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29" width="200" height="200"><rect width="29" height="29" fill="#fff"/><path d="M2 2h7v7H2zM20 2h7v7h-7zM2 20h7v7H2z" fill="none" stroke="#000" stroke-width="1"/><path d="M4 4h3v3H4zM22 4h3v3h-3zM4 22h3v3H4zM12 12h5v5h-5z" fill="#000"/></svg>`;
   return Promise.resolve({ code: "K7Q4-M2XP", url, svg, untilMs: Date.now() + 5 * 60000 });
+}
+
+/** The address of one session in the web view, with a QR code for a paired phone. */
+export function webSessionLink(session: string): Promise<{ url: string; svg: string }> {
+  if (live) return invoke("web_session_link", { session });
+  const url = `https://${mockWeb.address ?? "192.168.178.20"}:${mockWeb.port}/?session=${session}`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29" width="160" height="160"><rect width="29" height="29" fill="#fff"/><path d="M2 2h7v7H2zM20 2h7v7h-7zM2 20h7v7H2z" fill="none" stroke="#000" stroke-width="1"/><path d="M4 4h3v3H4zM22 4h3v3h-3zM4 22h3v3H4zM12 12h5v5h-5zM20 14h2v6h-2zM14 20h4v2h-4z" fill="#000"/></svg>`;
+  return Promise.resolve({ url, svg });
+}
+
+/** Something pasted into the prompt field: a picture to go along (`media`, `data`) or a file by its path. */
+export interface Pasted {
+  name: string;
+  path?: string;
+  media?: string;
+  data?: string;
+}
+
+/** What a paste brings from the system's clipboard (screenshots, files copied in a file manager);
+ *  `text` is the plain text the paste event saw. Empty: it is plain text after all. */
+export function clipboardPaste(text: string | null): Promise<Pasted[]> {
+  if (live) return invoke("clipboard_paste", { text });
+  // Preview: a copied file list stands for itself, no text for a screenshot
+  if (text?.startsWith("file://")) return Promise.resolve(text.split("\n").map((l) => ({ name: l.split("/").pop() ?? l, path: l.slice(7) })));
+  if (text) return Promise.resolve([]);
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqPv/HwAFhQKA0xV0WAAAAABJRU5ErkJggg==";
+  return Promise.resolve([{ name: "pasted.png", media: "image/png", data: png }]);
 }
 
 /** Removes a paired device, or all (`null`). */

@@ -29,6 +29,7 @@ import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSessio
 import { ReviewButton } from "./ReviewPicker";
 import { RoleChip, roleWorking } from "./RoleChip";
 import { DialogueBadge, HandoverLine, ReviewOutcome } from "./ReviewOutcome";
+import { FinishingLine } from "./views/conversation/Finishing";
 import { RelayButton } from "./RelayButton";
 import { handoversTo } from "../review";
 import { useProjectAccount, useProjectLook } from "../projectLook";
@@ -104,7 +105,8 @@ function Outcome({ session: s, onError }: { session: Session; onError: (e: unkno
   ) : null;
 }
 
-const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortId(s.id) });
+/** A session's name; one without a title by its id, as its card shows it. */
+export const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortId(s.id) });
 const markOf = (s: Session, known: SessionMark | null): SessionMark =>
   known ?? { id: s.id, color: `var(--color-session-${s.color})`, short: s.short, title: s.title };
 
@@ -732,6 +734,8 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               Under "Earlier" a card is two lines until it is opened: ten old sessions must not fill the column */}
           {/* What it does for a handover, and where that stands (docs/ARBEITSMODI.md 5) */}
           {!folded && <HandoverLine session={s} />}
+          {/* Being finished after its closing turn: how far, or where it stopped */}
+          {!folded && projectPath && <FinishingLine session={s} root={projectPath} />}
           {/* Where its review stands is a state, not an action: up here, not among the buttons below
               (user, 2026-11-30: the foot grew too wide) */}
           {s.role !== "reviewer" && projectPath && !folded && (

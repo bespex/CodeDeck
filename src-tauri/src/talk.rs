@@ -271,6 +271,8 @@ pub fn main(args: &[String]) -> i32 {
 
 struct Holder {
     talk: &'static dyn Conversation,
+    /// The model it was started with (`--model`), else none: its default
+    model: Option<String>,
     inner: Mutex<Inner>,
 }
 
@@ -422,6 +424,11 @@ impl Holder {
         for mut told in self.talk.read(line, &mut inner.memory) {
             if let Told::TurnDone { at, .. } | Told::Request { at, .. } = &mut told {
                 *at = Some(crate::now_ms());
+            }
+            // A tool that names its model only once a turn begins: until then it runs the one it was
+            // started with, else its default (user, 2026-12-19: "Model" told nobody what runs)
+            if let Told::Facts { model: model @ None, models, .. } = &mut told {
+                *model = self.model.clone().or_else(|| models.iter().find(|m| m.standard).map(|m| m.id.clone()));
             }
             // The tool began a turn nobody asked for: an interjection came too late for the turn it was
             // meant for. That turn is known by what was interjected
@@ -627,7 +634,7 @@ pub fn run(talk: &'static dyn Conversation, harness: &str, launch: &Launch, sock
             }
         });
     }
-    let holder = Arc::new(Holder { talk, inner: Mutex::new(Inner { memory: Value::Null, tool: child.stdin.take(), told, log, windows: Vec::new(), busy: false, queue: VecDeque::new(), queued: 0, steps: HashSet::new(), held: VecDeque::new(), loose: Vec::new(), began: None }) });
+    let holder = Arc::new(Holder { talk, model: launch.model.map(String::from), inner: Mutex::new(Inner { memory: Value::Null, tool: child.stdin.take(), told, log, windows: Vec::new(), busy: false, queue: VecDeque::new(), queued: 0, steps: HashSet::new(), held: VecDeque::new(), loose: Vec::new(), began: None }) });
     {
         let inner = &mut *holder.lock();
         holder.write(inner, talk.greeting(launch));

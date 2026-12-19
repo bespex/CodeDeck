@@ -119,7 +119,7 @@ export function FilesFoot({ left, children, right }: FootProps) {
 
 /**
  * The foot of the session column, as the file list has one (user, 2026-12-03): in the middle how the
- * usage of every account stands, a click opens Activity.
+ * accounts stand as one status, only those running short named (user, 2026-12-19); a click opens Activity.
  */
 export function SessionsFoot({ assistant }: { assistant: AssistantState }) {
   return (

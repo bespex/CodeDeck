@@ -163,9 +163,10 @@ function Blocks({ blocks, ways }: { blocks: Block[]; ways: Ways }) {
 }
 
 /** `onPath`: a path the text names was clicked; `onLink`: a web address (else it opens as a link of the page). */
-export function MarkdownText({ text, onPath, onLink, className = "" }: { text: string; onPath?: (path: string) => void; onLink?: (url: string) => void; className?: string }) {
+export function MarkdownText({ text, onPath, onLink, className = "", find = false }: { text: string; onPath?: (path: string) => void; onLink?: (url: string) => void; className?: string; find?: boolean }) {
   return (
-    <div className={`selectable flex min-w-0 flex-col gap-2 leading-relaxed ${className}`}>
+    // `find`: the search in the conversation looks in here (`FindBar`)
+    <div data-find={find || undefined} className={`selectable flex min-w-0 flex-col gap-2 leading-relaxed ${className}`}>
       <Blocks blocks={blocksOf(text)} ways={{ onPath, onLink }} />
     </div>
   );

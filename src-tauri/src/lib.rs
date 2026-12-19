@@ -9,6 +9,7 @@ mod autostart;
 mod apps;
 mod attention;
 mod bridge;
+mod clipboard;
 mod config;
 mod doors;
 mod dragout;
@@ -510,6 +511,8 @@ fn open_project(path: &str, app: AppHandle, window: WebviewWindow) -> Result<Pro
     win.switch_to(&app, project.clone());
     projects::add(&project.root);
     windows::forget_bridge(&app, &old);
+    // The project left was in use until now: it stands right below the one shown now
+    recent::remember(&old);
     recent::remember(&project.root);
     set_title(&app, &win);
     exclude_scratch(&app, &win);
@@ -711,8 +714,13 @@ fn open_terminal_in(path: String, window: WebviewWindow) -> Result<(), String> {
 
 /// Moves files of the scratch folder to the trash.
 #[tauri::command(async)]
-fn scratch_trash(paths: Vec<String>, window: WebviewWindow) -> Result<(), String> {
-    scratch::trash(&*project_of(&window)?, &paths)
+fn scratch_trash(paths: Vec<String>, root: Option<String>, window: WebviewWindow) -> Result<(), String> {
+    let project = project_of(&window)?;
+    // Asked for one project (finishing a session, which may outlast what the window shows): never another's files
+    if root.is_some_and(|root| Path::new(&root) != project.root) {
+        return Err("the window shows another project now".into());
+    }
+    scratch::trash(&project, &paths)
 }
 
 /// Old scratch files to the trash by the expiry rules (U8.5), sparing `protected` (what the window
@@ -1433,8 +1441,10 @@ pub fn run() {
             }
         }
     };
-    // Without a project and not at login in the tray, the start page shows at once
-    let start_page = toggle || (!tray_only && project.is_none());
+    // Without a folder (the menu, a launcher, the desktop's key): the project used last opens, the start
+    // page only without one or when it is wanted (user, 2026-12-19); at login in the tray neither
+    let project = if project.is_none() && !tray_only { windows::last_project() } else { project };
+    let start_page = !tray_only && project.is_none();
 
     tauri::Builder::default()
         .manage(Windows::default())
@@ -1454,6 +1464,7 @@ pub fn run() {
                 window::focus_changed(window.app_handle(), window.label(), *focused);
                 // The overview marks the project window used last
                 if *focused && window.label() != windows::OVERVIEW {
+                    windows::used(window.app_handle(), window.label());
                     windows::overview_changed(window.app_handle());
                 }
             }
@@ -1543,7 +1554,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            clipboard::clipboard_paste,
             web::web_status,
+            web::web_session_link,
             web::web_switch,
             web::web_pair,
             web::web_unpair,

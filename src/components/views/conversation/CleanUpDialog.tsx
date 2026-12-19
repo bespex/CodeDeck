@@ -1,4 +1,4 @@
-// "Clean up…" under "Whole session" (user, 2026-12-17): says what goes and how much, before anything goes.
+// "Delete conversation history…" (was "Clean up…") under "Whole session" (user, 2026-12-17): says what goes and how much, before anything goes.
 // The conversation CodeDeck kept of the session goes, and the session leaves the list; on request also the
 // files it laid into `.scratch/`, to the trash.
 
@@ -46,8 +46,8 @@ export function CleanUpDialog({ session, onClose }: { session: Session; onClose:
   };
   const name = session.title ?? t("AI session");
   return (
-    <DialogFrame label={t("Clean up")} onClose={onClose} className="w-[30rem] gap-3 p-5">
-      <p className="text-[15px] font-semibold text-slate-100">{t("Clean up “{name}”", { name })}</p>
+    <DialogFrame label={t("Delete conversation history")} onClose={onClose} className="w-[30rem] gap-3 p-5">
+      <p className="text-[15px] font-semibold text-slate-100">{t("Delete the conversation history of “{name}”", { name })}</p>
       <div className="flex flex-col gap-1.5">
         <p>
           {bytes === undefined
@@ -95,7 +95,7 @@ export function CleanUpDialog({ session, onClose }: { session: Session; onClose:
           className="flex items-center gap-1.5 rounded-md border border-problem/60 bg-problem/15 px-3 py-1.5 text-slate-100 hover:bg-problem/25 disabled:opacity-50"
         >
           <Trash2 className="size-3.5" />
-          {t("Clean up")}
+          {t("Delete history")}
         </button>
       </div>
     </DialogFrame>

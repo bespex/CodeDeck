@@ -16,6 +16,7 @@ import { openView } from "../../../view";
 import { useContextMenu, type MenuItem } from "../../ContextMenu";
 import { CleanUpDialog } from "./CleanUpDialog";
 import { FinishDialog } from "./FinishDialog";
+import { FinishingLine } from "./Finishing";
 
 /** What the card of a session adds to its menu: its own way of handing on, its tmux commands, taking it off the list. */
 export interface CardParts {
@@ -76,10 +77,11 @@ export function useSessionActions(session: Session, root: string, onRename?: () 
       why: t("Once a turn has finished"),
       run: () => askReview({ kind: "session", session }),
     },
-    { icon: ArrowUpRight, label: t("Open in Changes"), hint: t("what it changed"), run: () => openView("changes") },
+    // What goes to the AI together (user, 2026-12-19): the reference beside handing on and the second opinion
+    { icon: Quote, ai: true, label: t("Copy reference for the AI"), hint: t("its files, for the chat"), disabled: session.touched.length === 0, why: t("CodeDeck knows no files this session wrote"), run: () => void navigator.clipboard.writeText(sessionReference(session, mark?.short)) },
   ];
   const copy: MenuItem[] = [
-    { icon: Quote, ai: true, label: t("Copy reference for the AI"), hint: t("its files, for the chat"), disabled: session.touched.length === 0, why: t("CodeDeck knows no files this session wrote"), run: () => void navigator.clipboard.writeText(sessionReference(session, mark?.short)) },
+    { icon: ArrowUpRight, label: t("Open in Changes"), hint: t("what it changed"), run: () => openView("changes") },
     ...(card?.startCommand ? [{ icon: Copy, label: t("Copy how it was started"), run: () => void navigator.clipboard.writeText(card.startCommand!) }] : []),
   ];
   const itself: MenuItem[] = [
@@ -90,7 +92,8 @@ export function useSessionActions(session: Session, root: string, onRename?: () 
     // Finishing ends it in order, so it stands right above ending it plainly (user, 2026-12-17)
     { icon: CheckCheck, label: t("Finish the session…"), hint: t("commit, tidy up, end"), disabled: ended, why: t("Only while it runs"), run: () => setFinishing(true) },
     ...(canStop ? [{ icon: Square, label: t("End the session"), hint: t("its conversation is kept"), run: () => void stopSession(root, session.id, false).catch(fail) }] : []),
-    { icon: Trash2, label: t("Clean up…"), hint: t("forget its conversation"), disabled: !ended, why: t("Once it has ended"), run: () => setCleaning(true) },
+    // Not "Clean up": that sounded like the tool's /clear (user, 2026-12-19)
+    { icon: Trash2, label: t("Delete conversation history…"), hint: t("and take it off the list"), disabled: !ended, why: t("Once it has ended"), run: () => setCleaning(true) },
     ...(card?.remove ? [{ icon: X, label: t("Remove from list"), disabled: !card.remove.can, why: t("Not while it runs: it comes back by itself with its next step anyway"), run: card.remove.run }] : []),
   ];
   const groups = [work, copy, itself].filter((g) => g.length > 0);
@@ -158,9 +161,12 @@ export function WholeSession({ session, root }: { session: Session; root: string
           className="flex h-7 flex-[1_1_7.5rem] items-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-slate-100 hover:bg-raised disabled:opacity-50"
         >
           <CheckCheck className="size-3.5 shrink-0 text-ok" />
-          <span className="whitespace-nowrap">{t("Finish…")}</span>
+          <span className="whitespace-nowrap">{t("Finish the session…")}</span>
         </button>
         <MenuButton onOpen={(e) => menu.open(e, "", actions.items)} />
+      </div>
+      <div className="mt-1.5 empty:hidden">
+        <FinishingLine session={session} root={root} />
       </div>
       {actions.handed && (
         <p role="status" className="mt-1.5 text-[11px] text-ai">
