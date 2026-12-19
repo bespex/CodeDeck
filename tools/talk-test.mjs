@@ -4,7 +4,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { talkOf, taken, answerOf, asidesOf, writtenIn, workOf, waitingOn, busy, draftsIn, resultsOf, pagesIn, spanOf, clockOf, EMPTY_TALK } from "../src/talkModel.ts";
+import { talkOf, taken, answerOf, asidesOf, writtenIn, workOf, waitingOn, busy, draftsIn, resultsOf, pagesIn, spanOf, clockOf, sessionToShow, GO_ON, EMPTY_TALK } from "../src/talkModel.ts";
+import { inLanguage } from "../src/userLanguage.ts";
 
 const asked = (text) => ({ kind: "asked", text, images: 0 });
 const text = (t, parent = null) => ({ kind: "text", text: t, parent });
@@ -191,3 +192,25 @@ test("a span and a clock", () => {
   assert.equal(clockOf(3_725_000), "1:02:05");
 });
 
+
+test("a project opens with its own session, one from another folder only when chosen", () => {
+  const s = (id, started, cwd, more = {}) => ({ id, started, cwd, doors: ["deck"], ...more });
+  const own = s("own", 1, "");
+  const below = s("below", 2, "src-tauri");
+  const above = s("above", 9, "/p/bespex");
+  // Started above, works in here right now: still the other folder's
+  const visiting = s("visiting", 10, "", { home: "/p/bespex" });
+  const terminal = s("terminal", 11, "", { doors: ["terminal"] });
+  const all = [above, visiting, terminal, below, own];
+  assert.equal(sessionToShow(all, null)?.id, "below");
+  assert.equal(sessionToShow(all, "gone")?.id, "below");
+  assert.equal(sessionToShow(all, "above")?.id, "above");
+  assert.equal(sessionToShow([above, visiting, terminal], null), null);
+});
+
+test("what CodeDeck asks names the user's language at its end", () => {
+  const german = inLanguage("de", GO_ON);
+  assert.ok(german.startsWith(GO_ON) && german.includes("answer in German"));
+  // An English interface does not claim that the user writes English
+  assert.ok(!inLanguage("en", GO_ON).includes("English"));
+});

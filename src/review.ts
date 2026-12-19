@@ -6,7 +6,8 @@
 
 import { giveHandover, gitSnapshots, openSession, sessionPrompts, startHandover, type Handover, type HandoverRequest, type RepoStatus, type Session, type Snapshot } from "./backend";
 import { changeRef, changesText, EMPTY_TREE, short, type ChangeRef, type ChangeScope } from "./changes";
-import { t } from "./i18n";
+import { lang, t } from "./i18n";
+import { inLanguage } from "./userLanguage";
 import { turnsOf, type Turn } from "./turns";
 import { shortId, sessionName } from "./assistant";
 import { store } from "./store";
@@ -84,7 +85,7 @@ export function opinionText(scope: ReviewScope, source: ReviewSource, kind: Revi
   }
   const by = kind === "document" ? "Is it complete, free of contradictions with itself, the other documents and the code, and clear to someone new?" : "Does it do what it is for, and are there bugs, unhandled edge cases or behaviour that breaks?";
   lines.push("", `Besides: ${by}`);
-  return lines.join("\n");
+  return inLanguage(lang, lines.join("\n"));
 }
 
 /** The request for a second look by the same reviewer. */
@@ -92,7 +93,7 @@ export function recheckText(coder: Session, lastResult: string, look: string): s
   const who = sessionName(coder);
   const lines = [`Review what the session "${who}" did since your last review (${lastResult}): which of your findings are still open, and is the new work sound?`];
   if (look.trim()) lines.push("", `Look especially at: ${look.trim()}`);
-  return lines.join("\n");
+  return inLanguage(lang, lines.join("\n"));
 }
 
 /** Turns of one session that ended together (one per repository it wrote in): its latest turn. */

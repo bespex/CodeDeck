@@ -5,7 +5,8 @@ import { useAccounts } from "../accounts";
 import { reviewFile, wholePrompt } from "../review";
 import { reviewChoices } from "./ReviewPicker";
 import { AccountMark } from "./ProjectMark";
-import { t } from "../i18n";
+import { lang, t } from "../i18n";
+import { inLanguage } from "../userLanguage";
 import { baseName } from "../paths";
 import { DialogFrame } from "./DialogFrame";
 import { store } from "../store";
@@ -53,7 +54,7 @@ function PassOnDialog({ project, path, harnesses, onClose }: { project: string; 
     if (!chosen) return;
     setBusy(true);
     // In English, as all a session gets from CodeDeck
-    const text = `# Passed on\n\nRead the file \`${path}\` and ${what.trim() || "do what it describes"}.\n`;
+    const text = `${inLanguage(lang, `# Passed on\n\nRead the file \`${path}\` and ${what.trim() || "do what it describes"}.`)}\n`;
     void startHandover(project, chosen, {
       kind: "pass",
       role: null,

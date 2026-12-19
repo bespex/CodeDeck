@@ -9,9 +9,10 @@ import { ArrowUpRight, CheckCheck, ClipboardCopy, Flag, GitCommitHorizontal, Pow
 import { fileMarks, scratchList, type Session, type WorkFile } from "../../../backend";
 import { useSessionMarks } from "../../../assistant";
 import { draftsOf } from "../../../drafts";
-import { dropFinishing, FINISH_ASK, FINISH_ASK_BY_HAND, finishNow, mayTrash, namedTrash, proposedMessage, setFinishing } from "../../../finishing";
+import { dropFinishing, FINISH_ASK, FINISH_ASK_BY_HAND, finishNow, isFinishAsk, mayTrash, namedTrash, proposedMessage, setFinishing } from "../../../finishing";
+import { inLanguage } from "../../../userLanguage";
 import { useReviewFacts } from "../../../windowFacts";
-import { plural, t } from "../../../i18n";
+import { lang, plural, t } from "../../../i18n";
 import { useHintFiles } from "../../../markers";
 import { useReviewed } from "../../../reviewed";
 import { say, useTalk } from "../../../talk";
@@ -62,7 +63,7 @@ export function FinishDialog({ session, root, onClose }: { session: Session; roo
   const [end, setEnd] = useState(canStop);
 
   // A closing turn asked before (here or by hand): its answer brings the commit message along
-  const closing = [...talk.turns].reverse().find((turn) => turn.prompt.trim() === FINISH_ASK.trim());
+  const closing = [...talk.turns].reverse().find((turn) => isFinishAsk(turn.prompt));
   const proposed = closing?.done ? proposedMessage(answerOf(closing)) : null;
   // What that closing turn named as throwaway: it deleted nothing itself, so "Finish now" moves it as well
   const { sessions } = useReviewFacts();
@@ -105,7 +106,7 @@ export function FinishDialog({ session, root, onClose }: { session: Session; roo
     setFailed(null);
     try {
       setFinishing({ session: session.id, root, from: talk.turns.length, stage: "closing", commit: commitAfter, trashLoose: trashNamed, trashDrafts: false, end: end && canStop });
-      await say(session.id, { kind: "prompt", text: FINISH_ASK });
+      await say(session.id, { kind: "prompt", text: inLanguage(lang, FINISH_ASK) });
       onClose();
     } catch (e) {
       // Not sent: nothing to wait for at its card
@@ -216,7 +217,7 @@ export function FinishDialog({ session, root, onClose }: { session: Session; roo
                 <button
                   type="button"
                   disabled={session.status === "ended"}
-                  onClick={() => void navigator.clipboard.writeText(FINISH_ASK_BY_HAND).then(() => setCopied(true), (e) => setFailed(String(e)))}
+                  onClick={() => void navigator.clipboard.writeText(inLanguage(lang, FINISH_ASK_BY_HAND)).then(() => setCopied(true), (e) => setFailed(String(e)))}
                   className="flex items-center gap-1.5 rounded-md border border-ai/50 bg-ai/[0.1] px-2.5 py-1 text-slate-100 hover:bg-ai/20 disabled:opacity-50"
                 >
                   <ClipboardCopy className="size-3.5 text-ai" />

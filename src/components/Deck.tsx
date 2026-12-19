@@ -19,7 +19,7 @@ import { currentView, useView, type ViewId } from "../view";
 const OPENS_WITHIN = 5000;
 import { plural, t } from "../i18n";
 import { Tooltip, ToolTipBody } from "./Tooltip";
-import { usePerProject } from "../projectMemory";
+import { shownProject, usePerProject } from "../projectMemory";
 import { ReviewHost } from "./ReviewPicker";
 import { PassOnHost } from "./PassOnDialog";
 import { FinishingHost } from "./views/conversation/Finishing";
@@ -77,7 +77,7 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
   // Sessions led from the deck whose finished turn was not read yet; the one being read does not count
   const shownSession = useShownSession();
   // What the session shown in the Conversation tab is doing, at the tab: one sees it from the other tabs
-  const talking = shownIn(assistant.sessions, shownSession);
+  const talking = shownIn(assistant, shownSession);
   const deckId = talking?.doors[0] === "deck" ? talking.id : null;
   // A draft its last turn laid out and nobody looked at yet (T123): that is what the tab asks for then.
   // Read as one fact, so that the tabs do not draw again with every piece of streamed text
@@ -127,10 +127,13 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
   }, [projectPath, canTalk, setView]);
   // A session chosen that is not led from the deck, while its tab is open: on to Changes. A session
   // that ends while one reads it stays: its conversation is still worth reading
-  const chosen = useRef(shownSession);
+  const chosen = useRef({ session: shownSession, project: shownProject() });
   useEffect(() => {
-    if (chosen.current === shownSession) return;
-    chosen.current = shownSession;
+    const was = chosen.current;
+    if (was.session === shownSession) return;
+    chosen.current = { session: shownSession, project: shownProject() };
+    // Changed with the project, not chosen: the next project opens where it was left
+    if (was.project !== chosen.current.project) return;
     if (!canTalk && currentView() === "conversation") setView("changes");
   }, [shownSession, canTalk, setView]);
 

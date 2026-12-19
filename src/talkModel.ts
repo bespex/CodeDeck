@@ -366,6 +366,17 @@ export function clockOf(ms: number): string {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
 }
 
+/** The session the conversation shows: the one chosen, else the latest led from the deck that belongs to the
+ *  project. One that runs in another folder ("From other folders") shows only when it was chosen: a project
+ *  opened with the conversation of the project above it (user, 2026-12-19). */
+export function sessionToShow<S extends { id: string; doors: string[]; started: number; cwd: string; home?: string | null }>(sessions: S[], chosen: string | null): S | null {
+  const found = sessions.find((s) => s.id === chosen);
+  if (found) return found;
+  // Project-relative inside the project, absolute outside it
+  const own = sessions.filter((s) => s.doors[0] === "deck" && !(s.home ?? s.cwd).startsWith("/"));
+  return own.reduce<S | null>((best, s) => (!best || s.started > best.started ? s : best), null);
+}
+
 /** What "Continue" says to a session whose turn the account's limit cut off (not translated: the AI reads it). */
 export const GO_ON = "My usage limit cut off your last turn. It has reset since: please go on where you left off.";
 

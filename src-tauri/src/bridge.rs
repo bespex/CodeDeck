@@ -217,6 +217,8 @@ pub struct Touch {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantState {
+    /// The project it tells of: a window that just changed its project still holds the last one's state
+    root: String,
     /// ▶ can start a session of this project here: its tool starts sessions, and tmux is there
     can_start: bool,
     /// An event arrived since this window started
@@ -576,6 +578,7 @@ impl Bridge {
         let newest = sessions.iter().max_by_key(|s| s.last).map(|s| s.harness);
         let harness = start.as_ref().ok().map(|(t, _)| t.id()).or(newest).or_else(|| harness::all().first().map(|h| h.id())).unwrap_or_default();
         AssistantState {
+            root: root.display().to_string(),
             can_start: crate::platform::get().tmux.is_some() && start.is_ok(),
             harness,
             heard: inner.heard,

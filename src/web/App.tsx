@@ -60,6 +60,7 @@ import {
   type Turn,
   type TurnResults,
 } from "../talkModel";
+import { inLanguage } from "../userLanguage";
 import * as api from "./api";
 import type { Hello, WebSession } from "./api";
 import { ago, clock, lang, plural, setLang, t } from "./i18n";
@@ -490,7 +491,7 @@ function Conversation({
   const cutOff = isCutOff(session) && !busy(shown) && wentOn !== session.info?.turnDone;
   const goOn = () => {
     setWentOn(session.info?.turnDone ?? null);
-    void sayIt({ kind: "prompt", text: GO_ON }).then((went) => went || setWentOn(null));
+    void sayIt({ kind: "prompt", text: inLanguage(lang, GO_ON) }).then((went) => went || setWentOn(null));
   };
   const wide = width === "wide";
   const results = (

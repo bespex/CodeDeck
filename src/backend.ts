@@ -1181,6 +1181,8 @@ export interface AccountUsage {
 }
 
 export interface AssistantState {
+  /** The project it tells of (path); missing in the preview */
+  root?: string;
   /** ▶ can start a session of this project here: its tool starts sessions and tmux is there */
   canStart: boolean;
   /** An event arrived since this window started */

@@ -18,6 +18,7 @@ import { Dialogs } from "./components/Dialogs";
 import { openDialog } from "./dialogs";
 import { revealInTree } from "./fileView";
 import { projectSwitched } from "./windowIcon";
+import { shownSessionMoves } from "./talk";
 import { FilesWidthContext, useLayout } from "./layout";
 import { ProjectsPanel } from "./components/ProjectsPanel";
 import { recentOf, useOverview } from "./components/OverviewApp";
@@ -160,6 +161,7 @@ export default function App() {
     });
     projectSwitched();
     showProject(next.path);
+    shownSessionMoves(old, next.path);
     setSelected(recall<string | null>(next.path, "selected") ?? null);
     openView((view as ViewId | undefined) ?? recall<ViewId>(next.path, "view") ?? "changes");
     setActions(null);

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCheck, Loader, X } from "lucide-react";
 import { plural, t } from "../../../i18n";
 import { fileMarks, type Session } from "../../../backend";
-import { dropFinishing, dropFinishingIf, finishNow, FINISH_ASK, mayTrash, namedTrash, proposedMessage, setFinishing, useFinishing, useFinishings, type Finishing } from "../../../finishing";
+import { dropFinishing, dropFinishingIf, finishNow, isFinishAsk, mayTrash, namedTrash, proposedMessage, setFinishing, useFinishing, useFinishings, type Finishing } from "../../../finishing";
 import { useTalk } from "../../../talk";
 import { answerOf } from "../../../talkModel";
 import { useUncommitted } from "../../../uncommitted";
@@ -42,7 +42,7 @@ function FinishRun({ finishing: f }: { finishing: Finishing }) {
   // Once: its session ending (by this very run) must not start it again
   const started = useRef(false);
   const session = sessions.find((s) => s.id === f.session);
-  const turn = talk.turns.slice(f.from).find((x) => x.prompt.trim() === FINISH_ASK.trim());
+  const turn = talk.turns.slice(f.from).find((x) => isFinishAsk(x.prompt));
   const done = turn?.done ?? null;
   const gone = !session || session.status === "ended";
   useEffect(() => {

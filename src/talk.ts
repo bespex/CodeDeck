@@ -3,11 +3,12 @@
 // conversation reads the same one.
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { onTalkChanged, onTalkTold, setMachineSetting, talkHeard, talkSay } from "./backend";
+import { onTalkChanged, onTalkTold, setMachineSetting, talkHeard, talkSay, type AssistantState, type Session } from "./backend";
 import { followMachine } from "./machine";
 import { store, type Store } from "./store";
 import { openView } from "./view";
-import { EMPTY_TALK, pagesIn, resultsOf, taken, talkOf, waitingOn, type Choice, type Request, type Said, type Talk } from "./talkModel";
+import { recall, remember, shownProject } from "./projectMemory";
+import { EMPTY_TALK, pagesIn, resultsOf, sessionToShow, taken, talkOf, waitingOn, type Choice, type Request, type Said, type Talk } from "./talkModel";
 import { relativeTo } from "./paths";
 
 export interface TalkState {
@@ -201,14 +202,22 @@ export const onDraftSeen = (heard: () => void) => seenDrafts.subscribe(heard);
 // the column is the list, the tab is the sheet
 const shown = store<string | null>(null);
 
-/** The session the conversation tab shows: the one chosen, else (none chosen yet, or one of another
- *  project) the latest led from the deck, rather than an empty tab. */
-export function shownIn<S extends { id: string; doors: string[]; started: number }>(sessions: S[], shown: string | null): S | null {
-  return sessions.find((s) => s.id === shown) ?? sessions.filter((s) => s.doors[0] === "deck").reduce<S | null>((best, s) => (!best || s.started > best.started ? s : best), null);
+/** The session the conversation tab shows (`sessionToShow`); none while the state still tells of the project
+ *  the window showed before. */
+export function shownIn(state: AssistantState, chosen: string | null): Session | null {
+  const project = shownProject();
+  return state.root && project && state.root !== project ? null : sessionToShow(state.sessions, chosen);
 }
 
 /** The session chosen for the conversation tab; `null`: none yet. */
 export const useShownSession = () => shown.use();
+
+/** The window goes from one project to another: the session chosen stays with its project and comes back with
+ *  it. Kept across, one of the project above would show in the next one, whose list has it too. */
+export function shownSessionMoves(from: string | null, to: string) {
+  remember(from, "shownSession", shown.get());
+  shown.set(recall<string | null>(to, "shownSession") ?? null);
+}
 
 /** Chooses the session the conversation tab shows; with `open` the tab comes to the front. */
 export function showSession(session: string, open = false) {

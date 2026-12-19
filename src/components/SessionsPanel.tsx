@@ -46,6 +46,7 @@ import type { OpenProject } from "./ProjectHeader";
 import { needsYou, OPENED_AT, putAside, useNow, useWaiting, waitKey, waitsSince } from "../attention";
 import { showTurnOf } from "../turns";
 import { showRequestOf, showSession, useShownSession } from "../talk";
+import { sessionToShow } from "../talkModel";
 import { plural } from "../git";
 import { LOCALE } from "../i18n";
 import { blockedUntil, resetAt } from "../usage";
@@ -516,8 +517,7 @@ function useSessionKeys(list: Session[], waiting: Session[]) {
       const list = facts.current.list.filter((s) => s.doors[0] === "deck");
       const { waiting, shown } = facts.current;
       // None chosen: the tab shows the latest led from the deck, so one starts from there
-      const fallback = list.reduce<Session | null>((best, s) => (!best || s.started > best.started ? s : best), null);
-      const at = list.findIndex((s) => s.id === (shown ?? fallback?.id));
+      const at = list.findIndex((s) => s.id === sessionToShow(list, shown)?.id);
       const candidates = waits ? list.filter((s) => waiting.some((w) => w.id === s.id) && s.id !== shown) : list;
       if (candidates.length === 0) return;
       e.preventDefault();

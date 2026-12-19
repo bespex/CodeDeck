@@ -26,6 +26,9 @@ export const FINISH_ASK = `We are finishing this session. Before it ends, please
 
 Answer briefly with what you did, then the two blocks.`;
 
+/** Whether a turn is the closing turn: its prompt ends with the user's language, which may have changed since. */
+export const isFinishAsk = (prompt: string) => prompt.trim().startsWith(FINISH_ASK.trim());
+
 /** The closing turn for a session CodeDeck does not lead (copied, pasted by hand): CodeDeck cannot read its answer,
  *  so the session removes its throwaway files itself (review, 2026-12-19). Also untranslated. */
 export const FINISH_ASK_BY_HAND = FINISH_ASK.replace(

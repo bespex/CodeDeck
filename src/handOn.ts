@@ -6,7 +6,9 @@
  * typed into the terminal).
  */
 import type { Session } from "./backend";
+import { lang } from "./i18n";
 import { say } from "./talk";
+import { inLanguage } from "./userLanguage";
 
 /** What the session is asked; it goes to the AI, so it is not translated. */
 export const HAND_ON_ASK = `Please write a handover prompt for a fresh session that continues this work without our conversation's context.
@@ -17,6 +19,7 @@ Save it as a Markdown file in .scratch/prompts/ of this project, named "Continue
 - the files, commands and places that matter, with paths
 - the open steps in order, and how to check that each is done
 - pitfalls and agreements with me that it has to know
+- the language I write in, so that it answers in it; write the prompt in that language too
 
 Do not continue the work yourself. Answer only with the file's path.`;
 
@@ -31,9 +34,9 @@ export function canHandOn(s: Session): boolean {
  */
 export async function askHandOn(s: Session): Promise<"asked" | "copied"> {
   if (s.doors[0] === "deck") {
-    await say(s.id, { kind: "prompt", text: HAND_ON_ASK });
+    await say(s.id, { kind: "prompt", text: inLanguage(lang, HAND_ON_ASK) });
     return "asked";
   }
-  await navigator.clipboard.writeText(HAND_ON_ASK);
+  await navigator.clipboard.writeText(inLanguage(lang, HAND_ON_ASK));
   return "copied";
 }

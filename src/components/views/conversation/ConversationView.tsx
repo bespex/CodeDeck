@@ -28,7 +28,7 @@ import { FindBar, type Find } from "./FindBar";
 export function ConversationView({ assistant }: { assistant: AssistantState }) {
   const shown = useShownSession();
   // None chosen yet (or one of another project): the latest led from the deck, rather than an empty tab
-  const session = shownIn(assistant.sessions, shown);
+  const session = shownIn(assistant, shown);
   const state = useTalk(session?.id ?? null);
   const root = useProjectLook(undefined)?.path ?? "";
   // Read is a turn whose end was in view (docs/GESPRAECH.md 5.2), in a window one looks at

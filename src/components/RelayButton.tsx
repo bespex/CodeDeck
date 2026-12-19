@@ -8,7 +8,8 @@ import type { AccountUsage, Session } from "../backend";
 import { limitsOf } from "../usage";
 import { changesText } from "../changes";
 import { gather, GAP } from "../review";
-import { t } from "../i18n";
+import { lang, t } from "../i18n";
+import { inLanguage } from "../userLanguage";
 import { HandoverDialog, type HandoverSpec } from "./HandoverDialog";
 import { sessionName } from "../assistant";
 import { useReviewFacts } from "../windowFacts";
@@ -68,7 +69,7 @@ function relayText(who: string, asked: string[], report: string | null, changes:
   if (report) parts.push("", `What ${who} said last:`, "", ...report.split("\n").map((l) => `> ${l}`));
   if (changes) parts.push("", changes);
   parts.push("", "If the project has a plan (ROADMAP.md, TODO.md), it says what comes next.");
-  return parts.join("\n");
+  return inLanguage(lang, parts.join("\n"));
 }
 
 /** Another account takes over the work of a session whose allowance runs out. */

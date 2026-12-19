@@ -5,10 +5,11 @@ import { useState } from "react";
 import { Gauge, Play } from "lucide-react";
 import type { AssistantState, Session } from "../../../backend";
 import { useNow } from "../../../attention";
-import { LOCALE, t } from "../../../i18n";
+import { lang, LOCALE, t } from "../../../i18n";
 import { say } from "../../../talk";
 import { busy, GO_ON, type Talk } from "../../../talkModel";
 import { blockedUntil, resetAt } from "../../../usage";
+import { inLanguage } from "../../../userLanguage";
 
 export function LimitNote({ session, talk, open, usage }: { session: Session; talk: Talk; open: boolean; usage: AssistantState["usage"] }) {
   const now = useNow();
@@ -21,7 +22,7 @@ export function LimitNote({ session, talk, open, usage }: { session: Session; ta
   const goOn = () => {
     setAsked(session.turnDone);
     setFailed(null);
-    say(session.id, { kind: "prompt", text: GO_ON }).catch((e) => {
+    say(session.id, { kind: "prompt", text: inLanguage(lang, GO_ON) }).catch((e) => {
       setAsked(null);
       setFailed(String(e));
     });
