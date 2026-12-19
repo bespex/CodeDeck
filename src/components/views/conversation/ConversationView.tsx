@@ -19,6 +19,7 @@ import { TitleField, titleOf } from "../../SessionsPanel";
 import { Composer } from "./Composer";
 import { TurnPanel, usePanelShown } from "./TurnPanel";
 import { SessionMenu } from "./WholeSession";
+import { LimitNote } from "./LimitNote";
 import { Interjections } from "./QuickAnswer";
 import { PhoneAccess } from "./PhoneAccess";
 import { Turns } from "./Turns";
@@ -106,6 +107,7 @@ export function ConversationView({ assistant }: { assistant: AssistantState }) {
           </div>
           {/* Another session asks meanwhile: a line above the field, answered right there (T113) */}
           <Interjections sessions={assistant.sessions} shown={session.id} />
+          <LimitNote key={`l-${session.id}`} session={session} talk={state.talk} open={state.open} usage={assistant.usage} />
           <Composer key={`c-${session.id}`} escOnce={!!escAt && running} context={session.context} session={session.id} harness={session.harness} talk={state.talk} interjects={session.capabilities.interject && !!state.interject} account={session.account} usage={assistant.usage.find((u) => u.account === session.account)} open={state.open} joined={panel && state.talk.turns.length > 0} />
         </>
       )}

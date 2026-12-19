@@ -37,6 +37,8 @@ import {
   Square,
   Unplug,
   WifiOff,
+  Play,
+  Undo2,
   X,
 } from "lucide-react";
 import { MarkdownText } from "../components/MarkdownText";
@@ -44,6 +46,7 @@ import {
   answerOf,
   busy,
   EMPTY_TALK,
+  GO_ON,
   taken,
   talkOf,
   waitingOn,
@@ -52,6 +55,7 @@ import {
   type Command,
   type Request,
   type Said,
+  type Step,
   type Talk,
   type Turn,
   type TurnResults,
@@ -59,7 +63,7 @@ import {
 import * as api from "./api";
 import type { Hello, WebSession } from "./api";
 import { ago, clock, lang, plural, setLang, t } from "./i18n";
-import { limitsOf, resetAt, span, worst, type Limit } from "./usage";
+import { blockedUntil, limitsOf, resetAt, span, worst, type Limit } from "./usage";
 import { setTheme, theme, type Theme } from "./theme";
 
 /** As `--color-session-<n>` in the windows */
@@ -141,6 +145,8 @@ export function App() {
           all[session] ? { ...all, [session]: taken(all[session], told) } : all,
         );
         if (told.kind !== "piece") reloadSoon();
+        // Whether the limit cut the turn off is known only once CodeDeck looked into the log, seconds later
+        if (told.kind === "turn_done") window.setTimeout(reload, 5000);
         if (told.kind === "request") navigator.vibrate?.([80, 60, 80]);
       },
       changed: () => {
@@ -223,10 +229,21 @@ export function App() {
   );
 }
 
+/** Its turn was cut off by the limit and nothing went on since. */
+const isCutOff = (s: WebSession) => s.state === "idle" && !!s.info?.turnDone && !!s.info.cutOff;
+
+/** When the used up limit of its account starts over, as a clock time; `null` while there is some left. */
+function resetOf(s: WebSession): string | null {
+  const now = Date.now();
+  const until = blockedUntil(s.usage, now);
+  return until === null ? null : resetAt(until, now, lang === "de" ? "de-DE" : "en-GB");
+}
+
+/** Its frame is red while its account's limit is used up, as at the computer. */
 function Badge({ s }: { s: WebSession }) {
   const color = TONES[(s.info?.color ?? 0) % TONES.length];
   return (
-    <span className="badge" style={{ background: color }}>
+    <span className={`badge ${resetOf(s) ? "blocked" : ""}`} style={{ background: color }}>
       {s.info?.short ?? "?"}
     </span>
   );
@@ -243,6 +260,10 @@ function State({ s }: { s: WebSession }) {
         {t("asks")}
       </span>
     );
+  // Only with work left: a finished one keeps its own state (as on the card in the windows)
+  if (resetOf(s) && (s.state === "working" || isCutOff(s)))
+    return <span className="st blocked">{t("waits for reset")}</span>;
+  if (isCutOff(s)) return <span className="st ask">{t("cut off")}</span>;
   if (s.state === "working")
     return (
       <span className="st run">
@@ -303,6 +324,7 @@ function SessionList({
 
   const card = (s: WebSession, withProject: boolean) => {
     const what = whatOf(s);
+    const reset = resetOf(s);
     return (
       <div
         key={s.session}
@@ -325,6 +347,8 @@ function SessionList({
         <div className="who">
           {s.account && <span>{s.account.name}</span>}
           {s.info?.model && <span>{s.info.model}</span>}
+          {/* In words: a touch screen has no tooltip for the red frame */}
+          {reset && <span className="until">{t("Used up until {time}", { time: reset })}</span>}
         </div>
       </div>
     );
@@ -460,6 +484,14 @@ function Conversation({
     );
 
   const request = waitingOn(shown);
+  const reset = resetOf(session);
+  // A tap counts once: until the turn it starts is told, the button must not send it again
+  const [wentOn, setWentOn] = useState<number | null>(null);
+  const cutOff = isCutOff(session) && !busy(shown) && wentOn !== session.info?.turnDone;
+  const goOn = () => {
+    setWentOn(session.info?.turnDone ?? null);
+    void sayIt({ kind: "prompt", text: GO_ON }).then((went) => went || setWentOn(null));
+  };
   const wide = width === "wide";
   const results = (
     <ResultsPane
@@ -563,6 +595,25 @@ function Conversation({
         )}
         <div className="bottom">
           {error && <div className="trouble">{error}</div>}
+          {(reset || cutOff) && (
+            <div className={`limitnote ${reset ? "bad" : ""}`}>
+              <Gauge className="i s" />
+              <span>
+                {[
+                  cutOff && `${t("The limit of its account cut its turn off: there is work left")}.`,
+                  reset && t("The limit of its account is used up. It can go on from {time}.", { time: reset }),
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              </span>
+              {cutOff && !reset && !shown.ended && (
+                <button disabled={!live} onClick={goOn}>
+                  <Play className="i s" />
+                  {t("Continue")}
+                </button>
+              )}
+            </div>
+          )}
           {request && (
             <RequestBand
               request={request}
@@ -574,13 +625,26 @@ function Conversation({
           )}
           {shown.queued.map((q) => (
             <div className="queued" key={q.id}>
-              <span style={{ flex: 1 }}>
-                {q.now ? t("Goes in at the next step:") : t("Waits for the turn:")} {q.text}
+              <span className="qtext">
+                {q.now ? t("Goes in at the next step:") : t("Waits for the turn:")} <b>{q.text}</b>
               </span>
               <button
-                className="ib"
-                title={t("Take back")}
+                disabled={!live}
+                title={t("Back into the field, to change it or send it later")}
                 onClick={() => void sayIt({ kind: "unqueue", id: q.id })}
+              >
+                <Undo2 className="i s" />
+                {t("Get it back")}
+              </button>
+              <button
+                className="drop"
+                disabled={!live}
+                title={t("Discard it: it is not sent, the field stays as it is")}
+                aria-label={t("Discard it: it is not sent, the field stays as it is")}
+                onClick={() => {
+                  discarded.add(`${session.session} ${q.id}`);
+                  void sayIt({ kind: "unqueue", id: q.id, discard: true });
+                }}
               >
                 <X className="i s" />
               </button>
@@ -621,6 +685,24 @@ const sec = (ms: number) => {
   return min < 1 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${min} min`;
 };
 
+/** A step in a few words: what a command is for where the tool says it, else its first line. */
+const stepLine = (s: Step) =>
+  (s.what === "command" && s.detail) || s.title.trim().split("\n")[0];
+
+/** One line per step: a command can be a whole script. A tap shows it in full. */
+function StepRow({ step: s }: { step: Step }) {
+  const [whole, setWhole] = useState(false);
+  return (
+    <div
+      className={whole ? "whole" : ""}
+      style={s.failed ? { color: "var(--bad)" } : undefined}
+      onClick={() => setWhole(!whole)}
+    >
+      {whole ? [s.detail, s.title].filter(Boolean).join("\n") : stepLine(s)}
+    </div>
+  );
+}
+
 function TurnBlock({
   turn,
   n,
@@ -656,27 +738,21 @@ function TurnBlock({
           ) : (
             <ChevronRight className="i s" />
           )}
-          <span>
+          <span className="count">
             {[
               plural(work.steps, "step"),
               work.files ? plural(work.files, "file") : null,
             ]
               .filter(Boolean)
               .join(" · ")}
-            {work.running && ` · ${work.running.title}`}
           </span>
+          {work.running && <span className="now">{stepLine(work.running)}</span>}
         </div>
       )}
       {open && (
         <div className="worklist">
           {turn.steps.map((s) => (
-            <div
-              key={s.id}
-              style={s.failed ? { color: "var(--bad)" } : undefined}
-            >
-              {s.title}
-              {s.detail && <span className="muted"> · {s.detail}</span>}
-            </div>
+            <StepRow key={s.id} step={s} />
           ))}
         </div>
       )}
@@ -933,6 +1009,9 @@ function commandsFor(text: string, commands: Command[]): Command[] {
     .slice(0, 8);
 }
 
+/** Waiting prompts thrown away here: a holder started before it knew `discard` gives them back all the same. */
+const discarded = new Set<string>();
+
 function Composer({
   session,
   interjects,
@@ -960,10 +1039,17 @@ function Composer({
     else localStorage.removeItem(draftKey(session));
   }, [session, text]);
   // A prompt that waited and was not asked comes back into the field
-  const back = talk.back[talk.back.length - 1];
+  // Only what was seen waiting here: the conversation read anew also tells what came back long ago
+  const before = useRef(talk);
   useEffect(() => {
-    if (back) setText((now) => (now ? `${now}\n${back.text}` : back.text));
-  }, [back]);
+    const was = before.current;
+    before.current = talk;
+    const back = talk.back
+      .slice(was.back.length)
+      .filter((b) => was.queued.some((q) => q.id === b.id) && !discarded.delete(`${session} ${b.id}`))
+      .map((b) => b.text);
+    if (back.length) setText((now) => [now.trim(), ...back].filter(Boolean).join("\n\n"));
+  }, [talk, session]);
   // As tall as its text, up to a third of the screen
   useLayoutEffect(() => {
     const el = field.current;
@@ -979,12 +1065,10 @@ function Composer({
         (e: Error) => setFailed(e.message),
       );
   };
-  // During a turn a tap queues; a long press offers to put it into the turn (T140)
-  const [choosing, setChoosing] = useState(false);
-  const pressed = useRef<{ timer: number; long: boolean } | null>(null);
+  // During a turn both ways stand there in words (user, 2026-12-19: behind a long press nobody found "Interject")
   const canChoose = running && interjects;
+  const empty = !text.trim() && !pictures.length;
   const send = (into = false) => {
-    setChoosing(false);
     const said = text.trim();
     if ((!said && !pictures.length) || disabled) return;
     const going = pictures;
@@ -1142,56 +1226,29 @@ function Composer({
             <Square className="i s" />
           </button>
         )}
-        <span className="sendwrap">
-          {choosing && canChoose && (
-            <span className="sendmenu" role="menu">
-              <button role="menuitem" onClick={() => send(false)}>
-                <b>{t("Queue")}</b>
-                <small>{t("After this turn")}</small>
-              </button>
-              <button role="menuitem" onClick={() => send(true)}>
-                <b>{t("Interject")}</b>
-                <small>{t("Into this turn, read at its next step")}</small>
-              </button>
-            </span>
-          )}
+        {!(canChoose && !empty) && (
           <button
             className="send"
-            disabled={disabled || (!text.trim() && !pictures.length)}
-            title={
-              canChoose
-                ? t("Tap: after this turn · Hold: into this turn")
-                : running
-                  ? t("Queue")
-                  : t("Send")
-            }
-            onPointerDown={() => {
-              if (!canChoose) return;
-              const press = { long: false, timer: 0 };
-              press.timer = window.setTimeout(() => {
-                press.long = true;
-                navigator.vibrate?.(15);
-                setChoosing(true);
-              }, 450);
-              pressed.current = press;
-            }}
-            onPointerUp={() => pressed.current && clearTimeout(pressed.current.timer)}
-            onPointerLeave={() => pressed.current && clearTimeout(pressed.current.timer)}
-            onContextMenu={(e) => canChoose && e.preventDefault()}
-            onClick={(e) => {
-              // The release of a long press is no tap
-              if (pressed.current?.long) {
-                pressed.current = null;
-                return;
-              }
-              pressed.current = null;
-              send(e.altKey);
-            }}
+            disabled={disabled || empty}
+            title={running ? t("Queue") : t("Send")}
+            onClick={(e) => send(e.altKey)}
           >
             <Send className="i s" />
           </button>
-        </span>
+        )}
       </div>
+      {canChoose && !empty && (
+        <div className="ways">
+          <button disabled={disabled} onClick={() => send(false)}>
+            <b>{t("Queue")}</b>
+            <small>{t("After this turn")}</small>
+          </button>
+          <button disabled={disabled} onClick={() => send(true)}>
+            <b>{t("Interject")}</b>
+            <small>{t("Into this turn")}</small>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

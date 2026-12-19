@@ -389,7 +389,7 @@ impl Holder {
                 self.tell(inner, Told::Queued { id: id.clone(), text: text.clone(), now: true });
                 inner.held.push_back((id, said));
             }
-            Said::Unqueue { id } => {
+            Said::Unqueue { id, discard } => {
                 let mut found = false;
                 for waiting in [&mut inner.queue, &mut inner.held] {
                     if let Some(at) = waiting.iter().position(|(q, _)| q == id) {
@@ -398,7 +398,7 @@ impl Holder {
                     }
                 }
                 if found {
-                    self.tell(inner, Told::Unqueued { id: id.clone(), back: true });
+                    self.tell(inner, Told::Unqueued { id: id.clone(), back: !discard });
                 }
             }
             // Between turns there is nothing to stop; sent anyway, it would hit the next turn
@@ -882,14 +882,16 @@ mod tests {
         window.prompt("say never");
         let waiting = told(window.until(|t| matches!(t, Told::Queued { id, .. } if id == "q2")));
         assert_eq!(waiting, [Told::Queued { id: "q1".into(), text: "say later".into(), now: false }, Told::Queued { id: "q2".into(), text: "say never".into(), now: false }]);
-        window.say(Said::Unqueue { id: "q2".into() });
+        window.prompt("say nothing");
+        window.say(Said::Unqueue { id: "q2".into(), discard: false });
+        window.say(Said::Unqueue { id: "q3".into(), discard: true });
         window.say(Said::Answer { request: "r1".into(), reply: Reply::Allow { offer: None } });
         // Answered twice (a second window): only the first counts
         window.say(Said::Answer { request: "r1".into(), reply: Reply::Deny { why: None } });
         let rest = told(window.until(|t| matches!(t, Told::Text { text, .. } if text == "later")));
         assert_eq!(
             rest,
-            [Told::Unqueued { id: "q2".into(), back: true }, Told::Settled { id: "r1".into() }, text("allowed"), done(), Told::Unqueued { id: "q1".into(), back: false }, Told::Asked { text: "say later".into(), images: 0, at: None }, Told::Piece { text: "later".into(), parent: None }, text("later")]
+            [Told::Queued { id: "q3".into(), text: "say nothing".into(), now: false }, Told::Unqueued { id: "q2".into(), back: true }, Told::Unqueued { id: "q3".into(), back: false }, Told::Settled { id: "r1".into() }, text("allowed"), done(), Told::Unqueued { id: "q1".into(), back: false }, Told::Asked { text: "say later".into(), images: 0, at: None }, Told::Piece { text: "later".into(), parent: None }, text("later")]
         );
     }
 

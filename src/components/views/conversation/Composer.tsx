@@ -231,6 +231,16 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
               <Undo2 className="size-3.5 text-ai" />
               {t("Get it back")}
             </button>
+            {/* An × throws away, here as everywhere; what is being written stays as it is (user, 2026-12-19) */}
+            <button
+              type="button"
+              onClick={() => say(session, { kind: "unqueue", id: q.id, discard: true }).catch((e) => setFailed(String(e)))}
+              title={t("Discard it: it is not sent, the field stays as it is")}
+              aria-label={t("Discard it: it is not sent, the field stays as it is")}
+              className="-ml-1 grid size-6 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-raised hover:text-slate-100"
+            >
+              <X className="size-3.5" />
+            </button>
           </p>
         ))}
         {failed && <p className="selectable mb-1.5 text-[12px] text-problem">{failed}</p>}

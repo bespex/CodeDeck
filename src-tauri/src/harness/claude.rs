@@ -254,6 +254,10 @@ impl Harness for Claude {
     fn cut_short(&self, log: &Path, since: u64) -> bool {
         interrupted_after(log, since)
     }
+
+    fn cut_by_limit(&self, log: &Path) -> Option<u64> {
+        limit_at_end(log)
+    }
 }
 
 /// The tools a session started only reading may not use: those that write files.
@@ -418,7 +422,7 @@ impl super::Allowance for Claude {
     }
 }
 
-/// How much of a log's end is looked at for an interruption: it is the last thing there.
+/// How much of a log's end is looked at for an interruption or a reached limit: it is the last thing there.
 const INTERRUPT_TAIL: u64 = 32 * 1024;
 
 /// Whether the log ends in the user's interruption, written after `since`. Neither `Stop` nor
@@ -426,16 +430,7 @@ const INTERRUPT_TAIL: u64 = 32 * 1024;
 /// it works, the log is the only place that says the turn is over. The entry is a user message
 /// reading `[Request interrupted by user]`, or `… for tool use]`.
 fn interrupted_after(log: &Path, since: u64) -> bool {
-    let Ok(mut file) = File::open(log) else { return false };
-    let len = file.metadata().map_or(0, |m| m.len());
-    if file.seek(SeekFrom::Start(len.saturating_sub(INTERRUPT_TAIL))).is_err() {
-        return false;
-    }
-    let mut bytes = Vec::new();
-    if file.read_to_end(&mut bytes).is_err() {
-        return false;
-    }
-    let text = String::from_utf8_lossy(&bytes);
+    let Some(text) = end_of(log) else { return false };
     // Only the last entry that says anything about the turn counts: a prompt after it wins
     for line in text.lines().rev() {
         let Ok(entry) = serde_json::from_str::<Value>(line) else { continue };
@@ -452,6 +447,29 @@ fn interrupted_after(log: &Path, since: u64) -> bool {
         return said.starts_with("[Request interrupted by user") && at > since;
     }
     false
+}
+
+/// The last [`INTERRUPT_TAIL`] bytes of a log; its first line may be cut.
+fn end_of(log: &Path) -> Option<String> {
+    let mut file = File::open(log).ok()?;
+    let len = file.metadata().map_or(0, |m| m.len());
+    file.seek(SeekFrom::Start(len.saturating_sub(INTERRUPT_TAIL))).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// When the turn at the end of the log ran into the account's limit. Claude Code writes that as an answer
+/// of its own making (`isApiErrorMessage`, `error: "rate_limit"`) and fires no `Stop`. Entries that are no
+/// part of the conversation may follow it; a prompt or an answer after it means it went on.
+fn limit_at_end(log: &Path) -> Option<u64> {
+    let text = end_of(log)?;
+    let last = text
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|e| (e["type"] == "user" || e["type"] == "assistant") && e["isSidechain"] != true)?;
+    (last["isApiErrorMessage"] == true && last["error"] == "rate_limit").then(|| last["timestamp"].as_str().and_then(iso_ms))?
 }
 
 /// What still runs when a turn ends: `Stop` lists it as `background_tasks`. Idle sessions
@@ -1366,6 +1384,29 @@ mod tests {
         // No log, no answer
         let _ = std::fs::remove_file(&file);
         assert!(!interrupted_after(&file, before));
+    }
+
+    #[test]
+    fn sees_a_turn_the_limit_cut_off() {
+        let file = std::env::temp_dir().join(format!("codedeck-limit-{}.jsonl", std::process::id()));
+        let write = |lines: &[&str]| std::fs::write(&file, lines.join("\n")).unwrap();
+        let ask = r#"{"type":"user","isSidechain":false,"timestamp":"2026-12-17T22:20:00.000Z","message":{"role":"user","content":"go"}}"#;
+        let limit = r#"{"type":"assistant","isSidechain":false,"timestamp":"2026-12-17T22:25:26.652Z","isApiErrorMessage":true,"error":"rate_limit","message":{"role":"assistant","content":[{"type":"text","text":"You've hit your 5-hour limit"}]}}"#;
+        let side = limit.replace(r#""isSidechain":false"#, r#""isSidechain":true"#);
+        let other = limit.replace("rate_limit", "server_error");
+        let after = r#"{"type":"last-prompt"}"#;
+
+        write(&[ask, limit, after]);
+        assert_eq!(limit_at_end(&file), iso_ms("2026-12-17T22:25:26.652Z"));
+        // Gone on since; only a subagent's; another error
+        write(&[ask, limit, ask]);
+        assert_eq!(limit_at_end(&file), None);
+        write(&[ask, &side]);
+        assert_eq!(limit_at_end(&file), None);
+        write(&[ask, &other]);
+        assert_eq!(limit_at_end(&file), None);
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(limit_at_end(&file), None);
     }
 
     #[test]

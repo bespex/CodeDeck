@@ -148,6 +148,11 @@ pub trait Harness: Send + Sync {
     fn cut_short(&self, _log: &Path, _since: u64) -> bool {
         false
     }
+    /// When the account's limit cut off the turn the log ends with (Unix milliseconds); `None` when the log
+    /// ends otherwise, e.g. with a prompt after it. Its work is not done: "finished" would be wrong.
+    fn cut_by_limit(&self, _log: &Path) -> Option<u64> {
+        None
+    }
     /// The tool's own files (memory, settings, its logs): written outside the project, they are
     /// no finding.
     fn is_own_file(&self, _path: &Path) -> bool {

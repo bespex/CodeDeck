@@ -75,7 +75,8 @@ export type Said =
   | { kind: "stop" }
   | { kind: "model"; model: string }
   | { kind: "mode"; mode: string }
-  | { kind: "unqueue"; id: string };
+  /** Back into the field; with `discard` it is gone */
+  | { kind: "unqueue"; id: string; discard?: boolean };
 
 export interface Step {
   id: string;
@@ -364,6 +365,9 @@ export function clockOf(ms: number): string {
   const two = (n: number) => String(n).padStart(2, "0");
   return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
 }
+
+/** What "Continue" says to a session whose turn the account's limit cut off (not translated: the AI reads it). */
+export const GO_ON = "My usage limit cut off your last turn. It has reset since: please go on where you left off.";
 
 /** Whether a turn runs right now. */
 export function busy(talk: Talk): boolean {

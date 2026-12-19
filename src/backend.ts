@@ -1117,6 +1117,8 @@ export interface Session {
   step: string | null;
   /** Unix milliseconds: when its latest turn ended, as it reported; `null` while it works and for a session that never reported */
   turnDone: number | null;
+  /** Its account's limit cut that turn off: it is over, its work is not */
+  cutOff?: boolean;
   /** The user saw its finished turn (went into it, opened the turn, put it aside): it waits no longer. Starts over with the next turn */
   seen: boolean;
   /** What it said at the end of its latest turn, plain and shortened; `null` while it works */
@@ -1280,6 +1282,7 @@ const withMinimal = new URLSearchParams(window.location.search).get("tool") === 
 function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | "noDoor" | "noContinue"> {
   // `?deck=ask`: the session that asks is led from the deck, its question at the end of its conversation (T113)
   if (mockDeckAsk && s.id === MOCK_DECK_ASKS && s.status !== "ended") return { doors: ["deck"], actions: ["toTerminal", "stop"], noDoor: null };
+  if (mockLimit !== null && s.cutOff) return { doors: ["deck"], actions: ["toTerminal", "stop"], noDoor: null };
   const c = s.capabilities;
   const background = !!s.place?.background;
   const over = s.status === "ended" || s.alive === false || (!c.liveStatus && s.alive !== true);
@@ -1597,6 +1600,13 @@ if (!live && (new URLSearchParams(location.search).has("review") || new URLSearc
 if (!live && new URLSearchParams(location.search).has("relay")) {
   mockAssistant.sessions[0].account = "/home/me/.claude-private";
   mockAssistant.usage = mockAssistant.usage.map((u) => (u.account === "/home/me/.claude-private" ? { ...u, limits: [{ ...u.limits[0], used: 95 }, u.limits[1]] } : u));
+}
+
+// `?limit`: the accounts' limits are used up and cut the first session's turn off; `?limit=over`: they have started over since
+const mockLimit = live ? null : new URLSearchParams(location.search).get("limit");
+if (mockLimit !== null) {
+  Object.assign(mockAssistant.sessions[0], { status: "idle", turnDone: Date.now() - 20 * 60_000, cutOff: true, seen: false, step: null });
+  if (mockLimit !== "over") mockAssistant.usage = mockAssistant.usage.map((u) => ({ ...u, limits: u.limits.map((l, i) => (i === 0 ? { ...l, used: 100 } : l)) }));
 }
 
 const mockAssistantListeners = new Set<(state: AssistantState) => void>();
@@ -1923,7 +1933,8 @@ export interface TalkTold {
 const mockTalks = new Map<string, Told[]>();
 const mockTalkListeners = new Set<(told: TalkTold) => void>();
 const mockTalkOf = (session: string) => {
-  if (!mockTalks.has(session)) mockTalks.set(session, mockTalkSample(session));
+  if (!mockTalks.has(session))
+    mockTalks.set(session, [...mockTalkSample(session), ...(mockLimit !== null ? [{ kind: "turn_done" as const, ok: false, stopped: false, error: "You've hit your 5-hour limit", at: Date.now() - 20 * 60_000 }] : [])]);
   return mockTalks.get(session) as Told[];
 };
 function mockTell(session: string, told: Told) {
@@ -2013,7 +2024,7 @@ export function talkSay(session: string, said: Said): Promise<void> {
   } else if (said.kind === "prompt") mockAnswer(session, said.text);
   if (said.kind === "unqueue") {
     mockQueue.set(session, (mockQueue.get(session) ?? []).filter((q) => q.id !== said.id));
-    mockTell(session, { kind: "unqueued", id: said.id, back: true });
+    mockTell(session, { kind: "unqueued", id: said.id, back: !said.discard });
   }
   if (said.kind === "stop") mockTell(session, { kind: "turn_done", ok: true, stopped: true, error: null });
   if (said.kind === "answer") {

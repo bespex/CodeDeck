@@ -276,8 +276,12 @@ pub enum Said {
         #[serde(default)]
         images: Vec<Image>,
     },
-    /// Holder: take a waiting prompt back
-    Unqueue { id: String },
+    /// Holder: take a waiting prompt back, into the field; with `discard` it is gone
+    Unqueue {
+        id: String,
+        #[serde(default)]
+        discard: bool,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

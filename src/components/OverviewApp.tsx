@@ -209,6 +209,7 @@ export function statusOf(s: Session): { word: string; className: string } {
   const needs = needsYou(s);
   if (needs === "asks") return { word: t("asks"), className: "text-changed" };
   if (s.status === "working") return { word: t("working"), className: "text-ai" };
+  if (s.status === "idle" && s.cutOff) return { word: t("cut off"), className: "text-changed" };
   if (needs === "done") return { word: t("done"), className: "text-added" };
   return { word: t("idle"), className: "text-slate-500" };
 }

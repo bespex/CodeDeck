@@ -177,6 +177,8 @@ function statusWords(s: Session, now: number): { words: string; when: string | n
   if (s.status === "ended") return { words: t("ended"), when: since(s.last, now), at: s.last, tone: "quiet" };
   // Nothing was heard from it: whether it works right now is not known
   if (!s.capabilities.liveStatus) return { words: t("from its log"), when: since(s.last, now), at: s.last, tone: "quiet" };
+  // The limit has started over since, or CodeDeck does not know when it does: there is work left to go on with
+  if (s.turnDone != null && s.cutOff) return { words: t("cut off"), when: since(s.turnDone, now), at: s.turnDone, tone: "wait" };
   if (s.turnDone != null) return { words: t("finished"), when: since(s.turnDone, now), at: s.turnDone, tone: s.seen ? "quiet" : "done" };
   return { words: t("idle"), when: since(s.last, now), at: s.last, tone: "quiet" };
 }
@@ -539,9 +541,13 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
   const mark = markOf(s, marks.of(s.id));
   const shownInDeck = useShownSession();
   const Chevron = open ? ChevronDown : ChevronRight;
-  // Its account's limit is used up: it cannot go on before the reset, whatever else it says
-  const blocked = reset !== null && s.status !== "ended";
-  const status = blocked ? { words: t("waits for reset"), when: resetAt(reset, Date.now(), LOCALE), at: null, tone: "problem" as Tone } : statusWords(s, now);
+  // Its account's limit is used up: its sign says so in red, whatever it does. Only one in the middle of a turn,
+  // or whose turn the limit cut off, waits for the reset; a finished or asking one keeps its own state, or it would seem to have work left
+  // (user, 2026-12-19)
+  const usedUp = reset !== null && s.status !== "ended" ? t("The limit of its account is used up. It can go on from {time}.", { time: resetAt(reset, now, LOCALE) }) : null;
+  const cutOff = s.status === "idle" && !!s.cutOff;
+  const blocked = reset !== null && (s.status === "working" || cutOff);
+  const status = blocked ? { words: t("waits for reset"), when: resetAt(reset, now, LOCALE), at: null, tone: "problem" as Tone } : statusWords(s, now);
   const when = status.when ? (
     <span title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined} className="shrink-0 text-[11px] tabular-nums text-slate-500">
       {status.when}
@@ -672,13 +678,14 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           <GoBadge
             mark={mark}
             large
+            blocked={usedUp}
             title={door === "deck" ? t("Open its conversation in the deck") : terminalDoor ? t("Go to it ({door}) · middle click: terminal", { door: door === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
             onGo={() => go("auto")}
             onTerminal={terminalDoor ? () => go("terminal") : undefined}
           />
         ) : (
           <span className={`mt-0.5 ${s.status === "ended" ? "opacity-60" : ""}`}>
-            <SessionBadge mark={mark} large />
+            <SessionBadge mark={mark} large blocked={usedUp} />
           </span>
         )}
         <span className="selectable flex min-w-0 flex-1 cursor-text flex-col gap-1">
@@ -710,9 +717,9 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 beside the mark it was too present, as a quiet word too faint) */}
             {s.role && <RoleChip role={s.role} className="ml-auto" />}
             <span
-              title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
+              title={cutOff ? t("The limit of its account cut its turn off: there is work left") : status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
               // A finished turn you saw is no event any more: quiet, as the pill
-              data-event={blocked ? "blocked" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
+              data-event={blocked || cutOff ? "blocked" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
               className={`event-chip ${s.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap ${PILL[status.tone]} ${status.tone === "ai" ? "working-pill" : ""}`}
             >
               <StatusDot status={s.status} />

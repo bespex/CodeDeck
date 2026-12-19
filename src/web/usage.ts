@@ -59,6 +59,12 @@ export function limitsOf(usage: AccountUsage | null | undefined, now: number): L
 const RANK: Record<Standing, number> = { fine: 0, near: 1, pace: 1, limit: 2 };
 export const worst = (limits: Limit[]): Standing => limits.reduce<Standing>((w, l) => (RANK[l.standing] > RANK[w] ? l.standing : w), "fine");
 
+/** When the account's limit starts over, if it is used up now (Unix seconds); else `null`. As `blockedUntil` in src/usage.ts. */
+export function blockedUntil(usage: AccountUsage | null | undefined, now: number): number | null {
+  const found = limitsOf(usage, now).filter((l) => l.standing === "limit");
+  return found.length ? Math.max(...found.map((l) => l.window.resetsAt)) : null;
+}
+
 /** `3 h 5 min`, `22 min`, `3 d 1 h`. */
 export function span(seconds: number): string {
   const min = Math.max(1, Math.round(seconds / 60));

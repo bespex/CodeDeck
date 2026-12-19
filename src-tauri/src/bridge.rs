@@ -109,6 +109,8 @@ pub struct Session {
     /// Unix milliseconds: when its latest turn ended, as it reported; `None` while it works
     /// and for a session that never reported
     turn_done: Option<u64>,
+    /// Its account's limit cut that turn off: it is over, its work is not
+    cut_off: bool,
     /// The user saw its finished turn (went into it, opened the turn, put it aside): it waits no
     /// longer, though nothing happened since. Starts over with the next turn
     seen: bool,
@@ -312,6 +314,8 @@ fn same_terminal(a: &Place, b: &Place) -> bool {
 
 /// How often the logs of sessions that work or wait are looked at for a stopped turn.
 const CUT_SHORT_EVERY: Duration = Duration::from_secs(3);
+/// How long after its end a turn is looked at for a reached limit, in milliseconds: the log may be written a little later.
+const LIMIT_LOOKED_FOR: u64 = 15_000;
 
 pub struct Bridge {
     inner: Mutex<Inner>,
@@ -453,7 +457,9 @@ impl Bridge {
         }
     }
 
+    /// The same for a turn the account's limit cut off, which is marked as such.
     fn end_cut_short(&self, app: &AppHandle) {
+        self.mark_cut_off(app);
         let open: Vec<(String, &'static str, PathBuf, u64)> = {
             let inner = self.inner.locked();
             inner
@@ -465,8 +471,16 @@ impl Bridge {
         };
         for (session, harness, log, last) in open {
             let Some(tool) = harness::by_id(Some(harness)) else { continue };
-            if !tool.cut_short(&log, last) {
+            let limit = tool.cut_by_limit(&log).is_some_and(|at| at > last);
+            if !limit && !tool.cut_short(&log, last) {
                 continue;
+            }
+            if limit {
+                // Not if it reported in the meantime: then it goes on, or its end was told already
+                match self.inner.locked().sessions.get_mut(&session) {
+                    Some(s) if s.last == last => s.cut_off = true,
+                    _ => continue,
+                }
             }
             let end = Event {
                 harness: harness.to_string(),
@@ -489,6 +503,30 @@ impl Bridge {
                 place: None,
             };
             self.handle(app, &end);
+        }
+    }
+
+    /// A turn that was told to be over before the log was looked at (led from the deck its holder says so at
+    /// once) may have been cut off by the limit too: looked at for a moment after its end, not for good.
+    fn mark_cut_off(&self, app: &AppHandle) {
+        let now = now_ms();
+        let ended: Vec<(String, &'static str, PathBuf, u64)> = {
+            let inner = self.inner.locked();
+            let fresh = |s: &&Session| s.status == Status::Idle && !s.cut_off && s.turn_done.is_some_and(|at| now.saturating_sub(at) < LIMIT_LOOKED_FOR);
+            inner.sessions.values().filter(fresh).filter_map(|s| Some((s.id.clone(), s.harness, inner.logs.get(&s.id)?.clone(), s.turn_done?))).collect()
+        };
+        let mut changed = false;
+        for (session, harness, log, done) in ended {
+            if harness::by_id(Some(harness)).and_then(|tool| tool.cut_by_limit(&log)).is_none() {
+                continue;
+            }
+            if let Some(s) = self.inner.locked().sessions.get_mut(&session).filter(|s| s.status == Status::Idle && s.turn_done == Some(done)) {
+                s.cut_off = true;
+                changed = true;
+            }
+        }
+        if changed {
+            self.tell(app, ASSISTANT_CHANGED, self.state());
         }
     }
 
@@ -1498,12 +1536,14 @@ impl Inner {
                 session.message = None;
                 session.step = None;
                 session.turn_done = None;
+                session.cut_off = false;
                 session.report = None;
             }
             EventKind::BeforeWrite | EventKind::AfterWrite => {
                 session.status = Status::Working;
                 session.message = None;
                 session.turn_done = None;
+                session.cut_off = false;
                 session.step = match (&e.tool, file.as_deref()) {
                     (Some(tool), Some(f)) => Some(format!("{tool} {}", relative(root, f).unwrap_or_else(|| f.display().to_string()))),
                     // A shell command says what it runs: that is what a permission asks about
@@ -1733,6 +1773,7 @@ fn new_session(id: &str, harness: &dyn Harness) -> Session {
         message: None,
         step: None,
         turn_done: None,
+        cut_off: false,
         seen: false,
         report: None,
         continues: None,
@@ -1796,6 +1837,7 @@ fn held_into(s: &mut Session, now: &crate::talk::Now, stopped: bool, at: u64) ->
         Now::Working => {
             if s.status == Status::Idle {
                 s.turn_done = None;
+                s.cut_off = false;
             }
             if s.status == Status::Waiting {
                 s.message = None;
@@ -1901,8 +1943,9 @@ mod tests {
         let mut s = new_session("a1", &Fake);
         s.status = Status::Idle;
         s.turn_done = Some(1);
+        s.cut_off = true;
         assert!(held_into(&mut s, &Now::Working, false, 10));
-        assert_eq!((s.status, s.turn_done), (Status::Working, None));
+        assert_eq!((s.status, s.turn_done, s.cut_off), (Status::Working, None, false));
         assert!(held_into(&mut s, &Now::Asking("cargo test".into()), false, 11));
         assert_eq!((s.status, s.message.as_deref()), (Status::Waiting, Some("cargo test")));
         // Said again: nothing changes, nothing to tell

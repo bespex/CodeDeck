@@ -38,7 +38,7 @@ verständlich · ◐ geht, aber mit Lücke · ✗ fehlt oder falsch.
 | E2 | Arbeitet, fragt um Erlaubnis | „fragt · 3 min“, Befehl darunter, „Antworten“ | ✅ |
 | E3 | Runde fertig | Schlussworte, „Runde fertig · vor 6 min“, „Runde ansehen“, wartet bis angesehen | ✅ |
 | E4 | Abgelehnt und Esc (kein Hook) | Logende wird alle 3 s gelesen (`cut_short`) | ✅ |
-| E5 | Limit des Kontos erreicht | „wartet auf Reset · 17:00“ | ✅ |
+| E5 | Limit des Kontos erreicht | Schild rot umrandet, Tooltip nennt den Reset; „wartet auf Reset · 17:00“ nur mitten in einer Runde oder wenn das Limit sie abbrach (danach „abgebrochen“), sonst bleibt der eigene Zustand | ✅ |
 | E6 | `/clear` oder `/background`: neue ID im selben Prozess | Seit heute: alte Sitzung gilt als beendet, Verweis auf den Abzweig | ◐ (Praxistest offen) |
 | E7 | Nutzer beendet das Werkzeug im CodeDeck-tmux (`exec`, das Pane schließt) | Hook „Ende“ → beendet, unter „Früher“, „Fortsetzen“ | ✅ |
 | E8 | Nutzer schließt nur das Terminal-Fenster eines `tmux attach` | Sitzung läuft weiter, Karte unverändert | ✅ |

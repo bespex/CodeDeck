@@ -21,6 +21,8 @@ export interface Info {
   prompt?: string | null;
   last: number;
   turnDone?: number | null;
+  /** Its account's limit cut that turn off: it is over, its work is not */
+  cutOff?: boolean;
   seen: boolean;
   /** How full its context is; `window` only where the tool says it */
   context?: { used: number; window?: number | null } | null;

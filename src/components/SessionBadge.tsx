@@ -14,10 +14,13 @@ const COLORS = 6;
  * project's colour at its corner, so it reads the same in every list, however small the sign: a
  * filled dot at the bottom for one that runs in a project below, a ring at the top for one that
  * runs in the project above.
+ *
+ * `blocked`: why it cannot go on now (its account's limit is used up). The frame turns red instead of wearing
+ * the session's colour, and the tooltip says why (user, 2026-12-19).
  */
-export function SessionBadge({ mark, className = "", large = false, titled = true }: { mark: SessionMark; className?: string; large?: boolean; titled?: boolean }) {
+export function SessionBadge({ mark, className = "", large = false, titled = true, blocked }: { mark: SessionMark; className?: string; large?: boolean; titled?: boolean; blocked?: string | null }) {
   const other = mark.elsewhere;
-  const title = other ? [mark.title, otherLine(other.name)].filter(Boolean).join(" · ") : (mark.title ?? undefined);
+  const title = other ? [mark.title, otherLine(other.name)].filter(Boolean).join(" · ") : mark.title;
   const size = large ? "size-3" : "size-2.5";
   const marks = useSessionMarks();
   const [editing, setEditing] = useState<{ x: number; y: number } | null>(null);
@@ -31,10 +34,10 @@ export function SessionBadge({ mark, className = "", large = false, titled = tru
   return (
     <span
       onContextMenu={editable ? edit : undefined}
-      title={titled ? title : undefined}
+      title={titled ? [title, blocked].filter(Boolean).join("\n") || undefined : undefined}
       // `--badge`: its colour for a ring around it (`GoBadge`), so that the ring wears the session's colour
-      style={{ ["--badge" as string]: mark.color, color: mark.color, background: `color-mix(in srgb, ${mark.color} 18%, transparent)`, borderColor: `color-mix(in srgb, ${mark.color} 45%, transparent)` }}
-      className={`relative inline-flex shrink-0 items-center justify-center border leading-none font-semibold ${large ? "h-8 min-w-8 rounded-md px-1.5 text-[14px]" : "h-4 min-w-4 rounded px-1 text-[10px]"} ${className}`}
+      style={{ ["--badge" as string]: mark.color, color: mark.color, background: `color-mix(in srgb, ${mark.color} 18%, transparent)`, borderColor: blocked ? "var(--color-problem)" : `color-mix(in srgb, ${mark.color} 45%, transparent)` }}
+      className={`relative inline-flex shrink-0 items-center justify-center ${blocked ? "border-2" : "border"} leading-none font-semibold ${large ? "h-8 min-w-8 rounded-md px-1.5 text-[14px]" : "h-4 min-w-4 rounded px-1 text-[10px]"} ${className}`}
     >
       {mark.short}
       {other &&
@@ -162,7 +165,7 @@ export function otherLine(name: string): string {
  * terminal), a middle click to its terminal. One place, one effect, so it shows that it can be clicked: a
  * fine ring in its colour and more light on hover.
  */
-export function GoBadge({ mark, large = false, title, onGo, onTerminal }: { mark: SessionMark; large?: boolean; title: string; onGo: () => void; onTerminal?: () => void }) {
+export function GoBadge({ mark, large = false, title, blocked, onGo, onTerminal }: { mark: SessionMark; large?: boolean; title: string; blocked?: string | null; onGo: () => void; onTerminal?: () => void }) {
   return (
     <button
       type="button"
@@ -171,8 +174,8 @@ export function GoBadge({ mark, large = false, title, onGo, onTerminal }: { mark
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       // What a click does, not the session's name (user, 2026-11-30: the name said nothing here); where it
       // runs, if in another project, after it
-      title={[title, mark.elsewhere && otherLine(mark.elsewhere.name)].filter(Boolean).join(" · ")}
-      aria-label={title}
+      title={[[title, mark.elsewhere && otherLine(mark.elsewhere.name)].filter(Boolean).join(" · "), blocked].filter(Boolean).join("\n")}
+      aria-label={[title, blocked].filter(Boolean).join(" · ")}
       className={`group/go shrink-0 cursor-pointer outline-none ${large ? "rounded-md" : "rounded"}`}
     >
       {/* The sign itself answers, without a symbol beside it (user, 2026-11-30: the arrow was clumsy): a fine
@@ -181,6 +184,7 @@ export function GoBadge({ mark, large = false, title, onGo, onTerminal }: { mark
         mark={mark}
         large={large}
         titled={false}
+        blocked={blocked}
         className="transition-[box-shadow,filter] duration-150 group-hover/go:shadow-[0_0_0_2px_var(--badge)] group-hover/go:brightness-125 group-focus-visible/go:shadow-[0_0_0_2px_var(--badge)]"
       />
     </button>

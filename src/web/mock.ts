@@ -214,6 +214,17 @@ const talks = new Map<string, Told[]>([
         file: "src/keys/rotate.ts",
         detail: null,
       },
+      { kind: "step_done", id: "b2", output: null, failed: false },
+      // A command can be a whole script: one line of it must do
+      {
+        kind: "step",
+        id: "b3",
+        parent: null,
+        what: "command",
+        title: "cd /home/me/projects/orbit-api; python3 - <<'E'\nimport json, pathlib\nfor f in pathlib.Path('keys').glob('*.json'):\n    k = json.loads(f.read_text())\n    print(f.name, k['id'], k['expires'])\nE\nnpm test -- --runInBand src/keys 2>&1 | tail -40",
+        file: null,
+        detail: null,
+      },
     ],
   ],
   [
@@ -378,6 +389,12 @@ if (query.has("question")) {
     },
   );
 }
+// The accounts' limits are used up (`?limit`), or have started over since (`?limit=over`): one turn was cut off
+if (query.has("limit"))
+  for (const s of list) {
+    if (s.usage && query.get("limit") !== "over") s.usage = { ...s.usage, limits: s.usage.limits.map((l, i) => (i === 0 ? { ...l, used: 100 } : l)) };
+    if (s.session === "s3" && s.info) s.info = { ...s.info, cutOff: true, report: null, prompt: "Two variants of the checkout page" };
+  }
 if (query.has("none")) list.length = 0;
 
 const listeners = new Set<Listeners>();
@@ -548,7 +565,7 @@ export function say(session: string, said: Said) {
   else if (said.kind === "model")
     tell(session, { kind: "state", model: said.model, mode: null });
   else if (said.kind === "unqueue")
-    tell(session, { kind: "unqueued", id: said.id, back: true });
+    tell(session, { kind: "unqueued", id: said.id, back: !said.discard });
 }
 
 export function follow(on: Listeners): () => void {
