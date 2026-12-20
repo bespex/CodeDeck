@@ -380,8 +380,8 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
   const deck = !!pending.deck;
   const terminal = pending.door && !deck;
   return (
-    <li className="group/pending rounded-lg border border-line/80 bg-black/25">
-      <div className="flex min-w-0 items-center gap-2 rounded-t-[7px] border-b border-line/80 bg-black/20 px-2.5 py-1.5">
+    <li className="group/pending session-card rounded-lg border border-line/80">
+      <div className="session-card-head flex min-w-0 items-center gap-2 rounded-t-[7px] border-b border-line/80 px-2.5 py-1.5">
         {/* Its sign opens its terminal, as a session's sign goes to it (user, 2026-11-30) */}
         <button
           type="button"
@@ -684,7 +684,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
       onDrop={dropPrompt}
       // `data-event`: a theme can make the reason stand out in its colour (docs/STYLING.md, `events`)
       data-event={wait === "asks" ? "waiting" : wait}
-      className={`group/session @container/card relative rounded-lg border bg-black/25 text-left transition-colors ${dropOver ? "ring-2 ring-ai ring-inset" : ""} ${shownInDeck === s.id ? "shown-session" : ""} ${
+      className={`group/session @container/card session-card relative rounded-lg border text-left transition-colors ${dropOver ? "ring-2 ring-ai ring-inset" : ""} ${shownInDeck === s.id ? "shown-session" : ""} ${
         wait === "asks"
           ? `event-row border-changed/55 ${waitsSince(s) > OPENED_AT ? "attention-new" : ""}`
           : wait === "done"
@@ -722,8 +722,8 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
         </HoverTools>
       </span>
 
-      {/* 1. Distinct darkened title bar: compact badge + name + fold chevron on the left, prominent Open link on the right */}
-      <div className="flex min-w-0 items-center gap-1.5 rounded-t-[7px] border-b border-line/80 bg-black/20 px-2.5 py-1.5">
+      {/* 1. Distinct title bar: compact badge + name + fold chevron on the left, prominent Open link on the right */}
+      <div className="session-card-head flex min-w-0 items-center gap-1.5 rounded-t-[7px] border-b border-line/80 px-2.5 py-1.5">
         {canGo ? (
           <GoBadge
             mark={mark}

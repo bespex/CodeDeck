@@ -218,6 +218,14 @@ body::after {
   z-index: 1;
 }
 
+/* Session cards: darkened in dark themes, lifted with a subtle tinted head in light themes */
+.session-card {
+  background-color: light-dark(rgb(255 255 255 / 0.55), rgb(0 0 0 / 0.25));
+}
+.session-card-head {
+  background-color: light-dark(rgb(0 0 0 / 0.045), rgb(0 0 0 / 0.20));
+}
+
 /* Inside a card, the one deeper place: the subject (a timeline, the rules checked) or an aside */
 @utility deck-well {
   background: color-mix(in srgb, var(--color-base) 70%, transparent);
