@@ -83,7 +83,6 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
   const files = results.written;
   const hasMore = results.read.length > 0 || results.asked.length > 0;
   const took = turn.at !== null && turn.done?.at ? spanOf(turn.done.at - turn.at, { s: t("s"), min: t("min"), h: t("h") }) : null;
-  const open = files.filter((f) => work.files.has(f));
   const last = at === talk.turns.length - 1;
   // Its turn in Changes: the snapshots of this session's turn with the same prompt; the latest one is found by the session
   const asked = (p: string | null) => (p ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
@@ -108,15 +107,9 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
           <ChevronRight className="size-4" />
         </button>
       </div>
-      {/* Turn actions on top, separated by a line, in the same calm icon + label hover style as session actions */}
+      {/* Turn actions on top, separated by a line: AI actions first, then the rest */}
       {files.length > 0 && (
         <div className="flex shrink-0 flex-col gap-0.5 border-b border-line px-2 py-2">
-          {compare && (
-            <button type="button" onClick={compare} className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] font-medium text-slate-300 hover:bg-raised hover:text-slate-50">
-              <GitCompareArrows className="size-3.5 shrink-0 text-brand-soft" />
-              <span className="truncate">{t("Compare in Changes")}</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => askReview({ kind: "files", paths: files.map((path) => ({ path, dir: false })) })}
@@ -125,6 +118,12 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
             <ScanSearch className="size-3.5 shrink-0 text-ai" />
             <span className="truncate">{t("Second opinion on these files")}</span>
           </button>
+          {compare && (
+            <button type="button" onClick={compare} className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] font-medium text-slate-300 hover:bg-raised hover:text-slate-50">
+              <GitCompareArrows className="size-3.5 shrink-0 text-brand-soft" />
+              <span className="truncate">{t("Compare in Changes")}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void navigator.clipboard.writeText(filesReference(files.map((path) => ({ path }))))}
@@ -145,13 +144,6 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
             {published.map((p) => (
               <SidePage key={p.url} page={p} seen={seenDraft(at, p.url)} onSeen={() => see(at, p.url)} />
             ))}
-          </div>
-        )}
-        {files.length > 0 && (
-          <div className="px-3 py-3">
-            <p className={head}>{t("State")}</p>
-            <p className={open.length > 0 ? "text-brand-soft" : "text-slate-300"}>{open.length === 0 ? t("All committed") : open.length === files.length ? t("Not committed") : t("{n} of {all} not committed", { n: open.length, all: files.length })}</p>
-            <p className="text-slate-500">{snap || (last && turn.done) ? t("A snapshot before and after it") : t("Snapshots: see Changes")}</p>
           </div>
         )}
         {files.length > 0 ? (

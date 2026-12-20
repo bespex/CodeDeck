@@ -867,7 +867,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           {s.movedTo && <Related id={s.movedTo} words={t("Goes on in the background as")} />}
           {s.continues && <Related id={s.continues} words={t("Continues")} />}
 
-          {/* Follow-up actions directly above the status bar: one calm style, distinguished by icon colour */}
+          {/* Follow-up actions directly above the status bar: AI actions (AI colour) first, then the rest */}
           <div className="-mx-1 flex flex-wrap items-center gap-1 empty:hidden">
             {background && (
               <span
@@ -878,6 +878,8 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 <span className="hidden @[20rem]/card:inline">{t("in the background")}</span>
               </span>
             )}
+            {s.status === "idle" && s.turnDone != null && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} onError={fail} />}
+            {projectPath && <RelayButton session={s} onError={fail} />}
             {finished && (
               <button
                 type="button"
@@ -891,8 +893,6 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               </button>
             )}
             {s.turnDone != null && (s.status === "idle" || s.role === "reviewer") && projectPath && <Outcome session={s} onError={fail} />}
-            {s.status === "idle" && s.turnDone != null && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} onError={fail} />}
-            {projectPath && <RelayButton session={s} onError={fail} />}
           </div>
         </div>
       )}
