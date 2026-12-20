@@ -18,7 +18,7 @@ const COLORS = 6;
  * `blocked`: why it cannot go on now (its account's limit is used up). The frame turns red instead of wearing
  * the session's colour, and the tooltip says why (user, 2026-12-19).
  */
-export function SessionBadge({ mark, className = "", large = false, titled = true, blocked }: { mark: SessionMark; className?: string; large?: boolean; titled?: boolean; blocked?: string | null }) {
+export function SessionBadge({ mark, className = "", large = false, medium = false, titled = true, blocked }: { mark: SessionMark; className?: string; large?: boolean; medium?: boolean; titled?: boolean; blocked?: string | null }) {
   const other = mark.elsewhere;
   const title = other ? [mark.title, otherLine(other.name)].filter(Boolean).join(" · ") : mark.title;
   const size = large ? "size-3" : "size-2.5";
@@ -37,7 +37,7 @@ export function SessionBadge({ mark, className = "", large = false, titled = tru
       title={titled ? [title, blocked].filter(Boolean).join("\n") || undefined : undefined}
       // `--badge`: its colour for a ring around it (`GoBadge`), so that the ring wears the session's colour
       style={{ ["--badge" as string]: mark.color, color: mark.color, background: `color-mix(in srgb, ${mark.color} 18%, transparent)`, borderColor: blocked ? "var(--color-problem)" : `color-mix(in srgb, ${mark.color} 45%, transparent)` }}
-      className={`relative inline-flex shrink-0 items-center justify-center ${blocked ? "border-2" : "border"} leading-none font-semibold ${large ? "h-8 min-w-8 rounded-md px-1.5 text-[14px]" : "h-4 min-w-4 rounded px-1 text-[10px]"} ${className}`}
+      className={`relative inline-flex shrink-0 items-center justify-center ${blocked ? "border-2" : "border"} leading-none font-semibold ${large ? "h-8 min-w-8 rounded-md px-1.5 text-[14px]" : medium ? "h-5 min-w-5 rounded px-1 text-[10px]" : "h-4 min-w-4 rounded px-1 text-[10px]"} ${className}`}
     >
       {mark.short}
       {other &&
@@ -165,7 +165,7 @@ export function otherLine(name: string): string {
  * terminal), a middle click to its terminal. One place, one effect, so it shows that it can be clicked: a
  * fine ring in its colour and more light on hover.
  */
-export function GoBadge({ mark, large = false, title, blocked, onGo, onTerminal }: { mark: SessionMark; large?: boolean; title: string; blocked?: string | null; onGo: () => void; onTerminal?: () => void }) {
+export function GoBadge({ mark, large = false, medium = false, title, blocked, onGo, onTerminal }: { mark: SessionMark; large?: boolean; medium?: boolean; title: string; blocked?: string | null; onGo: () => void; onTerminal?: () => void }) {
   return (
     <button
       type="button"
@@ -183,6 +183,7 @@ export function GoBadge({ mark, large = false, title, blocked, onGo, onTerminal 
       <SessionBadge
         mark={mark}
         large={large}
+        medium={medium}
         titled={false}
         blocked={blocked}
         className="transition-[box-shadow,filter] duration-150 group-hover/go:shadow-[0_0_0_2px_var(--badge)] group-hover/go:brightness-125 group-focus-visible/go:shadow-[0_0_0_2px_var(--badge)]"

@@ -14,7 +14,6 @@ import { useDraftSeen } from "../../../talk";
 import { pagesIn, resultsOf, spanOf, type Talk, type TurnDraft } from "../../../talkModel";
 import { showTurn, showTurnOf } from "../../../turns";
 import { useUncommitted } from "../../../uncommitted";
-import { FramedAction } from "../../blocks";
 import { WholeSession } from "./WholeSession";
 import { FlagMark, ViewedCircle } from "../../FileLine";
 import { BAR_HEIGHT } from "../../StatusBar";
@@ -109,9 +108,36 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
           <ChevronRight className="size-4" />
         </button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3">
+      {/* Turn actions on top, separated by a line, in the same calm icon + label hover style as session actions */}
+      {files.length > 0 && (
+        <div className="flex shrink-0 flex-col gap-0.5 border-b border-line px-2 py-2">
+          {compare && (
+            <button type="button" onClick={compare} className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] font-medium text-slate-300 hover:bg-raised hover:text-slate-50">
+              <GitCompareArrows className="size-3.5 shrink-0 text-brand-soft" />
+              <span className="truncate">{t("Compare in Changes")}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => askReview({ kind: "files", paths: files.map((path) => ({ path, dir: false })) })}
+            className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] font-medium text-slate-300 hover:bg-raised hover:text-slate-50"
+          >
+            <ScanSearch className="size-3.5 shrink-0 text-ai" />
+            <span className="truncate">{t("Second opinion on these files")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void navigator.clipboard.writeText(filesReference(files.map((path) => ({ path }))))}
+            className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] font-medium text-slate-300 hover:bg-raised hover:text-slate-50"
+          >
+            <Quote className="size-3.5 shrink-0 text-brand-soft" />
+            <span className="truncate">{t("Copy reference for the AI")}</span>
+          </button>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col divide-y divide-line overflow-y-auto">
         {(results.drafts.length > 0 || published.length > 0) && (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5 px-3 py-3">
             <p className={head}>{results.drafts.length ? t("Draft") : t("Published")}</p>
             {results.drafts.map((d) => (
               <SideDraft key={d.folder} draft={d} seen={seenDraft(at, d.folder)} onSeen={() => see(at, d.folder)} />
@@ -121,15 +147,22 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
             ))}
           </div>
         )}
+        {files.length > 0 && (
+          <div className="px-3 py-3">
+            <p className={head}>{t("State")}</p>
+            <p className={open.length > 0 ? "text-brand-soft" : "text-slate-300"}>{open.length === 0 ? t("All committed") : open.length === files.length ? t("Not committed") : t("{n} of {all} not committed", { n: open.length, all: files.length })}</p>
+            <p className="text-slate-500">{snap || (last && turn.done) ? t("A snapshot before and after it") : t("Snapshots: see Changes")}</p>
+          </div>
+        )}
         {files.length > 0 ? (
-          <div>
+          <div className="px-3 py-3">
             <p className={head}>{t("Written")}</p>
-            <ul className="divide-y divide-line/60">
+            <ul>
               {files.map((path) => {
                 const f = work.files.get(path);
                 const flags = f?.flags ?? [];
                 return (
-                  <li key={path} className="flex h-7 items-center gap-1.5">
+                  <li key={path} className="flex h-6 items-center gap-1.5">
                     {f ? <ViewedCircle work={f} /> : <span className="size-4 shrink-0" />}
                     <button type="button" onClick={() => revealInTree(path)} title={`${path}\n${t("Show in the file list")}`} className="action-text !m-0 min-w-0 flex-1 truncate !px-1 text-left">
                       {baseName(path)}
@@ -150,20 +183,15 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
         ) : (
           // Nothing written in the project: said once, not as an empty list (user, 2026-12-17: the panel was often only that)
           (results.drafts.length > 0 || !hasMore) && (
-            <p className="text-slate-500">
-              {results.drafts.length ? t("Written: only the draft, in .scratch/") : !turn.done ? t("Nothing written yet.") : took ? t("Only answered · {time}", { time: took }) : t("Only answered")}
-            </p>
+            <div className="px-3 py-3">
+              <p className="text-slate-500">
+                {results.drafts.length ? t("Written: only the draft, in .scratch/") : !turn.done ? t("Nothing written yet.") : took ? t("Only answered · {time}", { time: took }) : t("Only answered")}
+              </p>
+            </div>
           )
         )}
-        {files.length > 0 && (
-          <div>
-            <p className={head}>{t("State")}</p>
-            <p className="text-slate-300">{open.length === 0 ? t("All committed") : open.length === files.length ? t("Not committed") : t("{n} of {all} not committed", { n: open.length, all: files.length })}</p>
-            <p className="text-slate-500">{snap || (last && turn.done) ? t("A snapshot before and after it") : t("Snapshots: see Changes")}</p>
-          </div>
-        )}
         {results.read.length > 0 && (
-          <div>
+          <div className="px-3 py-3">
             <p className={head}>{t("Read")}</p>
             <ul>
               {(allRead ? results.read : results.read.slice(0, LIST_SHOWN)).map((path) => (
@@ -182,7 +210,7 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
           </div>
         )}
         {results.asked.length > 0 && (
-          <div>
+          <div className="px-3 py-3">
             <p className={head}>{t("Asked you")}</p>
             <ul className="flex flex-col gap-1 text-slate-300">
               {results.asked.map((a, i) => (
@@ -191,14 +219,6 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-        {files.length > 0 && (
-          <div className="flex flex-col gap-1">
-            <p className={head}>{t("Do")}</p>
-            {compare && <FramedAction icon={GitCompareArrows} label={t("Compare in Changes")} onClick={compare} />}
-            <FramedAction icon={ScanSearch} label={t("Second opinion on these files")} onClick={() => askReview({ kind: "files", paths: files.map((path) => ({ path, dir: false })) })} />
-            <FramedAction icon={Quote} label={t("Copy reference for the AI")} onClick={() => void navigator.clipboard.writeText(filesReference(files.map((path) => ({ path }))))} />
           </div>
         )}
       </div>

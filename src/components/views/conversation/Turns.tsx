@@ -216,14 +216,15 @@ function TurnBlock({
   );
   const line = (
     <div className="flex items-center gap-2.5 pt-3 pb-2 text-[11px] tracking-wide text-slate-500">
-      {/* An earlier turn folds and unfolds by its label, both ways (user, 2026-12-17: it only opened, by its prompt) */}
+      {/* An earlier turn folds and unfolds by its label, both ways (user, 2026-12-17: it only opened, by its prompt).
+          Keep `action-text`'s negative horizontal margin so the divider stays flush left while the turn content indents below it. */}
       {small ? (
         <button
           type="button"
           onClick={() => setOpened(!opened)}
           aria-expanded={opened}
           title={opened ? t("Fold this turn") : t("Unfold this turn")}
-          className="action-text !m-0 flex shrink-0 items-center gap-1 !px-1 uppercase"
+          className="action-text flex shrink-0 items-center gap-1 uppercase"
           style={current ? { color: tint } : undefined}
         >
           {opened ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
@@ -251,7 +252,7 @@ function TurnBlock({
     return (
       <div data-turn={at} className="shrink-0 rounded-lg px-3 pb-1 transition-colors duration-300" style={stroke}>
         {line}
-        <button type="button" onClick={() => setOpened(true)} className="flex w-full items-baseline gap-3 rounded py-1 text-left text-[12px] text-slate-400 hover:text-slate-200">
+        <button type="button" onClick={() => setOpened(true)} className="flex w-full items-baseline gap-3 rounded py-1 pl-4 text-left text-[12px] text-slate-400 hover:text-slate-200">
           <span className="max-w-[40%] shrink-0 truncate text-slate-200">{turn.prompt || t("(without a prompt)")}</span>
           <span className="truncate">{(answer ?? "").split("\n")[0]}</span>
         </button>
@@ -262,49 +263,51 @@ function TurnBlock({
   return (
     <article data-turn={at} className="shrink-0 rounded-lg px-3 pb-3 text-[13px] transition-colors duration-300" style={stroke}>
       {line}
-      {(turn.prompt || turn.images > 0) && (
-        <p className="selectable mb-2.5 border-l-2 border-brand pl-2.5 whitespace-pre-wrap text-slate-100">
-          <span data-find>{turn.prompt}</span>
-          {/* The pictures that went with it are not kept, only how many */}
-          {turn.images > 0 && <span className="ml-2 rounded border border-line px-1.5 text-[11px] whitespace-nowrap text-slate-400">▣ {plural(turn.images, "picture")}</span>}
-        </p>
-      )}
-      {turn.steps.length > 0 && <WorkLine turn={turn} open={work || !!request} onToggle={() => setWork(!work)} />}
-      {(work || request) && <Steps turn={turn} inProject={inProject} />}
-      {/* What went into the turn while it ran (T140): after the work so far, where the turn is now, with the step it came after */}
-      {turn.interjected.map((i, n) => (
-        <p key={n} className="selectable mb-2.5 ml-3 border-l-2 border-dashed border-brand/70 pl-2.5 whitespace-pre-wrap text-slate-200">
-          <span className="mb-0.5 block text-[11px] text-slate-500">
-            {t("Interjected")}
-            {i.after > 0 && <> · {t("after step {n}", { n: i.after })}</>}
-            {i.at !== null && <> · {new Date(i.at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}</>}
-          </span>
-          <span data-find>{i.text}</span>
-          {i.images > 0 && <span className="ml-2 rounded border border-line px-1.5 text-[11px] whitespace-nowrap text-slate-400">▣ {plural(i.images, "picture")}</span>}
-        </p>
-      ))}
-      {answer !== null || turn.writing ? (
-        <>
-          <MarkdownText find className="mt-2.5" text={turn.writing || answer || ""} onPath={(path) => revealInTree(inProject(path))} onLink={(url) => void openUrl(url)} />
-          <AnswerTools text={turn.writing || answer || ""} done={answer} viewKey={`${session}:${at}`} title={`${sessionTitle} · ${t("Turn {n}", { n: at + 1 })}`} />
-        </>
-      ) : (
-        !turn.done && !request && turn.steps.length === 0 && <p className="mt-1 text-[12px] text-ai">{t("thinking…")}</p>
-      )}
-      {results.drafts.map((d) => (
-        <DraftCard key={d.folder} draft={d} seen={seen(at, d.folder)} onSeen={() => see(at, d.folder)} />
-      ))}
-      {published.map((p) => (
-        <PageCard key={p.url} page={p} seen={seen(at, p.url)} onSeen={() => see(at, p.url)} />
-      ))}
-      {turn.done?.stopped && <p className="mt-2 text-[12px] text-slate-500">{t("Stopped by you.")}</p>}
-      {turn.done?.error && <p className="selectable mt-2 text-[12px] text-problem">{turn.done.error}</p>}
-      {request && <RequestBand key={request.id} session={session} request={request} />}
-      {at === talk.turns.length - 1 && (
-        <div data-foot className="mt-2 flex justify-end">
-          <FootChip turn={turn} at={at} session={session} />
-        </div>
-      )}
+      <div className="pl-4">
+        {(turn.prompt || turn.images > 0) && (
+          <p className="selectable mb-2.5 border-l-2 border-brand pl-2.5 whitespace-pre-wrap text-slate-100">
+            <span data-find>{turn.prompt}</span>
+            {/* The pictures that went with it are not kept, only how many */}
+            {turn.images > 0 && <span className="ml-2 rounded border border-line px-1.5 text-[11px] whitespace-nowrap text-slate-400">▣ {plural(turn.images, "picture")}</span>}
+          </p>
+        )}
+        {turn.steps.length > 0 && <WorkLine turn={turn} open={work || !!request} onToggle={() => setWork(!work)} />}
+        {(work || request) && <Steps turn={turn} inProject={inProject} />}
+        {/* What went into the turn while it ran (T140): after the work so far, where the turn is now, with the step it came after */}
+        {turn.interjected.map((i, n) => (
+          <p key={n} className="selectable mb-2.5 ml-3 border-l-2 border-dashed border-brand/70 pl-2.5 whitespace-pre-wrap text-slate-200">
+            <span className="mb-0.5 block text-[11px] text-slate-500">
+              {t("Interjected")}
+              {i.after > 0 && <> · {t("after step {n}", { n: i.after })}</>}
+              {i.at !== null && <> · {new Date(i.at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}</>}
+            </span>
+            <span data-find>{i.text}</span>
+            {i.images > 0 && <span className="ml-2 rounded border border-line px-1.5 text-[11px] whitespace-nowrap text-slate-400">▣ {plural(i.images, "picture")}</span>}
+          </p>
+        ))}
+        {answer !== null || turn.writing ? (
+          <>
+            <MarkdownText find className="mt-2.5" text={turn.writing || answer || ""} onPath={(path) => revealInTree(inProject(path))} onLink={(url) => void openUrl(url)} />
+            <AnswerTools text={turn.writing || answer || ""} done={answer} viewKey={`${session}:${at}`} title={`${sessionTitle} · ${t("Turn {n}", { n: at + 1 })}`} />
+          </>
+        ) : (
+          !turn.done && !request && turn.steps.length === 0 && <p className="mt-1 text-[12px] text-ai">{t("thinking…")}</p>
+        )}
+        {results.drafts.map((d) => (
+          <DraftCard key={d.folder} draft={d} seen={seen(at, d.folder)} onSeen={() => see(at, d.folder)} />
+        ))}
+        {published.map((p) => (
+          <PageCard key={p.url} page={p} seen={seen(at, p.url)} onSeen={() => see(at, p.url)} />
+        ))}
+        {turn.done?.stopped && <p className="mt-2 text-[12px] text-slate-500">{t("Stopped by you.")}</p>}
+        {turn.done?.error && <p className="selectable mt-2 text-[12px] text-problem">{turn.done.error}</p>}
+        {request && <RequestBand key={request.id} session={session} request={request} />}
+        {at === talk.turns.length - 1 && (
+          <div data-foot className="mt-2 flex justify-end">
+            <FootChip turn={turn} at={at} session={session} />
+          </div>
+        )}
+      </div>
     </article>
   );
 }

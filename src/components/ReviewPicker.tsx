@@ -47,10 +47,10 @@ export function ReviewButton(own: Pick<ReviewProps, "source" | "onError"> & { fr
         className={
           props.framed
             ? "flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-slate-300 hover:bg-raised hover:text-slate-100"
-            : "flex h-[20px] items-center gap-1 rounded px-1 text-slate-300 hover:bg-overlay-hover hover:text-slate-50"
+            : "flex h-[20px] items-center gap-1 rounded px-1.5 text-[11.5px] font-medium text-slate-300 hover:bg-raised hover:text-slate-50"
         }
       >
-        <ScanSearch className="size-3.5 shrink-0" />
+        <ScanSearch className="size-3.5 shrink-0 text-ai" />
         <span className={props.framed ? "" : "hidden @[17rem]/card:inline"}>{again ? t("Second opinion again") : t("Second opinion")}</span>
       </button>
       {open && <ReviewDialog {...props} onClose={() => setOpen(false)} />}

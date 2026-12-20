@@ -5,10 +5,13 @@ import { HintsDone } from "./views/Way";
 import { accountLook, useAccounts } from "../accounts";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  CircleHelp,
+  CircleOff,
   Copy,
   Ellipsis,
   Globe,
@@ -18,11 +21,14 @@ import {
   Play,
   Layers,
   Loader,
+  Moon,
   Radio,
   RotateCcw,
   Power,
   SquareTerminal,
-  User, MessagesSquare } from "lucide-react";
+  User,
+  MessagesSquare,
+} from "lucide-react";
 import { HookPanel } from "./AssistantStatus";
 import { Tooltip, ToolTipBody } from "./Tooltip";
 import { isTerminalDoor, pendingSession, forgetSession, tidySessions, openSession, resumeSession, stopSession, renameSession, type AssistantState, type ProjectInfo, type Session } from "../backend";
@@ -45,7 +51,7 @@ import type { GitView } from "../git";
 import type { OpenProject } from "./ProjectHeader";
 import { needsYou, OPENED_AT, putAside, useNow, useWaiting, waitKey, waitsSince } from "../attention";
 import { showTurnOf } from "../turns";
-import { showRequestOf, showSession, useShownSession } from "../talk";
+import { awaitSessionStart, cancelAwaitedStart, matchAwaitedSession, showRequestOf, showSession, useShownSession } from "../talk";
 import { sessionToShow } from "../talkModel";
 import { plural } from "../git";
 import { LOCALE } from "../i18n";
@@ -60,7 +66,6 @@ import { useReviewFacts } from "../windowFacts";
 import { askHandOn } from "../handOn";
 import { useSessionActions } from "./views/conversation/WholeSession";
 import { CardAsk } from "./views/conversation/QuickAnswer";
-import { DeckSign, RemoteSign } from "./NewSession";
 
 interface Props {
   assistant: AssistantState;
@@ -138,50 +143,47 @@ const EARLIER_AFTER_MS = 6 * 3600_000;
 
 /* ── Sessions ──────────────────────────────────────────────────────────────── */
 
-const STATUS_COLOR: Record<Session["status"], string> = {
-  working: "bg-ai",
-  waiting: "bg-changed",
-  idle: "bg-slate-500",
-  ended: "bg-slate-700",
-};
+type StatusIconKind = "working" | "asks" | "done" | "doneSeen" | "idle" | "ended" | "blocked" | "cutOff";
 
-/**
- * The point before the state. While the session works a ring spreads from it, plain to see
- * from the corner of the eye. Set a touch lower than the middle of the line: small letters sit
- * below it, and the point should sit with them.
- *
- * The ring also runs where the system asks for reduced motion: GTK reports that on some
- * desktops without the user having chosen it, the ring is small, and a working session must
- * never look the same as an idle one.
- */
-function StatusDot({ status }: { status: Session["status"] }) {
-  return (
-    <span className="relative flex size-2 shrink-0 translate-y-px">
-      {status === "working" && <span className="absolute inset-0 animate-ping rounded-full bg-ai opacity-80" />}
-      <span className={`relative size-2 rounded-full ${STATUS_COLOR[status]}`} />
-    </span>
-  );
+/** Distinguishes session states by an icon behind the calm status word, coloured only where it counts. */
+function StatusIcon({ kind }: { kind: StatusIconKind }) {
+  switch (kind) {
+    case "working":
+      return <Loader className="size-3.5 shrink-0 animate-spin text-ai" />;
+    case "asks":
+      return <CircleHelp className="size-3.5 shrink-0 text-changed" />;
+    case "done":
+      return <CircleCheck className="size-3.5 shrink-0 text-added" />;
+    case "doneSeen":
+      return <CircleCheck className="size-3.5 shrink-0 text-added/70" />;
+    case "blocked":
+      return <CircleAlert className="size-3.5 shrink-0 text-problem" />;
+    case "cutOff":
+      return <CircleAlert className="size-3.5 shrink-0 text-changed" />;
+    case "ended":
+      return <CircleOff className="size-3.5 shrink-0 text-slate-500" />;
+    case "idle":
+      return <Moon className="size-3.5 shrink-0 text-slate-500" />;
+  }
 }
 
 /**
- * The state in a word or two, with the time that matters: how long it has been asking, when its
- * turn ended (today the time, else the day), when it was last active. While it works there is none.
- * A finished turn you saw is quiet: it no longer waits for you.
+ * The state in a word or two, with the time that matters and its icon kind: how long it has been asking,
+ * when its turn ended, when it was last active. While it works there is no timestamp.
  */
-function statusWords(s: Session, now: number): { words: string; when: string | null; at: number | null; tone: Tone } {
-  // The pill holds the word only, so the title keeps its room; the time stands quietly in the foot
-  if (s.status === "working") return { words: t("working"), when: null, at: null, tone: "ai" };
+function statusWords(s: Session, now: number): { words: string; when: string | null; at: number | null; kind: StatusIconKind } {
+  if (s.status === "working") return { words: t("working"), when: null, at: null, kind: "working" };
   if (s.status === "waiting") {
     const minutes = Math.floor((now - s.last) / 60_000);
-    return { words: t("asks"), when: minutes < 1 ? t("just now") : t("for {n} min", { n: minutes }), at: s.last, tone: "wait" };
+    return { words: t("asks"), when: minutes < 1 ? t("just now") : t("for {n} min", { n: minutes }), at: s.last, kind: "asks" };
   }
-  if (s.status === "ended") return { words: t("ended"), when: since(s.last, now), at: s.last, tone: "quiet" };
+  if (s.status === "ended") return { words: t("ended"), when: since(s.last, now), at: s.last, kind: "ended" };
   // Nothing was heard from it: whether it works right now is not known
-  if (!s.capabilities.liveStatus) return { words: t("from its log"), when: since(s.last, now), at: s.last, tone: "quiet" };
+  if (!s.capabilities.liveStatus) return { words: t("from its log"), when: since(s.last, now), at: s.last, kind: "idle" };
   // The limit has started over since, or CodeDeck does not know when it does: there is work left to go on with
-  if (s.turnDone != null && s.cutOff) return { words: t("cut off"), when: since(s.turnDone, now), at: s.turnDone, tone: "wait" };
-  if (s.turnDone != null) return { words: t("finished"), when: since(s.turnDone, now), at: s.turnDone, tone: s.seen ? "quiet" : "done" };
-  return { words: t("idle"), when: since(s.last, now), at: s.last, tone: "quiet" };
+  if (s.turnDone != null && s.cutOff) return { words: t("cut off"), when: since(s.turnDone, now), at: s.turnDone, kind: "cutOff" };
+  if (s.turnDone != null) return { words: t("finished"), when: since(s.turnDone, now), at: s.turnDone, kind: s.seen ? "doneSeen" : "done" };
+  return { words: t("idle"), when: since(s.last, now), at: s.last, kind: "idle" };
 }
 
 
@@ -194,18 +196,6 @@ function askedAbout(s: Session): string | null {
   const tool = s.step?.split(" ")[0];
   return s.status === "waiting" && tool && s.step !== tool && s.message?.includes(tool) ? s.step : null;
 }
-
-/** It can be continued from here: its process is gone, or never was known to run. */
-
-/** How a state's pill is coloured: the status is what one looks for first (user, 2026-11-17). */
-type Tone = "ai" | "wait" | "done" | "quiet" | "problem";
-const PILL: Record<Tone, string> = {
-  ai: "bg-ai/15 text-ai",
-  wait: "bg-changed/20 text-changed",
-  done: "bg-added/15 text-added",
-  quiet: "bg-slate-500/15 text-slate-400",
-  problem: "bg-problem/20 text-problem",
-};
 
 /**
  * The one thing that counts right now: the step while working, the question while waiting, then
@@ -281,6 +271,15 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
   const inside = (s: Session) => whereOf(s) === "below";
   const current = state.sessions.filter((s) => !isEarlier(s));
   useSessionKeys(current, waiting);
+  // Once a freshly started or resumed session reports, select it (and for deck sessions, open Conversation
+  // and focus its composer) and bring its card into view.
+  useEffect(() => {
+    const matched = matchAwaitedSession(state.sessions);
+    if (!matched) return;
+    requestAnimationFrame(() => {
+      document.querySelector(`[data-session-id="${CSS.escape(matched)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  }, [state.sessions]);
   const listed: ReactNode[] = current.filter((s) => !outside(s) && !inside(s)).map((s) => item(s));
   const others = current.filter(outside);
   const nested = current.filter(inside);
@@ -381,59 +380,68 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
   const deck = !!pending.deck;
   const terminal = pending.door && !deck;
   return (
-    <li className="group/pending flex items-center gap-2.5 rounded-md py-2 pr-2.5 pl-2.5 hover:bg-raised/40">
-      {/* Its sign opens its terminal, as a session's sign goes to it (user, 2026-11-30) */}
-      <button
-        type="button"
-        disabled={!terminal}
-        onClick={() => void act(false)}
-        title={terminal ? t("Open it in a terminal, answer, and leave with Ctrl+B, D") : undefined}
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-dashed border-slate-500/60 text-slate-400 enabled:hover:bg-overlay-hover enabled:hover:text-slate-100"
-      >
-        <Loader className="size-4 animate-spin [animation-duration:2.5s]" />
-      </button>
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="flex items-center gap-2">
-          {/* Started for a handover: what for, from the first second (docs/ARBEITSMODI.md 5) */}
-          <span className="min-w-0 truncate font-medium text-slate-100">{pending.subject ?? (pending.ready ? t("Ready") : t("Starting…"))}</span>
-          {pending.role && <RoleChip role={pending.role} className="ml-auto" />}
-          {/* At first it starts; a tool silent for long most likely asks something */}
-          {/* A guess, so a coloured word, not the amber pill of a real question */}
-          <span className={`${pending.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium ${pending.waits && !deck ? "text-changed" : PILL.quiet}`}>
-            {pending.ready && !deck ? t("waits for your prompt") : pending.waits && !deck ? t("may be asking") : t("starting")}
-          </span>
-        </span>
+    <li className="group/pending rounded-lg border border-line/80 bg-black/25">
+      <div className="flex min-w-0 items-center gap-2 rounded-t-[7px] border-b border-line/80 bg-black/20 px-2.5 py-1.5">
+        {/* Its sign opens its terminal, as a session's sign goes to it (user, 2026-11-30) */}
+        <button
+          type="button"
+          disabled={!terminal}
+          onClick={() => void act(false)}
+          title={terminal ? t("Open it in a terminal, answer, and leave with Ctrl+B, D") : undefined}
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded border border-dashed border-slate-500/60 text-slate-400 enabled:hover:bg-overlay-hover enabled:hover:text-slate-100"
+        >
+          <Loader className="size-3 animate-spin [animation-duration:2.5s]" />
+        </button>
+        {/* Started for a handover: what for, from the first second (docs/ARBEITSMODI.md 5) */}
+        <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-slate-100">{pending.subject ?? (pending.ready ? t("Ready") : t("Starting…"))}</span>
+        {terminal && (
+          <button
+            type="button"
+            onClick={() => void act(false)}
+            title={t("Open it in a terminal, answer, and leave with Ctrl+B, D")}
+            className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[12px] font-semibold text-ai hover:bg-ai/15"
+          >
+            <SquareTerminal className="size-3.5 shrink-0" />
+            <span>{t("Terminal")}</span>
+          </button>
+        )}
+      </div>
+      <div className="flex flex-col gap-1 px-2.5 py-2">
         <span className="truncate text-[12px] text-slate-400">
           {deck
             ? t("Starts in the deck: its conversation opens in a moment.")
             : pending.ready
-            ? t("Write your first prompt in its terminal: it reports only then.")
-            : pending.waits
-              ? t("Nothing reported yet: it may ask a question, e.g. whether to trust the folder.")
-              : t("It reports in a moment")}
-        </span>
-        {/* As every session: where it runs, the tools on the right while the mouse is on it */}
-        <span className="flex h-[22px] items-center gap-1.5 text-[11px] text-slate-500">
-          {deck ? (
-            <span title={t("Led from the deck: CodeDeck runs it in tmux ({name}), there is nothing to type there", { name: pending.name })} className="flex h-[18px] shrink-0 items-center gap-1 rounded border border-ai/50 px-1 leading-none text-ai">
-              <MessagesSquare className="size-3 shrink-0" />
-              {t("In the deck")}
-            </span>
-          ) : (
-            <span title={t("Runs in tmux ({name}). Attach with: tmux attach -t {name}", { name: pending.name })} className="flex h-[18px] shrink-0 items-center rounded border border-line px-1 leading-none text-slate-300">
-              tmux
-            </span>
-          )}
-          <span className="flex-1" />
-          <HoverTools show="group-hover/pending:flex">
-            {terminal && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} hint={t("Also: click its sign")} onClick={() => void act(false)} />}
-            {commands?.start && <Tool icon={Copy} label={t("Copy how it was started")} says={commands.tool ?? commands.start} onClick={() => void navigator.clipboard.writeText(commands.start!)} />}
-            <ToolGap />
-            <Tool icon={Power} danger label={t("End this AI session (nothing is lost; it never began)")} says={commands?.stop} onClick={() => void act(true)} />
-          </HoverTools>
+              ? t("Write your first prompt in its terminal: it reports only then.")
+              : pending.waits
+                ? t("Nothing reported yet: it may ask a question, e.g. whether to trust the folder.")
+                : t("It reports in a moment")}
         </span>
         {failed && <span className="selectable text-[11px] text-problem">{failed}</span>}
-      </span>
+      </div>
+      <div className="flex min-w-0 items-center gap-2 border-t border-line px-2.5 py-1.5 text-[11px] text-slate-500">
+        {deck ? (
+          <span title={t("Led from the deck: CodeDeck runs it in tmux ({name}), there is nothing to type there", { name: pending.name })} className="flex shrink-0 items-center gap-1 text-ai">
+            <MessagesSquare className="size-3 shrink-0" />
+            {t("In the deck")}
+          </span>
+        ) : (
+          <span title={t("Runs in tmux ({name}). Attach with: tmux attach -t {name}", { name: pending.name })} className="shrink-0 text-slate-400">
+            tmux
+          </span>
+        )}
+        {pending.role && <RoleChip role={pending.role} />}
+        <span className="flex-1" />
+        <HoverTools show="group-hover/pending:flex">
+          {terminal && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} hint={t("Also: click its sign")} onClick={() => void act(false)} />}
+          {commands?.start && <Tool icon={Copy} label={t("Copy how it was started")} says={commands.tool ?? commands.start} onClick={() => void navigator.clipboard.writeText(commands.start!)} />}
+          <ToolGap />
+          <Tool icon={Power} danger label={t("End this AI session (nothing is lost; it never began)")} says={commands?.stop} onClick={() => void act(true)} />
+        </HoverTools>
+        <span className={`flex shrink-0 items-center gap-1 font-medium ${pending.waits && !deck ? "text-slate-100" : "text-slate-400"}`}>
+          <span>{pending.ready && !deck ? t("waits for your prompt") : pending.waits && !deck ? t("may be asking") : t("starting")}</span>
+          {pending.waits && !deck ? <CircleHelp className="size-3.5 shrink-0 text-changed" /> : <Loader className="size-3.5 shrink-0 animate-spin text-ai" />}
+        </span>
+      </div>
     </li>
   );
 }
@@ -537,7 +545,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
   const usedUp = reset !== null && s.status !== "ended" ? t("The limit of its account is used up. It can go on from {time}.", { time: resetAt(reset, now, LOCALE) }) : null;
   const cutOff = s.status === "idle" && !!s.cutOff;
   const blocked = reset !== null && (s.status === "working" || cutOff);
-  const status = blocked ? { words: t("waits for reset"), when: resetAt(reset, now, LOCALE), at: null, tone: "problem" as Tone } : statusWords(s, now);
+  const status = blocked ? { words: t("waits for reset"), when: resetAt(reset, now, LOCALE), at: null, kind: "blocked" as StatusIconKind } : statusWords(s, now);
   const when = status.when ? (
     <span title={status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined} className="shrink-0 text-[11px] tabular-nums text-slate-500">
       {status.when}
@@ -571,6 +579,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
     if (!projectPath || resuming || !canResume) return;
     setFailed(null);
     setResuming(true);
+    awaitSessionStart(s.actions.includes("toTerminal") ? "deck" : "remote", [], s.id);
     // Its "Starting…" row shows at once; the card turns live when the session reports
     resumeSession(projectPath, s.id)
       .catch(fail)
@@ -633,13 +642,35 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
     remove: { run: () => forgetSession(s.id), can: removable },
   });
   const openMenu = (e: React.MouseEvent) => menu.open(e, titleOf(s), actions.items);
+  const DoorIcon = door === "deck" ? MessagesSquare : door === "desktop" ? Monitor : SquareTerminal;
+  const doorLabel =
+    door === "deck"
+      ? t("Conversation")
+      : door === "desktop"
+        ? t("Desktop")
+        : s.status !== "ended" && handoversTo(s, handovers).some((h) => h.report)
+          ? t("Read along")
+          : t("Terminal");
+  const statusTextTone =
+    status.kind === "asks" || status.kind === "blocked" || status.kind === "cutOff"
+      ? "font-medium text-slate-100"
+      : status.kind === "working" || status.kind === "done"
+        ? "font-medium text-slate-200"
+        : status.kind === "ended"
+          ? "text-slate-500"
+          : "text-slate-400";
   return (
     <li
+      data-session-id={s.id}
       // On the list: what belongs to this session stands out in the file list
       onMouseEnter={() => marks.hover(s.id)}
       // The column is the list of the Conversation tab: a click chooses whose conversation it shows
       // (not while text is being selected on the card, nor with a click meant for one of its buttons)
-      onClick={(e) => window.getSelection()?.isCollapsed !== false && !(e.target as Element).closest("button, a, input, textarea") && showSession(s.id)}
+      onClick={(e) => {
+        if (window.getSelection()?.isCollapsed === false || (e.target as Element).closest("button, a, input, textarea")) return;
+        cancelAwaitedStart();
+        showSession(s.id);
+      }}
       aria-current={shownInDeck === s.id ? "true" : undefined}
       style={shownInDeck === s.id ? { ["--shown-color" as string]: mark.color } : undefined}
       onContextMenu={openMenu}
@@ -653,70 +684,145 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
       onDrop={dropPrompt}
       // `data-event`: a theme can make the reason stand out in its colour (docs/STYLING.md, `events`)
       data-event={wait === "asks" ? "waiting" : wait}
-      className={`group/session @container/card relative rounded-md ${dropOver ? "ring-2 ring-ai ring-inset" : ""} ${shownInDeck === s.id ? "shown-session" : ""} ${
-        wait
-          ? `event-row wait-card bg-raised ${wait === "asks" ? "wait-card-asks" : ""} ${waitsSince(s) > OPENED_AT ? "attention-new" : ""}`
-          : open
-            ? "bg-raised/60"
-            : "hover:bg-raised/40"
-      } ${!wait && s.status === "working" && !earlier ? "working-card" : ""}`}
+      className={`group/session @container/card relative rounded-lg border bg-black/25 text-left transition-colors ${dropOver ? "ring-2 ring-ai ring-inset" : ""} ${shownInDeck === s.id ? "shown-session" : ""} ${
+        wait === "asks"
+          ? `event-row border-changed/55 ${waitsSince(s) > OPENED_AT ? "attention-new" : ""}`
+          : wait === "done"
+            ? `event-row border-slate-300/35 ${waitsSince(s) > OPENED_AT ? "attention-new" : ""}`
+            : open
+              ? "border-slate-500/70"
+              : "border-line/85 hover:border-slate-600"
+      }`}
     >
-      <div className="flex min-w-0 items-start gap-2.5 py-2 pr-2.5 pl-2.5 text-left">
-        {/* The badge stands alone, large; a click goes to the session (desktop app, else terminal), a middle
-            click to its terminal. An ended one is continued only by its button: a click must not start a process */}
+      {/* Floating hover tools on the card's top edge */}
+      <span className="absolute -top-3 right-2 z-20 flex shadow-md">
+        <HoverTools show="group-hover/session:flex group-has-[:focus-visible]/session:flex" open={!!menu.element}>
+          {s.doors.length > 0 && (
+            <>
+              {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} hint={door === "desktop" ? t("Also: click its sign") : undefined} onClick={() => go("desktop")} />}
+              {s.doors.includes("browser") && <Tool icon={Globe} label={t("Open in the browser (Remote Control)")} onClick={() => go("browser")} />}
+              {terminalDoor && <Tool icon={SquareTerminal} label={t("Open in a terminal")} hint={t("Also: middle-click its sign")} onClick={() => go("terminal")} />}
+            </>
+          )}
+          {(canRestart || canStop) && (
+            <>
+              <ToolGap />
+              {canRestart && <Tool icon={RotateCcw} label={t("Restart: same conversation, fresh process")} says={commands?.stop && commands.start ? `${commands.stop}\n${commands.start}` : undefined} onClick={() => void stopSession(projectPath!, s.id, true).catch(fail)} />}
+              {canStop && <Tool icon={Power} danger label={t("Stop (the conversation is kept and can be continued)")} says={commands?.stop} onClick={() => void stopSession(projectPath!, s.id, false).catch(fail)} />}
+            </>
+          )}
+          {wait === "done" && (
+            <>
+              <ToolGap />
+              <Tool icon={Check} label={t("Seen: put aside until its next turn")} onClick={() => putAside(s)} />
+            </>
+          )}
+          {(s.doors.length > 0 || canRestart || canStop || wait === "done") && <ToolGap />}
+          <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={(e) => openMenu(e)} />
+        </HoverTools>
+      </span>
+
+      {/* 1. Distinct darkened title bar: compact badge + name + fold chevron on the left, prominent Open link on the right */}
+      <div className="flex min-w-0 items-center gap-1.5 rounded-t-[7px] border-b border-line/80 bg-black/20 px-2.5 py-1.5">
         {canGo ? (
           <GoBadge
             mark={mark}
-            large
+            medium
             blocked={usedUp}
             title={door === "deck" ? t("Open its conversation in the deck") : terminalDoor ? t("Go to it ({door}) · middle click: terminal", { door: door === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
             onGo={() => go("auto")}
             onTerminal={terminalDoor ? () => go("terminal") : undefined}
           />
         ) : (
-          <span className={`mt-0.5 ${s.status === "ended" ? "opacity-60" : ""}`}>
-            <SessionBadge mark={mark} large blocked={usedUp} />
+          <span className={s.status === "ended" ? "opacity-60" : ""}>
+            <SessionBadge mark={mark} medium blocked={usedUp} />
           </span>
         )}
-        <span className="selectable flex min-w-0 flex-1 cursor-text flex-col gap-1">
-          <span className="flex items-center gap-2">
-            {/* The title renames it, in place, without a pencil (user, 2026-11-30: calmer, and the chevron stays easy to hit) */}
-            {renaming ? (
-              <TitleField session={s} onDone={() => setRenaming(false)} />
-            ) : (
-              <button
-                type="button"
-                onClick={() => setRenaming(true)}
-                title={t("Rename")}
-                className={`action-text min-w-0 truncate text-left font-medium ${s.status === "ended" ? "text-slate-300" : "text-slate-100"}`}
-              >
-                {titleOf(s)}
-              </button>
-            )}
-            {/* Beside the title, where one looks: the card folds out (a line of its own cost a row per card) */}
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => setOpen(!open)}
-              title={open ? t("Fold in") : t("Fold out: plan, files, context and controls")}
-              className="-ml-1.5 shrink-0 rounded p-0.5 text-slate-500 hover:bg-overlay-hover hover:text-slate-200"
-            >
-              <Chevron className="size-3.5" />
-            </button>
-            {/* The role as a chip beside the state, where one looks for what it does (user, 2026-11-29:
-                beside the mark it was too present, as a quiet word too faint) */}
-            {s.role && <RoleChip role={s.role} className="ml-auto" />}
-            <span
-              title={cutOff ? t("The limit of its account cut its turn off: there is work left") : status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
-              // A finished turn you saw is no event any more: quiet, as the pill
-              data-event={blocked || cutOff ? "blocked" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
-              className={`event-chip ${s.role ? "" : "ml-auto"} flex shrink-0 items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium whitespace-nowrap ${PILL[status.tone]} ${status.tone === "ai" ? "working-pill" : ""}`}
-            >
-              <StatusDot status={s.status} />
-              {s.status === "working" && s.role ? roleWorking(s.role) : status.words}
-            </span>
+        {renaming ? (
+          <TitleField session={s} onDone={() => setRenaming(false)} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setRenaming(true)}
+            title={t("Rename")}
+            className={`action-text min-w-0 truncate text-left text-[12.5px] font-semibold ${s.status === "ended" ? "font-medium text-slate-300" : "text-slate-100"}`}
+          >
+            {titleOf(s)}
+          </button>
+        )}
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          title={open ? t("Fold in") : t("Fold out: plan, files, context and controls")}
+          className="-ml-1 shrink-0 rounded p-0.5 text-slate-500 hover:bg-overlay-hover hover:text-slate-200"
+        >
+          <Chevron className="size-3.5" />
+        </button>
+        <span className="min-w-1 flex-1" />
+        {canResume ? (
+          <button
+            type="button"
+            disabled={resuming}
+            onClick={(e) => (e.stopPropagation(), resume())}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title={starting ? t("Already being continued in tmux: opens its terminal") : s.actions.includes("toTerminal") ? t("Continue this conversation in the deck, where it ran last · elsewhere: its menu") : t("Continue this conversation in a new process, in tmux · elsewhere: its menu")}
+            className="-mr-1 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[12px] font-medium text-slate-300 hover:bg-overlay-hover hover:text-slate-50 disabled:opacity-60"
+          >
+            {resuming || starting ? <Loader className="size-3.5 shrink-0 animate-spin" /> : <Play className="size-3 shrink-0" />}
+            <span>{starting ? t("Starting…") : t("Continue")}</span>
+          </button>
+        ) : s.noContinue ? (
+          <span
+            title={
+              s.noContinue === "noTmux"
+                ? t("This conversation could be continued in tmux, but tmux was not found on this computer (see About CodeDeck)")
+                : s.noContinue === "noTerminal"
+                  ? t("No terminal program was found on this computer (see About CodeDeck)")
+                  : t("Its AI tool cannot continue a conversation from here")
+            }
+            className="shrink-0 text-[11px] text-slate-500"
+          >
+            {s.noContinue === "noTmux" ? t("needs tmux to continue") : s.noContinue === "noTerminal" ? t("no terminal found") : t("cannot continue here")}
           </span>
-          {/* A session of another project (umbrella above or below): the badge's corner, in words */}
+        ) : !door && !s.noDoor ? null : !door ? (
+          s.noDoor === "noTerminal" ? (
+            <span title={t("No terminal program was found on this computer (see About CodeDeck)")} className="shrink-0 text-[11px] text-slate-500">
+              {t("no terminal found")}
+            </span>
+          ) : (
+            <span title={t("CodeDeck cannot bring this AI session's window to the front on this computer: switch to it where it runs")} className="shrink-0 text-[11px] text-slate-500">
+              {t("in its own terminal")}
+            </span>
+          )
+        ) : s.status === "waiting" ? (
+          <button
+            type="button"
+            onClick={(e) => (e.stopPropagation(), go("auto"))}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title={door === "deck" ? t("Open its conversation in the deck") : door === "desktop" ? t("Open in the desktop app") : background ? t("Open it in a terminal; it keeps running in the background") : t("Open in a terminal")}
+            className="-mr-1 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[12px] font-semibold text-changed hover:bg-changed/15"
+          >
+            <DoorIcon className="size-3.5 shrink-0" />
+            <span>{t("Answer")}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={(e) => (e.stopPropagation(), go("auto"))}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title={door === "deck" ? t("Open its conversation in the deck") : door === "desktop" ? t("Open in the desktop app") : t("Open in a terminal")}
+            className="-mr-1 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[12px] font-semibold text-ai hover:bg-ai/15"
+          >
+            <DoorIcon className="size-3.5 shrink-0" />
+            <span className="hidden @[13rem]/card:inline">{doorLabel}</span>
+          </button>
+        )}
+      </div>
+
+      {/* 2. Body: last request / current state and follow-up actions (omitted when folded under "Earlier") */}
+      {!folded && (
+        <div className="selectable flex cursor-text flex-col gap-1.5 px-2.5 py-2">
           {mark.elsewhere && (
             <span className="flex items-center gap-1.5 text-[11px] text-slate-300">
               <span
@@ -727,28 +833,20 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               {otherLine(mark.elsewhere.name)}
             </span>
           )}
-          {/* What counts now, in full width: the question and what it is about; the turn's last words; the step.
-              Under "Earlier" a card is two lines until it is opened: ten old sessions must not fill the column */}
-          {/* What it does for a handover, and where that stands (docs/ARBEITSMODI.md 5) */}
-          {!folded && <HandoverLine session={s} />}
-          {/* Being finished after its closing turn: how far, or where it stopped */}
-          {!folded && projectPath && <FinishingLine session={s} root={projectPath} />}
-          {/* Where its review stands is a state, not an action: up here, not among the buttons below
-              (user, 2026-11-30: the foot grew too wide) */}
-          {s.role !== "reviewer" && projectPath && !folded && (
-            <span className="-ml-1 flex">
+          <HandoverLine session={s} />
+          {projectPath && <FinishingLine session={s} root={projectPath} />}
+          {s.role !== "reviewer" && projectPath && (
+            <span className="-ml-1 flex empty:hidden">
               <DialogueBadge session={s} words />
             </span>
           )}
-          {folded ? null : s.status === "waiting" ? (
+          {s.status === "waiting" ? (
             door === "deck" ? (
-              // Led from the deck: what it asks, answered right here when it is simple (T113)
               <span className="text-[12px]">
                 <CardAsk session={s.id} fallback={s.message ?? t("Waits for your answer")} />
               </span>
             ) : (
               <span className="flex flex-col gap-1 text-[12px]">
-                {/* Not amber as well: frame, pill and "Answer" call already (four times amber per card was too loud) */}
                 <span className="line-clamp-2 text-slate-200">{s.message ?? t("Waits for your answer")}</span>
                 {about && <code title={about} className="selectable line-clamp-2 rounded bg-base/70 px-1.5 py-0.5 font-mono text-[11px] break-all text-slate-200">{about}</code>}
               </span>
@@ -757,35 +855,26 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
             <span title={report} className={`line-clamp-3 text-[12px] ${wait ? "text-slate-200" : "text-slate-400"}`}>
               {report}
             </span>
+          ) : head.from === "step" ? (
+            <code title={head.text} className="truncate rounded bg-base/65 px-1.5 py-0.5 font-mono text-[11.5px] text-slate-200">
+              {head.text}
+            </code>
           ) : (
-            <span className="truncate text-[12px] text-slate-400">{head.text}</span>
-          )}
-          {/* Sent to the background, the conversation goes on under another session: both say so */}
-          {s.movedTo && <Related id={s.movedTo} words={t("Goes on in the background as")} />}
-          {s.continues && <Related id={s.continues} words={t("Continues")} />}
-          {/* Who works there, on every card (U13.0): with several accounts and models at once one must not guess.
-              A line of its own: the foot has no room left in a narrow column (user, 2026-11-30) */}
-          {/* The time with them, at the end of the line: the foot keeps its room for the buttons (user, 2026-11-30) */}
-          {!folded && (
-            <span className="flex min-w-0 items-center gap-2">
-              <Who session={s} toolShort={toolShort} />
-              <span className="flex-1" />
-              <HintsDone session={s.id} />
-              {when}
+            <span title={head.text} className={`line-clamp-2 text-[12px] text-slate-400 ${head.from === "prompt" ? "italic" : ""}`}>
+              {head.text}
             </span>
           )}
-          {/* The way into it, always in sight; the rarer tools while the mouse is on it. One height with or
-              without them, so nothing moves */}
-          <span className="flex h-[22px] min-w-0 items-center gap-1.5 overflow-hidden text-[11px] text-slate-500">
-            {folded && when}
+          {s.movedTo && <Related id={s.movedTo} words={t("Goes on in the background as")} />}
+          {s.continues && <Related id={s.continues} words={t("Continues")} />}
+
+          {/* Follow-up actions directly above the status bar: one calm style, distinguished by icon colour */}
+          <div className="-mx-1 flex flex-wrap items-center gap-1 empty:hidden">
             {background && (
-              // Why there is no terminal to go back to: its tool keeps it, a terminal opens it there
               <span
                 title={t("Runs in the background, without a terminal. “Terminal” opens it there; it keeps running when you leave.")}
-                className="flex h-[18px] shrink-0 items-center gap-1 rounded border border-ai/40 px-1 leading-none text-ai"
+                className="flex h-[20px] shrink-0 items-center gap-1 rounded px-1.5 text-[11px] text-slate-300"
               >
-                <Layers className="size-3 shrink-0" />
-                {/* Narrow column: the sign alone, so "Answer" is never cut off (its title says the rest) */}
+                <Layers className="size-3.5 shrink-0 text-ai" />
                 <span className="hidden @[20rem]/card:inline">{t("in the background")}</span>
               </span>
             )}
@@ -795,147 +884,54 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                 onClick={(e) => (e.stopPropagation(), showTurnOf(s.id))}
                 onDoubleClick={(e) => e.stopPropagation()}
                 title={t("Show what this turn changed, under Changes")}
-                className="flex h-[20px] shrink-0 items-center gap-1 rounded px-1 text-slate-300 hover:bg-overlay-hover hover:text-slate-50"
+                className="flex h-[20px] shrink-0 items-center gap-1 rounded px-1.5 text-[11.5px] font-medium text-slate-300 hover:bg-raised hover:text-slate-50"
               >
-                <GitCompareArrows className="size-3.5 shrink-0" />
-                {/* One short word, so it fits beside "Review it" in a narrow column (user, 2026-11-30) */}
+                <GitCompareArrows className="size-3.5 shrink-0 text-brand-soft" />
                 <span>{t("Turn")}</span>
               </button>
             )}
-            {/* A reviewer whose turn ended: its findings, and the way back with them */}
             {s.turnDone != null && (s.status === "idle" || s.role === "reviewer") && projectPath && <Outcome session={s} onError={fail} />}
-            {/* The relay: its account runs out, or it may give the work back (docs/ARBEITSMODI.md 4) */}
-            {projectPath && (
-              <RelayButton session={s} onError={fail} />
-            )}
-            {/* Where its review dialogue stands, if anyone reviewed its work */}
-            {/* A reviewer's own turn is reviewed by nobody: its findings go back instead */}
-            {/* At every finished turn, not only one CodeDeck saw files in: a turn may write with the shell alone */}
             {s.status === "idle" && s.turnDone != null && projectPath && s.role !== "reviewer" && s.role !== "planner" && <ReviewButton source={{ kind: "session", session: s }} onError={fail} />}
-            <span className="flex-1" />
-            {/* On the card's top edge, a small toolbar over its frame: in the row of buttons it was cut
-                off or covered "Turn" and "Second opinion" (test run 4; user, 2026-12-04). High enough to
-                leave the state below it in sight (T60). Placed by
-                the card (positioned), so the row's overflow does not clip it */}
-            <span className="absolute -top-3.5 right-2 z-20 flex shadow-md">
-            <HoverTools show="group-hover/session:flex group-has-[:focus-visible]/session:flex" open={!!menu.element}>
-              {s.doors.length > 0 && (
-                <>
-                  {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} hint={door === "desktop" ? t("Also: click its sign") : undefined} onClick={() => go("desktop")} />}
-                  {s.doors.includes("browser") && <Tool icon={Globe} label={t("Open in the browser (Remote Control)")} onClick={() => go("browser")} />}
-                  {terminalDoor && <Tool icon={SquareTerminal} label={t("Open in a terminal")} hint={t("Also: middle-click its sign")} onClick={() => go("terminal")} />}
-                </>
-              )}
-              {/* What changes its process, apart; only in tmux, and not while it works */}
-              {(canRestart || canStop) && (
-                <>
-                  <ToolGap />
-                  {canRestart && <Tool icon={RotateCcw} label={t("Restart: same conversation, fresh process")} says={commands?.stop && commands.start ? `${commands.stop}\n${commands.start}` : undefined} onClick={() => void stopSession(projectPath!, s.id, true).catch(fail)} />}
-                  {canStop && <Tool icon={Power} danger label={t("Stop (the conversation is kept and can be continued)")} says={commands?.stop} onClick={() => void stopSession(projectPath!, s.id, false).catch(fail)} />}
-                </>
-              )}
-              {wait === "done" && (
-                <>
-                  <ToolGap />
-                  <Tool icon={Check} label={t("Seen: put aside until its next turn")} onClick={() => putAside(s)} />
-                </>
-              )}
-              {/* A gap only after something: alone, the menu needs no line before it */}
-              {(s.doors.length > 0 || canRestart || canStop || wait === "done") && <ToolGap />}
-              <Tool icon={Ellipsis} label={t("More (also right click)")} onClick={(e) => openMenu(e)} />
-            </HoverTools>
-            </span>
-            {canResume ? (
-              <button
-                type="button"
-                disabled={resuming}
-                onClick={(e) => (e.stopPropagation(), resume())}
-                onDoubleClick={(e) => e.stopPropagation()}
-                // Once started, a click shows its terminal (the backend starts no second process): the
-                // tool may wait for an answer there before it reports
-                title={starting ? t("Already being continued in tmux: opens its terminal") : s.actions.includes("toTerminal") ? t("Continue this conversation in the deck, where it ran last · elsewhere: its menu") : t("Continue this conversation in a new process, in tmux · elsewhere: its menu")}
-                className="flex h-[20px] shrink-0 items-center gap-1 rounded border border-line px-1.5 leading-none font-medium text-slate-300 hover:bg-overlay-hover hover:text-slate-50 disabled:opacity-60"
-              >
-                {resuming || starting ? <Loader className="size-3 shrink-0 animate-spin" /> : <Play className="size-3 shrink-0" />}
-                {starting ? t("Starting…") : t("Continue")}
-              </button>
-            ) : s.noContinue ? (
-              // Said, not a button that is missing without a word
-              <span
-                title={
-                  s.noContinue === "noTmux"
-                    ? t("This conversation could be continued in tmux, but tmux was not found on this computer (see About CodeDeck)")
-                    : s.noContinue === "noTerminal"
-                      ? t("No terminal program was found on this computer (see About CodeDeck)")
-                      : t("Its AI tool cannot continue a conversation from here")
-                }
-                className="shrink-0 text-[11px] text-slate-500"
-              >
-                {s.noContinue === "noTmux" ? t("needs tmux to continue") : s.noContinue === "noTerminal" ? t("no terminal found") : t("cannot continue here")}
-              </span>
-            ) : !door && !s.noDoor ? null : !door ? (
-              // No way in from here on this computer (e.g. its own terminal under Wayland): said, not offered
-              s.noDoor === "noTerminal" ? (
-                <span title={t("No terminal program was found on this computer (see About CodeDeck)")} className="shrink-0 text-[11px] text-slate-500">
-                  {t("no terminal found")}
-                </span>
-              ) : (
-                <span title={t("CodeDeck cannot bring this AI session's window to the front on this computer: switch to it where it runs")} className="shrink-0 text-[11px] text-slate-500">
-                  {t("in its own terminal")}
-                </span>
-              )
-            ) : (
-              // Going in is a double click or this button; the tools on hover sit on the card's top edge
-              // now, so the button stays in sight while the mouse is on the card (user, 2026-12-04).
-              // While it asks, "Answer" is the filled button: it is what the card waits for
-              s.status === "waiting" ? (
-                <button
-                  type="button"
-                  onClick={(e) => (e.stopPropagation(), go("auto"))}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                  title={door === "deck" ? t("Open its conversation in the deck") : door === "desktop" ? t("Open in the desktop app") : background ? t("Open it in a terminal; it keeps running in the background") : t("Open in a terminal")}
-                  className="flex h-[20px] shrink-0 items-center gap-0.5 rounded bg-changed px-1.5 leading-none font-medium text-[var(--sx-on-warn,var(--color-base))] hover:brightness-110"
-                >
-                  {t("Answer")}
-                  <ArrowUpRight className="size-3 shrink-0" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => go("auto")}
-                  title={door === "deck" ? t("Open its conversation in the deck") : door === "desktop" ? t("Open in the desktop app") : t("Open in a terminal")}
-                  // Where it runs, named on every card as a chip (user, 2026-12-17: deck, desktop or terminal
-                  // must be told apart at a glance); the deck in the colour of what CodeDeck leads itself
-                  // Filled, so that it reads as a button beside the quiet place word before the account (user, 2026-12-18)
-                  className={`flex h-[20px] shrink-0 items-center gap-1 rounded border px-1.5 leading-none font-medium shadow-sm ${door === "deck" ? "border-ai/50 bg-ai/15 text-ai hover:bg-ai/25" : "border-line bg-raised text-slate-200 hover:bg-overlay-hover hover:text-slate-50"}`}
-                >
-                  {door === "deck" ? <MessagesSquare className="size-3 shrink-0" /> : door === "desktop" ? <Monitor className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
-                  {/* A second opinion as a report has nobody at its terminal: one only reads along there */}
-                  <span className="hidden @[13rem]/card:inline">{door === "deck" ? t("Conversation") : door === "desktop" ? t("Desktop") : s.status !== "ended" && handoversTo(s, handovers).some((h) => h.report) ? t("Read along") : t("Terminal")}</span>
-                </button>
-              )
-            )}
-          </span>
+            {projectPath && <RelayButton session={s} onError={fail} />}
+          </div>
+        </div>
+      )}
+
+      {/* 3. Status bar at the foot: same background as the card body, clearly separated by a line */}
+      <div className={`flex min-w-0 items-center gap-2 px-2.5 py-1.5 text-[11px] ${folded ? "" : "border-t border-line"}`}>
+        <Who session={s} toolShort={toolShort} />
+        <span className="flex-1" />
+        {s.role && <RoleChip role={s.role} />}
+        <HintsDone session={s.id} />
+        {when}
+        <span
+          title={cutOff ? t("The limit of its account cut its turn off: there is work left") : status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
+          data-event={blocked || cutOff ? "blocked" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
+          className={`flex shrink-0 items-center gap-1 whitespace-nowrap ${statusTextTone}`}
+        >
+          <span>{s.status === "working" && s.role ? roleWorking(s.role) : status.words}</span>
+          <StatusIcon kind={status.kind} />
         </span>
       </div>
-      {failed && <p className="selectable px-3 pb-1.5 pl-[54px] text-[11px] text-problem">{failed}</p>}
+
+      {failed && <p className="selectable px-2.5 pb-1.5 text-[11px] text-problem">{failed}</p>}
       {handing && (
-        <p role="status" className="px-3 pb-1.5 pl-[54px] text-[11px] text-ai">
+        <p role="status" className="px-2.5 pb-1.5 text-[11px] text-ai">
           {handing === "asked"
             ? t("Asked for its handover: the prompt appears under Ready to start.")
             : t("The request for a handover is in the clipboard: paste it into the session. Its prompt then appears under Ready to start.")}
         </p>
       )}
       {given && (
-        <p role="status" className="px-3 pb-1.5 pl-[54px] text-[11px] text-ai">
+        <p role="status" className="px-2.5 pb-1.5 text-[11px] text-ai">
           {door === "deck" ? t("The prompt is in the clipboard: paste it into the field of the Conversation tab.") : door === "desktop" ? t("The prompt is in the clipboard: paste it into the chat of the desktop app.") : t("The prompt is in the clipboard: paste it into its terminal.")}
         </p>
       )}
       {menu.element}
-      {actions.failed && <p className="selectable px-3 pb-1.5 pl-[54px] text-[11px] text-problem">{actions.failed}</p>}
+      {actions.failed && <p className="selectable px-2.5 pb-1.5 text-[11px] text-problem">{actions.failed}</p>}
       {actions.dialog}
       {open && (
-        <div className="pr-3 pb-2 pl-[54px] text-[12px]">
+        <div className="border-t border-dotted border-line/60 px-2.5 pt-2 pb-2.5 text-[12px]">
           {/* Only what the card does not say already */}
           {s.prompt && head.from !== "prompt" && <p className="line-clamp-3 text-slate-400 italic">“{s.prompt}”</p>}
           {s.touched.length > 0 && (
@@ -954,10 +950,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
               ))}
             </ul>
           )}
-          {/* What one looks up, one fact a line: nothing breaks word by word in a narrow column. Set apart by
-              a faint dotted line, quieter than the hairlines between the sessions */}
           <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 border-t border-dotted border-line/60 pt-1.5 text-[11px]">
-            {/* What kind of session it is: rarely what one looks for, so here rather than on the card */}
             {(byHand || s.place) && (
               <Fact label={t("Kind")}>
                 <span className="inline-flex flex-wrap items-center gap-1.5 align-middle">
@@ -967,7 +960,6 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
                       className="flex h-[18px] shrink-0 items-center gap-1 rounded border border-dashed border-slate-500/60 px-1 leading-none text-slate-300"
                     >
                       <User className="size-3 shrink-0" />
-                      {/* The tool only when it is not the project's own */}
                       {s.harness !== projectTool ? toolShort : t("by hand")}
                     </span>
                   )}
@@ -1054,45 +1046,14 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  * latest answer, read from its log, so a `/model` in the session shows after its next answer. Without a known
  * account the tool's name stands in.
  */
-/** Where a session lives (user, 2026-12-18): led from the deck, remote (started by CodeDeck in tmux), or
- *  outside (started by hand, CodeDeck only hears it). An ended one: where it ran last, if it can go on. */
-type Whereabouts = "deck" | "remote" | "outside";
-function whereaboutsOf(s: Session): Whereabouts | null {
-  if (s.status === "ended") return s.actions.includes("toTerminal") ? "deck" : s.actions.includes("toDeck") ? "remote" : null;
-  if (s.doors.includes("deck")) return "deck";
-  // In the background it has a chip of its own
-  if (!s.place || s.place.background) return null;
-  return s.place.launched ? "remote" : "outside";
-}
-
-/** The place, as a quiet word before the account: a fact, not a button (the ways in are the buttons). */
-function Whereabouts({ place }: { place: Whereabouts }) {
-  const Sign = place === "deck" ? DeckSign : place === "remote" ? RemoteSign : null;
-  const title =
-    place === "deck"
-      ? t("Led from the deck: you write in the Conversation tab")
-      : place === "remote"
-        ? t("Started by CodeDeck in tmux: reachable from its terminal, the desktop app and the browser")
-        : t("Started outside CodeDeck: CodeDeck only hears it")
-  return (
-    <span title={title} className="flex shrink-0 cursor-default items-center gap-1 text-slate-500">
-      {Sign && <Sign className={`size-3 shrink-0 ${place === "deck" ? "text-ai" : ""}`} />}
-      <span className="hidden @[15rem]/card:inline">{place === "deck" ? t("Deck") : place === "remote" ? t("Remote") : t("Outside")}</span>
-      <span className="text-slate-600">·</span>
-    </span>
-  );
-}
-
 function Who({ session: s, toolShort }: { session: Session; toolShort: string }) {
   const accounts = useAccounts();
   const look = s.account ? accountLook(accounts, s.account) : null;
-  const place = whereaboutsOf(s);
-  if (!look && !s.model && !place) return null;
+  if (!look && !s.model) return null;
   const name = look?.name ?? toolShort;
   return (
     // Too narrow for both, the account's name gives way first: the mark still tells the account
     <span title={[s.account ? `${name} (${s.account})` : name, s.model].filter(Boolean).join(" · ")} className="flex min-w-0 items-center gap-1 text-[11px] text-slate-400">
-      {place && <Whereabouts place={place} />}
       {look && (
         <span className="flex shrink-0">
           <AccountMark account={look} size={12} />
@@ -1102,7 +1063,7 @@ function Who({ session: s, toolShort }: { session: Session; toolShort: string })
       {s.model && (
         <>
           <span className="shrink-0 text-slate-600">·</span>
-          <span className="min-w-0 truncate">{s.model}</span>
+          <span className="min-w-0 truncate text-slate-300">{s.model}</span>
         </>
       )}
     </span>

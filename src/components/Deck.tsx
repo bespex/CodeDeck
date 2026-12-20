@@ -126,7 +126,9 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
     if (Date.now() - first < OPENS_WITHIN && currentView() === "changes") setView("conversation");
   }, [projectPath, canTalk, setView]);
   // A session chosen that is not led from the deck, while its tab is open: on to Changes. A session
-  // that ends while one reads it stays: its conversation is still worth reading
+  // that ends while one reads it stays: its conversation is still worth reading.
+  // If `shownSession` was just opened via `onTalkChanged` before `assistant.sessions` includes it yet,
+  // keep the Conversation tab open instead of bouncing back to Changes.
   const chosen = useRef({ session: shownSession, project: shownProject() });
   useEffect(() => {
     const was = chosen.current;
@@ -134,8 +136,9 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
     chosen.current = { session: shownSession, project: shownProject() };
     // Changed with the project, not chosen: the next project opens where it was left
     if (was.project !== chosen.current.project) return;
-    if (!canTalk && currentView() === "conversation") setView("changes");
-  }, [shownSession, canTalk, setView]);
+    const knownInList = !shownSession || assistant.sessions.some((s) => s.id === shownSession);
+    if (knownInList && !canTalk && currentView() === "conversation") setView("changes");
+  }, [shownSession, canTalk, assistant.sessions, setView]);
 
   const select = (next: Point) => {
     setPoint(next);

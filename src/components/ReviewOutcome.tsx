@@ -59,10 +59,9 @@ export function ReviewOutcome({ session, onError }: { session: Session; onError:
         onClick={() => setOpen(true)}
         // The weights in the tooltip: the foot of a card has no room for them (user, 2026-11-30)
         title={[[n.must && t("{n} must", { n: n.must }), n.should && t("{n} should", { n: n.should }), n.could && t("{n} could", { n: n.could })].filter(Boolean).join(", "), got.result.verdict ?? t("Open the review's result")].filter(Boolean).join("\n")}
-        // In the accent colour while the result waits for you (your move); quiet once it went on
-        className={`flex h-[20px] items-center gap-1 rounded px-1 font-medium hover:bg-overlay-hover ${!handover || handover.stage === "answered" ? "text-brand-soft hover:text-brand" : "text-slate-300 hover:text-slate-50"}`}
+        className="flex h-[20px] items-center gap-1 rounded px-1.5 text-[11.5px] font-medium text-slate-300 hover:bg-raised hover:text-slate-50"
       >
-        <ListChecks className="size-3.5 shrink-0" />
+        <ListChecks className="size-3.5 shrink-0 text-brand-soft" />
         <span>{count ? plural(count, "finding") : t("Result")}</span>
       </button>
       {open && <ResultDialog session={session} sessions={sessions} handover={handover} project={project} text={got.text} result={got.result} onError={onError} onClose={() => setOpen(false)} />}

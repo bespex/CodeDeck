@@ -3,7 +3,7 @@
 // Simple asks (a permission, a question with one choice) are answered right there; the rest opens the band.
 
 import { useState } from "react";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Check, CircleDot, X } from "lucide-react";
 import type { Session } from "../../../backend";
 import { useSessionMarks } from "../../../assistant";
 import { t } from "../../../i18n";
@@ -25,7 +25,7 @@ function simpleChoices(ask: Ask): string[] | null {
   return !q.multi && q.options.length > 0 && q.options.length <= 4 ? q.options.map((o) => o.label) : null;
 }
 
-const small = "flex h-[22px] shrink-0 items-center rounded border px-1.5 text-[11px] leading-none font-medium disabled:opacity-50";
+const small = "flex h-[22px] shrink-0 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] leading-none font-medium text-slate-200 hover:bg-overlay-hover hover:text-slate-50 disabled:opacity-50";
 
 /** The answers of one ask, as small buttons; what does not fit opens the band. */
 function Answers({ session, request, onFailed, withShow }: { session: string; request: Request; onFailed: (why: string) => void; withShow: boolean }) {
@@ -41,18 +41,15 @@ function Answers({ session, request, onFailed, withShow }: { session: string; re
   const choices = simpleChoices(ask);
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-1" onClick={stop}>
+    <span className="flex min-w-0 flex-wrap items-center gap-1.5" onClick={stop}>
       {ask.about === "permission" && (
         <>
-          <button
-            type="button"
-            disabled={sent}
-            onClick={() => answer({ is: "allow" })}
-            className={`${small} border-changed bg-changed text-[var(--sx-on-warn,var(--color-base))] hover:brightness-110`}
-          >
+          <button type="button" disabled={sent} onClick={() => answer({ is: "allow" })} className={small}>
+            <Check className="size-3 shrink-0 text-added" />
             {t("Allow")}
           </button>
-          <button type="button" disabled={sent} onClick={() => answer({ is: "deny", why: null })} className={`${small} border-line text-slate-200 hover:bg-overlay-hover`}>
+          <button type="button" disabled={sent} onClick={() => answer({ is: "deny", why: null })} className={small}>
+            <X className="size-3 shrink-0 text-changed" />
             {t("Deny")}
           </button>
         </>
@@ -63,8 +60,9 @@ function Answers({ session, request, onFailed, withShow }: { session: string; re
           type="button"
           disabled={sent}
           onClick={() => answer({ is: "chosen", answers: [{ labels: [label] }] })}
-          className={`${small} max-w-40 border-changed/60 text-slate-100 hover:bg-overlay-hover`}
+          className={`${small} max-w-40`}
         >
+          <CircleDot className="size-3 shrink-0 text-brand-soft" />
           <span className="truncate">{label}</span>
         </button>
       ))}
@@ -73,10 +71,10 @@ function Answers({ session, request, onFailed, withShow }: { session: string; re
           type="button"
           onClick={() => showRequestOf(session)}
           title={t("Open its conversation at the question")}
-          className={`${small} gap-0.5 ${ask.about === "plan" || (ask.about === "question" && !choices) ? "border-changed bg-changed text-[var(--sx-on-warn,var(--color-base))] hover:brightness-110" : "border-line text-slate-300 hover:bg-overlay-hover"}`}
+          className={small}
         >
+          <ArrowUpRight className="size-3 shrink-0 text-brand-soft" />
           {ask.about === "permission" || choices ? t("Show") : t("Answer")}
-          <ArrowUpRight className="size-3" />
         </button>
       )}
     </span>

@@ -52,9 +52,9 @@ export function RelayButton({ session, onError }: { session: Session; onError: (
         type="button"
         onClick={open}
         title={back ? t("Its allowance is there again: give the work back") : t("Its allowance runs out: let another account go on with this work")}
-        className={`flex h-[20px] items-center gap-1 rounded px-1 hover:bg-overlay-hover ${back ? "text-slate-300 hover:text-slate-50" : "text-changed"}`}
+        className="flex h-[20px] items-center gap-1 rounded px-1.5 text-[11.5px] font-medium text-slate-300 hover:bg-raised hover:text-slate-50"
       >
-        <Repeat className="size-3.5 shrink-0" />
+        <Repeat className="size-3.5 shrink-0 text-ai" />
         <span className="hidden @[17rem]/card:inline">{back ? t("Give back") : t("Relieve")}</span>
       </button>
       {spec && <HandoverDialog spec={spec} harnesses={props.harnesses} project={props.project} onError={props.onError} onClose={() => setSpec(null)} />}

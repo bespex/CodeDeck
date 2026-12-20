@@ -8,7 +8,7 @@
 import { ChevronDown, Loader, MessagesSquare, RadioTower, Settings } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { awaitDeckStart, setDeckSettings, startsInDeck, useDeckSettings, type OpensAfter } from "../talk";
+import { awaitSessionStart, bindAwaitedTmux, setDeckSettings, startsInDeck, useDeckSettings, type OpensAfter } from "../talk";
 import { openSession, openSettings, pendingSession, pendingSessions, promptRead, setProject, startSession, type Account, type AssistantState, type ProjectInfo } from "../backend";
 import { useAccounts } from "../accounts";
 import { useNow } from "../attention";
@@ -97,8 +97,12 @@ export function useStarter(project: ProjectInfo | null, assistant: AssistantStat
       const inDeck = deck === undefined ? startsInDeck(toolOf(account)?.id ?? "", canConverse(account)) : deck && canConverse(account);
       if (account) localStorage.setItem(placeKey(project.path, inDeck), account.dir);
       if (settings.start !== inDeck) setDeckSettings({ start: inDeck });
-      if (inDeck) awaitDeckStart();
+      awaitSessionStart(
+        inDeck ? "deck" : "remote",
+        assistant.sessions.map((s) => s.id),
+      );
       const name = await startSession(project.path, true, prompt, readOnly, inDeck, inDeck ? model : null);
+      if (name) bindAwaitedTmux(name);
       if (name && !inDeck) {
         const after = settings.after === "desktop" && !toolOf(account)?.capabilities.desktop ? "terminal" : settings.after;
         void opensAfter(project.path, name, after).then((note) => note && say?.(note));
@@ -156,15 +160,20 @@ export function NewSession({ project, assistant }: { project: ProjectInfo | null
   };
   return (
     <div className="flex min-w-0 items-center gap-1.5">
+      {starter.deckPossible && (
+        <span className="hidden shrink-0 text-[10.5px] font-semibold tracking-[0.06em] text-slate-500 uppercase @[18rem]/aline:inline">
+          {t("New:")}
+        </span>
+      )}
       {starter.deckPossible && <StartButton deck starter={starter} project={project} onStart={start} />}
-      <StartButton deck={false} starter={starter} project={project} onStart={start} />
+      <StartButton deck={false} solo={!starter.deckPossible} starter={starter} project={project} onStart={start} />
       {note && <p className="selectable surface-overlay absolute top-full left-1.5 z-30 mt-1 max-w-[340px] rounded-md px-2.5 py-1.5 text-[12px] text-slate-200">{note}</p>}
     </div>
   );
 }
 
 /** One place's button: a click starts at once, ▾ opens the place's start field. */
-function StartButton({ deck, starter, project, onStart }: { deck: boolean; starter: Starter; project: ProjectInfo | null; onStart: (account: Account | null, prompt: string | undefined, readOnly: boolean | undefined, deck: boolean, model?: string | null) => Promise<boolean> }) {
+function StartButton({ deck, solo = false, starter, project, onStart }: { deck: boolean; solo?: boolean; starter: Starter; project: ProjectInfo | null; onStart: (account: Account | null, prompt: string | undefined, readOnly: boolean | undefined, deck: boolean, model?: string | null) => Promise<boolean> }) {
   const field = usePopover<HTMLDivElement>();
   const { offered, fallback, switched } = starter.offerIn(deck);
   const [mine, setMine] = useState(false);
@@ -180,6 +189,7 @@ function StartButton({ deck, starter, project, onStart }: { deck: boolean; start
   };
   const Sign = deck ? DeckSign : RemoteSign;
   const where = deck ? t("in the deck") : t("remote");
+  const label = deck ? t("In the deck") : solo ? t("New session") : t("Remote");
   const title = !offered
     ? t("New session {where}", { where })
     : switched
@@ -187,28 +197,23 @@ function StartButton({ deck, starter, project, onStart }: { deck: boolean; start
       : t("New session {where} with {account}", { where, account: offered.name });
   return (
     <div ref={field.ref} className="flex min-w-0 items-center">
-      <div className={`flex h-7 min-w-0 items-center rounded-md border ${deck ? "border-ai/45" : "border-line"} ${field.open ? "bg-raised" : ""}`}>
-        {/* The place first, set apart as a field of its own: where the session will run tells the two buttons
-            apart; then what it does, with the account it starts in (user, 2026-12-19) */}
+      <div className={`flex h-[26px] min-w-0 items-center overflow-hidden rounded-md border border-line bg-raised/45 ${field.open ? "bg-raised" : ""}`}>
+        {/* Each button names its way of AI integration directly ("In the deck" vs "Remote"), with its icon
+            in the AI colour and the account mark beside it — both ways share the same calm button style */}
         <button
           type="button"
           disabled={!project || starter.busy}
           title={title}
           onClick={() => void go(offered)}
-          className="group/start flex h-full min-w-0 items-center rounded-l-md text-[12px] font-medium text-slate-200 disabled:opacity-60"
+          className="flex h-full min-w-0 items-center gap-1.5 px-2 text-[12px] font-medium text-slate-200 hover:bg-raised hover:text-slate-100 disabled:opacity-60"
         >
-          <span className={`flex h-full shrink-0 items-center rounded-l-md border-r px-1.5 ${deck ? "border-ai/45 bg-ai/10" : "border-line bg-raised/50"}`}>
-            {mine ? <Loader className="size-3.5 animate-spin" /> : <Sign className={`size-3.5 ${deck ? "text-ai" : "text-slate-400"}`} />}
-          </span>
-          <span className="flex h-full min-w-0 items-center gap-1.5 px-2 group-hover/start:bg-raised">
-            <span className="hidden truncate @[19rem]/aline:inline">{offered ? t("New session with") : t("New session")}</span>
-            {offered && (
-              <span title={offered.name} className={`flex shrink-0 rounded ${switched ? "ring-1 ring-changed" : ""}`}>
-                <AccountMark account={offered} size={12} />
-              </span>
-            )}
-            {!offered && <span className="@[19rem]/aline:hidden">{t("New")}</span>}
-          </span>
+          {mine ? <Loader className="size-3.5 shrink-0 animate-spin text-ai" /> : <Sign className="size-3.5 shrink-0 text-ai" />}
+          <span className="truncate">{label}</span>
+          {offered && (
+            <span title={offered.name} className={`flex shrink-0 rounded ${switched ? "ring-1 ring-changed" : ""}`}>
+              <AccountMark account={offered} size={12} />
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -217,7 +222,7 @@ function StartButton({ deck, starter, project, onStart }: { deck: boolean; start
           aria-expanded={field.open}
           title={deck ? t("New session in the deck: account, mode, model and a first prompt") : t("New remote session: account, what opens, and a first prompt")}
           onClick={() => field.setOpen(!field.open)}
-          className="flex h-full items-center rounded-r-md border-l border-line px-1.5 text-slate-500 hover:bg-raised hover:text-slate-100"
+          className="flex h-full items-center border-l border-line px-1.5 text-slate-500 hover:bg-raised hover:text-slate-100"
         >
           <ChevronDown className="size-3" />
         </button>
@@ -284,7 +289,9 @@ export function StartField({ starter, deck: given, switchable = false, initialTe
   const after: OpensAfter = settings.after === "desktop" && !desktop ? "terminal" : settings.after;
   const blocked = chosen ? standing(chosen).blocked : null;
   const reading = canReadOnly(chosen);
-  const go = () => !busy && blocked === null && onStart(chosen, from === NONE ? "" : text, reading && readOnly, inDeck, inDeck && chosenModel && !chosenModel.standard ? chosenModel.id : null);
+  // A used up limit only warns: the figure may be stale (it is as fresh as the last report of a session of that
+  // account), and the tool itself says whether it can work (user, 2026-12-20)
+  const go = () => !busy && onStart(chosen, from === NONE ? "" : text, reading && readOnly, inDeck, inDeck && chosenModel && !chosenModel.standard ? chosenModel.id : null);
   const Sign = inDeck ? DeckSign : RemoteSign;
   const field = (
     <div
@@ -425,12 +432,16 @@ export function StartField({ starter, deck: given, switchable = false, initialTe
             {t("Only reading")}
           </label>
         )}
-        {blocked !== null && <span className="text-[11px] text-problem">{t("Used up until {time}", { time: resetAt(blocked, now, LOCALE) })}</span>}
+        {blocked !== null && (
+          <span className="text-[11px] text-problem" title={t("As last reported by a session of this account; it may have room again. The session starts anyway.")}>
+            {t("Used up until {time}", { time: resetAt(blocked, now, LOCALE) })}
+          </span>
+        )}
         <span className="flex-1" />
         {/* No "Cancel": Esc or a click beside it closes the field, as every panel (user, 2026-12-18) */}
         <button
           type="button"
-          disabled={busy || blocked !== null}
+          disabled={busy}
           onClick={go}
           title={t("Also: Enter, in the text Ctrl+Enter")}
           className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium disabled:opacity-50 ${inDeck ? "bg-ai text-white hover:brightness-110" : "bg-brand-fill text-on-accent hover:bg-brand-fill-hover"}`}

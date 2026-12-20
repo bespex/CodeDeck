@@ -66,22 +66,84 @@ function listen() {
   onTalkChanged(({ session, open }) => {
     const known = talks.has(session);
     if (known) read(session);
-    // The one just started in the deck: its conversation comes to the front, there is no terminal to look for it in.
-    // Not one shown before that is held again (a reconnect)
-    if (open && !known && Date.now() < awaited) {
-      awaited = 0;
+    // The one just started or continued in the deck: its conversation comes to the front and focuses the input.
+    // Ignore unrelated reconnects of already-known sessions unless that exact session id was resumed.
+    if (open && awaited && awaited.mode === "deck" && Date.now() < awaited.until && (!known || awaited.id === session)) {
+      awaited = null;
       showSession(session, true);
+      requestComposerFocus();
     }
   });
 }
 
-// Until when a session started in the deck is awaited (it reports a moment after its start)
-let awaited = 0;
+// Pending focus/selection for a session that was just started or resumed
+interface AwaitedStart {
+  mode: "deck" | "remote";
+  tmux: string | null;
+  id: string | null;
+  before: Set<string>;
+  until: number;
+}
+let awaited: AwaitedStart | null = null;
+
+// Incremented when a newly started deck session opens and should put the cursor right into its composer
+const composerFocus = store(0);
+
+/** Requests keyboard focus for the conversation composer once it is mounted and open. */
+export const requestComposerFocus = () => composerFocus.set((n) => n + 1);
+
+/** Counter that increments whenever the composer should grab focus. */
+export const useComposerFocusRequest = () => composerFocus.use();
+
+/** A session was just started or resumed: remember how it should take focus once it reports.
+ *  Deck sessions open the Conversation tab and focus the composer; remote sessions are only selected. */
+export function awaitSessionStart(mode: "deck" | "remote", existingIds: string[], id: string | null = null) {
+  if (mode === "deck") listen();
+  awaited = { mode, tmux: null, id, before: new Set(existingIds), until: Date.now() + 30_000 };
+}
+
+/** Attaches the tmux session name returned by `startSession` to the currently awaited start. */
+export function bindAwaitedTmux(tmux: string) {
+  if (awaited && !awaited.tmux) awaited.tmux = tmux;
+}
+
+/** Cancels any pending post-start auto-focus (e.g. when the user manually clicks another session). */
+export function cancelAwaitedStart() {
+  awaited = null;
+}
+
+/** Matches a newly reported or resumed session against the awaited start and applies selection / focus. */
+export function matchAwaitedSession(sessions: Session[]): string | null {
+  if (!awaited) return null;
+  if (Date.now() >= awaited.until) {
+    awaited = null;
+    return null;
+  }
+  const target = awaited;
+  const hit = sessions.find((s) => {
+    if (s.status === "ended") return false;
+    if (target.id && s.id === target.id) return true;
+    if (target.tmux && s.place?.tmux?.session === target.tmux) return true;
+    return !target.before.has(s.id);
+  });
+  if (!hit) return null;
+  if (target.mode === "deck") {
+    // Wait until it is actually usable in the deck (holder attached)
+    if (hit.doors[0] !== "deck") return null;
+    awaited = null;
+    showSession(hit.id, true);
+    requestComposerFocus();
+    return hit.id;
+  }
+  // Remote: only select the session in the list; keep the user's current deck tab
+  awaited = null;
+  showSession(hit.id, false);
+  return hit.id;
+}
 
 /** A session was just started in the deck: its conversation shows as soon as its holder is there. */
 export function awaitDeckStart() {
-  listen();
-  awaited = Date.now() + 30_000;
+  awaitSessionStart("deck", []);
 }
 
 /** What opens after a remote start: its terminal, the desktop app once it is reachable there, or nothing. */

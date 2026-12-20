@@ -5,7 +5,7 @@ import { CornerDownLeft, ImagePlus, MessageSquareQuote, Square, Undo2, X } from 
 import { dropAnswerNote, notesText, sentAnswerNotes, useAnswerNotes, type AnswerNote } from "../../../answerNotes";
 import { clipboardPaste, type AccountUsage as AccountUsageFigures, type SessionContext } from "../../../backend";
 import { t } from "../../../i18n";
-import { draftOf, keepDraft, onGivenBack, rememberChoices, say, setDeckSettings, useDeckSettings } from "../../../talk";
+import { draftOf, keepDraft, onGivenBack, rememberChoices, say, setDeckSettings, useComposerFocusRequest, useDeckSettings } from "../../../talk";
 import { busy, waitingOn, type Choice, type Command, type Talk } from "../../../talkModel";
 import { DropUp } from "../../DropUp";
 import { AccountMark } from "../../ProjectMark";
@@ -161,6 +161,13 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
   };
   const [failed, setFailed] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const focusWanted = useComposerFocusRequest();
+  useEffect(() => {
+    if (focusWanted > 0 && open) {
+      const id = requestAnimationFrame(() => field.current?.focus());
+      return () => cancelAnimationFrame(id);
+    }
+  }, [focusWanted, open, session]);
   const running = busy(talk);
   const waits = waitingOn(talk);
   useEffect(() => keepDraft(session, text), [session, text]);
