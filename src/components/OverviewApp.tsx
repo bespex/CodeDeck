@@ -155,10 +155,12 @@ function ownOnly(projects: OverviewProject[]): OverviewProject[] {
 
 function startShared(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   let stale = false;
-  const load = () => {
-    if (document.visibilityState === "hidden") return void (stale = true);
+  const load = (force = false) => {
+    if (!force && document.visibilityState === "hidden") return void (stale = true);
     stale = false;
+    clearTimeout(retry);
     overviewState()
       // Asked for after each change anywhere, mostly in another project: the same list is kept when
       // nothing in it changed, so that what shows it is not drawn again for nothing
@@ -167,20 +169,32 @@ function startShared(): () => void {
         const next = ownOnly(p);
         shared.set((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
       })
-      .catch(() => {});
+      .catch((e) => {
+        console.warn("overviewState failed", e);
+        if (users > 0 && shared.get().length === 0) {
+          retry = setTimeout(() => load(true), 1500);
+        }
+      });
   };
-  const shown = () => document.visibilityState === "visible" && stale && load();
-  load();
+  const wake = () => {
+    if (stale || shared.get().length === 0) load(true);
+  };
+  const shown = () => document.visibilityState === "visible" && wake();
+  // Always run the initial load even if WebKitGTK still reports `hidden` while the window is being shown
+  load(true);
   // Several changes in a row (a turn ends: status, files, snapshot) are asked for once
   const stop = onOverviewChanged(() => {
     clearTimeout(timer);
-    timer = setTimeout(load, 200);
+    timer = setTimeout(() => load(), 200);
   });
   document.addEventListener("visibilitychange", shown);
+  window.addEventListener("focus", wake);
   return () => {
     clearTimeout(timer);
+    clearTimeout(retry);
     stop();
     document.removeEventListener("visibilitychange", shown);
+    window.removeEventListener("focus", wake);
   };
 }
 
