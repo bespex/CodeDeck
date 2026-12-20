@@ -272,6 +272,20 @@ fn in_scratch(project: &Project, path: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// A file in the scratch folder of the project or of a folder in it (`Maillet/.scratch/…` in a folder
+/// of several projects): a session there lays out its drafts where they belong, and the conversation
+/// shows them. Only for reading; what changes stays with [`in_scratch`].
+fn in_a_scratch(project: &Project, path: &str) -> Result<PathBuf, String> {
+    let full = project.resolve(path)?;
+    let inner = full.strip_prefix(&project.root).map_err(|_| format!("{path}: not in the project"))?;
+    let mut parts = inner.components();
+    if parts.by_ref().any(|c| c.as_os_str() == DIR) && parts.next().is_some() {
+        Ok(full)
+    } else {
+        Err(format!("{path}: not in {DIR}/"))
+    }
+}
+
 /// Moves files of the scratch folder to the trash, where they can still be brought back.
 pub fn trash(project: &Project, paths: &[String]) -> Result<(), String> {
     for path in paths {
@@ -320,7 +334,7 @@ const TITLE_BYTES: usize = 64 * 1024;
 /// The title a draft's entry gives itself (E5, a draft is named by its content): `<title>` of a page,
 /// the first heading of a Markdown file. `None` for other files and files without one.
 pub fn title(project: &Project, path: &str) -> Option<String> {
-    let full = in_scratch(project, path).ok()?;
+    let full = in_a_scratch(project, path).ok()?;
     let ext = full.extension()?.to_string_lossy().to_lowercase();
     let mut bytes = Vec::with_capacity(TITLE_BYTES);
     std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(&full).ok()?, TITLE_BYTES as u64), &mut bytes).ok()?;
@@ -377,9 +391,7 @@ const THUMB_MAX: u64 = 1_500_000;
 /// the window may show `data:` images and nothing else from disk. `None` for other files and for
 /// pictures too big to send this way.
 pub fn thumbnail(project: &Project, path: &str) -> Result<Option<String>, String> {
-    if !path.starts_with(&format!("{DIR}/")) {
-        return Err(format!("{path}: not in the scratch folder"));
-    }
+    in_a_scratch(project, path)?;
     image(project, path)
 }
 

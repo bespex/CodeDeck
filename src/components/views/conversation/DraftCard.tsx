@@ -82,6 +82,7 @@ export function DraftCard({ draft, seen, onSeen }: { draft: TurnDraft; seen: boo
   const meta = [
     icons ? plural(draft.entries.length, "icon") : draft.entries.length > 1 ? t("{first} and {n} more", { first: baseName(draft.entries[0]), n: draft.entries.length - 1 }) : baseName(draft.entries[0]),
     draft.revised ? t("revised in this turn") : t("new in this turn"),
+    ...(draft.within ? [t("in {repo}", { repo: draft.within })] : []),
   ].join(" · ");
   return (
     <div className={frame(seen)}>

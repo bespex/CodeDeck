@@ -274,20 +274,16 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
   // Started in a folder outside the project (above it, the home folder, beside it): it may change code here,
   // but it is not one of the project's sessions. In a section of its own, folded at first (user, 2026-12-18:
   // they made the project's own hard to find). One of a project below stays: it works in this folder
-  const outside = (s: Session) => {
-    const where = marks.of(s.id)?.elsewhere?.where;
-    return where === "above" || where === "beside";
-  };
+  // The other way round, a session of a project in a subfolder of this one (an umbrella project) is that
+  // project's: in a section of its own too (user, 2026-12-19). A plain subfolder (`src-tauri`) stays here
+  const whereOf = (s: Session) => marks.of(s.id)?.elsewhere?.where ?? null;
+  const outside = (s: Session) => whereOf(s) === "above" || whereOf(s) === "beside";
+  const inside = (s: Session) => whereOf(s) === "below";
   const current = state.sessions.filter((s) => !isEarlier(s));
   useSessionKeys(current, waiting);
-  const listed: ReactNode[] = current.filter((s) => !outside(s)).map((s) => item(s));
+  const listed: ReactNode[] = current.filter((s) => !outside(s) && !inside(s)).map((s) => item(s));
   const others = current.filter(outside);
-  const [showOthers, setShowOthers] = useState(false);
-  const OthersFold = showOthers ? ChevronDown : ChevronRight;
-  // Its question does not mark this project as waiting (`Session::waits_in`), so it is said here
-  const othersAsk = others.filter((s) => s.status === "waiting").length;
-  // Files it wrote here are project-relative; elsewhere absolute
-  const othersWrite = others.filter((s) => s.touched.some((f) => !f.path.startsWith("/"))).length;
+  const nested = current.filter(inside);
   return (
     // No tint of its own (user, 2026-11-17); a theme with zones colours the column
     <section className="flex min-h-0 flex-col border-b border-line">
@@ -312,25 +308,19 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
             ) : (
               <p className="px-3 pb-2 text-[12px] text-slate-500">{t("No AI session is at work here right now.")}</p>
             )}
-            {others.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  aria-expanded={showOthers}
-                  onClick={() => setShowOthers(!showOthers)}
-                  title={t("Sessions started in a folder outside this project, e.g. one above it: they may change code here")}
-                  className="flex w-full min-w-0 items-center gap-1.5 px-3 py-1.5 text-left text-[11px] font-semibold tracking-wider text-slate-500 uppercase hover:text-slate-300"
-                >
-                  <OthersFold className="size-3.5 shrink-0" />
-                  <span className="truncate">{t("From other folders")}</span>
-                  <span className="font-normal tracking-normal normal-case">{others.length}</span>
-                  {/* What counts, also while folded: a question is not missed, and work here is said */}
-                  {othersAsk > 0 && <span className="shrink-0 rounded-full bg-changed/20 px-1.5 font-medium tracking-normal text-changed normal-case">{plural(othersAsk, "asks", "ask")}</span>}
-                  {othersWrite > 0 && <span className="shrink-0 rounded-full bg-ai/15 px-1.5 font-medium tracking-normal text-ai normal-case">{plural(othersWrite, "writes here", "write here")}</span>}
-                </button>
-                {showOthers && <ul className="flex flex-col gap-1.5 px-2 pt-1.5 pb-2">{others.map((s) => item(s))}</ul>}
-              </>
-            )}
+            {/* A pair (user, 2026-12-19): from folders outside the project, from projects inside it */}
+            <FoldedSessions
+              sessions={others}
+              title={t("From folders outside")}
+              hint={t("Sessions started in a folder outside this project, above or beside it: they may change code here")}
+              item={item}
+            />
+            <FoldedSessions
+              sessions={nested}
+              title={t("From projects inside")}
+              hint={t("Sessions of projects in a subfolder of this one: they belong to that project and may change code here")}
+              item={item}
+            />
             {earlier.length + started.length > 0 && (
               <>
                 <div className="flex items-center pr-2">
@@ -1195,4 +1185,33 @@ function startedAs(p: PreparedPrompt, sessions: Session[]): string {
   if (to) return t("started as {title}", { title: titleOf(to) });
   if (s?.session) return t("given to a session");
   return s?.tmux ? t("started in tmux {name}", { name: s.tmux }) : "";
+}
+
+/** Sessions that are not the project's own, in a section folded at first: what counts is said in its
+ *  header, also while folded (a question is not missed, work here is named). */
+function FoldedSessions({ sessions, title, hint, item }: { sessions: Session[]; title: string; hint: string; item: (s: Session) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (sessions.length === 0) return null;
+  const Fold = open ? ChevronDown : ChevronRight;
+  const ask = sessions.filter((s) => s.status === "waiting").length;
+  // Files it wrote here are project-relative; elsewhere absolute
+  const write = sessions.filter((s) => s.touched.some((f) => !f.path.startsWith("/"))).length;
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        title={hint}
+        className="flex w-full min-w-0 items-center gap-1.5 px-3 py-1.5 text-left text-[11px] font-semibold tracking-wider text-slate-500 uppercase hover:text-slate-300"
+      >
+        <Fold className="size-3.5 shrink-0" />
+        <span className="truncate">{title}</span>
+        <span className="font-normal tracking-normal normal-case">{sessions.length}</span>
+        {ask > 0 && <span className="shrink-0 rounded-full bg-changed/20 px-1.5 font-medium tracking-normal text-changed normal-case">{plural(ask, "asks", "ask")}</span>}
+        {write > 0 && <span className="shrink-0 rounded-full bg-ai/15 px-1.5 font-medium tracking-normal text-ai normal-case">{plural(write, "writes here", "write here")}</span>}
+      </button>
+      {open && <ul className="flex flex-col gap-1.5 px-2 pt-1.5 pb-2">{sessions.map((s) => item(s))}</ul>}
+    </>
+  );
 }

@@ -240,10 +240,13 @@ export function writtenIn(turn: Turn): string[] {
   return [...new Set(files)];
 }
 
-/** A draft a turn laid out to be looked at (I27): a folder right below `.scratch/`, as the workbench counts it. */
+/** A draft a turn laid out to be looked at (I27): a folder right below `.scratch/`, as the workbench counts it,
+ *  or below the `.scratch/` of a folder in the project (a project in a folder of several). */
 export interface TurnDraft {
-  /** `.scratch/<name>`, project-relative */
+  /** `.scratch/<name>` or `<folder>/.scratch/<name>`, project-relative */
   folder: string;
+  /** The folder whose `.scratch/` holds it, when not the project's own */
+  within?: string;
   /** What it wrote at the folder's top that one looks at, index.* first */
   entries: string[];
   /** Its pictures (icons, screenshots), at the top or below */
@@ -265,7 +268,9 @@ const OWN = ["handovers", "reviews", "prompts"];
 export function draftsIn(files: string[], before: string[] = [], beside: string[] = []): TurnDraft[] {
   const folderOf = (path: string) => {
     const parts = path.split("/");
-    return parts[0] === ".scratch" && parts.length >= 3 && !OWN.includes(parts[1]) ? `.scratch/${parts[1]}` : null;
+    const at = parts.indexOf(".scratch");
+    if (at < 0 || parts.length < at + 3 || parts.slice(0, at).some((p) => p.startsWith(".") || p === "node_modules")) return null;
+    return OWN.includes(parts[at + 1]) ? null : parts.slice(0, at + 2).join("/");
   };
   const folders = new Map<string, string[]>();
   for (const f of files) {
@@ -280,7 +285,8 @@ export function draftsIn(files: string[], before: string[] = [], beside: string[
     const entries = list.filter((f) => !f.slice(folder.length + 1).includes("/") && VIEWABLE.test(f)).sort((a, b) => index(a) - index(b) || a.localeCompare(b, undefined, { numeric: true }));
     const pictures = list.filter((f) => PICTURE.test(f));
     if (entries.length === 0) continue;
-    drafts.push({ folder, entries, pictures, revised: kept.length > 0 || before.some((f) => folderOf(f) === folder) });
+    const within = folder.startsWith(".scratch/") ? undefined : folder.slice(0, folder.indexOf("/.scratch/"));
+    drafts.push({ folder, ...(within ? { within } : {}), entries, pictures, revised: kept.length > 0 || before.some((f) => folderOf(f) === folder) });
   }
   return drafts;
 }
@@ -367,7 +373,7 @@ export function clockOf(ms: number): string {
 }
 
 /** The session the conversation shows: the one chosen, else the latest led from the deck that belongs to the
- *  project. One that runs in another folder ("From other folders") shows only when it was chosen: a project
+ *  project. One that runs in another folder ("From folders outside", "From projects inside") shows only when it was chosen: a project
  *  opened with the conversation of the project above it (user, 2026-12-19). */
 export function sessionToShow<S extends { id: string; doors: string[]; started: number; cwd: string; home?: string | null }>(sessions: S[], chosen: string | null): S | null {
   const found = sessions.find((s) => s.id === chosen);

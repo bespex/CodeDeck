@@ -50,18 +50,39 @@ const SCRATCH_FILES: usize = 5000;
 const SCRATCH_DEPTH: usize = 8;
 
 /// What changed in `<folder>/.scratch/` since `since` (Unix ms), as [`Told::Scratched`]; `None`
-/// if nothing did. Folders of tools (`.git`, `node_modules`) are left out.
+/// if nothing did. Folders of tools (`.git`, `node_modules`) are left out. The scratch folders of the
+/// folders right below count too: in a folder of several projects a session lays out a draft about one
+/// of them in its `.scratch/` (`Maillet/.scratch/…`).
 fn scratched(folder: &Path, since: u64) -> Option<Told> {
-    let root = folder.join(".scratch");
     // A second of slack: some file systems keep coarse times
     let since = std::time::UNIX_EPOCH + Duration::from_millis(since.saturating_sub(1000));
-    let mut changed = Vec::new();
+    let below = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let below = below.filter(|e| e.file_type().is_ok_and(|k| k.is_dir()) && !e.file_name().to_string_lossy().starts_with('.') && e.file_name() != "node_modules");
+    let mut roots: Vec<PathBuf> = below.map(|e| e.path().join(".scratch")).filter(|r| r.is_dir()).collect();
+    roots.sort();
+    roots.insert(0, folder.join(".scratch"));
     let mut seen = 0;
-    let mut todo = vec![(root.clone(), 0)];
+    let (mut changed, mut beside) = (Vec::new(), Vec::new());
+    for root in &roots {
+        let (c, b) = scratched_in(root, since, &mut seen);
+        changed.extend(c);
+        beside.extend(b);
+    }
+    if changed.is_empty() {
+        return None;
+    }
+    Some(Told::Scratched { changed, beside })
+}
+
+/// What changed in one scratch folder, and the tops of drafts changed only further down;
+/// `seen` counts the entries looked at across all of them.
+fn scratched_in(root: &Path, since: std::time::SystemTime, seen: &mut usize) -> (Vec<String>, Vec<String>) {
+    let mut changed = Vec::new();
+    let mut todo = vec![(root.to_path_buf(), 0)];
     while let Some((dir, depth)) = todo.pop() {
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            seen += 1;
-            if seen > SCRATCH_FILES {
+            *seen += 1;
+            if *seen > SCRATCH_FILES {
                 break;
             }
             let path = entry.path();
@@ -76,12 +97,9 @@ fn scratched(folder: &Path, since: u64) -> Option<Told> {
             }
         }
     }
-    if changed.is_empty() {
-        return None;
-    }
     // A folder right below `.scratch/` where only something further down changed: its top, to know the draft by
-    let below = |p: &Path| p.strip_prefix(&root).ok().map(|r| r.components().count());
-    let mut deep: Vec<PathBuf> = changed.iter().filter(|p| below(p).is_some_and(|n| n > 2)).filter_map(|p| p.strip_prefix(&root).ok()?.components().next().map(|c| root.join(c))).collect();
+    let below = |p: &Path| p.strip_prefix(root).ok().map(|r| r.components().count());
+    let mut deep: Vec<PathBuf> = changed.iter().filter(|p| below(p).is_some_and(|n| n > 2)).filter_map(|p| p.strip_prefix(root).ok()?.components().next().map(|c| root.join(c))).collect();
     deep.sort();
     deep.dedup();
     let top_changed = |d: &Path| changed.iter().any(|p| p.parent() == Some(d));
@@ -94,7 +112,7 @@ fn scratched(folder: &Path, since: u64) -> Option<Told> {
     beside.sort();
     let mut changed: Vec<String> = changed.iter().map(|p| p.to_string_lossy().into_owned()).collect();
     changed.sort();
-    Some(Told::Scratched { changed, beside })
+    (changed, beside)
 }
 
 /// The sessions that are held right now, by their sockets.
@@ -719,6 +737,13 @@ mod tests {
         }
         let s = |f: &str| scratch.join(f).to_string_lossy().into_owned();
         assert_eq!(scratched(&dir, now), Some(Told::Scratched { changed: vec![s("dummy/assets/app.js"), s("new/index.html")], beside: vec![s("dummy/index.html")] }));
+        // The scratch folder of a project right below counts too (a folder of several projects)
+        let inner = dir.join("Maillet/.scratch/plan");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(inner.join("index.html"), "x").unwrap();
+        let Some(Told::Scratched { changed, .. }) = scratched(&dir, now) else { panic!("nothing told") };
+        assert_eq!(changed.last(), Some(&inner.join("index.html").to_string_lossy().into_owned()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

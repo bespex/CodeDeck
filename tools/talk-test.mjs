@@ -123,6 +123,10 @@ test("a turn's drafts: folders right below .scratch with something to look at on
   assert.deepEqual(drafts, [{ folder: ".scratch/runde", entries: [".scratch/runde/index.html", ".scratch/runde/b.html"], pictures: [".scratch/runde/shots/a.png"], revised: true }]);
   assert.equal(draftsIn([".scratch/icons/a.svg", ".scratch/icons/b.svg"])[0].pictures.length, 2);
   assert.equal(draftsIn([".scratch/icons/a.svg"])[0].revised, false);
+  // In the `.scratch/` of a folder in the project (a project in a folder of several): its draft, with that folder
+  assert.deepEqual(draftsIn(["Maillet/.scratch/plan/index.html", "Maillet/.scratch/handovers/x.md", "node_modules/.scratch/a/b.md"]), [
+    { folder: "Maillet/.scratch/plan", within: "Maillet", entries: ["Maillet/.scratch/plan/index.html"], pictures: [], revised: false },
+  ]);
 });
 
 test("coming into the deck from its terminal is noted before the turn that follows", () => {

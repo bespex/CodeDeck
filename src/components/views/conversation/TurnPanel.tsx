@@ -37,6 +37,7 @@ function SideDraft({ draft, seen, onSeen }: { draft: TurnDraft; seen: boolean; o
       <p className="truncate font-semibold text-slate-100">{title}</p>
       <p className="truncate text-slate-500">
         {draftWord(draft)} · {draft.revised ? t("revised in this turn") : t("new in this turn")}
+        {draft.within && ` · ${t("in {repo}", { repo: draft.within })}`}
       </p>
       <button type="button" onClick={() => (void openAs(draft.entries[0], "view"), onSeen())} className={sideButton(seen)}>
         {seen ? `✓ ${t("viewed")} · ${t("View again")}` : t("View")}

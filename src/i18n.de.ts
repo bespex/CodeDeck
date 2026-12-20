@@ -2116,8 +2116,6 @@ export const de: Record<string, string> = {
   "Outside": "Außerhalb",
   "Continue remote": "Remote weiterführen",
   "in tmux: terminal, desktop app, browser": "in tmux: Terminal, Desktop-App, Browser",
-  "Sessions started in a folder outside this project, e.g. one above it: they may change code here": "Sessions, die in einem Ordner außerhalb dieses Projekts gestartet wurden, etwa darüber: sie können hier Code ändern",
-  "From other folders": "Aus anderen Ordnern",
   "Add a picture; pasting one (also a screenshot) or dropping it into the field works too. Pasted files of other kinds go by their path.": "Bild anhängen; Einfügen (auch eines Screenshots) oder Hineinziehen ins Feld geht auch. Eingefügte Dateien anderer Art gehen mit ihrem Pfad mit.",
   "Nothing in the clipboard that the session can take.": "In der Zwischenablage ist nichts, was die Session nehmen kann.",
   "Switch on web access": "Webzugriff einschalten",
@@ -2145,4 +2143,8 @@ export const de: Record<string, string> = {
   "In the conversation: search prompts and answers; Enter goes to the next match": "Im Gespräch: Prompts und Antworten durchsuchen; Enter springt zum nächsten Treffer",
   "in turn {n}": "in Runde {n}",
   "Open in a window": "In einem Fenster offen",
+  "From folders outside": "Aus Ordnern außerhalb",
+  "From projects inside": "Aus Projekten darin",
+  "Sessions started in a folder outside this project, above or beside it: they may change code here": "Sessions, die in einem Ordner außerhalb dieses Projekts gestartet wurden, darüber oder daneben: sie können hier Code ändern",
+  "Sessions of projects in a subfolder of this one: they belong to that project and may change code here": "Sessions von Projekten in einem Unterordner dieses Projekts: sie gehören zu jenem Projekt und können hier Code ändern",
 };
