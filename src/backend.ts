@@ -1166,8 +1166,19 @@ export interface UsageWindow {
   /** The length of the whole stretch: 300 for five hours, 10080 for a week, 43200 for 30 days */
   minutes: number;
   used: number;
-  /** Unix seconds */
+  /** Unix seconds; 0 when the tool names no reset because nothing of it is used yet */
   resetsAt: number;
+  /** The group of models whose allowance it is (`UsageGroup.id`); missing: the whole account's */
+  group?: string | null;
+}
+
+/** Models that share their own limits within an account. */
+export interface UsageGroup {
+  id: string;
+  /** As the tool says it */
+  name: string;
+  /** The models in it, as the tool names them */
+  models: string[];
 }
 
 /** What a tool last stated about one account's allowance (step 2.4); nothing here is estimated. */
@@ -1176,6 +1187,8 @@ export interface AccountUsage {
   account: string;
   /** Every limit it has, shortest first */
   limits: UsageWindow[];
+  /** The groups of its limits, when its tool has more than the account's own */
+  groups?: UsageGroup[];
   /** Unix milliseconds */
   seen: number;
 }
@@ -1819,6 +1832,32 @@ let mockConnections: Connection[] = [
   { harness: "codex", dir: "/home/me/.codex", settings: "/home/me/.codex/hooks.json", installed: true, other: null, command: "/usr/bin/codedeck hook --harness codex", usage: true, usageFrom: "hooks", usageKeeps: null, review: { approved: 5, of: 8 } },
   { harness: "agy", dir: "/home/me/.gemini", settings: "/home/me/.gemini/config/hooks.json", installed: false, other: null, command: "/usr/bin/codedeck hook --harness agy", usage: false, usageFrom: "hooks", usageKeeps: null, review: null },
 ];
+
+// `?usage=groups`: the Antigravity account has its own limits per group of models, the first session
+// works with a Claude model whose group runs short while Gemini has room (`?usage=groups&relay` …)
+if (!live && new URLSearchParams(location.search).get("usage") === "groups") {
+  const sec = Math.floor(Date.now() / 1000);
+  mockConnections = mockConnections.map((c) => (c.harness === "agy" ? { ...c, installed: true, usage: true } : c));
+  mockAssistant.usage = [
+    ...mockAssistant.usage,
+    {
+      account: "/home/me/.gemini",
+      limits: [
+        { minutes: 300, used: 49, resetsAt: sec + 3 * 3600 + 240, group: "gemini" },
+        { minutes: 300, used: 93, resetsAt: sec + 3 * 3600 + 3240, group: "3p" },
+        { minutes: 10080, used: 38, resetsAt: sec + 6 * 86400 + 11 * 3600, group: "gemini" },
+        { minutes: 10080, used: 21, resetsAt: sec + 6 * 86400 + 19 * 3600, group: "3p" },
+        { minutes: 43200, used: 0, resetsAt: 0, group: "3p" },
+      ],
+      groups: [
+        { id: "gemini", name: "Gemini Models", models: ["Gemini Neon", "Gemini Carbon", "Gemini Helium", "Gemini Hydrogen", "Orchestrator (Neon)"] },
+        { id: "3p", name: "Claude and GPT models", models: ["Claude Opus 5.5", "Claude Sonnet 5.5"] },
+      ],
+      seen: Date.now() - 30_000,
+    },
+  ];
+  Object.assign(mockAssistant.sessions[0], { account: "/home/me/.gemini", model: "claude-opus-5-5" });
+}
 
 /** The connection of every tool and account found. */
 export function harnessConnections(): Promise<Connection[]> {

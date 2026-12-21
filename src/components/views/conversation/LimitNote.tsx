@@ -16,7 +16,7 @@ export function LimitNote({ session, talk, open, usage }: { session: Session; ta
   const [failed, setFailed] = useState<string | null>(null);
   // A click counts once: until the turn it starts is told, the button must not send it again
   const [asked, setAsked] = useState<number | null>(null);
-  const until = blockedUntil(usage, session.account, now);
+  const until = blockedUntil(usage, session.account, now, session.model);
   const cutOff = session.status === "idle" && !!session.cutOff && !busy(talk) && asked !== session.turnDone;
   if (!open || (until === null && !cutOff)) return null;
   const goOn = () => {

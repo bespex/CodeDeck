@@ -431,7 +431,7 @@ fn limits_of(info: &Value) -> Vec<crate::usage::Window> {
             "seven_day" => 7 * 1440,
             _ => return None,
         };
-        Some(crate::usage::Window { minutes, used: w["utilization"].as_f64()? * 100.0, resets_at: w["resetsAt"].as_u64()? })
+        Some(crate::usage::Window::new(minutes, w["utilization"].as_f64()? * 100.0, w["resetsAt"].as_u64()?))
     };
     let mut limits: Vec<_> = match info["unifiedWindows"].as_object() {
         Some(all) => all.iter().filter_map(|(name, w)| window(name, w)).collect(),
@@ -512,8 +512,8 @@ mod tests {
                 r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1797595200,"rateLimitType":"seven_day","utilization":0.79,"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":1797555600,"status":"allowed"},"seven_day":{"utilization":0.79,"resetsAt":1797595200,"status":"allowed_warning"}}},"session_id":"s1"}"#,
                 vec![Told::Measured {
                     limits: vec![
-                        crate::usage::Window { minutes: 300, used: 20.0, resets_at: 1797555600 },
-                        crate::usage::Window { minutes: 10080, used: 79.0, resets_at: 1797595200 },
+                        crate::usage::Window::new(300, 20.0, 1797555600),
+                        crate::usage::Window::new(10080, 79.0, 1797595200),
                     ],
                     context: None,
                 }],

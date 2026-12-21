@@ -16,9 +16,10 @@ import { useReviewFacts } from "../windowFacts";
 
 
 /** Is an account's allowance nearly or wholly used, so that another should take over? */
-function tight(usage: AccountUsage[], account: string | null | undefined, now: number): boolean {
-  // By how full it is, not by the pace: "too fast" alone is no reason to hand the work on
-  return limitsOf(usage.find((u) => u.account === account), now).some((l) => l.window.used >= 90);
+function tight(usage: AccountUsage[], account: string | null | undefined, now: number, model: string | null): boolean {
+  // By how full it is, not by the pace: "too fast" alone is no reason to hand the work on. Only the
+  // limits of the session's group of models count, when its account has groups
+  return limitsOf(usage.find((u) => u.account === account), now, model).some((l) => l.window.used >= 90);
 }
 
 /**
@@ -33,8 +34,8 @@ export function RelayButton({ session, onError }: { session: Session; onError: (
   const now = Date.now();
   const relieved = props.handovers.filter((h) => h.kind === "relieve" && (h.to === session.id || h.to === session.place?.launched)).sort((a, b) => b.at - a.at)[0];
   const original = relieved?.from ? props.sessions.find((s) => s.id === relieved.from && s.status !== "ended") : undefined;
-  const back = !!original && !tight(usage, original.account, now);
-  const relieve = !relieved && session.status !== "ended" && session.role !== "reviewer" && session.role !== "planner" && tight(usage, session.account, now);
+  const back = !!original && !tight(usage, original.account, now, original.model);
+  const relieve = !relieved && session.status !== "ended" && session.role !== "reviewer" && session.role !== "planner" && tight(usage, session.account, now, session.model);
   if (!back && !relieve) return null;
   const open = () =>
     void gather(props.project, { kind: "session", session }, "uncommitted", repos, props.sessions)

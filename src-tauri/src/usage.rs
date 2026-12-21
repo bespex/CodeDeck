@@ -15,8 +15,32 @@ pub struct Window {
     /// The length of the whole stretch: 300 for five hours, 10080 for a week, 43200 for 30 days
     pub minutes: u64,
     pub used: f64,
-    /// Unix seconds
+    /// Unix seconds; 0 when the tool names no reset because nothing of it is used yet
     pub resets_at: u64,
+    /// The group of models whose allowance this is (see [`Group`]); `None`: the whole account's
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
+impl Window {
+    /// A limit of the whole account, as most tools have.
+    pub fn new(minutes: u64, used: f64, resets_at: u64) -> Self {
+        Self { minutes, used, resets_at, group: None }
+    }
+}
+
+/// Models that share their own limits within an account (e.g. one tool's own models and another
+/// maker's, each with a five-hour and a weekly limit).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Group {
+    /// As the limits name it (`Window::group`)
+    pub id: String,
+    /// As the tool says it
+    pub name: String,
+    /// The models in it, as the tool names them; a session's model is matched by its words
+    #[serde(default)]
+    pub models: Vec<String>,
 }
 
 /// What a tool stated for one account, as the adapter makes it neutral: every limit it has, of
@@ -28,13 +52,16 @@ pub struct Usage {
     pub account: String,
     /// Shortest first
     pub limits: Vec<Window>,
+    /// What the groups of the limits are called, when the tool has more than the account's own
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
 }
 
 impl Usage {
     /// With the limits in their order; `None` when there are none.
     pub fn of(account: String, mut limits: Vec<Window>) -> Option<Self> {
         limits.sort_by_key(|w| w.minutes);
-        (!limits.is_empty()).then_some(Self { account, limits })
+        (!limits.is_empty()).then_some(Self { account, limits, groups: Vec::new() })
     }
 }
 
@@ -94,7 +121,17 @@ impl Store {
 
     /// Takes in what a tool stated. Returns whether anything differs from before (the time it
     /// was seen alone does not count): only then is it worth telling the interface and the disk.
-    pub fn take(&mut self, usage: Usage, now: u64) -> bool {
+    pub fn take(&mut self, mut usage: Usage, now: u64) -> bool {
+        // A source that knows the groups only by their ids (a tool's status line) keeps the names and
+        // models another source told before (the tool's usage command)
+        if usage.groups.is_empty() {
+            if let Some(before) = self.accounts.get(&usage.account) {
+                let known = |id: &String| before.usage.groups.iter().any(|g| &g.id == id);
+                if usage.limits.iter().any(|w| w.group.is_some()) && usage.limits.iter().filter_map(|w| w.group.as_ref()).all(known) {
+                    usage.groups = before.usage.groups.clone();
+                }
+            }
+        }
         let changed = self.accounts.get(&usage.account).is_none_or(|s| s.usage != usage);
         match self.accounts.get_mut(&usage.account) {
             Some(seen) if !changed => seen.seen = now,
@@ -149,7 +186,7 @@ mod tests {
     use super::*;
 
     fn usage(used: f64) -> Usage {
-        Usage { account: "/h/.claude".into(), limits: vec![Window { minutes: FIVE_HOURS, used, resets_at: 100 }] }
+        Usage::of("/h/.claude".into(), vec![Window::new(FIVE_HOURS, used, 100)]).unwrap()
     }
 
     #[test]
@@ -164,5 +201,30 @@ mod tests {
         // What was saved comes back
         assert_eq!(Store::at(Some(file)).list(), store.list());
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn keeps_group_names_a_later_source_does_not_tell() {
+        let mut store = Store::at(None);
+        let grouped = |used: f64| vec![Window { group: Some("a".into()), ..Window::new(FIVE_HOURS, used, 100) }];
+        let mut named = Usage::of("/h/.tool".into(), grouped(10.0)).unwrap();
+        named.groups = vec![Group { id: "a".into(), name: "A models".into(), models: vec!["A One".into()] }];
+        store.take(named, 1);
+        store.take(Usage::of("/h/.tool".into(), grouped(20.0)).unwrap(), 2);
+        let seen = &store.list()[0].usage;
+        assert_eq!((seen.limits[0].used, seen.groups[0].name.as_str()), (20.0, "A models"));
+        // A group the names do not know: they are not carried over
+        let other = vec![Window { group: Some("b".into()), ..Window::new(FIVE_HOURS, 5.0, 100) }];
+        store.take(Usage::of("/h/.tool".into(), other).unwrap(), 3);
+        assert!(store.list()[0].usage.groups.is_empty());
+    }
+
+    #[test]
+    fn reads_figures_kept_before_groups() {
+        let old = r#"[{"account":"/h/.claude","limits":[{"minutes":300,"used":10.0,"resetsAt":100}],"seen":1}]"#;
+        let seen: Vec<Seen> = serde_json::from_str(old).unwrap();
+        assert_eq!((seen[0].usage.limits[0].group.clone(), seen[0].usage.groups.len()), (None, 0));
+        // And writes them as before: no empty fields
+        assert!(!serde_json::to_string(&seen).unwrap().contains("group"));
     }
 }

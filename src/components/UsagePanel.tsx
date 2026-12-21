@@ -6,7 +6,7 @@ import { projectHarness, useConnections } from "../assistant";
 import { accountLook, useAccounts as useNamedAccounts } from "../accounts";
 import { useNow } from "../attention";
 import { LOCALE, plural, t } from "../i18n";
-import { limitsOf, resetAt, span, STANDING_FILL, STANDING_TEXT, worst, type Limit } from "../usage";
+import { groupOf, groupsOf, limitName, limitsOf, resetAt, span, STANDING_FILL, STANDING_TEXT, worst, type Limit } from "../usage";
 
 /** A small square in the colour of the account's place in the list, to tell the accounts apart (the sessions' colours). */
 const mark = (i: number) => ({ background: `var(--color-session-${i % 6})` });
@@ -32,7 +32,7 @@ function UsageBar({ limit: l, className = "" }: { limit: Limit; className?: stri
         className={`absolute inset-y-0 left-0 rounded-full bg-gradient-to-b from-white/20 via-transparent to-black/20 ${STANDING_FILL[l.standing]}`}
         style={{ width: `${Math.min(100, l.window.used)}%` }}
       />
-      <span className="absolute -inset-y-px w-[3px] -translate-x-1/2 rounded-full border border-black/50 bg-slate-100/90" style={{ left: `${Math.round(l.elapsed * 100)}%` }} />
+      {!l.unstarted && <span className="absolute -inset-y-px w-[3px] -translate-x-1/2 rounded-full border border-black/50 bg-slate-100/90" style={{ left: `${Math.round(l.elapsed * 100)}%` }} />}
     </span>
   );
 }
@@ -48,10 +48,15 @@ function LimitRow({ limit: l, now }: { limit: Limit; now: number }) {
         </span>
       </div>
       <UsageBar limit={l} />
-      <div className="flex justify-between gap-3 text-[11px] text-slate-500">
-        <span>{t("resets in {time} · {at}", { time: span(l.left), at: resetAt(l.window.resetsAt, now, LOCALE) })}</span>
-        <span>{t("{n} % of the time is over", { n: Math.round(l.elapsed * 100) })}</span>
-      </div>
+      {l.unstarted ? (
+        // Nothing of it is used: its time only begins with the first use, so there is no reset to tell
+        <div className="text-[11px] text-slate-500">{t("not started yet: begins with the first use")}</div>
+      ) : (
+        <div className="flex justify-between gap-3 text-[11px] text-slate-500">
+          <span>{t("resets in {time} · {at}", { time: span(l.left), at: resetAt(l.window.resetsAt, now, LOCALE) })}</span>
+          <span>{t("{n} % of the time is over", { n: Math.round(l.elapsed * 100) })}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -159,6 +164,11 @@ export function UsageCards({ assistant, onlySetUp = false, accounts: used }: { a
   const card = (c: Connection, i: number) => {
     const usage = assistant.usage.find((u) => u.account === c.dir);
     const limits = limitsOf(usage, now);
+    // Groups of models with limits of their own (one tool's models and another maker's): each under its
+    // name, the ones a running session of the account uses first
+    const groups = groupsOf(usage, now);
+    const inUse = new Set(assistant.sessions.filter((s) => s.account === c.dir && s.status !== "ended").map((s) => groupOf(usage, s.model)));
+    const grouped = groups.length > 1 ? [...groups].sort((a, b) => Number(inUse.has(b.id)) - Number(inUse.has(a.id))) : null;
     return (
       // In Activity the accounts stand in a card of their own: side by side, apart by room, no box in it
       <div key={`${c.harness} ${c.dir}`} className={`flex flex-col gap-2.5 ${onlySetUp ? "px-1 py-1" : "rounded-lg border border-slate-600/70 bg-raised/30 px-3 py-2.5"}`}>
@@ -178,6 +188,18 @@ export function UsageCards({ assistant, onlySetUp = false, accounts: used }: { a
         </div>
         {!c.usage ? (
           <Connect account={c} onDone={hooks.update} />
+        ) : grouped ? (
+          grouped.map((g) => (
+            <div key={g.id ?? ""} className="flex flex-col gap-2.5">
+              <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+                <span className="min-w-0 truncate">{g.name ?? t("Whole account")}</span>
+                {inUse.has(g.id) && <span className="shrink-0 rounded-full border border-ai/45 px-1.5 font-medium tracking-normal text-ai normal-case">{t("in use")}</span>}
+              </div>
+              {g.limits.map((l) => (
+                <LimitRow key={l.key} limit={l} now={now} />
+              ))}
+            </div>
+          ))
         ) : limits.length > 0 ? (
           limits.map((l) => <LimitRow key={l.key} limit={l} now={now} />)
         ) : (
@@ -238,7 +260,7 @@ export function UsageSummary({ assistant }: { assistant: AssistantState }) {
     return { c, look: accountLook(named, c.dir), limits, top, standing: worst(limits) };
   });
   const tip = rows.length
-    ? rows.map(({ look, limits }) => `${look.name}: ${limits.length ? limits.map((l) => `${l.label} ${Math.round(l.window.used)} %`).join(" · ") : t("no figures yet")}`).join("\n")
+    ? rows.map(({ look, limits }) => `${look.name}: ${limits.length ? limits.map((l) => `${limitName(l)} ${Math.round(l.window.used)} %`).join(" · ") : t("no figures yet")}`).join("\n")
     : t("usage: set up");
   // A status, not a row per account (user, 2026-12-19: with many accounts it was too much): only those running
   // short are named, the most used first; the account of the conversation shows its own beside the field
@@ -274,13 +296,20 @@ export function UsageSummary({ assistant }: { assistant: AssistantState }) {
   );
 }
 
-/** How the account a session runs in stands, for beside its conversation's field: its most used limit. */
-export function AccountUsage({ usage }: { usage: AccountUsageFigures | undefined }) {
+/** How the account a session runs in stands, for beside its conversation's field: its most used limit,
+ *  of the group of models its `model` belongs to when the account has groups. */
+export function AccountUsage({ usage, model = null }: { usage: AccountUsageFigures | undefined; model?: string | null }) {
   const now = useNow();
-  const limits = limitsOf(usage, now);
+  const limits = limitsOf(usage, now, model);
   if (limits.length === 0) return null;
   const top = limits.reduce((m, l) => (l.window.used > m.window.used ? l : m));
-  const tip = limits.map((l) => `${l.label}: ${Math.round(l.window.used)} %` + ` · ${t("starts over in {time}", { time: span(l.window.resetsAt - Math.floor(now / 1000)) })}`).join("\n");
+  const own = groupOf(usage, model);
+  // All groups in the tooltip, this model's marked: what another model would have left is worth knowing
+  const line = (l: Limit) => `${limitName(l)}: ${Math.round(l.window.used)} %` + (l.unstarted ? "" : ` · ${t("starts over in {time}", { time: span(l.window.resetsAt - Math.floor(now / 1000)) })}`);
+  const tip = limitsOf(usage, now)
+    .sort((a, b) => Number(b.group === own) - Number(a.group === own))
+    .map((l) => (own !== null && l.group === own ? `${line(l)} (${t("this model")})` : line(l)))
+    .join("\n");
   return (
     <button type="button" onClick={() => openView("activity")} title={`${tip}\n${t("Click: details in Activity")}`} className={`shrink-0 rounded px-1 tabular-nums hover:bg-raised ${STANDING_TEXT[worst(limits)]}`}>
       {top.label} {Math.round(top.window.used)} %

@@ -236,7 +236,7 @@ const isCutOff = (s: WebSession) => s.state === "idle" && !!s.info?.turnDone && 
 /** When the used up limit of its account starts over, as a clock time; `null` while there is some left. */
 function resetOf(s: WebSession): string | null {
   const now = Date.now();
-  const until = blockedUntil(s.usage, now);
+  const until = blockedUntil(s.usage, now, s.info?.model);
   return until === null ? null : resetAt(until, now, lang === "de" ? "de-DE" : "en-GB");
 }
 
@@ -1826,7 +1826,7 @@ const kTokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(
 function UsageChip({ session, width }: { session: WebSession; width: Width }) {
   const [open, setOpen] = useState<DOMRect | null>(null);
   const now = Date.now();
-  const limits = limitsOf(session.usage, now);
+  const limits = limitsOf(session.usage, now, session.info?.model);
   const top = limits.reduce<Limit | null>((m, l) => (!m || l.window.used > m.window.used ? l : m), null);
   const share = contextShare(session);
   const context = session.info?.context;
@@ -1863,7 +1863,7 @@ function UsageChip({ session, width }: { session: WebSession; width: Width }) {
                   {session.account && <span className="muted"> · {session.account.name}</span>}
                 </h4>
                 {limits.map((l) => (
-                  <LimitRow key={l.label} limit={l} now={now} />
+                  <LimitRow key={l.key} limit={l} now={now} />
                 ))}
                 {session.usage && <div className="small muted">{t("As of {when}", { when: clock(session.usage.seen) })}</div>}
               </section>
@@ -1899,19 +1899,23 @@ function LimitRow({ limit: l, now }: { limit: Limit; now: number }) {
   return (
     <div className="limit">
       <div className="lrow">
-        <span>{l.label}</span>
+        <span>{l.groupName ? `${l.groupName} · ${l.label}` : l.label}</span>
         <b className={l.standing}>
           {Math.round(l.window.used)} %{word && ` · ${t(word)}`}
         </b>
       </div>
       <span className="ubar">
         <span className={l.standing} style={{ width: `${Math.min(100, l.window.used)}%` }} />
-        <i style={{ left: `${Math.round(l.elapsed * 100)}%` }} />
+        {!l.unstarted && <i style={{ left: `${Math.round(l.elapsed * 100)}%` }} />}
       </span>
-      <div className="lrow small muted">
-        <span>{t("resets in {time} · {at}", { time: span(l.left), at: resetAt(l.window.resetsAt, now, lang === "de" ? "de-DE" : "en-GB") })}</span>
-        <span>{t("{n} % of the time is over", { n: Math.round(l.elapsed * 100) })}</span>
-      </div>
+      {l.unstarted ? (
+        <div className="small muted">{t("not started yet: begins with the first use")}</div>
+      ) : (
+        <div className="lrow small muted">
+          <span>{t("resets in {time} · {at}", { time: span(l.left), at: resetAt(l.window.resetsAt, now, lang === "de" ? "de-DE" : "en-GB") })}</span>
+          <span>{t("{n} % of the time is over", { n: Math.round(l.elapsed * 100) })}</span>
+        </div>
+      )}
     </div>
   );
 }

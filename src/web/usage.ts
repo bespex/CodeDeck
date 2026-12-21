@@ -7,19 +7,28 @@ export type Standing = "fine" | "near" | "pace" | "limit";
 export interface UsageWindow {
   minutes: number;
   used: number;
-  /** Unix seconds */
+  /** Unix seconds; 0 when nothing of it is used yet */
   resetsAt: number;
+  /** Its group of models; missing: the whole account's */
+  group?: string | null;
 }
 
 export interface AccountUsage {
   account: string;
   limits: UsageWindow[];
+  groups?: { id: string; name: string; models: string[] }[];
   /** Unix milliseconds: when the tool last stated them */
   seen: number;
 }
 
 export interface Limit {
+  /** Its group and length */
+  key: string;
   label: string;
+  /** Its group of models' name, when the account has several */
+  groupName: string | null;
+  /** Nothing of it is used yet: no reset */
+  unstarted: boolean;
   window: UsageWindow;
   standing: Standing;
   /** How much of the time is over, 0 to 1 */
@@ -42,16 +51,31 @@ function labelOf(minutes: number): string {
   return t("Limit over {span}", { span: span(minutes * 60) });
 }
 
-/** The limits still current, shortest first. */
-export function limitsOf(usage: AccountUsage | null | undefined, now: number): Limit[] {
+const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+/** As `groupOf` in src/usage.ts: the group listing a model whose every word is in `model`. */
+function groupOf(usage: AccountUsage, model: string | null | undefined): string | null {
+  if (!model || !usage.groups?.length) return null;
+  const has = new Set(words(model));
+  return usage.groups.find((g) => g.models.some((m) => words(m).length > 0 && words(m).every((w) => has.has(w))))?.id ?? null;
+}
+
+/** The limits still current, shortest first; with a `model` of a known group only that group's. As `limitsOf` in src/usage.ts. */
+export function limitsOf(usage: AccountUsage | null | undefined, now: number, model?: string | null): Limit[] {
+  if (!usage) return [];
   const sec = Math.floor(now / 1000);
-  return (usage?.limits ?? [])
-    .filter((w) => w.resetsAt > sec && w.minutes > 0)
+  const group = groupOf(usage, model);
+  const several = new Set(usage.limits.map((w) => w.group ?? null)).size > 1;
+  return (usage.limits ?? [])
+    .filter((w) => group === null || (w.group ?? null) === null || w.group === group)
+    .filter((w) => w.minutes > 0 && (w.resetsAt > sec || (w.resetsAt === 0 && w.used === 0)))
     .map((w) => {
       const length = w.minutes * 60;
-      const left = w.resetsAt - sec;
+      const unstarted = w.resetsAt === 0;
+      const left = unstarted ? length : w.resetsAt - sec;
       const elapsed = Math.min(1, Math.max(0, 1 - left / length));
-      return { label: labelOf(w.minutes), window: w, standing: standingOf(w.used, elapsed), elapsed, left, length };
+      const groupName = w.group && several ? (usage.groups?.find((g) => g.id === w.group)?.name ?? w.group) : null;
+      return { key: `${w.group ?? ""}:${w.minutes}`, label: labelOf(w.minutes), groupName, unstarted, window: w, standing: unstarted ? ("fine" as const) : standingOf(w.used, elapsed), elapsed, left, length };
     })
     .sort((a, b) => a.length - b.length);
 }
@@ -60,8 +84,8 @@ const RANK: Record<Standing, number> = { fine: 0, near: 1, pace: 1, limit: 2 };
 export const worst = (limits: Limit[]): Standing => limits.reduce<Standing>((w, l) => (RANK[l.standing] > RANK[w] ? l.standing : w), "fine");
 
 /** When the account's limit starts over, if it is used up now (Unix seconds); else `null`. As `blockedUntil` in src/usage.ts. */
-export function blockedUntil(usage: AccountUsage | null | undefined, now: number): number | null {
-  const found = limitsOf(usage, now).filter((l) => l.standing === "limit");
+export function blockedUntil(usage: AccountUsage | null | undefined, now: number, model?: string | null): number | null {
+  const found = limitsOf(usage, now, model).filter((l) => l.standing === "limit");
   return found.length ? Math.max(...found.map((l) => l.window.resetsAt)) : null;
 }
 

@@ -861,7 +861,7 @@ fn usage_from(limits: &Value, account: String) -> Option<Usage> {
         .iter()
         .filter_map(|key| {
             let w = &limits[*key];
-            Some(Window { minutes: w["window_minutes"].as_u64()?, used: w["used_percent"].as_f64()?, resets_at: w["resets_at"].as_u64()? })
+            Some(Window::new(w["window_minutes"].as_u64()?, w["used_percent"].as_f64()?, w["resets_at"].as_u64()?))
         })
         .collect();
     Usage::of(account, found)
@@ -923,7 +923,7 @@ mod tests {
     fn the_allowance_keeps_a_limit_of_any_length() {
         let limits = json!({ "limit_id": "codex", "primary": { "used_percent": 12.5, "window_minutes": 43200, "resets_at": 1798552468 }, "secondary": null, "plan_type": "go" });
         let usage = usage_from(&limits, "/h/.codex".into()).unwrap();
-        assert_eq!(usage.limits, [Window { minutes: 43200, used: 12.5, resets_at: 1798552468 }]);
+        assert_eq!(usage.limits, [Window::new(43200, 12.5, 1798552468)]);
         // Shortest first, whatever order Codex gives
         let two = json!({ "primary": { "used_percent": 9.0, "window_minutes": 10080, "resets_at": 2 }, "secondary": { "used_percent": 40.0, "window_minutes": 300, "resets_at": 1 } });
         let usage = usage_from(&two, "/h/.codex".into()).unwrap();

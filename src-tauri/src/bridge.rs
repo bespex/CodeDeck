@@ -2340,7 +2340,7 @@ mod tests {
     fn a_session_in_the_home_folder_belongs_to_a_project_only_once_it_touches_it() {
         let home = std::env::home_dir().expect("a home folder");
         let root = home.join("projects/p");
-        let mut inner = Inner::default();
+        let inner = Inner::default();
         let started = Fake.translate(&serde_json::json!({"who":"h1","did":"started","in":home})).unwrap();
         assert!(!inner.concerns(&started, &root), "started in ~: not every project's");
         let mut wrote = started.clone();

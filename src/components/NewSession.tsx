@@ -15,7 +15,7 @@ import { useNow } from "../attention";
 import { LOCALE, since, t } from "../i18n";
 import { useProjectAccount, useProjectLook } from "../projectLook";
 import { usePreparedPrompts } from "../prompts";
-import { blockedUntil, limitsOf, resetAt, STANDING_FILL, worst, type Limit } from "../usage";
+import { blockedUntil, limitName, limitsOf, resetAt, STANDING_FILL, worst, type Limit } from "../usage";
 import { usePopover } from "./ProjectHeader";
 import { AccountMark } from "./ProjectMark";
 import { store } from "../store";
@@ -59,9 +59,11 @@ export function useStarter(project: ProjectInfo | null, assistant: AssistantStat
   const tools = assistant.harnesses.filter((h) => h.capabilities.launch);
   const all = useAccounts();
   const accounts = useMemo(() => all.filter((a) => a.kind !== "backup" && tools.some((h) => h.id === a.harness)), [all, tools]);
-  const standing = (a: Account): Standing => {
-    const limits = limitsOf(assistant.usage.find((u) => u.account === a.dir), now);
-    return { limits, blocked: blockedUntil(assistant.usage, a.dir, now), tight: limits.some((l) => l.window.used >= TIGHT) };
+  // With the `model` it will start with, only the limits of that model's group count (an account whose
+  // tool has groups of models); without one, all of them
+  const standing = (a: Account, model?: string | null): Standing => {
+    const limits = limitsOf(assistant.usage.find((u) => u.account === a.dir), now, model);
+    return { limits, blocked: blockedUntil(assistant.usage, a.dir, now, model), tight: limits.some((l) => l.window.used >= TIGHT) };
   };
   const [busy, setBusy] = useState(false);
   const settings = useDeckSettings();
@@ -287,7 +289,9 @@ export function StartField({ starter, deck: given, switchable = false, initialTe
   const chosenModel = models.find((m) => m.id === model) ?? models.find((m) => m.standard) ?? null;
   const desktop = !!tool?.capabilities.desktop;
   const after: OpensAfter = settings.after === "desktop" && !desktop ? "terminal" : settings.after;
-  const blocked = chosen ? standing(chosen).blocked : null;
+  // The model chosen for the deck, by id and name, for the accounts of its tool
+  const modelOf = (a: Account) => (inDeck && a.harness === harness && chosenModel ? `${chosenModel.id} ${chosenModel.label}` : null);
+  const blocked = chosen ? standing(chosen, modelOf(chosen)).blocked : null;
   const reading = canReadOnly(chosen);
   // A used up limit only warns: the figure may be stale (it is as fresh as the last report of a session of that
   // account), and the tool itself says whether it can work (user, 2026-12-20)
@@ -348,7 +352,7 @@ export function StartField({ starter, deck: given, switchable = false, initialTe
               >
                 <AccountMark account={a} size={14} />
                 <span className="max-w-[16ch] truncate">{a.name}</span>
-                <AccountState account={a} standing={standing(a)} now={now} small />
+                <AccountState account={a} standing={standing(a, modelOf(a))} now={now} small />
               </button>
             );
           })}
@@ -512,7 +516,7 @@ function AccountState({ account: a, standing: s, now, small = false }: { account
   if (!top) return null;
   const used = Math.round(top.window.used);
   return (
-    <span title={`${top.label}: ${used} %`} className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-400 tabular-nums">
+    <span title={`${limitName(top)}: ${used} %`} className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-400 tabular-nums">
       <span className={`h-1 overflow-hidden rounded-full bg-line ${small ? "w-7" : "w-10"}`}>
         <span className={`block h-full ${STANDING_FILL[worst([top])]}`} style={{ width: `${Math.min(100, used)}%` }} />
       </span>

@@ -251,7 +251,7 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
         wait={wait}
         earlier={earlier}
         now={now}
-        blockedUntil={blockedUntil(state.usage, s.account, now)}
+        blockedUntil={blockedUntil(state.usage, s.account, now, s.model)}
         onShowFile={onShowFile}
         toolName={tool.name}
         toolShort={tool.shortName}

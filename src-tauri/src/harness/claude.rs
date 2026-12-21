@@ -398,7 +398,7 @@ impl super::Allowance for Claude {
     }
 
     fn from_status_line(&self, raw: &Value) -> Option<Usage> {
-        let window = |w: &Value, minutes: u64| Some(Window { minutes, used: w["used_percentage"].as_f64()?, resets_at: w["resets_at"].as_u64()? });
+        let window = |w: &Value, minutes: u64| Some(Window::new(minutes, w["used_percentage"].as_f64()?, w["resets_at"].as_u64()?));
         let limits = &raw["rate_limits"];
         let found = [window(&limits["five_hour"], FIVE_HOURS), window(&limits["seven_day"], WEEK)].into_iter().flatten().collect();
         Usage::of(account_of(raw["transcript_path"].as_str()), found)

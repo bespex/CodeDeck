@@ -284,7 +284,16 @@ pub fn statusline(args: &[String]) -> i32 {
                     m if m % 1440 == 0 => format!("{}d", m / 1440),
                     m => format!("{}h", m / 60),
                 };
-                let parts: Vec<String> = usage.limits.iter().map(|w| format!("{} {:.0}%", label(w.minutes), w.used)).collect();
+                // One figure per length: of several groups of models, the fullest
+                let mut fullest: Vec<&crate::usage::Window> = Vec::new();
+                for w in &usage.limits {
+                    match fullest.iter_mut().find(|f| f.minutes == w.minutes) {
+                        Some(f) if w.used > f.used => *f = w,
+                        Some(_) => {}
+                        None => fullest.push(w),
+                    }
+                }
+                let parts: Vec<String> = fullest.iter().map(|w| format!("{} {:.0}%", label(w.minutes), w.used)).collect();
                 print!("{}", parts.join(" · "));
             }
             0

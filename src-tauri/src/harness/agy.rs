@@ -546,64 +546,73 @@ fn tool_pid() -> Option<u32> {
     stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
 }
 
-/// The allowance as agy states it: buckets like `gemini-weekly`, each with the share left and when
-/// it starts over. A bucket whose length its name does not tell is left out (no guessing).
+/// The length of a bucket by its name (`weekly`, `5h`, `gemini-weekly` …); `None` when its name
+/// does not tell (no guessing).
+fn minutes_of(name: &str) -> Option<u64> {
+    let name = name.to_lowercase();
+    Some(if name.contains("week") {
+        crate::usage::WEEK
+    } else if name.contains("day") || name.contains("daily") {
+        24 * 60
+    } else if name.contains("5h") || name.contains("five") || name.contains("hour") {
+        crate::usage::FIVE_HOURS
+    } else if name.contains("month") {
+        30 * 24 * 60
+    } else {
+        return None;
+    })
+}
+
+/// The group of models a bucket belongs to, by its id: `gemini-weekly` → `gemini`, `3p-5h` → `3p`.
+/// The same in both sources, so that the names `agy usage` tells stay with the status line's figures.
+fn group_of(bucket_id: &str) -> Option<String> {
+    bucket_id.split_once('-').map(|(group, _)| group.to_string()).filter(|g| !g.is_empty())
+}
+
+/// A bucket as a neutral limit. A bucket without a reset time is one nothing is used of yet (agy names
+/// none then): kept with 0, so that its group still shows.
+fn window_of(minutes: u64, bucket: &Value, group: Option<String>) -> Option<Window> {
+    let left = bucket["remaining_fraction"].as_f64()?;
+    let resets_at = bucket["reset_time"].as_str().and_then(iso_ms).map_or(0, |ms| ms / 1000);
+    Some(Window { group, ..Window::new(minutes, ((1.0 - left) * 100.0).max(0.0), resets_at) })
+}
+
+/// The allowance as agy states it to the status line: buckets like `gemini-weekly`, each with the
+/// share left and when it starts over, per group of models (`gemini`, `3p`).
 fn usage_from(quota: &Value, account: String) -> Option<Usage> {
     let limits = quota
         .as_object()?
         .iter()
         .filter(|(_, b)| b["disabled"].as_bool() != Some(true))
-        .filter_map(|(name, b)| {
-            let name = name.to_lowercase();
-            let minutes = if name.contains("week") {
-                crate::usage::WEEK
-            } else if name.contains("day") || name.contains("daily") {
-                24 * 60
-            } else if name.contains("5h") || name.contains("five") || name.contains("hour") {
-                crate::usage::FIVE_HOURS
-            } else if name.contains("month") {
-                30 * 24 * 60
-            } else {
-                return None;
-            };
-            let left = b["remaining_fraction"].as_f64()?;
-            let resets_at = b["reset_time"].as_str().and_then(iso_ms)? / 1000;
-            Some(Window { minutes, used: ((1.0 - left) * 100.0).max(0.0), resets_at })
-        })
+        .filter_map(|(name, b)| window_of(minutes_of(name)?, b, group_of(name)))
         .collect();
     Usage::of(account, limits)
 }
 
-/// Parses `agy usage --json`: groups of buckets (`window`: `"5h"`, `"weekly"`, …). Where several
-/// model groups share a window length (e.g. Gemini + 3p), keeps the most-used bucket per window.
+/// Parses `agy usage --json`: groups of models (Gemini, Claude and GPT …), each with its own buckets
+/// (`window`: `"5h"`, `"weekly"`, …). Every group keeps its own limits, with its name and models.
 fn usage_from_cli(raw: &Value, account: String) -> Option<Usage> {
-    let groups = raw["command"]["data"]["groups"].as_array()?;
-    let mut best: std::collections::BTreeMap<u64, Window> = std::collections::BTreeMap::new();
-    for bucket in groups.iter().filter_map(|g| g["buckets"].as_array()).flatten() {
-        let name = bucket["window"].as_str().or_else(|| bucket["id"].as_str()).unwrap_or_default().to_lowercase();
-        let minutes = if name.contains("week") {
-            crate::usage::WEEK
-        } else if name.contains("day") || name.contains("daily") {
-            24 * 60
-        } else if name.contains("5h") || name.contains("five") || name.contains("hour") {
-            crate::usage::FIVE_HOURS
-        } else if name.contains("month") {
-            30 * 24 * 60
-        } else {
-            continue;
-        };
-        let Some(left) = bucket["remaining_fraction"].as_f64() else { continue };
-        let used = ((1.0 - left) * 100.0).max(0.0);
-        let resets_at = bucket["reset_time"].as_str().and_then(iso_ms).map_or(0, |ms| ms / 1000);
-        let replace = match best.get(&minutes) {
-            None => true,
-            Some(prev) => used > prev.used || (used == prev.used && resets_at > prev.resets_at),
-        };
-        if replace {
-            best.insert(minutes, Window { minutes, used, resets_at });
+    let mut limits = Vec::new();
+    let mut named = Vec::new();
+    for (i, g) in raw["command"]["data"]["groups"].as_array()?.iter().enumerate() {
+        let buckets = g["buckets"].as_array().map(Vec::as_slice).unwrap_or_default();
+        // Its id from its buckets, as the status line names them; else its place in the list
+        let id = buckets.iter().find_map(|b| b["id"].as_str().and_then(group_of)).unwrap_or_else(|| format!("group-{i}"));
+        for bucket in buckets {
+            let Some(minutes) = bucket["window"].as_str().or_else(|| bucket["id"].as_str()).and_then(minutes_of) else { continue };
+            limits.extend(window_of(minutes, bucket, Some(id.clone())));
         }
+        named.push(crate::usage::Group { name: g["name"].as_str().unwrap_or(&id).to_string(), models: models_in(g["description"].as_str().unwrap_or_default()), id });
     }
-    Usage::of(account, best.into_values().collect())
+    let mut usage = Usage::of(account, limits)?;
+    usage.groups = named;
+    Some(usage)
+}
+
+/// The models of a group as agy lists them: `Models within this group: Gemini Neon, Gemini Carbon`.
+fn models_in(description: &str) -> Vec<String> {
+    let Some((_, list)) = description.split_once(':') else { return Vec::new() };
+    list.split(',').map(|m| m.trim().trim_end_matches('.').to_string()).filter(|m| !m.is_empty()).collect()
 }
 
 /* ── Account and settings ─────────────────────────────────────────────────── */
@@ -1002,7 +1011,7 @@ mod tests {
     fn hears_the_allowance_and_the_context_from_the_title_command() {
         let usage = super::super::Allowance::from_status_line(&Agy, &raw(9)).unwrap();
         assert_eq!(usage.limits.len(), 1);
-        assert_eq!((usage.limits[0].minutes, usage.limits[0].used), (crate::usage::WEEK, 25.0));
+        assert_eq!((usage.limits[0].minutes, usage.limits[0].used, usage.limits[0].group.as_deref()), (crate::usage::WEEK, 25.0, Some("gemini")));
         let (id, context) = super::super::Allowance::context_from_status_line(&Agy, &raw(9)).unwrap();
         assert_eq!((id.as_str(), context), ("da7b", Context { used: 11404, window: Some(1048576) }));
         // A bucket of unknown length is left out
@@ -1130,6 +1139,7 @@ mod tests {
                         },
                         {
                             "name": "Claude and GPT models",
+                            "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
                             "buckets": [
                                 { "id": "3p-weekly", "window": "weekly", "remaining_fraction": 1.0 },
                                 { "id": "3p-5h", "window": "5h", "remaining_fraction": 1.0 }
@@ -1140,10 +1150,13 @@ mod tests {
             }
         });
         let usage = usage_from_cli(&raw, "/home/u/.gemini".into()).expect("usage parsed");
-        assert_eq!(usage.limits.len(), 2);
-        assert_eq!(usage.limits[0].minutes, crate::usage::FIVE_HOURS);
-        assert!((usage.limits[0].used - 15.0).abs() < 0.01);
-        assert_eq!(usage.limits[1].minutes, crate::usage::WEEK);
-        assert!((usage.limits[1].used - 4.0).abs() < 0.01);
+        // Every group keeps its own limits: Gemini's figures do not hide the others', nor the other way round
+        let of = |g: &str| usage.limits.iter().filter(|w| w.group.as_deref() == Some(g)).map(|w| (w.minutes, (w.used * 100.0).round() / 100.0, w.resets_at > 0)).collect::<Vec<_>>();
+        assert_eq!(of("gemini"), [(crate::usage::FIVE_HOURS, 15.0, true), (crate::usage::WEEK, 4.0, true)]);
+        // Nothing used yet: no reset time, kept at 0 so that the group shows
+        assert_eq!(of("3p"), [(crate::usage::FIVE_HOURS, 0.0, false), (crate::usage::WEEK, 0.0, false)]);
+        assert_eq!(usage.groups.iter().map(|g| (g.id.as_str(), g.name.as_str())).collect::<Vec<_>>(), [("gemini", "Gemini Models"), ("3p", "Claude and GPT models")]);
+        assert_eq!(usage.groups[1].models, ["Claude Opus 5.5", "Claude Sonnet 5.5"]);
+        assert!(usage.groups[0].models.is_empty(), "no description, no models");
     }
 }
