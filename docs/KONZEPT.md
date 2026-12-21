@@ -692,6 +692,10 @@ Unterstützt werden Claude Code, Codex CLI und Antigravity CLI (`agy`); alles We
 Startweise“, und die Oberfläche fragt nach Fähigkeiten statt nach dem Werkzeug (kann es vor dem Schreiben Bescheid
 geben, einen Bericht ohne Fenster schreiben, im Hintergrund laufen?). Zwei Werkzeuge nebeneinander machen die
 **Zweite Meinung** sinnvoll: ein Konto des anderen Werkzeugs prüft nur lesend, was eine Session geändert hat.
+Wer eine Arbeit übernimmt, prüft oder weitergereicht bekommt (Zweite Meinung, Ablösen, Weitergeben), ist immer eine
+neue Session, im Deck oder im Terminal. Nur die Rückwege gehen an eine laufende Session: Befunde an die Session,
+deren Arbeit es war, erneute Prüfung an denselben Prüfer, Zurückgeben nach dem Ablösen. Läuft sie im Deck, geht der
+Auftrag direkt in ihr Gespräch, sonst über die Zwischenablage.
 Vorgemerkt ist **opencode** (Konto ist ein Anbieter mit Schlüssel, Einbindung über Erweiterungen statt Hooks). Aider
 passt als Beobachtungsfall schlecht, weil man ihm die Dateien einzeln nennt und es selbst committet.
 

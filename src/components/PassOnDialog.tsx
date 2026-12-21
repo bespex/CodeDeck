@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { Forward } from "lucide-react";
 import { startHandover, type HarnessInfo } from "../backend";
 import { useAccounts } from "../accounts";
-import { reviewFile, wholePrompt } from "../review";
+import { reviewFile, showWhenStarted, useNewPlace, wholePrompt } from "../review";
+import { PlaceChoice } from "./HandoverDialog";
 import { reviewChoices } from "./ReviewPicker";
 import { AccountMark } from "./ProjectMark";
 import { lang, t } from "../i18n";
@@ -42,10 +43,14 @@ export function PassOnHost() {
 }
 
 function PassOnDialog({ project, path, harnesses, onClose }: { project: string; path: string; harnesses: HarnessInfo[]; onClose: () => void }) {
+  const { sessions } = useReviewFacts();
   const accounts = useAccounts();
   const choices = useMemo(() => reviewChoices(accounts, harnesses, { harness: null, account: null }), [accounts, harnesses]);
   const [account, setAccount] = useState<string | null>(null);
   const chosen = account ?? choices.find((a) => a.connected)?.dir ?? null;
+  const place = useNewPlace(harnesses.find((h) => h.id === choices.find((a) => a.dir === chosen)?.harness));
+  const [deckChosen, setDeck] = useState<boolean | null>(null);
+  const deck = place.can && (deckChosen ?? place.offered);
   const [what, setWhat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,8 +71,12 @@ function PassOnDialog({ project, path, harnesses, onClose }: { project: string; 
       prompt: wholePrompt(text),
       text,
       file: reviewFile(`${name}-pass`),
+      deck,
     })
-      .then(onClose)
+      .then(() => {
+        if (deck) showWhenStarted(sessions);
+        onClose();
+      })
       .catch((e) => {
         setBusy(false);
         setError(String(e));
@@ -90,6 +99,7 @@ function PassOnDialog({ project, path, harnesses, onClose }: { project: string; 
               </button>
             ))}
           </div>
+          <PlaceChoice can={place.can} deck={deck} onChange={setDeck} />
           <input
             value={what}
             onChange={(e) => setWhat(e.target.value)}

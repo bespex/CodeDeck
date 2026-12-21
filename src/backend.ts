@@ -1896,6 +1896,8 @@ export interface HandoverRequest {
   file: string;
   /** The new session runs as a report, without a window */
   report?: boolean;
+  /** The new session is led from the deck (never a report) */
+  deck?: boolean;
 }
 
 let mockHandovers = 0;

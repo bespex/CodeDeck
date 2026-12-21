@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, ListChecks } from "lucide-react";
-import { giveHandover, handoverStage, handoverText, keepHandoverResult, openFile, openSession, sessionReport, type Handover, type Session } from "../backend";
-import { dialogueOf, handoversTo, pasteText, wholePrompt } from "../review";
+import { handoverStage, handoverText, keepHandoverResult, openFile, sessionReport, type Handover, type Session } from "../backend";
+import { dialogueOf, giveTo, handoversTo, inDeck, wholePrompt } from "../review";
 import { parseReview, weighOf, type Finding, type ReviewResult, type Weight } from "../reviewResult";
 import { plural, t, T } from "../i18n";
 import { useSessionMarks, sessionName } from "../assistant";
@@ -82,9 +82,10 @@ function instructionFor(chosen: Finding[], background: string | null = null): st
 /**
  * "Findings to …" (E7, T32): the second opinion's verdict and findings by weight, each to tick; the
  * instruction for the session whose work it was, offered from the ticked findings and the user's to
- * change. The button keeps the report as a file next to the request, puts the instruction on the
- * clipboard and opens that session (CodeDeck never types into a session); its first line names the
- * handover's file, by which CodeDeck knows when it was pasted.
+ * change. The button keeps the report as a file next to the request and gives the instruction to that
+ * session (`giveTo`): straight into its conversation when it runs in the deck, else on the clipboard
+ * with the session opened (CodeDeck never types into a terminal); its first line names the handover's
+ * file, by which CodeDeck knows it arrived.
  */
 function ResultDialog({ session, sessions, handover, project, text, result, onError, onClose }: { session: Session; sessions: Session[]; handover: Handover | null; project: string; text: string; result: ReviewResult; onError: (e: unknown) => void; onClose: () => void }) {
   const path = handover ? `.scratch/handovers/${handover.id}-result.md` : null;
@@ -121,24 +122,22 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
   // Without a handover (a reviewer from before handovers were kept) the report stays in its log
   const keep = () => (handover ? keepHandoverResult(project, handover.id, report) : Promise.resolve(null));
   /**
-   * The instruction goes to the session whose work it was as a handover of its own: a file with the
-   * instruction, a line naming it on the clipboard, its terminal opens. Without such a session the
-   * instruction itself is copied, to go wherever the user wants.
+   * The instruction goes to the session whose work it was as a handover of its own (`giveTo`). Without
+   * such a session the instruction itself is copied, to go wherever the user wants.
    */
   const hand = async () => {
     setBusy(true);
     const giving = alive && !!coder && !!handover;
     const file = handover ? `${handover.id}-return` : "";
-    // The instruction itself goes into the terminal, so one sees what was handed over; its first line
-    // names the handover's file, by which CodeDeck knows it was pasted
+    // The instruction itself goes to the session, so one sees what was handed over; its first line
+    // names the handover's file, by which CodeDeck knows it arrived
     const prompt = wholePrompt(said);
-    // At once, while the click still counts: after the first wait the window may not write to the
-    // clipboard any more (practice test 2026-11-29: NotAllowedError)
-    const copied = navigator.clipboard.writeText(giving ? pasteText(prompt, file) : said);
+    // Without a session to give it to, the instruction itself is copied, at once while the click counts
+    const copied = giving ? Promise.resolve() : navigator.clipboard.writeText(said);
     try {
-      await keep();
       if (giving && coder && handover) {
-        await giveHandover(project, coder.id, {
+        // In the click: `giveTo` writes the clipboard first where the session is not in the deck
+        const given = giveTo(project, coder, {
           kind: "return",
           role: null,
           readOnly: false,
@@ -151,13 +150,12 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
           text: said,
           file,
         });
+        await keep();
+        await given;
         await handoverStage(project, handover.id, "returned", coder.id);
-        await copied;
-        // Where it can be reached: its desktop app first, else its terminal (user, 2026-11-30: most
-        // work happens in the desktop app; tmux would turn people away)
-        await openSession(project, coder.id, "auto").catch(() => {});
         onClose();
       } else {
+        await keep();
         await copied;
         setBusy(false);
         setDone(path ? t("The report is kept in {file} and the instruction is on the clipboard: paste it where the work goes on.", { file: path }) : t("The instruction is on the clipboard: paste it where the work goes on."));
@@ -285,7 +283,7 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
           </label>
         )}
 
-        {alive && handover && !done && coder && (
+        {alive && handover && !done && coder && !inDeck(coder) && (
           // The step one forgets (user, 2026-11-30): said plainly, every time
           <p className="rounded-md border border-changed/50 bg-changed/10 px-2.5 py-1.5 text-[12px] text-changed">
             {t("Then paste it yourself: the instruction goes to the clipboard and “{who}” opens {where}. Paste it there and send it; CodeDeck never types into a session.", { who: coderName ?? "", where: coder.doors.includes("desktop") ? t("in its desktop app") : t("in its terminal") })}
@@ -320,12 +318,12 @@ function ResultDialog({ session, sessions, handover, project, text, result, onEr
             disabled={busy || !said.trim()}
             onClick={() => void hand()}
             // What it does, as CodeDeck never types into a session (test run 4: "Findings to …" promised more)
-            title={alive && handover && coder ? t("Copies the instruction and opens “{who}”: paste it there and send it", { who: coderName ?? "" }) : t("Keeps the report and copies the instruction")}
+            title={alive && handover && coder ? (inDeck(coder) ? t("Sends the instruction straight into the conversation of “{who}” in the deck", { who: coderName ?? "" }) : t("Copies the instruction and opens “{who}”: paste it there and send it", { who: coderName ?? "" })) : t("Keeps the report and copies the instruction")}
             className="rounded-md bg-brand-fill px-3 py-1 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover disabled:opacity-40"
           >
             {alive && handover ? (
               // The session by its mark too: a title like the project's name alone says little
-              <T text="Copy and open {who}" who={<span className="inline-flex items-center gap-1">{coderMark && <SessionBadge mark={coderMark} className="rounded ring-1 ring-white/80" />}{coderName}</span>} />
+              <T text={coder && inDeck(coder) ? "Send to {who}" : "Copy and open {who}"} who={<span className="inline-flex items-center gap-1">{coderMark && <SessionBadge mark={coderMark} className="rounded ring-1 ring-white/80" />}{coderName}</span>} />
             ) : (
               t("Keep and copy the instruction")
             )}

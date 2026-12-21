@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ScanSearch } from "lucide-react";
 import type { Account, Handover, HarnessInfo, RepoStatus, Session } from "../backend";
 import { useAccounts } from "../accounts";
-import { dialogueOf, doneAsking, gather, keepPrefs, looksLikeDocuments, onReviewAsked, opinionText, recheck, recheckText, reviewAsked, reviewerOf, reviewPrefs, scopesOf, startReview, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource } from "../review";
+import { dialogueOf, doneAsking, gather, inDeck, keepPrefs, showWhenStarted, useNewPlace, looksLikeDocuments, onReviewAsked, opinionText, recheck, recheckText, reviewAsked, reviewerOf, reviewPrefs, scopesOf, startReview, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource } from "../review";
 import { t } from "../i18n";
 import { AccountMark } from "./ProjectMark";
 import { sessionName } from "../assistant";
@@ -81,8 +81,9 @@ function Choice<T extends string>({ value, options, onChange, label }: { value: 
 
 const scopeLabel = (s: ReviewScope): string => ({ turn: t("its latest turn"), uncommitted: t("all uncommitted changes"), unpushed: t("all not pushed yet"), files: t("as they are now") })[s];
 
-/** How the second opinion runs: as a report without a window, or as a conversation in its terminal. */
-type OpinionMode = "report" | "conversation";
+/** How the second opinion runs: as a report without a window, or as a conversation in the deck or in
+ *  its terminal (`conversation`, the name from before the deck). */
+type OpinionMode = "report" | "deck" | "conversation";
 
 /**
  * Where a review asked for from anywhere opens (`askReview`, e.g. the file list's menu): once in the
@@ -126,8 +127,12 @@ function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, 
   const reviewer = choices.find((a) => a.dir === chosen);
   const tool = harnesses.find((h) => h.id === reviewer?.harness);
   const canReport = !same && !!tool?.capabilities.report;
+  const place = useNewPlace(tool);
   const [mode, setMode] = useState<OpinionMode>(prefs.mode ?? "report");
-  const as: OpinionMode = canReport ? mode : "conversation";
+  // What the chosen tool cannot do falls back: no report → a conversation where new sessions start, no deck → its terminal
+  // The same reviewer as before runs where it runs
+  const sameIn: OpinionMode | null = same && prior ? (inDeck(prior.session) ? "deck" : "conversation") : null;
+  const as: OpinionMode = sameIn ? sameIn : mode === "report" && !canReport ? (place.offered ? "deck" : "conversation") : mode === "deck" && !place.can ? "conversation" : mode;
   const [got, setGot] = useState<Gathered | null>(null);
   useEffect(() => {
     let alive = true;
@@ -149,7 +154,10 @@ function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, 
     const going =
       same && prior && session
         ? recheck(project, prior.session, session, recheckText(session, prior.handover.result ?? prior.handover.file, look), got)
-        : startReview(project, chosen, source, opinionText(scope, source, kind, look, got.asked), got, scope, look, as === "report");
+        : startReview(project, chosen, source, opinionText(scope, source, kind, look, got.asked), got, scope, look, as === "report", as === "deck").then((id) => {
+            if (as === "deck") showWhenStarted(sessions);
+            return id;
+          });
     void going
       .then(onClose)
       .catch((e) => {
@@ -233,15 +241,20 @@ function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, 
                 onChange={setMode}
                 options={[
                   ["report", t("Report"), !canReport],
-                  ["conversation", t("Conversation")],
+                  ["deck", t("Conversation in the deck"), sameIn ? sameIn !== "deck" : !place.can],
+                  ["conversation", t("Conversation in a terminal"), sameIn ? sameIn !== "conversation" : false],
                 ]}
               />
               <span className="text-[11px] text-slate-500">
                 {same
-                  ? t("The request goes to the clipboard and the session opens: paste it there and send it.")
+                  ? prior && inDeck(prior.session)
+                    ? t("The request goes straight into its conversation in the deck.")
+                    : t("The request goes to the clipboard and the session opens: paste it there and send it.")
                   : as === "report"
                     ? t("Runs without a window, only reading; “Read along” at its card shows its terminal. Its findings show at the files and on its card.")
-                    : t("Starts in its own terminal, only reading; you can ask back there.")}
+                    : as === "deck"
+                      ? t("Starts in the deck, only reading; you can ask back in its conversation.")
+                      : t("Starts in its own terminal, only reading; you can ask back there.")}
               </span>
             </span>
           </div>

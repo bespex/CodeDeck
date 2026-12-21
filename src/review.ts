@@ -4,7 +4,8 @@
 // the changes) and what the user wants looked at; it goes into a file in `.scratch/handovers/` and is
 // the reviewer's first prompt.
 
-import { giveHandover, gitSnapshots, openSession, sessionPrompts, startHandover, type Handover, type HandoverRequest, type RepoStatus, type Session, type Snapshot } from "./backend";
+import { giveHandover, gitSnapshots, handoverStage, openSession, sessionPrompts, startHandover, type Handover, type HandoverRequest, type HarnessInfo, type RepoStatus, type Session, type Snapshot } from "./backend";
+import { awaitSessionStart, say, showSession, startsInDeck, useDeckSettings } from "./talk";
 import { changeRef, changesText, EMPTY_TREE, short, type ChangeRef, type ChangeScope } from "./changes";
 import { lang, t } from "./i18n";
 import { inLanguage } from "./userLanguage";
@@ -220,8 +221,8 @@ function requestText(request: string, refs: ChangeRef[], said: Report[], paths: 
 }
 
 /** Starts the reviewer in `account` with the request: a handover (docs/ARBEITSMODI.md 3). Its id. */
-export async function startReview(project: string, account: string, source: ReviewSource, request: string, got: Gathered, scope: ReviewScope, look = "", report = false): Promise<string> {
-  return startHandover(project, account, reviewRequest(source, request, got, scope, look, report));
+export async function startReview(project: string, account: string, source: ReviewSource, request: string, got: Gathered, scope: ReviewScope, look = "", report = false, deck = false): Promise<string> {
+  return startHandover(project, account, { ...reviewRequest(source, request, got, scope, look, report), deck: deck && !report });
 }
 
 /** The handover for a new reviewer, as `startReview` gives it. */
@@ -277,7 +278,7 @@ export const onReviewAsked = asked.subscribe;
 /** What the dialog keeps per project: who gives the second opinion, and how. */
 export interface ReviewPrefs {
   account?: string;
-  mode?: "report" | "conversation";
+  mode?: "report" | "deck" | "conversation";
 }
 
 const prefsKey = (project: string) => `codedeck.review.prefs:${project}`;
@@ -318,20 +319,57 @@ export function reviewerOf(coder: string, sessions: Session[], handovers: Handov
   return null;
 }
 
+/** Whether a session runs in the deck: what it is given goes straight into its conversation. */
+export const inDeck = (s: Session) => s.doors[0] === "deck";
+
 /**
- * Hands a new request to a reviewer that runs already: the request goes into a file, what to paste
- * there onto the clipboard, and the reviewer's terminal opens (CodeDeck never types into a session).
- * The handover waits until the reviewer's prompt names the file.
+ * Gives a handover to a session that runs already (a way back: findings to the session whose work it
+ * was, a recheck to the same reviewer, work given back after a relief). A session in the deck gets it
+ * straight as a prompt (queued while it works) and its conversation shows; any other gets it through
+ * the clipboard and opens where it can be reached (CodeDeck never types into a terminal). Call it in the
+ * click: after the first wait the window may not write to the clipboard any more (practice test
+ * 2026-11-29: NotAllowedError). The handover waits until the prompt naming its file arrives.
  */
-export async function recheck(project: string, reviewer: Session, coder: Session, request: string, got: Gathered): Promise<void> {
+export async function giveTo(project: string, s: Session, request: HandoverRequest): Promise<"said" | "copied"> {
+  const deck = inDeck(s);
+  const copied = deck ? Promise.resolve() : navigator.clipboard.writeText(pasteText(request.prompt, request.file));
+  const prompt = await giveHandover(project, s.id, request);
+  if (deck) {
+    await say(s.id, { kind: "prompt", text: prompt });
+    // Sent, not waiting to be pasted: whether or not its tool tells the prompt to the hooks as well
+    await handoverStage(project, request.file, "working").catch(() => {});
+    showSession(s.id, true);
+    return "said";
+  }
+  await copied;
+  // Where it can be reached: its desktop app first, else its terminal (as a double click on its card)
+  await openSession(project, s.id, "auto").catch(() => {});
+  return "copied";
+}
+
+/**
+ * Where a new session for a handover runs: in the deck when its tool can be led from there (and that
+ * is not switched off), else in its terminal. The place chosen last for new sessions is offered.
+ */
+export function useNewPlace(harness: HarnessInfo | undefined): { can: boolean; offered: boolean } {
+  const settings = useDeckSettings();
+  const can = !!harness?.capabilities.converse && !settings.off.includes(harness.id);
+  return { can, offered: !!harness && startsInDeck(harness.id, can) };
+}
+
+/** After a new session was started in the deck: its conversation opens once it is there. */
+export const showWhenStarted = (sessions: Session[]) => awaitSessionStart("deck", sessions.map((s) => s.id));
+
+/**
+ * Hands a new request to a reviewer that runs already (see `giveTo`). The handover waits until the
+ * reviewer's prompt names the file.
+ */
+export async function recheck(project: string, reviewer: Session, coder: Session, request: string, got: Gathered): Promise<"said" | "copied"> {
   const subject = sessionName(coder);
   const file = reviewFile(`${subject}-recheck`);
   // The request is in English, as all the reviewer gets
   const text = requestText(request, got.refs, got.reports);
-  const prompt = wholePrompt(text);
-  // At once, while the click still counts: later the window may not write to the clipboard
-  const copied = navigator.clipboard.writeText(pasteText(prompt, file));
-  await giveHandover(project, reviewer.id, {
+  return giveTo(project, reviewer, {
     kind: "recheck",
     role: "reviewer",
     readOnly: true,
@@ -339,13 +377,10 @@ export async function recheck(project: string, reviewer: Session, coder: Session
     title: null,
     purpose: null,
     from: coder.id,
-    prompt,
+    prompt: wholePrompt(text),
     text,
     file,
   });
-  await copied;
-  // Where it can be reached: its desktop app first, else its terminal (as a double click on its card)
-  await openSession(project, reviewer.id, "auto").catch(() => {});
 }
 
 /** Where the review dialogue of `coder` stands, for its card. */

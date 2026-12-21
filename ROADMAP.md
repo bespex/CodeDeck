@@ -218,7 +218,7 @@ Ziel: Was heute über die Zwischenablage zur KI geht, geht direkt ins Gespräch,
 Voraussetzung: E25
 
 - [ ] T116 Referenzen im Eingabefeld: `@` und Ziehen aus Baum, Änderungen und Werkbank
-- [ ] T117 Vorbereitete Prompts, `@ai`-Kommentare, „In neuer Session“, „An andere Session“
+- [x] T117 Vorbereitete Prompts, „In neuer Session“, „An andere Session“
 
 Prüfung: Übergabe, Zweite Meinung als Gespräch und ein vorbereiteter Prompt kommen ohne Zwischenablage an.
 

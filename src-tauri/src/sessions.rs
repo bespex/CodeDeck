@@ -84,6 +84,9 @@ pub struct HandoverRequest {
     /// The new session runs as a report, without a window ([`harness::Capabilities::report`])
     #[serde(default)]
     report: bool,
+    /// The new session is led from the deck (docs/GESPRAECH.md), where its tool can be; never a report
+    #[serde(default)]
+    deck: bool,
 }
 
 fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stage) -> handovers::Handover {
@@ -130,6 +133,9 @@ pub async fn start_handover(project: String, account: String, request: HandoverR
     if let Some(role) = request.role.as_deref() {
         bridge.expect_role(&id, role, Some(&title));
     }
+    let report = request.report && capabilities.report;
+    // A report works without anyone at it: it has no conversation to lead
+    let deck = request.deck && !report && capabilities.converse;
     let with = tmux::StartWith {
         role: request.role.as_deref(),
         read_only: request.read_only && capabilities.read_only,
@@ -137,11 +143,14 @@ pub async fn start_handover(project: String, account: String, request: HandoverR
         id: Some(&id),
         model: None,
         subject: Some(&title),
-        report: request.report && capabilities.report,
-        deck: false,
+        report,
+        deck,
         from_terminal: false,
     };
-    tmux::start(&root, tool, Some(&account), None, &with)?;
+    let (_, _, holder) = tmux::start(&root, tool, Some(&account), None, &with)?;
+    if deck {
+        crate::talks::follow_soon(&app, holder);
+    }
     let handover = handover_of(&request, &relative, &id, handovers::Stage::Given);
     let hid = handover.id.clone();
     bridge.add_handover(&app, handover);

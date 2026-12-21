@@ -41,8 +41,6 @@
   - Siehe: docs/GESPRAECH.md#45-zustände
 - [ ] T116 Referenzen im Eingabefeld: `@` und Ziehen aus Baum, Änderungen und Werkbank
   - Siehe: docs/GESPRAECH.md#44-das-eingabefeld
-- [ ] T117 Vorbereitete Prompts, `@ai`-Kommentare, „In neuer Session“, „An andere Session“
-  - Siehe: docs/GESPRAECH.md#53-aufträge-verteilen
 - [ ] T119 `converse` für agy über `agy acp`
   - Handshake geprüft (2026-12-17), Rest offen; erst testbar, wenn das Kontingent wieder reicht.
   - Siehe: docs/GESPRAECH.md#8-adapter
