@@ -3,6 +3,7 @@
 //! [`Harness`] for everything it does on its own. Each tool is one adapter in this folder,
 //! compiled in; nothing outside an adapter names a tool, its files or its message fields.
 
+mod acp;
 mod agy;
 mod claude;
 mod claude_talk;
@@ -56,7 +57,7 @@ pub trait Harness: Send + Sync {
             desktop_profiles: desktop.is_some_and(|d| d.new_profile("probe").is_some()),
             usage: self.allowance().is_some(),
             converse: self.conversation().is_some(),
-            interject: self.conversation().is_some_and(|c| c.interjects()),
+            interject: self.conversation().is_some_and(|c| c.interjects() != conversation::Interject::None),
             ..self.declared()
         }
     }
@@ -274,6 +275,11 @@ pub trait Allowance: Send + Sync {
     /// How full one session's context is, from the raw message its status line gets: the session's
     /// id and its context; `None` when the message does not say (docs/ARBEITSMODI.md 8.2).
     fn context_from_status_line(&self, _raw: &Value) -> Option<(String, Context)> {
+        None
+    }
+    /// Queries the account's allowance directly from the tool (e.g. `agy usage --json`), for tools
+    /// whose in-deck conversation interface does not emit rate-limit events on its own.
+    fn poll(&self, _account: Option<&str>) -> Option<crate::usage::Usage> {
         None
     }
 }
@@ -677,9 +683,10 @@ mod tests {
             assert!(h.capabilities().converse, "{}", h.id());
             assert!(!talk.command(&Launch { id: "s1", ..Default::default() }).argv.is_empty(), "{}", h.id());
             let mut memory = Value::Null;
+            let _ = talk.greeting(&Launch { id: "s1", ..Default::default() }, &mut memory);
             let mut told = Vec::new();
             for (line, expected) in talk.samples() {
-                let got = talk.read(line, &mut memory);
+                let got = talk.read(line, &mut memory).told;
                 assert_eq!(got, expected, "{}: {line}", h.id());
                 told.extend(got);
             }
@@ -687,22 +694,20 @@ mod tests {
             assert!(has(|t| matches!(t, Told::Facts { .. })), "{}: facts", h.id());
             assert!(has(|t| matches!(t, Told::Piece { .. })) && has(|t| matches!(t, Told::Text { .. })), "{}: text", h.id());
             assert!(has(|t| matches!(t, Told::TurnDone { .. })), "{}: end of a turn", h.id());
-            // What every tool takes
-            let mut memory = Value::Null;
-            assert!(!talk.write(&Said::Prompt { text: "Hello".into(), images: Vec::new() }, &mut memory).is_empty(), "{}: prompt", h.id());
-            assert!(!talk.write(&Said::Stop, &mut memory).is_empty(), "{}: stop", h.id());
+            // What every tool takes (after its handshake, so `memory` from the samples is ready)
+            assert!(!talk.write(&Said::Prompt { text: "Hello".into(), images: Vec::new() }, &mut memory).send.is_empty(), "{}: prompt", h.id());
+            assert!(!talk.write(&Said::Stop, &mut memory).send.is_empty(), "{}: stop", h.id());
             // An answer goes to what was asked, once; to nothing asked it says nothing
             let allow = |id: &str| Said::Answer { request: id.to_string(), reply: Reply::Allow { offer: None } };
-            assert!(talk.write(&allow("never-asked"), &mut memory).is_empty(), "{}", h.id());
+            assert!(talk.write(&allow("never-asked"), &mut memory).send.is_empty(), "{}", h.id());
             let (line, id) = talk
                 .samples()
                 .into_iter()
                 .find_map(|(line, told)| told.iter().find_map(|t| if let Told::Request { id, .. } = t { Some((line, id.clone())) } else { None }))
                 .unwrap_or_else(|| panic!("{}: a request among the samples", h.id()));
-            let mut memory = Value::Null;
             talk.read(line, &mut memory);
-            assert!(!talk.write(&allow(&id), &mut memory).is_empty(), "{}: answer", h.id());
-            assert!(talk.write(&allow(&id), &mut memory).is_empty(), "{}: answered twice", h.id());
+            assert!(!talk.write(&allow(&id), &mut memory).send.is_empty(), "{}: answer", h.id());
+            assert!(talk.write(&allow(&id), &mut memory).send.is_empty(), "{}: answered twice", h.id());
         }
         assert!(led >= 2, "the real one and the test one");
     }

@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::harness::conversation::{Said, Told};
+use crate::harness::conversation::{Interject, Said, Told};
 use crate::harness::{Conversation, Launch};
 
 /// Names a file the tool's own lines are written to, for diagnosis.
@@ -39,9 +39,38 @@ pub fn socket_of(session: &str) -> PathBuf {
     socket_dir().join(format!("{session}.sock"))
 }
 
+/// Maps a tool's own conversation id (`Told::Bound`) back to the holder's session id, so logs and
+/// status lookups work under both ids even after the holder ended.
+fn aliases_file() -> Option<PathBuf> {
+    Some(crate::journal::state_dir()?.join("talk").join("aliases.json"))
+}
+
+fn remember_alias(bound: &str, holder: &str) {
+    if bound.is_empty() || bound == holder {
+        return;
+    }
+    let Some(file) = aliases_file() else { return };
+    let _ = crate::store::update(&file, |all: &mut std::collections::BTreeMap<String, String>| {
+        all.insert(bound.to_string(), holder.to_string());
+        Ok(())
+    });
+}
+
+/// Resolves a tool's own id to the holder's session id if an alias exists.
+pub(crate) fn resolve(session: &str) -> String {
+    let aliases: std::collections::BTreeMap<String, String> = aliases_file().map(|f| crate::store::read(&f)).unwrap_or_default();
+    aliases.get(session).cloned().unwrap_or_else(|| session.to_string())
+}
+
 /// Where what a session told is kept.
 fn log_of(session: &str) -> Option<PathBuf> {
-    Some(crate::journal::state_dir()?.join("talk").join(format!("{session}.jsonl")))
+    let dir = crate::journal::state_dir()?.join("talk");
+    let direct = dir.join(format!("{session}.jsonl"));
+    if direct.exists() {
+        return Some(direct);
+    }
+    let resolved = resolve(session);
+    Some(dir.join(format!("{resolved}.jsonl")))
 }
 
 /// How much of `.scratch/` is looked through at the end of a turn, at most: a copied repository or
@@ -115,10 +144,15 @@ fn scratched_in(root: &Path, since: std::time::SystemTime, seen: &mut usize) -> 
     (changed, beside)
 }
 
-/// The sessions that are held right now, by their sockets.
+/// The sessions that are held right now, by their sockets (skipping symlinks created for bound tool ids).
 pub fn held() -> Vec<String> {
-    let sockets = std::fs::read_dir(socket_dir()).into_iter().flatten().flatten().map(|e| e.path());
-    sockets.filter(|p| p.extension().is_some_and(|x| x == "sock")).filter_map(|p| Some(p.file_stem()?.to_str()?.to_string())).collect()
+    let sockets = std::fs::read_dir(socket_dir()).into_iter().flatten().flatten();
+    sockets
+        .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "sock"))
+        .filter_map(|p| Some(p.file_stem()?.to_str()?.to_string()))
+        .collect()
 }
 
 /// What the holders of a session kept of its conversation, for reading it without a holder.
@@ -254,10 +288,11 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("codedeck talk: --session <id> is missing or not an id");
         return 2;
     };
-    // A session that never got a prompt has no conversation at the tool yet: continuing it would fail
-    // ("No conversation found"), it starts anew under its id
+    // A session that never got a prompt in the deck has no conversation at the tool yet — unless it
+    // was moved here from its terminal (`--from-terminal`), where the tool already has it.
+    let from_terminal = flag("--from-terminal");
     let asked = kept(session).iter().any(|t| matches!(t, Told::Asked { .. }));
-    let launch = Launch { id: session, resume: flag("--resume") && asked, account: value("--account"), model: value("--model"), read_only: flag("--read-only"), ..Default::default() };
+    let launch = Launch { id: session, resume: flag("--resume") && (asked || from_terminal), account: value("--account"), model: value("--model"), read_only: flag("--read-only"), ..Default::default() };
     // Private to the user like the folder above it
     use std::os::unix::fs::DirBuilderExt;
     if let Err(e) = crate::hook::ensure_socket_dir().and_then(|_| std::fs::DirBuilder::new().recursive(true).mode(0o700).create(socket_dir())) {
@@ -271,7 +306,7 @@ pub fn main(args: &[String]) -> i32 {
     });
     let mode = value("--mode").map(String::from);
     // Moved here from its terminal: said where its conversation in the deck goes on, kept with it
-    if flag("--from-terminal")
+    if from_terminal
         && let Some(log) = log_of(session)
         && let Ok(line) = serde_json::to_string(&Told::Arrived { at: crate::now_ms() })
     {
@@ -289,6 +324,10 @@ pub fn main(args: &[String]) -> i32 {
 
 struct Holder {
     talk: &'static dyn Conversation,
+    /// The session id this holder was started under (socket & log name)
+    session: String,
+    /// Path to this holder's socket, for creating/removing a bound-id symlink
+    socket: PathBuf,
     /// The model it was started with (`--model`), else none: its default
     model: Option<String>,
     inner: Mutex<Inner>,
@@ -302,6 +341,12 @@ struct Inner {
     told: Vec<String>,
     log: Option<std::fs::File>,
     windows: Vec<UnixStream>,
+    /// Whether the tool's startup handshake is done and it accepts prompts/settings
+    ready: bool,
+    /// Messages received before the handshake finished, replayed in order once `ready` is true
+    before_ready: VecDeque<Said>,
+    /// A tool's own id symlink created beside `socket` (`Told::Bound`), removed on exit
+    bound_socket: Option<PathBuf>,
     /// A turn runs: a further prompt waits
     busy: bool,
     queue: VecDeque<(String, Said)>,
@@ -358,15 +403,18 @@ impl Holder {
     /// A prompt goes to the session: a turn begins.
     fn ask(&self, inner: &mut Inner, said: &Said) {
         let Said::Prompt { text, images } = said else { return };
-        let lines = self.talk.write(said, &mut inner.memory);
-        if lines.is_empty() {
+        let out = self.talk.write(said, &mut inner.memory);
+        if out.send.is_empty() && out.told.is_empty() {
             return;
         }
         inner.busy = true;
         inner.loose.clear();
         inner.began = Some(crate::now_ms());
         self.tell(inner, Told::Asked { text: text.clone(), images: images.len(), at: inner.began });
-        self.write(inner, lines);
+        for t in out.told {
+            self.tell(inner, t);
+        }
+        self.write(inner, out.send);
     }
 
     /// What a window says.
@@ -375,19 +423,26 @@ impl Holder {
         self.hear_locked(inner, said);
     }
 
-    /// A message goes into the running turn: the tool reads it when its open step is done.
+    /// A message goes into the running turn: the tool reads it when its open step is done (or at once).
     fn interject(&self, inner: &mut Inner, said: &Said) {
         let Said::Interject { text, images } = said else { return };
-        let lines = self.talk.write(said, &mut inner.memory);
-        if lines.is_empty() {
+        let out = self.talk.write(said, &mut inner.memory);
+        if out.send.is_empty() && out.told.is_empty() {
             return;
         }
         inner.loose.push((text.clone(), images.len()));
         self.tell(inner, Told::Interjected { text: text.clone(), images: images.len(), at: Some(crate::now_ms()) });
-        self.write(inner, lines);
+        for t in out.told {
+            self.tell(inner, t);
+        }
+        self.write(inner, out.send);
     }
 
     fn hear_locked(&self, inner: &mut Inner, said: Said) {
+        if !inner.ready && matches!(said, Said::Prompt { .. } | Said::Interject { .. } | Said::Mode { .. } | Said::Model { .. }) {
+            inner.before_ready.push_back(said);
+            return;
+        }
         match &said {
             Said::Prompt { text, .. } if inner.busy => {
                 inner.queued += 1;
@@ -397,10 +452,10 @@ impl Holder {
             }
             Said::Prompt { .. } => self.ask(inner, &said),
             // Between turns, or to a tool that cannot take it into a turn, an interjection is a prompt
-            Said::Interject { text, images } if !inner.busy || !self.talk.interjects() => {
+            Said::Interject { text, images } if !inner.busy || self.talk.interjects() == Interject::None => {
                 self.hear_locked(inner, Said::Prompt { text: text.clone(), images: images.clone() })
             }
-            Said::Interject { .. } if !inner.steps.is_empty() => self.interject(inner, &said),
+            Said::Interject { .. } if self.talk.interjects() == Interject::Anytime || !inner.steps.is_empty() => self.interject(inner, &said),
             Said::Interject { text, .. } => {
                 inner.queued += 1;
                 let id = format!("q{}", inner.queued);
@@ -423,15 +478,21 @@ impl Holder {
             Said::Stop if !inner.busy => {}
             Said::Answer { request, .. } => {
                 // Two windows may answer the same request: the first counts, the adapter knows it as answered
-                let lines = self.talk.write(&said, &mut inner.memory);
-                if !lines.is_empty() {
-                    self.write(inner, lines);
+                let out = self.talk.write(&said, &mut inner.memory);
+                if !out.send.is_empty() || !out.told.is_empty() {
+                    self.write(inner, out.send);
+                    for t in out.told {
+                        self.tell(inner, t);
+                    }
                     self.tell(inner, Told::Settled { id: request.clone() });
                 }
             }
             _ => {
-                let lines = self.talk.write(&said, &mut inner.memory);
-                self.write(inner, lines);
+                let out = self.talk.write(&said, &mut inner.memory);
+                for t in out.told {
+                    self.tell(inner, t);
+                }
+                self.write(inner, out.send);
             }
         }
     }
@@ -439,7 +500,25 @@ impl Holder {
     /// A line of the tool.
     fn read(&self, line: &str) {
         let inner = &mut *self.lock();
-        for mut told in self.talk.read(line, &mut inner.memory) {
+        let out = self.talk.read(line, &mut inner.memory);
+        if !out.send.is_empty() {
+            self.write(inner, out.send);
+        }
+        for mut told in out.told {
+            if let Told::Bound { id } = &told
+                && id != &self.session
+                && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            {
+                remember_place(id, true);
+                remember_alias(id, &self.session);
+                if let Some(dir) = self.socket.parent() {
+                    let link = dir.join(format!("{id}.sock"));
+                    let _ = std::fs::remove_file(&link);
+                    if std::os::unix::fs::symlink(&self.socket, &link).is_ok() {
+                        inner.bound_socket = Some(link);
+                    }
+                }
+            }
             if let Told::TurnDone { at, .. } | Told::Request { at, .. } = &mut told {
                 *at = Some(crate::now_ms());
             }
@@ -512,26 +591,45 @@ impl Holder {
                 None => {}
             }
         }
+        if out.ready && !inner.ready {
+            inner.ready = true;
+            while let Some(said) = inner.before_ready.pop_front() {
+                self.hear_locked(inner, said);
+            }
+        }
     }
 
     /// A window connected: it hears everything so far, then what comes; what it says is heard.
     fn serve(&self, stream: UnixStream, hello: &Value) {
         let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-        {
-            let inner = &mut *self.lock();
-            let Ok(mut out) = stream.try_clone() else { return };
-            // `kept`: how many lines of what was told before follow, so that whoever listens can take them
-            // in as one and act only on what comes after
+        let Ok(mut out) = stream.try_clone() else { return };
+        // Build the replay snapshot under the lock, then write without holding it so large logs
+        // never stall the tool reader or other windows.
+        let (all, mut sent_up_to) = {
+            let inner = &*self.lock();
             let mut all = json!({ "hello": hello, "busy": inner.busy, "kept": inner.told.len() }).to_string();
             for (n, told) in inner.told.iter().enumerate() {
                 all.push('\n');
                 all.push_str(&wire(n, told));
             }
             all.push('\n');
-            if out.write_all(all.as_bytes()).is_err() {
+            (all, inner.told.len())
+        };
+        if out.write_all(all.as_bytes()).is_err() {
+            return;
+        }
+        {
+            let inner = &mut *self.lock();
+            // Send anything that arrived while writing the snapshot, still before joining `windows`
+            let mut catchup = String::new();
+            while sent_up_to < inner.told.len() {
+                catchup.push_str(&wire(sent_up_to, &inner.told[sent_up_to]));
+                catchup.push('\n');
+                sent_up_to += 1;
+            }
+            if !catchup.is_empty() && out.write_all(catchup.as_bytes()).is_err() {
                 return;
             }
-            // Under the lock: nothing told in between is missed or heard twice
             inner.windows.push(out);
         }
         for line in BufReader::new(&stream).lines().map_while(Result::ok) {
@@ -652,10 +750,33 @@ pub fn run(talk: &'static dyn Conversation, harness: &str, launch: &Launch, sock
             }
         });
     }
-    let holder = Arc::new(Holder { talk, model: launch.model.map(String::from), inner: Mutex::new(Inner { memory: Value::Null, tool: child.stdin.take(), told, log, windows: Vec::new(), busy: false, queue: VecDeque::new(), queued: 0, steps: HashSet::new(), held: VecDeque::new(), loose: Vec::new(), began: None }) });
+    let holder = Arc::new(Holder {
+        talk,
+        session: launch.id.to_string(),
+        socket: socket.to_path_buf(),
+        model: launch.model.map(String::from),
+        inner: Mutex::new(Inner {
+            memory: Value::Null,
+            tool: child.stdin.take(),
+            told,
+            log,
+            windows: Vec::new(),
+            ready: !talk.waits_until_ready(),
+            before_ready: VecDeque::new(),
+            bound_socket: None,
+            busy: false,
+            queue: VecDeque::new(),
+            queued: 0,
+            steps: HashSet::new(),
+            held: VecDeque::new(),
+            loose: Vec::new(),
+            began: None,
+        }),
+    });
     {
         let inner = &mut *holder.lock();
-        holder.write(inner, talk.greeting(launch));
+        let greeting = talk.greeting(launch, &mut inner.memory);
+        holder.write(inner, greeting);
     }
     // The mode it works in, before its first prompt: in the order written, the tool takes it first
     if let Some(mode) = mode {
@@ -668,7 +789,16 @@ pub fn run(talk: &'static dyn Conversation, harness: &str, launch: &Launch, sock
 
     // The folder tells the windows whose project the session is
     // `interjects`: this holder takes a message into a running turn; an older one does not know the word
-    let hello = json!({ "session": launch.id, "harness": harness, "pid": std::process::id(), "folder": std::env::current_dir().ok(), "interjects": talk.interjects() });
+    // `keeps_id`: false when the tool chooses its own conversation id (reported via `Told::Bound`)
+    let hello = json!({
+        "session": launch.id,
+        "harness": harness,
+        "pid": std::process::id(),
+        "folder": std::env::current_dir().ok(),
+        "account": launch.account,
+        "keeps_id": started.keeps_id,
+        "interjects": talk.interjects() != Interject::None,
+    });
     let serving = holder.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
@@ -699,6 +829,9 @@ pub fn run(talk: &'static dyn Conversation, harness: &str, launch: &Launch, sock
         let said = complaints.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect::<Vec<_>>().join("\n");
         let error = failed.then(|| if said.trim().is_empty() { format!("The tool ended with {status}.") } else { format!("The tool ended with {status}:\n{said}") });
         holder.tell(inner, Told::Ended { error });
+        if let Some(link) = inner.bound_socket.take() {
+            let _ = std::fs::remove_file(link);
+        }
     }
     let _ = std::fs::remove_file(socket);
     Ok(code)
@@ -852,8 +985,9 @@ mod tests {
         let held = hold("turn");
         let mut first = held.window();
         assert_eq!(first.line()["hello"]["session"], "s1");
+        let mut heard = first.until(|t| matches!(t, Told::Facts { .. }));
         first.prompt("say hi");
-        let heard = first.until(|t| matches!(t, Told::TurnDone { .. }));
+        heard.extend(first.until(|t| matches!(t, Told::TurnDone { .. })));
         assert!(matches!(heard[0].1, Told::Facts { .. }));
         assert_eq!(told(heard.clone())[1..], [Told::Asked { text: "say hi".into(), images: 0, at: None }, Told::Piece { text: "hi".into(), parent: None }, text("hi"), done()]);
         // The piece has no place, the others count on
@@ -871,7 +1005,7 @@ mod tests {
     #[test]
     fn what_a_held_session_does_is_read_from_what_it_told() {
         let asked = || Told::Asked { text: "go".into(), images: 0, at: None };
-        let request = Told::Request { at: None, id: "r1".into(), step: None, ask: Ask::Permission { title: "Bash".into(), text: "cargo test".into(), file: None, reason: None, offers: Vec::new() } };
+        let request = Told::Request { at: None, id: "r1".into(), step: None, ask: Ask::Permission { title: "Bash".into(), text: "cargo test".into(), file: None, reason: None, offers: Vec::new(), no_reason: false } };
         assert_eq!(now_in(std::iter::empty()), Now::Idle);
         assert_eq!(now_in([asked()].into_iter()), Now::Working);
         assert_eq!(now_in([asked(), request.clone()].into_iter()), Now::Asking("cargo test".into()));
@@ -1041,6 +1175,62 @@ mod tests {
         let kept: Vec<Told> = kept_before(&log).iter().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(kept, [Told::Asked { text: "x".into(), images: 0, at: None }, Told::Ended { error: None }]);
         assert!(kept_before(&dir.join("none.jsonl")).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_multi_step_handshake_buffers_mode_and_first_prompt_until_ready() {
+        use crate::harness::conversation::Out;
+        struct Handshake;
+        impl Conversation for Handshake {
+            fn command(&self, _: &Launch) -> crate::harness::Launched {
+                let script = r#"while read -r line; do case "$line" in
+                  init) echo "init-ok";;
+                  open) echo "open-ok";;
+                  mode\ *) echo "mode-ok ${line#mode }";;
+                  prompt\ *) echo "reply ${line#prompt }"; echo "done"; exit 0;;
+                esac; done"#;
+                crate::harness::Launched { argv: vec!["sh".into(), "-c".into(), script.into()], env: Vec::new(), keeps_id: false }
+            }
+            fn waits_until_ready(&self) -> bool {
+                true
+            }
+            fn greeting(&self, _: &Launch, _: &mut Value) -> Vec<String> {
+                vec!["init".into()]
+            }
+            fn read(&self, line: &str, _: &mut Value) -> Out {
+                match line.split_once(' ').unwrap_or((line, "")) {
+                    ("init-ok", _) => Out::send(vec!["open".into()]),
+                    ("open-ok", _) => Out { told: vec![Told::Bound { id: "hs-9".into() }], send: Vec::new(), ready: true },
+                    ("mode-ok", m) => Out::told(vec![Told::State { model: None, mode: Some(m.into()) }]),
+                    ("reply", r) => Out::told(vec![Told::Text { text: r.into(), parent: None }]),
+                    ("done", _) => Out::told(vec![Told::TurnDone { ok: true, stopped: false, error: None, at: None }]),
+                    _ => Out::default(),
+                }
+            }
+            fn write(&self, said: &Said, _: &mut Value) -> Out {
+                match said {
+                    Said::Mode { mode } => Out::send(vec![format!("mode {mode}")]),
+                    Said::Prompt { text, .. } => Out::send(vec![format!("prompt {text}")]),
+                    _ => Out::default(),
+                }
+            }
+            fn samples(&self) -> Vec<(&'static str, Vec<Told>)> {
+                Vec::new()
+            }
+        }
+        static HS: Handshake = Handshake;
+        let dir = std::env::temp_dir().join(format!("codedeck-talk-hs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (socket, log) = (dir.join("hs.sock"), dir.join("hs.jsonl"));
+        let code = run(&HS, "hs", &Launch { id: "s-hs", ..Default::default() }, &socket, Some(&log), Some("plan".into()), Some("hello".into())).unwrap();
+        assert_eq!(code, 0);
+        let kept: Vec<Told> = kept_before(&log).iter().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        assert!(kept.contains(&Told::Bound { id: "hs-9".into() }));
+        assert!(kept.contains(&Told::State { model: None, mode: Some("plan".into()) }));
+        assert!(kept.contains(&Told::Text { text: "hello".into(), parent: None }));
+        assert!(kept.iter().any(|t| matches!(t, Told::TurnDone { ok: true, .. })));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

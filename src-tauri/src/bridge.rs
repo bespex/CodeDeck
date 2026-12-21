@@ -362,9 +362,14 @@ impl Bridge {
     /// process: it used to be one per project, 43 of them sleeping side by side. Started once.
     pub fn watch_all(app: &AppHandle) {
         let app = app.clone();
+        // Query CLI-polled account quotas (e.g. `agy usage --json`) right at startup so CodeDeck
+        // knows the allowance before the first prompt.
+        crate::talks::poll_all_usage(&app, Duration::ZERO);
         std::thread::spawn(move || {
             for tick in 0u64.. {
                 std::thread::sleep(CUT_SHORT_EVERY);
+                // Refresh CLI-polled quotas periodically even while idle (every 3 minutes)
+                crate::talks::poll_all_usage(&app, Duration::from_secs(180));
                 // Sessions led from CodeDeck whose holder this process did not start (it ran before, or
                 // another CodeDeck started it): one look into a folder
                 app.state::<crate::talks::Talks>().follow_all(&app);
@@ -661,17 +666,81 @@ impl Bridge {
                 inner.save_identities();
             }
             me.tell(&app, ASSISTANT_CHANGED, me.state());
+            app.state::<crate::talks::Talks>().sync_bridge(&app, &me);
         });
+    }
+
+    /// Registers or refreshes a session led from CodeDeck (`talks::ensure_in_bridges`), so a tool
+    /// that does not emit a `SessionStart` hook before its first prompt (e.g. `agy acp`) — or an
+    /// unconnected account — appears in the session list and Conversation tab as soon as its holder
+    /// is ready instead of staying on "Starting…".
+    pub fn take_held(&self, app: &AppHandle, held: &HeldSession<'_>) {
+        let Some(tool) = harness::by_id(Some(held.harness)) else { return };
+        let root = self.project.root.clone();
+        let changed = {
+            let mut inner = self.inner.locked();
+            let took = inner.take_held(held, tool, &root, now_ms());
+            if took {
+                inner.save_identities();
+            }
+            took
+        };
+        if changed {
+            self.tell(app, ASSISTANT_CHANGED, self.state());
+        }
+    }
+
+    /// The holder of a session led from CodeDeck ended: mark the session ended so tools that emit
+    /// no `SessionEnd` hook (e.g. `agy`) leave the live list cleanly.
+    pub fn held_ended(&self, app: &AppHandle, id: &str) {
+        let changed = {
+            let mut inner = self.inner.locked();
+            let Some(s) = inner.sessions.get_mut(id) else { return };
+            if s.status != Status::Ended {
+                s.status = Status::Ended;
+                s.message = None;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            self.tell(app, ASSISTANT_CHANGED, self.state());
+        } else {
+            // Even if already ended, doors changed because the holder is gone
+            self.tell(app, ASSISTANT_CHANGED, self.state());
+        }
     }
 
     /// What a session led from the deck does now, as its holder says (`talks::report`). Only its state:
     /// the journal and the snapshots still come from its hooks. A turn that ends here and was stopped
     /// by the user counts as seen: nothing in it waits to be read.
-    pub fn held_now(&self, app: &AppHandle, id: &str, now: &crate::talk::Now, stopped: bool) {
+    pub fn held_now(&self, app: &AppHandle, id: &str, now: &crate::talk::Now, stopped: bool, first_prompt: Option<&str>, last_prompt: Option<&str>, last_report: Option<&str>) {
         let changed = {
             let mut inner = self.inner.locked();
             let Some(s) = inner.sessions.get_mut(id) else { return };
-            held_into(s, now, stopped, now_ms())
+            let mut changed = held_into(s, now, stopped, now_ms());
+            if s.title.is_none() && s.log_title.is_none()
+                && let Some(title) = first_prompt.and_then(title_from)
+            {
+                s.log_title = Some(title.clone());
+                s.title = Some(title);
+                changed = true;
+            }
+            if let Some(prompt) = last_prompt.map(shorten)
+                && s.prompt.as_deref() != Some(prompt.as_str())
+            {
+                s.prompt = Some(prompt);
+                changed = true;
+            }
+            if *now == crate::talk::Now::Idle
+                && s.report.is_none()
+                && let Some(report) = last_report.map(report_shown)
+            {
+                s.report = Some(report);
+                changed = true;
+            }
+            changed
         };
         if changed {
             self.tell(app, ASSISTANT_CHANGED, self.state());
@@ -1685,6 +1754,98 @@ impl Inner {
         session.last = session.last.max(info.last);
         self.apply(&id, info, harness, root);
     }
+
+    /// Registers or refreshes a session led from CodeDeck via its holder (`codedeck talk`), even
+    /// before any hook arrives. Returns `true` if this project is concerned and the session was updated.
+    fn take_held(&mut self, held: &HeldSession<'_>, harness: &dyn Harness, root: &Path, now: u64) -> bool {
+        if held.id.is_empty() {
+            return false;
+        }
+        let inside = |p: &Path| p.starts_with(root);
+        let concerns = inside(held.folder) || (root.starts_with(held.folder) && !everywhere(held.folder)) || self.sessions.contains_key(held.id);
+        if !concerns {
+            return false;
+        }
+        let capabilities = harness.capabilities();
+        let existed = self.sessions.contains_key(held.id);
+        let session = self.session(held.id, now, harness);
+        session.capabilities = capabilities;
+        self.identities.hide(held.id, false);
+        let session = self.sessions.get_mut(held.id).expect("just looked up");
+        let rel = relative(root, held.folder).unwrap_or_else(|| held.folder.display().to_string());
+        if session.cwd.is_empty() {
+            session.cwd = rel.clone();
+        }
+        if session.home.is_none() {
+            session.home = Some(rel);
+        }
+        session.last = session.last.max(now);
+        if session.account.is_none() && let Some(acc) = held.account {
+            session.account = Some(acc.to_string());
+        }
+        // Keep a hook-reported place if its process is still alive and already carries this launch;
+        // otherwise install the holder's place (e.g. brand-new or resumed deck session)
+        let keep_place = session.place.as_ref().is_some_and(|p| {
+            p.launched.as_deref() == Some(held.launched) && crate::place::alive(p) == Some(true)
+        });
+        if !keep_place {
+            session.place = Some(moved_to(session.place.take(), &held.place));
+        }
+        if session.status == Status::Ended {
+            session.status = Status::Idle;
+            session.message = None;
+        }
+        held_into(session, held.now, held.stopped, now);
+        if session.title.is_none() && session.log_title.is_none()
+            && let Some(title) = held.first_prompt.and_then(title_from)
+        {
+            session.log_title = Some(title.clone());
+            session.title = Some(title);
+        }
+        if session.prompt.is_none()
+            && let Some(prompt) = held.last_prompt.map(shorten)
+        {
+            session.prompt = Some(prompt);
+        }
+        if session.status == Status::Idle
+            && session.report.is_none()
+            && let Some(report) = held.last_report.map(report_shown)
+        {
+            session.report = Some(report);
+        }
+        if session.role.is_none() {
+            if let Some(expected) = self.roles.remove(held.launched) {
+                self.identities.set_role(held.id, &expected.role);
+                if let Some(s) = self.sessions.get_mut(held.id) {
+                    s.role = Some(expected.role);
+                }
+                if let Some(title) = expected.title.as_deref() {
+                    self.rename(held.id, Some(title), None);
+                }
+            }
+        }
+        if !existed {
+            trim(self);
+        }
+        true
+    }
+}
+
+/// Facts about a session led from CodeDeck, passed from `talks.rs` to `Bridge::take_held`.
+pub struct HeldSession<'a> {
+    /// The session's real id (the tool's bound id if it chose one, else the holder's id)
+    pub id: &'a str,
+    /// The id CodeDeck gave the holder (`CODEDECK_SESSION` / `tmux::Started::id`)
+    pub launched: &'a str,
+    pub harness: &'a str,
+    pub folder: &'a Path,
+    pub account: Option<&'a str>,
+    pub place: Place,
+    pub now: &'a crate::talk::Now,
+    pub stopped: bool,
+    pub first_prompt: Option<&'a str>,
+    pub last_prompt: Option<&'a str>,
+    pub last_report: Option<&'a str>,
 }
 
 /// What a session started in a role takes on when it first reports: its role, and the title CodeDeck
@@ -1841,6 +2002,7 @@ fn held_into(s: &mut Session, now: &crate::talk::Now, stopped: bool, at: u64) ->
             if s.status == Status::Idle {
                 s.turn_done = None;
                 s.cut_off = false;
+                s.report = None;
             }
             if s.status == Status::Waiting {
                 s.message = None;
@@ -2608,6 +2770,53 @@ mod tests {
         // Not known whether it runs: it stays
         assert!(!tidy_verdict(Status::Idle, None, None, false));
         assert!(!tidy_verdict(Status::Waiting, None, Some(false), false));
+    }
+
+    #[test]
+    fn a_held_session_without_hooks_is_known_under_its_bound_id_and_clears_pending() {
+        let root = Path::new("/p");
+        let mut inner = Inner::default();
+        let place = Place {
+            pid: Some(std::process::id()),
+            since: crate::place::started_at(std::process::id()),
+            tmux: Some(harness::Tmux { pane: "%1".into(), session: Some("codedeck-p-2".into()) }),
+            launched: Some("holder-1".into()),
+            remote: None,
+            background: None,
+        };
+        let held = HeldSession {
+            id: "bound-1",
+            launched: "holder-1",
+            harness: "fake",
+            folder: root,
+            account: Some("/home/u/.gemini"),
+            place: place.clone(),
+            now: &crate::talk::Now::Idle,
+            stopped: false,
+            first_prompt: None,
+            last_prompt: None,
+            last_report: None,
+        };
+        // A session in another folder does not belong to this project
+        assert!(!inner.take_held(&HeldSession { folder: Path::new("/other"), place: place.clone(), ..held }, &Prompting, root, 100));
+        assert!(inner.sessions.is_empty());
+
+        // Registered under the tool's bound id, with `place.launched` carrying the holder id
+        assert!(inner.take_held(&HeldSession { place: place.clone(), ..held }, &Prompting, root, 100));
+        assert!(inner.heard_of("bound-1", 100));
+        assert!(inner.heard_of("holder-1", 100));
+        let s = &inner.sessions["bound-1"];
+        assert_eq!(s.account.as_deref(), Some("/home/u/.gemini"));
+        assert_eq!(s.place.as_ref().and_then(|p| p.launched.as_deref()), Some("holder-1"));
+        assert_eq!(s.place.as_ref().and_then(|p| p.tmux.as_ref()).and_then(|t| t.session.as_deref()), Some("codedeck-p-2"));
+        assert_eq!(s.status, Status::Idle);
+
+        // A later SessionStart hook with the same bound id updates the same entry (no duplicate) and still receives start rules
+        let mut start = Fake.translate(&serde_json::json!({"who": "bound-1", "did": "started", "in": "/p"})).unwrap();
+        start.place = Some(place);
+        let todo = inner.take_in(&start, &Prompting, root, Vec::new, 200).unwrap();
+        assert_eq!(inner.sessions.len(), 1);
+        assert_eq!(todo.context.as_deref(), Some(rules::start_rules().as_str()));
     }
 }
 

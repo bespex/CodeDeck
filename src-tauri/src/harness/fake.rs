@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::conversation::{Ask, Choice, Reply, Said, Told};
+use super::conversation::{Ask, Choice, Interject, Out, Reply, Said, Told};
 use super::{Capabilities, Connection, Event, EventKind, Harness, Launch, SessionInfo};
 
 pub struct Fake;
@@ -187,13 +187,13 @@ impl super::Conversation for Starter {
 
     /// Like a tool that names its conversations itself: a continued one is opened under the id it had
     /// (and says so, a little changed, for the test to see it went that way)
-    fn greeting(&self, launch: &Launch) -> Vec<String> {
+    fn greeting(&self, launch: &Launch, _memory: &mut Value) -> Vec<String> {
         std::iter::once("facts".to_string()).chain(launch.own_id.map(|id| format!("bind {id}"))).collect()
     }
 
-    fn read(&self, line: &str, memory: &mut Value) -> Vec<Told> {
+    fn read(&self, line: &str, memory: &mut Value) -> Out {
         let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
-        match verb {
+        Out::told(match verb {
             "facts" => {
                 let models = rest.split(' ').map(|m| Choice { id: m.into(), label: m.into(), more: false, kind: None, standard: false }).collect();
                 vec![Told::Facts { models, modes: Vec::new(), model: None, mode: None, commands: Vec::new() }]
@@ -203,7 +203,7 @@ impl super::Conversation for Starter {
             "wants" => {
                 let (id, what) = rest.split_once(' ').unwrap_or((rest, ""));
                 *memory = serde_json::json!({ "open": id });
-                vec![Told::Request { at: None, id: id.into(), step: None, ask: Ask::Permission { title: "Do".into(), text: what.into(), file: None, reason: None, offers: Vec::new() } }]
+                vec![Told::Request { at: None, id: id.into(), step: None, ask: Ask::Permission { title: "Do".into(), text: what.into(), file: None, reason: None, offers: Vec::new(), no_reason: false } }]
             }
             "done" => vec![Told::TurnDone { ok: true, stopped: false, error: None, at: None }],
             "stopped" => vec![Told::TurnDone { ok: true, stopped: true, error: None, at: None }],
@@ -214,11 +214,11 @@ impl super::Conversation for Starter {
             }
             "stepdone" => vec![Told::StepDone { id: rest.into(), output: None, failed: false }],
             _ => Vec::new(),
-        }
+        })
     }
 
-    fn write(&self, said: &Said, memory: &mut Value) -> Vec<String> {
-        match said {
+    fn write(&self, said: &Said, memory: &mut Value) -> Out {
+        Out::send(match said {
             Said::Prompt { text, .. } => vec![text.clone()],
             Said::Answer { request, reply } if memory["open"] == request.as_str() => {
                 *memory = Value::Null;
@@ -231,15 +231,15 @@ impl super::Conversation for Starter {
             Said::Stop => vec!["stop".into()],
             Said::Model { model } => vec![format!("model {model}")],
             _ => Vec::new(),
-        }
+        })
     }
 
-    fn interjects(&self) -> bool {
-        true
+    fn interjects(&self) -> Interject {
+        Interject::DuringStep
     }
 
     fn samples(&self) -> Vec<(&'static str, Vec<Told>)> {
-        let permission = Ask::Permission { title: "Do".into(), text: "it".into(), file: None, reason: None, offers: Vec::new() };
+        let permission = Ask::Permission { title: "Do".into(), text: "it".into(), file: None, reason: None, offers: Vec::new(), no_reason: false };
         vec![
             ("facts fake-1", vec![Told::Facts { models: vec![Choice { id: "fake-1".into(), label: "fake-1".into(), more: false, kind: None, standard: false }], modes: Vec::new(), model: None, mode: None, commands: Vec::new() }]),
             ("part Hel", vec![Told::Piece { text: "Hel".into(), parent: None }]),

@@ -10,7 +10,7 @@
 use serde_json::{Value, json};
 
 use super::claude::{Claude, READ_ONLY_DENIED};
-use super::conversation::{Ask, Choice, Command, Conversation, ModeKind, Offer, OfferKind, Opt, Question, Reply, Said, StepKind, Told};
+use super::conversation::{Ask, Choice, Command, Conversation, Interject, ModeKind, Offer, OfferKind, Opt, Out, Question, Reply, Said, StepKind, Told};
 use super::{Launch, Launched};
 
 /// The id of the request for the facts, sent as the greeting.
@@ -42,15 +42,15 @@ impl Conversation for Claude {
         Launched { argv, env, keeps_id: true }
     }
 
-    fn greeting(&self, _launch: &Launch) -> Vec<String> {
+    fn greeting(&self, _launch: &Launch, _memory: &mut Value) -> Vec<String> {
         vec![json!({ "type": "control_request", "request_id": INIT, "request": { "subtype": "initialize" } }).to_string()]
     }
 
-    fn read(&self, line: &str, memory: &mut Value) -> Vec<Told> {
-        let Ok(m) = serde_json::from_str::<Value>(line) else { return Vec::new() };
+    fn read(&self, line: &str, memory: &mut Value) -> Out {
+        let Ok(m) = serde_json::from_str::<Value>(line) else { return Out::default() };
         let parent = m["parent_tool_use_id"].as_str().map(String::from);
         let text = |v: &Value| v.as_str().map(String::from);
-        match m["type"].as_str().unwrap_or_default() {
+        let told = match m["type"].as_str().unwrap_or_default() {
             "control_response" if m["response"]["request_id"] == INIT => vec![facts(&m["response"]["response"], memory)],
             // A model it took: it states it again only when the next turn begins, the field says it now
             "control_response" if m["response"]["subtype"] == "success" && m["response"]["request_id"].as_str().is_some_and(|id| memory["models_asked"][id].is_string()) => {
@@ -101,6 +101,9 @@ impl Conversation for Claude {
             "result" => {
                 let stopped = memory["stopping"] == true;
                 memory["stopping"] = json!(false);
+                if let Some(obj) = memory.as_object_mut() {
+                    obj.remove("requests");
+                }
                 let ok = m["subtype"] == "success" && m["is_error"] != true;
                 let error = (!ok && !stopped).then(|| text(&m["result"]).filter(|t| !t.is_empty()).or_else(|| text(&m["subtype"]))).flatten();
                 // How full the context is comes first: the turn's end is when the windows look
@@ -115,23 +118,24 @@ impl Conversation for Claude {
                 if limits.is_empty() { Vec::new() } else { vec![Told::Measured { limits, context: None }] }
             }
             _ => Vec::new(),
-        }
+        };
+        Out::told(told)
     }
 
     /// A user message written while the turn runs is taken into it when the model is called next;
     /// after a tool step that is certain, without one it would start a turn of its own (probe
     /// 2026-12-18, docs/NOTIZEN.md)
-    fn interjects(&self) -> bool {
-        true
+    fn interjects(&self) -> Interject {
+        Interject::DuringStep
     }
 
-    fn write(&self, said: &Said, memory: &mut Value) -> Vec<String> {
+    fn write(&self, said: &Said, memory: &mut Value) -> Out {
         let control = |memory: &mut Value, request: Value| {
             let n = memory["sent"].as_u64().unwrap_or(0) + 1;
             memory["sent"] = json!(n);
             json!({ "type": "control_request", "request_id": format!("codedeck-{n}"), "request": request }).to_string()
         };
-        match said {
+        let send = match said {
             Said::Prompt { text, images } | Said::Interject { text, images } => {
                 // A stop that came after its turn had ended must not mark this one as stopped; an
                 // interjection belongs to the running turn, a stop asked for still counts
@@ -150,7 +154,7 @@ impl Conversation for Claude {
             Said::Answer { request, reply } => {
                 let asked = memory["requests"][request.as_str()].clone();
                 if asked.is_null() {
-                    return Vec::new();
+                    return Out::default();
                 }
                 forget(memory, request);
                 let plan = asked["tool"] == "ExitPlanMode";
@@ -202,7 +206,8 @@ impl Conversation for Claude {
             }
             Said::Mode { mode } => vec![control(memory, json!({ "subtype": "set_permission_mode", "mode": mode }))],
             Said::Unqueue { .. } => Vec::new(),
-        }
+        };
+        Out::send(send)
     }
 
     #[cfg(test)]
@@ -254,7 +259,13 @@ fn model_name(models: &[Value], id: &str) -> String {
         return name.into();
     }
     let mut parts = id.strip_prefix("claude-").unwrap_or(id).split('-').filter(|p| p.len() < 8);
-    let family = parts.next().map(|f| f[..1].to_uppercase() + &f[1..]).unwrap_or_default();
+    let family = parts
+        .next()
+        .map(|f| {
+            let mut chars = f.chars();
+            chars.next().map_or_else(String::new, |c| format!("{}{}", c.to_uppercase(), chars.as_str()))
+        })
+        .unwrap_or_default();
     let version = parts.collect::<Vec<_>>().join(".");
     if version.is_empty() { family } else { format!("{family} {version}") }
 }
@@ -380,6 +391,7 @@ fn request(m: &Value, memory: &mut Value) -> Vec<Told> {
             file: field("file_path"),
             reason: field("description"),
             offers: blocks(&r["permission_suggestions"]).enumerate().filter_map(|(i, s)| offer(i, s)).collect(),
+            no_reason: false,
         },
     };
     vec![Told::Request { at: None, id: id.into(), step, ask }]
@@ -486,7 +498,7 @@ mod tests {
                     at: None,
                     id: "r1".into(),
                     step: Some("toolu_1".into()),
-                    ask: Ask::Permission { title: "Write".into(), text: "/p/a.txt".into(), file: Some("/p/a.txt".into()), reason: None, offers: vec![Offer { id: "0".into(), what: OfferKind::EditsFree, text: None }] },
+                    ask: Ask::Permission { title: "Write".into(), text: "/p/a.txt".into(), file: Some("/p/a.txt".into()), reason: None, offers: vec![Offer { id: "0".into(), what: OfferKind::EditsFree, text: None }], no_reason: false },
                 }],
             ),
             (r#"{"type":"system","subtype":"status","status":null,"permissionMode":"acceptEdits"}"#, vec![Told::State { model: None, mode: Some("acceptEdits".into()) }]),
@@ -562,7 +574,7 @@ mod tests {
     }
 
     fn written(said: &Said, memory: &mut Value) -> Vec<Value> {
-        Claude.write(said, memory).iter().map(|l| serde_json::from_str(l).expect("a line of JSON")).collect()
+        Claude.write(said, memory).send.iter().map(|l| serde_json::from_str(l).expect("a line of JSON")).collect()
     }
 
     /// A memory that holds the three requests of the samples.
@@ -646,10 +658,10 @@ mod tests {
         let mut memory = Value::Null;
         let stop = written(&Said::Stop, &mut memory);
         assert_eq!(stop[0]["request"]["subtype"], "interrupt");
-        let done = Claude.read(r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#, &mut memory);
+        let done = Claude.read(r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#, &mut memory).told;
         assert_eq!(done, [Told::TurnDone { ok: true, stopped: true, error: None, at: None }]);
         // Only that turn: the next failure is one
-        let next = Claude.read(r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#, &mut memory);
+        let next = Claude.read(r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#, &mut memory).told;
         assert!(matches!(next[0], Told::TurnDone { ok: false, stopped: false, .. }));
     }
 
@@ -669,9 +681,9 @@ mod tests {
         let asked = written(&Said::Model { model: "opus".into() }, &mut memory);
         let id = asked[0]["request_id"].as_str().unwrap().to_string();
         let ok = json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id } }).to_string();
-        assert_eq!(Claude.read(&ok, &mut memory), vec![Told::State { model: Some("opus".into()), mode: None }]);
+        assert_eq!(Claude.read(&ok, &mut memory).told, vec![Told::State { model: Some("opus".into()), mode: None }]);
         // Its answer comes once; an answer to anything else says nothing of the model
-        assert_eq!(Claude.read(&ok, &mut memory), vec![]);
+        assert_eq!(Claude.read(&ok, &mut memory).told, vec![]);
     }
 
     #[test]

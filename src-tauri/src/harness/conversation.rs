@@ -9,26 +9,64 @@ use serde_json::Value;
 
 use super::{Launch, Launched};
 
+/// Whether, and when, a message written while a turn runs goes into that turn rather than starting
+/// a turn of its own after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interject {
+    None,
+    /// Only while a step of the turn is open (e.g. Claude Code: without one it starts a new turn)
+    DuringStep,
+    /// Any time while a turn runs (e.g. Codex `turn/steer`)
+    Anytime,
+}
+
+/// What an adapter does with one line from the tool ([`Conversation::read`]) or one message from a
+/// window ([`Conversation::write`]): messages for the windows (`told`), lines to write back to the
+/// tool (`send`), and whether a multi-step handshake just finished (`ready`).
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Out {
+    pub told: Vec<Told>,
+    pub send: Vec<String>,
+    /// Set once when the session is ready for prompts/settings after a multi-step handshake
+    pub ready: bool,
+}
+
+impl Out {
+    pub fn told(told: Vec<Told>) -> Self {
+        Self { told, ..Default::default() }
+    }
+
+    pub fn send(send: Vec<String>) -> Self {
+        Self { send, ..Default::default() }
+    }
+}
+
 /// The part of an adapter that leads a session, see [`super::Harness::conversation`].
 pub trait Conversation: Send + Sync {
     /// The command that runs the session for a program to talk to. A first prompt is not part of
     /// it: it is said like every later one.
     fn command(&self, launch: &Launch) -> Launched;
+    /// Whether the holder must wait for [`Out::ready`] before sending mode, model or prompts (e.g.
+    /// ACP / JSON-RPC tools that need `initialize` → `session/new` first).
+    fn waits_until_ready(&self) -> bool {
+        false
+    }
     /// Lines to write right after the start, before anything is said (e.g. asking for the facts, or
     /// opening the conversation where the tool wants that said rather than given on its command line).
-    fn greeting(&self, _launch: &Launch) -> Vec<String> {
+    fn greeting(&self, _launch: &Launch, _memory: &mut Value) -> Vec<String> {
         Vec::new()
     }
-    /// One line of the tool, as what it tells. `memory` is the adapter's own, kept between lines
-    /// and shared with [`Self::write`] (e.g. what an open request asked, to answer it in full).
-    fn read(&self, line: &str, memory: &mut Value) -> Vec<Told>;
-    /// The lines to write for what is said to the session; none: the tool has no word for it.
-    fn write(&self, said: &Said, memory: &mut Value) -> Vec<String>;
-    /// Whether a message written while a step of a turn runs goes into that turn (read when the
-    /// step is done) rather than starting a turn of its own after it. Then [`Self::write`] takes
-    /// [`Said::Interject`]; the holder writes it only while a step is open
-    fn interjects(&self) -> bool {
-        false
+    /// One line of the tool, as what it tells and any protocol lines to send back. `memory` is the
+    /// adapter's own, kept between lines and shared with [`Self::write`] (e.g. what an open request
+    /// asked, to answer it in full).
+    fn read(&self, line: &str, memory: &mut Value) -> Out;
+    /// What to write to the tool (and any immediate state to tell the windows) for what is said to
+    /// the session; empty: the tool has no word for it.
+    fn write(&self, said: &Said, memory: &mut Value) -> Out;
+    /// Whether, and when, a message written while a turn runs goes into that turn rather than
+    /// starting a turn of its own after it. Then [`Self::write`] takes [`Said::Interject`].
+    fn interjects(&self) -> Interject {
+        Interject::None
     }
     /// Lines as the tool writes them, with what they must tell: the conformance test of all
     /// adapters reads them in this order with one memory.
@@ -216,8 +254,17 @@ pub enum ModeKind {
 #[serde(tag = "about", rename_all = "snake_case")]
 pub enum Ask {
     /// May it do this? `text` is the command or what it wants to do, `reason` why (as the session
-    /// says it), `offers` what the tool proposes beyond a plain yes
-    Permission { title: String, text: String, file: Option<String>, reason: Option<String>, offers: Vec<Offer> },
+    /// says it), `offers` what the tool proposes beyond a plain yes. `no_reason`: the tool's
+    /// protocol has no field for a denial reason (hide the "why" input in the UI).
+    Permission {
+        title: String,
+        text: String,
+        file: Option<String>,
+        reason: Option<String>,
+        offers: Vec<Offer>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        no_reason: bool,
+    },
     Question { questions: Vec<Question> },
     /// A plan (Markdown) to approve before it is carried out
     Plan { text: String, offers: Vec<Offer> },

@@ -34,8 +34,11 @@ fn start_in(app: &AppHandle, root: &Path, fresh: bool, with: &tmux::StartWith) -
     }
     // The project's tool, not simply the first one (docs/SITZUNGEN-PRUEFUNG.md K6)
     let (tool, account) = projects::start_with(root)?;
-    let (_, name, _) = tmux::start(root, tool, account.as_deref(), if fresh { None } else { resume.as_deref() }, with)?;
+    let (_, name, id) = tmux::start(root, tool, account.as_deref(), if fresh { None } else { resume.as_deref() }, with)?;
     started(app);
+    if with.deck {
+        crate::talks::follow_soon(app, id);
+    }
     Ok(Some(name))
 }
 
@@ -265,7 +268,8 @@ pub async fn resume_session(project: String, session: String, app: AppHandle) ->
     }
     // Already being continued: a second process of the same conversation would only get in the
     // way. Most likely the first waits for an answer before it reports, so show it instead
-    if let Some(running) = tmux::started_for(&root).into_iter().find(|s| s.id == session) {
+    let holder_id = crate::talk::resolve(&session);
+    if let Some(running) = tmux::started_for(&root).into_iter().find(|s| s.id == session || s.id == holder_id) {
         let place = harness::Place { tmux: Some(harness::Tmux { pane: String::new(), session: Some(running.name.clone()) }), ..Default::default() };
         doors::terminal(&place, None)?;
         return Ok(running.name);
@@ -280,8 +284,12 @@ pub async fn resume_session(project: String, session: String, app: AppHandle) ->
     let (tool, account) = bridge.resume_info(&session)?;
     let tool = harness::by_id(Some(tool)).ok_or("unknown tool")?;
     let account = account_to_go_on(&root, account);
-    let (_, name, _) = tmux::start(&root, tool, account.as_deref(), Some(&session), &go_on_as(tool, &session, None))?;
+    let with = go_on_as(tool, &session, None);
+    let (_, name, id) = tmux::start(&root, tool, account.as_deref(), Some(&session), &with)?;
     started(&app);
+    if with.deck {
+        crate::talks::follow_soon(&app, id);
+    }
     Ok(name)
 }
 
@@ -289,6 +297,22 @@ pub async fn resume_session(project: String, session: String, app: AppHandle) ->
 /// where its tool can be led from there).
 fn go_on_as<'a>(tool: &dyn harness::Harness, session: &str, deck: Option<bool>) -> tmux::StartWith<'a> {
     tmux::StartWith { deck: tool.capabilities().converse && deck.unwrap_or_else(|| crate::talk::in_deck_last(session)), ..Default::default() }
+}
+
+/// Waits for a stopped tmux session and any deck holder of `session` to exit, so a restart or move
+/// does not race the old holder's socket.
+async fn wait_stopped(session: &str, tmux_name: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    while std::time::Instant::now() < deadline {
+        let tmux_alive = std::process::Command::new("tmux")
+            .args(["has-session", "-t", &format!("={tmux_name}")])
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !tmux_alive && !crate::talk::holds(session) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
 }
 
 /// Moves a session to the other place (user, 2026-12-18): led from the deck or in its terminal. A
@@ -305,15 +329,19 @@ pub async fn move_session(project: String, session: String, deck: bool, app: App
     let (tool, account) = bridge.resume_info(&session)?;
     let tool = harness::by_id(Some(tool)).ok_or("unknown tool")?;
     // Running: its tmux session ends first, the conversation is kept by the tool
-    if let Some(name) = bridge.session_place(&session).and_then(|(_, _, p)| p?.tmux?.session).filter(|_| tmux::started_for(&root).iter().any(|s| s.id == session)) {
+    if let Some(name) = bridge.session_place(&session).and_then(|(_, _, p)| p?.tmux?.session).filter(|name| tmux::started_for(&root).iter().any(|s| s.name == *name)) {
         tmux::stop(&name)?;
-        std::thread::sleep(std::time::Duration::from_millis(600));
+        wait_stopped(&session, &name).await;
     }
     let account = account_to_go_on(&root, account);
     // Into the deck after its terminal: the conversation there says that what ran before is not shown
     let from_terminal = deck && !crate::talk::in_deck_last(&session);
-    let (_, name, _) = tmux::start(&root, tool, account.as_deref(), Some(&session), &tmux::StartWith { from_terminal, ..go_on_as(tool, &session, Some(deck)) })?;
+    let with = tmux::StartWith { from_terminal, ..go_on_as(tool, &session, Some(deck)) };
+    let (_, name, id) = tmux::start(&root, tool, account.as_deref(), Some(&session), &with)?;
     started(&app);
+    if with.deck {
+        crate::talks::follow_soon(&app, id);
+    }
     Ok(name)
 }
 
@@ -343,11 +371,15 @@ pub async fn stop_session(project: String, session: String, restart: bool, app: 
         .ok_or("it does not run in tmux: end it where it runs")?;
     tmux::stop(&name)?;
     if restart {
-        std::thread::sleep(std::time::Duration::from_millis(600));
+        wait_stopped(&session, &name).await;
         let tool = harness::by_id(Some(harness_id)).ok_or("unknown tool")?;
         let account = account_to_go_on(&root, account);
-        tmux::start(&root, tool, account.as_deref(), Some(&session), &go_on_as(tool, &session, None))?;
+        let with = go_on_as(tool, &session, None);
+        let (_, _, id) = tmux::start(&root, tool, account.as_deref(), Some(&session), &with)?;
         started(&app);
+        if with.deck {
+            crate::talks::follow_soon(&app, id);
+        }
     }
     Ok(())
 }

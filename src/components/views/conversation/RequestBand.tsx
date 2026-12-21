@@ -59,16 +59,18 @@ export function RequestBand({ session, request }: { session: string; request: Re
                 {offerWord(ask, offer.what, offer.text)}
               </button>
             ))}
-            <button type="button" disabled={sent} onClick={() => answer({ is: "deny", why })} className="rounded-md border border-line px-3 py-1 text-[12px] hover:bg-raised">
+            <button type="button" disabled={sent} onClick={() => answer({ is: "deny", why: ask.about === "permission" && ask.no_reason ? null : why })} className="rounded-md border border-line px-3 py-1 text-[12px] hover:bg-raised">
               {ask.about === "plan" ? t("Keep planning") : t("Deny")}
             </button>
-            <input
-              value={why}
-              onChange={(e) => setWhy(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && why.trim() && answer({ is: "deny", why })}
-              placeholder={ask.about === "plan" ? t("What should be different") : t("… and tell the session why")}
-              className="deck-well min-w-40 flex-1 border border-line px-2 py-1 text-[12px] outline-none focus:border-ai"
-            />
+            {!(ask.about === "permission" && ask.no_reason) && (
+              <input
+                value={why}
+                onChange={(e) => setWhy(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && why.trim() && answer({ is: "deny", why })}
+                placeholder={ask.about === "plan" ? t("What should be different") : t("… and tell the session why")}
+                className="deck-well min-w-40 flex-1 border border-line px-2 py-1 text-[12px] outline-none focus:border-ai"
+              />
+            )}
           </div>
         </>
       )}

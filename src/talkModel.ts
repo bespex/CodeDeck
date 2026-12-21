@@ -33,7 +33,7 @@ export interface Question {
 }
 
 export type Ask =
-  | { about: "permission"; title: string; text: string; file: string | null; reason: string | null; offers: Offer[] }
+  | { about: "permission"; title: string; text: string; file: string | null; reason: string | null; offers: Offer[]; no_reason?: boolean }
   | { about: "question"; questions: Question[] }
   | { about: "plan"; text: string; offers: Offer[] };
 

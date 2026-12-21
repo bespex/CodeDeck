@@ -121,6 +121,10 @@ impl Harness for Agy {
         Some(self)
     }
 
+    fn conversation(&self) -> Option<&dyn super::Conversation> {
+        Some(self)
+    }
+
     /// Its one account lives in `~/.gemini`, the Gemini CLI's folder: named after that, it would
     /// pass for the other tool.
     fn account_name(&self, _dir: &Path) -> Option<String> {
@@ -247,6 +251,41 @@ impl Harness for Agy {
     }
 }
 
+impl super::Conversation for Agy {
+    /// Runs `agy acp` over stdio JSON-RPC 2.0. New sessions get their id from `session/new`
+    /// (`Told::Bound`); resumed ones load the existing id via `session/load`.
+    fn command(&self, launch: &Launch) -> Launched {
+        Launched { argv: vec!["agy".into(), "acp".into()], env: Vec::new(), keeps_id: launch.resume }
+    }
+
+    fn waits_until_ready(&self) -> bool {
+        true
+    }
+
+    fn greeting(&self, launch: &Launch, memory: &mut Value) -> Vec<String> {
+        super::acp::greeting(launch, memory)
+    }
+
+    fn read(&self, line: &str, memory: &mut Value) -> super::conversation::Out {
+        super::acp::read(line, memory)
+    }
+
+    fn write(&self, said: &super::conversation::Said, memory: &mut Value) -> super::conversation::Out {
+        super::acp::write(said, memory)
+    }
+
+    /// Live-probed against `agy acp` 1.6.1: a second `session/prompt` sent while a turn runs
+    /// supersedes the active prompt RPC and steers the running turn at the next step or mid-stream.
+    fn interjects(&self) -> super::conversation::Interject {
+        super::conversation::Interject::Anytime
+    }
+
+    #[cfg(test)]
+    fn samples(&self) -> Vec<(&'static str, Vec<super::conversation::Told>)> {
+        super::acp::samples()
+    }
+}
+
 impl super::Launcher for Agy {
     /// `agy` in the project, a conversation continued with `--conversation <id>`; the first prompt
     /// with `-i` (it stays interactive). agy chooses a new conversation's id itself: CodeDeck knows
@@ -306,6 +345,18 @@ impl super::Allowance for Agy {
         let now = &context["current_usage"];
         let used = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].iter().map(|k| now[*k].as_u64()).sum::<Option<u64>>()?;
         Some((id.to_string(), Context { used, window: context["context_window_size"].as_u64().filter(|w| *w > 0) }))
+    }
+
+    /// Queries account quota via `agy usage --json` (used by in-deck ACP sessions where `--title`
+    /// does not run).
+    fn poll(&self, account: Option<&str>) -> Option<Usage> {
+        let out = std::process::Command::new("agy").args(["usage", "--json"]).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let raw: Value = serde_json::from_slice(&out.stdout).ok()?;
+        let account = account.map(String::from).unwrap_or_else(|| root().display().to_string());
+        usage_from_cli(&raw, account)
     }
 }
 
@@ -521,6 +572,38 @@ fn usage_from(quota: &Value, account: String) -> Option<Usage> {
         })
         .collect();
     Usage::of(account, limits)
+}
+
+/// Parses `agy usage --json`: groups of buckets (`window`: `"5h"`, `"weekly"`, …). Where several
+/// model groups share a window length (e.g. Gemini + 3p), keeps the most-used bucket per window.
+fn usage_from_cli(raw: &Value, account: String) -> Option<Usage> {
+    let groups = raw["command"]["data"]["groups"].as_array()?;
+    let mut best: std::collections::BTreeMap<u64, Window> = std::collections::BTreeMap::new();
+    for bucket in groups.iter().filter_map(|g| g["buckets"].as_array()).flatten() {
+        let name = bucket["window"].as_str().or_else(|| bucket["id"].as_str()).unwrap_or_default().to_lowercase();
+        let minutes = if name.contains("week") {
+            crate::usage::WEEK
+        } else if name.contains("day") || name.contains("daily") {
+            24 * 60
+        } else if name.contains("5h") || name.contains("five") || name.contains("hour") {
+            crate::usage::FIVE_HOURS
+        } else if name.contains("month") {
+            30 * 24 * 60
+        } else {
+            continue;
+        };
+        let Some(left) = bucket["remaining_fraction"].as_f64() else { continue };
+        let used = ((1.0 - left) * 100.0).max(0.0);
+        let resets_at = bucket["reset_time"].as_str().and_then(iso_ms).map_or(0, |ms| ms / 1000);
+        let replace = match best.get(&minutes) {
+            None => true,
+            Some(prev) => used > prev.used || (used == prev.used && resets_at > prev.resets_at),
+        };
+        if replace {
+            best.insert(minutes, Window { minutes, used, resets_at });
+        }
+    }
+    Usage::of(account, best.into_values().collect())
 }
 
 /* ── Account and settings ─────────────────────────────────────────────────── */
@@ -1029,5 +1112,38 @@ mod tests {
         assert_eq!(entry["PreToolUse"][0]["matcher"], "*");
         assert_eq!(entry["Stop"][0]["timeout"], SHORT_TIMEOUT);
         assert_eq!(request("plain").as_deref(), Some("plain"));
+    }
+
+    #[test]
+    fn parses_quota_from_agy_usage_json() {
+        let raw = json!({
+            "command": {
+                "name": "usage",
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                { "id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.96, "reset_time": "2026-12-27T19:30:52Z" },
+                                { "id": "gemini-5h", "window": "5h", "remaining_fraction": 0.85, "reset_time": "2026-12-21T00:30:52Z" }
+                            ]
+                        },
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                { "id": "3p-weekly", "window": "weekly", "remaining_fraction": 1.0 },
+                                { "id": "3p-5h", "window": "5h", "remaining_fraction": 1.0 }
+                            ]
+                        }
+                    ]
+                }
+            }
+        });
+        let usage = usage_from_cli(&raw, "/home/u/.gemini".into()).expect("usage parsed");
+        assert_eq!(usage.limits.len(), 2);
+        assert_eq!(usage.limits[0].minutes, crate::usage::FIVE_HOURS);
+        assert!((usage.limits[0].used - 15.0).abs() < 0.01);
+        assert_eq!(usage.limits[1].minutes, crate::usage::WEEK);
+        assert!((usage.limits[1].used - 4.0).abs() < 0.01);
     }
 }

@@ -121,8 +121,10 @@ pub fn start(root: &Path, harness: &dyn Harness, account: Option<&str>, resume: 
         argv.extend(with.read_only.then(|| "--read-only".to_string()));
         argv.extend(with.from_terminal.then(|| "--from-terminal".to_string()));
         // The mode last chosen in the deck for this tool (`deckTalk.modes` of the machine's settings):
-        // the first prompt must not ask what the user always allows
-        let mode = crate::config::machine_settings().get("deckTalk").and_then(|d| d["modes"][harness.id()].as_str()).map(String::from);
+        // the first prompt must not ask what the user always allows (skipped for read-only sessions)
+        let mode = (!with.read_only)
+            .then(|| crate::config::machine_settings().get("deckTalk").and_then(|d| d["modes"][harness.id()].as_str()).map(String::from))
+            .flatten();
         argv.extend(mode.into_iter().flat_map(|m| ["--mode".to_string(), m]));
         argv.extend(prompt_file.iter().flat_map(|f| ["--prompt-file".to_string(), f.display().to_string()]));
         // Its environment is set by the holder, from the same launch

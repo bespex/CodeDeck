@@ -48,7 +48,7 @@ export function DropUp({
         <ChevronUp className="size-3 shrink-0 text-slate-500" />
       </button>
       {open && (
-        <ul role="listbox" aria-label={label} className="absolute bottom-full left-0 z-30 mb-1 min-w-full overflow-hidden rounded-md border border-line bg-raised py-0.5 text-[12px] shadow-lg">
+        <ul role="listbox" aria-label={label} className="absolute bottom-full left-0 z-30 mb-1 max-h-72 min-w-full overflow-y-auto rounded-md border border-line bg-raised py-0.5 text-[12px] shadow-lg">
           {options.map((o) => (
             <li key={o.id} role="option" aria-selected={o.id === value}>
               <button
