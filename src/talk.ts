@@ -8,7 +8,7 @@ import { followMachine } from "./machine";
 import { store, type Store } from "./store";
 import { openView } from "./view";
 import { recall, remember, shownProject } from "./projectMemory";
-import { EMPTY_TALK, pagesIn, resultsOf, sessionToShow, taken, talkOf, waitingOn, type Choice, type Request, type Said, type Talk } from "./talkModel";
+import { diffModels, EMPTY_TALK, pagesIn, resultsOf, sessionToShow, taken, talkOf, waitingOn, type Choice, type ModelChanges, type Request, type Said, type Talk } from "./talkModel";
 import { relativeTo } from "./paths";
 
 export interface TalkState {
@@ -162,11 +162,15 @@ interface DeckSettings {
   /** The modes and models a tool offered in its last conversation: the start field offers them before
    *  any session of it runs (the tool tells them only once it runs) */
   known: Record<string, { modes: Choice[]; models: Choice[] }>;
+  /** Pinned favourite model ids per tool: shown directly in start field and composer, rest under "More" */
+  favorites: Record<string, string[]>;
+  /** Last detected model changes per tool (with timestamp), so Settings can re-open the summary */
+  lastChanges: Record<string, { at: number; changes: ModelChanges }>;
   /** What opens after a remote start */
   after: OpensAfter;
 }
 const DECK_KEY = "deckTalk";
-const DECK_DEFAULTS: DeckSettings = { start: false, off: [], modes: {}, models: {}, known: {}, after: "terminal" };
+const DECK_DEFAULTS: DeckSettings = { start: false, off: [], modes: {}, models: {}, known: {}, favorites: {}, lastChanges: {}, after: "terminal" };
 const deck = store<DeckSettings>(DECK_DEFAULTS);
 followMachine((m) => deck.set({ ...DECK_DEFAULTS, ...((m[DECK_KEY] as Partial<DeckSettings> | undefined) ?? {}) }));
 
@@ -178,13 +182,43 @@ export function setDeckSettings(change: Partial<DeckSettings>) {
   void setMachineSetting(DECK_KEY, next);
 }
 
+export interface ModelNotice {
+  harness: string;
+  models: Choice[];
+  changes: ModelChanges;
+  /** Unix ms when the change was seen; set when re-opened from Settings */
+  at?: number;
+}
+
+const modelNotice = store<ModelNotice | null>(null);
+
+/** Pending notice when a tool's offered models changed since its last conversation. */
+export const useModelNotice = () => modelNotice.use();
+
+/** Opens the model-changes dialog (e.g. from Settings → Coding agents). */
+export const openModelNotice = (notice: ModelNotice) => modelNotice.set(notice);
+
+export const dismissModelNotice = () => modelNotice.set(null);
+
 /** Keeps what a tool offers (from a running conversation), for the start field; written only when it changed. */
 export function rememberChoices(harness: string, modes: Choice[], models: Choice[]) {
   if (!harness || (modes.length === 0 && models.length === 0)) return;
-  const known = deck.get().known ?? {};
+  const current = deck.get();
+  const known = current.known ?? {};
+  const before = known[harness]?.models ?? [];
   const now = { modes, models };
   if (JSON.stringify(known[harness]) === JSON.stringify(now)) return;
-  setDeckSettings({ known: { ...known, [harness]: now } });
+  const changes = diffModels(before, models);
+  if (changes) {
+    const at = Date.now();
+    setDeckSettings({
+      known: { ...known, [harness]: now },
+      lastChanges: { ...(current.lastChanges ?? {}), [harness]: { at, changes } },
+    });
+    modelNotice.set({ harness, models, changes, at });
+  } else {
+    setDeckSettings({ known: { ...known, [harness]: now } });
+  }
 }
 
 /** Whether a new session of this tool starts in the deck, as things are chosen now. */

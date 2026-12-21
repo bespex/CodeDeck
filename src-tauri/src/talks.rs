@@ -196,7 +196,15 @@ impl Talks {
                     continue;
                 }
                 if let Some((n, told)) = told {
-                    let turns = matches!(told, Told::Asked { .. } | Told::Request { .. } | Told::Settled { .. } | Told::TurnDone { .. });
+                    let turns = matches!(
+                        told,
+                        Told::Asked { .. }
+                            | Told::Request { .. }
+                            | Told::Settled { .. }
+                            | Told::TurnDone { .. }
+                            | Told::Facts { .. }
+                            | Told::State { model: Some(_), .. }
+                    );
                     let turn_done = matches!(told, Told::TurnDone { .. });
                     for id in link.ids(&session) {
                         tell(&app, &link, TOLD, json!({ "session": id, "n": n, "told": told }));
@@ -434,7 +442,7 @@ fn register_in_bridge(app: &AppHandle, bridge: &crate::bridge::Bridge, link: &Li
     }
     let pid = *link.pid.locked();
     let account = link.account.locked().clone();
-    let (harness, now, stopped, first_prompt, last_prompt, last_report) = snapshot_of(link);
+    let (harness, now, stopped, first_prompt, last_prompt, last_report, model) = snapshot_of(link);
     let pane = pid.and_then(|p| crate::place::tmux_panes().into_iter().find(|t| t.pid == p));
     let place = crate::harness::Place {
         pid,
@@ -450,6 +458,7 @@ fn register_in_bridge(app: &AppHandle, bridge: &crate::bridge::Bridge, link: &Li
         harness: &harness,
         folder: &folder,
         account: account.as_deref(),
+        model: model.as_deref(),
         place,
         now: &now,
         stopped,
@@ -468,9 +477,37 @@ fn ended_in_bridges(app: &AppHandle, session: &str) {
     }
 }
 
+/// The session's current model from what its holder told: its choice's label when known (e.g. the
+/// display name instead of `"default"` or a raw model id), else its id.
+fn model_in(told: &[Told]) -> Option<String> {
+    let mut models: &[crate::harness::conversation::Choice] = &[];
+    let mut current: Option<&str> = None;
+    for t in told {
+        match t {
+            Told::Facts { models: offered, model, .. } => {
+                models = offered;
+                if let Some(id) = model.as_deref().filter(|s| !s.is_empty()) {
+                    current = Some(id);
+                }
+            }
+            Told::State { model: Some(id), .. } if !id.is_empty() => current = Some(id),
+            _ => {}
+        }
+    }
+    current.map(|id| {
+        models
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.label.as_str())
+            .filter(|l| !l.is_empty())
+            .unwrap_or(id)
+            .to_string()
+    })
+}
+
 /// Extracts what a bridge needs from the holder's conversation so far: harness, current activity,
-/// whether the last turn was stopped, first/latest prompt, and latest assistant answer.
-fn snapshot_of(link: &Link) -> (String, crate::talk::Now, bool, Option<String>, Option<String>, Option<String>) {
+/// whether the last turn was stopped, first/latest prompt, latest assistant answer, and current model.
+fn snapshot_of(link: &Link) -> (String, crate::talk::Now, bool, Option<String>, Option<String>, Option<String>, Option<String>) {
     let heard = link.heard.locked();
     let now = crate::talk::now_in(heard.told.iter().cloned());
     let stopped = heard
@@ -501,16 +538,17 @@ fn snapshot_of(link: &Link) -> (String, crate::talk::Now, bool, Option<String>, 
             _ => {}
         }
     }
-    (heard.harness.clone(), now, stopped, first_prompt, last_prompt, last_report)
+    let model = model_in(&heard.told);
+    (heard.harness.clone(), now, stopped, first_prompt, last_prompt, last_report, model)
 }
 
 /// Tells the projects that know the session what it does now, as its holder says: the sure word on
 /// asking and working. A tool led over its interface for programs need not tell its hooks when it
 /// asks (and none tells them a turn the user stopped).
 fn report(app: &AppHandle, link: &Link, session: &str) {
-    let (_, now, stopped, first_prompt, last_prompt, last_report) = snapshot_of(link);
+    let (_, now, stopped, first_prompt, last_prompt, last_report, model) = snapshot_of(link);
     for bridge in app.state::<crate::windows::Bridges>().all().iter().filter(|b| b.knows(session)) {
-        bridge.held_now(app, session, &now, stopped, first_prompt.as_deref(), last_prompt.as_deref(), last_report.as_deref());
+        bridge.held_now(app, session, &now, stopped, first_prompt.as_deref(), last_prompt.as_deref(), last_report.as_deref(), model.as_deref());
     }
 }
 
@@ -573,5 +611,24 @@ mod tests {
     fn a_session_in_a_folder_of_the_project_is_the_projects() {
         assert!(concerns(Path::new("/p"), Path::new("/p")) && concerns(Path::new("/p"), Path::new("/p/docs")));
         assert!(!concerns(Path::new("/p"), Path::new("/pq")) && !concerns(Path::new("/p/docs"), Path::new("/p")));
+    }
+
+    #[test]
+    fn resolves_current_model_to_its_display_label() {
+        use crate::harness::conversation::Choice;
+        let models = vec![
+            Choice { id: "model-a-high".into(), label: "Model A (High)".into(), more: false, kind: None, standard: false },
+            Choice { id: "model-b-high".into(), label: "Model B (High)".into(), more: false, kind: None, standard: false },
+        ];
+        let mut told = vec![Told::Facts { models, modes: vec![], model: Some("model-a-high".into()), mode: None, commands: vec![] }];
+        assert_eq!(model_in(&told).as_deref(), Some("Model A (High)"));
+        told.push(Told::State { model: Some("model-b-high".into()), mode: None });
+        assert_eq!(model_in(&told).as_deref(), Some("Model B (High)"));
+        // Mode-only state keeps the current model
+        told.push(Told::State { model: None, mode: Some("auto".into()) });
+        assert_eq!(model_in(&told).as_deref(), Some("Model B (High)"));
+        // Unknown id falls back to the id itself
+        told.push(Told::State { model: Some("custom-model".into()), mode: None });
+        assert_eq!(model_in(&told).as_deref(), Some("custom-model"));
     }
 }

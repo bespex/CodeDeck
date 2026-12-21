@@ -72,13 +72,18 @@ const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Bo
 /**
  * The group of models a model belongs to, when its account has groups: the group that lists a model
  * whose every word is in the model's name or id (`Gemini Neon` for `gemini-4-neon-high`, `Claude
- * Opus 5.5` for `claude-opus-5-5`). `null` when nothing matches or there are no groups.
+ * Opus 5.5` for `claude-opus-5-5`). Falls back to a unique group id match (`gemini` for
+ * `gemini-pro-orchestrator` or before `usage.groups` names arrive). `null` when nothing matches.
  */
 export function groupOf(usage: AccountUsage | undefined, model: string | null | undefined): string | null {
-  if (!model || !usage?.groups?.length) return null;
+  if (!model || !usage) return null;
   const has = new Set(words(model));
-  const hit = usage.groups.find((g) => g.models.some((m) => words(m).length > 0 && words(m).every((w) => has.has(w))));
-  return hit?.id ?? null;
+  if (has.size === 0) return null;
+  const hit = usage.groups?.find((g) => g.models.some((m) => words(m).length > 0 && words(m).every((w) => has.has(w))));
+  if (hit) return hit.id;
+  const ids = [...new Set([...(usage.groups ?? []).map((g) => g.id), ...(usage.limits ?? []).map((w) => w.group).filter((g): g is string => !!g)])];
+  const byId = ids.filter((id) => words(id).length > 0 && words(id).every((w) => has.has(w)));
+  return byId.length === 1 ? byId[0] : null;
 }
 
 /**
@@ -139,10 +144,51 @@ export function resetAt(resetsAt: number, now: number, locale: string): string {
 
 /** The name of an account: the folder the tool keeps its configuration in, without the path. */
 
-/** The session cannot go on until its account's limit starts over: when that is, else `null`. With
- *  the session's `model`, only the limits of its group of models count. */
+/**
+ * The session cannot go on until its account's limit starts over: when that is, else `null`. With
+ * the session's `model`, only the limits of its group of models count. Without a matched model on
+ * an account with several groups of models, the account as a whole is blocked only when an
+ * account-wide limit is reached or every group of models is used up (then until the earliest reset).
+ */
 export function blockedUntil(usage: AccountUsage[], account: string | null | undefined, now: number, model?: string | null): number | null {
-  const found = limitsOf(usage.find((u) => u.account === account), now, model).filter((l) => l.standing === "limit");
-  return found.length ? Math.max(...found.map((l) => l.window.resetsAt)) : null;
+  return accountBlockedUntil(usage.find((u) => u.account === account), now, model);
+}
+
+/** Same as [`blockedUntil`], for one account's usage directly. */
+export function accountBlockedUntil(usage: AccountUsage | null | undefined, now: number, model?: string | null): number | null {
+  if (!usage) return null;
+  const limits = limitsOf(usage, now, model);
+  const whole = limits.filter((l) => l.group === null && l.standing === "limit");
+  if (whole.length) return Math.max(...whole.map((l) => l.window.resetsAt));
+  const grouped = limits.filter((l) => l.group !== null);
+  if (grouped.length === 0) return null;
+  if (groupOf(usage, model) !== null) {
+    const hit = grouped.filter((l) => l.standing === "limit");
+    return hit.length ? Math.max(...hit.map((l) => l.window.resetsAt)) : null;
+  }
+  const allGroups = new Set([...(usage.groups ?? []).map((g) => g.id), ...grouped.map((l) => l.group!)]);
+  let earliest = Infinity;
+  for (const id of allGroups) {
+    const hit = grouped.filter((l) => l.group === id && l.standing === "limit");
+    if (hit.length === 0) return null;
+    earliest = Math.min(earliest, Math.max(...hit.map((l) => l.window.resetsAt)));
+  }
+  return Number.isFinite(earliest) ? earliest : null;
+}
+
+/**
+ * Whether an account's allowance is nearly or wholly used up (`used >= threshold`). With a `model`
+ * of a known group only that group's limits count; without one on a multi-group account, only when
+ * an account-wide limit is tight or every group of models is tight.
+ */
+export function isTight(usage: AccountUsage | null | undefined, now: number, model?: string | null, threshold = 90): boolean {
+  if (!usage) return false;
+  const limits = limitsOf(usage, now, model);
+  if (limits.some((l) => l.group === null && l.window.used >= threshold)) return true;
+  const grouped = limits.filter((l) => l.group !== null);
+  if (grouped.length === 0) return false;
+  if (groupOf(usage, model) !== null) return grouped.some((l) => l.window.used >= threshold);
+  const allGroups = new Set([...(usage.groups ?? []).map((g) => g.id), ...grouped.map((l) => l.group!)]);
+  return [...allGroups].every((id) => grouped.some((l) => l.group === id && l.window.used >= threshold));
 }
 

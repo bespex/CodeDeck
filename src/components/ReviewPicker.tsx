@@ -4,6 +4,8 @@ import type { Account, Handover, HarnessInfo, RepoStatus, Session } from "../bac
 import { useAccounts } from "../accounts";
 import { dialogueOf, doneAsking, gather, inDeck, keepPrefs, showWhenStarted, useNewPlace, looksLikeDocuments, onReviewAsked, opinionText, recheck, recheckText, reviewAsked, reviewerOf, reviewPrefs, scopesOf, startReview, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource } from "../review";
 import { t } from "../i18n";
+import { useDeckSettings } from "../talk";
+import { splitModels } from "../talkModel";
 import { AccountMark } from "./ProjectMark";
 import { sessionName } from "../assistant";
 import { DialogFrame } from "./DialogFrame";
@@ -126,6 +128,12 @@ function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, 
   const [look, setLook] = useState("");
   const reviewer = choices.find((a) => a.dir === chosen);
   const tool = harnesses.find((h) => h.id === reviewer?.harness);
+  const deckSettings = useDeckSettings();
+  const knownModels = useMemo(() => (tool ? (deckSettings.known?.[tool.id]?.models ?? []).filter((m) => !m.standard) : []), [deckSettings.known, tool]);
+  const [pickedModel, setPickedModel] = useState<string | null>(null);
+  useEffect(() => setPickedModel(null), [chosen]);
+  const modelValue = pickedModel ?? (chosen && prefs.models && chosen in prefs.models ? prefs.models[chosen] : (reviewer?.defaultModel ?? ""));
+  const modelSplit = useMemo(() => splitModels(knownModels, tool ? deckSettings.favorites?.[tool.id] : undefined, modelValue || null), [knownModels, tool, deckSettings.favorites, modelValue]);
   const canReport = !same && !!tool?.capabilities.report;
   const place = useNewPlace(tool);
   const [mode, setMode] = useState<OpinionMode>(prefs.mode ?? "report");
@@ -150,11 +158,12 @@ function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, 
   const start = () => {
     if (!got || !chosen) return;
     setBusy(true);
-    if (!same) keepPrefs(project, { account: chosen, mode });
+    if (!same) keepPrefs(project, { account: chosen, mode, ...(knownModels.length > 0 ? { models: { ...(prefs.models ?? {}), [chosen]: modelValue } } : prefs.models ? { models: prefs.models } : {}) });
+    const reviewModel = knownModels.length > 0 ? modelValue : undefined;
     const going =
       same && prior && session
         ? recheck(project, prior.session, session, recheckText(session, prior.handover.result ?? prior.handover.file, look), got)
-        : startReview(project, chosen, source, opinionText(scope, source, kind, look, got.asked), got, scope, look, as === "report", as === "deck").then((id) => {
+        : startReview(project, chosen, source, opinionText(scope, source, kind, look, got.asked), got, scope, look, as === "report", as === "deck", reviewModel).then((id) => {
             if (as === "deck") showWhenStarted(sessions);
             return id;
           });
@@ -221,6 +230,44 @@ function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, 
               ))}
             </div>
           </div>
+          {!same && knownModels.length > 0 && (
+            <label className={row}>
+              <span className={label}>{t("Model")}</span>
+              <select
+                value={modelValue}
+                onChange={(e) => setPickedModel(e.target.value)}
+                aria-label={t("Model")}
+                className="w-fit max-w-full rounded-md border border-overlay-line bg-base px-2 py-1 text-[12px] text-slate-200"
+              >
+                <option value="">{t("the tool's default")}</option>
+                {modelValue && !knownModels.some((m) => m.id === modelValue) && <option value={modelValue}>{modelValue}</option>}
+                {modelSplit.more.length > 0 ? (
+                  <>
+                    <optgroup label={t("Favourites")}>
+                      {modelSplit.primary.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label={t("Other models")}>
+                      {modelSplit.more.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  knownModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+          )}
           <label className={row}>
             <span className={label}>{t("Look at")}</span>
             <input

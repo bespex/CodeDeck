@@ -24,6 +24,8 @@ struct Stored {
     name: Option<String>,
     color: Option<String>,
     desktop_profile: Option<String>,
+    /// The model preselected for new in-deck sessions and used for new remote sessions of this account
+    default_model: Option<String>,
     /// Its mark: `{ kind: "icon" | "emoji" | "letter", value? }`, shown on a hexagon
     mark: Option<serde_json::Value>,
 }
@@ -43,6 +45,8 @@ pub struct Account {
     pub mark: serde_json::Value,
     /// The desktop app's data folder for this account; `None`: the app's default
     pub desktop_profile: Option<String>,
+    /// The default model for new sessions of this account; `None`: the tool's default
+    pub default_model: Option<String>,
     pub kind: AccountKind,
     /// CodeDeck hears its sessions
     pub connected: bool,
@@ -79,6 +83,7 @@ pub fn list() -> Vec<Account> {
                 // Its tool's sign until the user picks another (user, 2026-11-30)
                 mark: set.mark.unwrap_or_else(|| tool.icons().first().map_or(serde_json::Value::Null, |_| serde_json::json!({ "kind": "icon", "value": format!("agent-{}", tool.id()) }))),
                 desktop_profile: profile,
+                default_model: set.default_model,
                 kind: tool.account_kind(Path::new(&connection.dir)),
                 connected: connection.installed,
                 dir: connection.dir,
@@ -103,8 +108,8 @@ fn default_name(dir: &str) -> String {
     Path::new(dir).file_name().map_or_else(|| dir.to_string(), |n| n.to_string_lossy().trim_start_matches('.').to_string())
 }
 
-/// Changes what the user set for an account: `name`, `color` or `desktopProfile` (a string, or
-/// null for the default), or `mark` (an object, or null).
+/// Changes what the user set for an account: `name`, `color`, `desktopProfile` or `defaultModel`
+/// (a string, or null for the default), or `mark` (an object, or null).
 pub fn set(dir: &str, field: &str, value: serde_json::Value) -> Result<(), String> {
     let file = file().ok_or("no config directory")?;
     crate::store::update(&file, |stored: &mut Vec<Stored>| {
@@ -117,6 +122,7 @@ pub fn set(dir: &str, field: &str, value: serde_json::Value) -> Result<(), Strin
             "name" => entry.name = text,
             "color" => entry.color = text,
             "desktopProfile" => entry.desktop_profile = text,
+            "defaultModel" => entry.default_model = text,
             "mark" => entry.mark = (!value.is_null()).then_some(value),
             _ => return Err(format!("{field}: no such field")),
         }
@@ -127,6 +133,11 @@ pub fn set(dir: &str, field: &str, value: serde_json::Value) -> Result<(), Strin
 /// The desktop app's profile of the account a session runs in, if one is set.
 pub fn desktop_profile(dir: &str) -> Option<String> {
     list().into_iter().find(|a| a.dir == dir).and_then(|a| a.desktop_profile)
+}
+
+/// The default model configured for new sessions of an account, if one is set.
+pub fn default_model(dir: &str) -> Option<String> {
+    load().into_iter().find(|s| s.dir == dir).and_then(|s| s.default_model)
 }
 
 /// Moves a folder that looks like a backup (or a configuration never used) to the trash. Never one

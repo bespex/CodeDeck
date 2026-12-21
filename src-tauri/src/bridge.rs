@@ -507,6 +507,7 @@ impl Bridge {
                 background: None,
                 task_ended: None,
                 account: None,
+                model: None,
                 place: None,
             };
             self.handle(app, &end);
@@ -715,11 +716,17 @@ impl Bridge {
     /// What a session led from the deck does now, as its holder says (`talks::report`). Only its state:
     /// the journal and the snapshots still come from its hooks. A turn that ends here and was stopped
     /// by the user counts as seen: nothing in it waits to be read.
-    pub fn held_now(&self, app: &AppHandle, id: &str, now: &crate::talk::Now, stopped: bool, first_prompt: Option<&str>, last_prompt: Option<&str>, last_report: Option<&str>) {
+    pub fn held_now(&self, app: &AppHandle, id: &str, now: &crate::talk::Now, stopped: bool, first_prompt: Option<&str>, last_prompt: Option<&str>, last_report: Option<&str>, model: Option<&str>) {
         let changed = {
             let mut inner = self.inner.locked();
             let Some(s) = inner.sessions.get_mut(id) else { return };
             let mut changed = held_into(s, now, stopped, now_ms());
+            if let Some(model) = model
+                && s.model.as_deref() != Some(model)
+            {
+                s.model = Some(model.to_string());
+                changed = true;
+            }
             if s.title.is_none() && s.log_title.is_none()
                 && let Some(title) = first_prompt.and_then(title_from)
             {
@@ -1432,10 +1439,18 @@ impl Inner {
         if !session.renamed {
             session.title = session.log_title.clone();
         }
-        // The window stays known from the status line as long as the model is the same; the log has only the use
-        let window = session.context.and_then(|c| c.window).filter(|_| seen.model.is_none() || seen.model == session.model);
-        session.model = seen.model.or(session.model.take());
-        if let Some(context) = seen.context {
+        // For a session led from the deck, its holder reports the live model (switching models in the
+        // deck takes effect before the next log entry is written): do not overwrite it with an older log
+        let keep_held_model = crate::talks::is_held(id) && session.model.is_some();
+        if !keep_held_model {
+            // The window stays known from the status line as long as the model is the same; the log has only the use
+            let window = session.context.and_then(|c| c.window).filter(|_| seen.model.is_none() || seen.model == session.model);
+            session.model = seen.model.or(session.model.take());
+            if let Some(context) = seen.context {
+                session.context = Some(harness::Context { window: context.window.or(window), ..context });
+            }
+        } else if let Some(context) = seen.context {
+            let window = session.context.and_then(|c| c.window);
             session.context = Some(harness::Context { window: context.window.or(window), ..context });
         }
         // What the session reported counts; the log's folder tells it for one that never did (shown on its card)
@@ -1556,6 +1571,11 @@ impl Inner {
         session.last = now;
         if e.account.is_some() {
             session.account = e.account.clone();
+        }
+        if let Some(model) = &e.model
+            && (!crate::talks::is_held(&e.session) || session.model.is_none())
+        {
+            session.model = Some(model.clone());
         }
         if let Some(place) = &e.place {
             session.place = Some(moved_to(session.place.take(), place));
@@ -1783,6 +1803,9 @@ impl Inner {
         if session.account.is_none() && let Some(acc) = held.account {
             session.account = Some(acc.to_string());
         }
+        if let Some(model) = held.model {
+            session.model = Some(model.to_string());
+        }
         // Keep a hook-reported place if its process is still alive and already carries this launch;
         // otherwise install the holder's place (e.g. brand-new or resumed deck session)
         let keep_place = session.place.as_ref().is_some_and(|p| {
@@ -1840,6 +1863,7 @@ pub struct HeldSession<'a> {
     pub harness: &'a str,
     pub folder: &'a Path,
     pub account: Option<&'a str>,
+    pub model: Option<&'a str>,
     pub place: Place,
     pub now: &'a crate::talk::Now,
     pub stopped: bool,
@@ -2790,6 +2814,7 @@ mod tests {
             harness: "fake",
             folder: root,
             account: Some("/home/u/.gemini"),
+            model: Some("Gemini Neon (High)"),
             place: place.clone(),
             now: &crate::talk::Now::Idle,
             stopped: false,
@@ -2807,6 +2832,7 @@ mod tests {
         assert!(inner.heard_of("holder-1", 100));
         let s = &inner.sessions["bound-1"];
         assert_eq!(s.account.as_deref(), Some("/home/u/.gemini"));
+        assert_eq!(s.model.as_deref(), Some("Gemini Neon (High)"));
         assert_eq!(s.place.as_ref().and_then(|p| p.launched.as_deref()), Some("holder-1"));
         assert_eq!(s.place.as_ref().and_then(|p| p.tmux.as_ref()).and_then(|t| t.session.as_deref()), Some("codedeck-p-2"));
         assert_eq!(s.status, Status::Idle);

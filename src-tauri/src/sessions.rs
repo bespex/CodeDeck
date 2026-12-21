@@ -87,6 +87,9 @@ pub struct HandoverRequest {
     /// The new session is led from the deck (docs/GESPRAECH.md), where its tool can be; never a report
     #[serde(default)]
     deck: bool,
+    /// Optional model override; `Some("")` means the tool's own default, `None` falls back to the account's default model
+    #[serde(default)]
+    model: Option<String>,
 }
 
 fn handover_of(r: &HandoverRequest, file: &str, to: &str, stage: handovers::Stage) -> handovers::Handover {
@@ -136,12 +139,17 @@ pub async fn start_handover(project: String, account: String, request: HandoverR
     let report = request.report && capabilities.report;
     // A report works without anyone at it: it has no conversation to lead
     let deck = request.deck && !report && capabilities.converse;
+    let model = match request.model.as_deref() {
+        Some(m) if m.trim().is_empty() => None,
+        Some(m) => Some(m.to_string()),
+        None => accounts::default_model(&account),
+    };
     let with = tmux::StartWith {
         role: request.role.as_deref(),
         read_only: request.read_only && capabilities.read_only,
         prompt: Some(&first),
         id: Some(&id),
-        model: None,
+        model: model.as_deref(),
         subject: Some(&title),
         report,
         deck,
@@ -260,8 +268,17 @@ fn started(app: &AppHandle) {
 pub async fn start_session(project: String, fresh: bool, prompt: Option<String>, read_only: Option<bool>, deck: Option<bool>, model: Option<String>, app: AppHandle) -> Result<Option<String>, String> {
     let root = Project::open(Path::new(&project))?.root;
     let prompt = prompt.filter(|p| fresh && !p.trim().is_empty());
-    // A model chosen in the start field of the deck; none: the tool's own default
-    let model = model.filter(|m| fresh && !m.trim().is_empty());
+    // `None`: caller did not choose a model -> fall back to the account's configured default model.
+    // `Some("")`: caller explicitly chose the tool's own default -> pass no `--model` flag.
+    let model = if !fresh {
+        None
+    } else {
+        match model {
+            Some(m) if m.trim().is_empty() => None,
+            Some(m) => Some(m),
+            None => projects::start_with(&root).ok().and_then(|(_, acc)| acc.as_deref().and_then(accounts::default_model)),
+        }
+    };
     let with = tmux::StartWith { prompt: prompt.as_deref(), read_only: fresh && read_only.unwrap_or(false), deck: fresh && deck.unwrap_or(false), model: model.as_deref(), ..Default::default() };
     start_in(&app, &root, fresh, &with)
 }

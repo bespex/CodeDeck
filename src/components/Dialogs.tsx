@@ -1,7 +1,8 @@
-import { setDeckSettings, useDeckSettings } from "../talk";
+import { openModelNotice, setDeckSettings, useDeckSettings } from "../talk";
+import { groupModelChoices } from "../talkModel";
 import { StartRules } from "./StartRules";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { Copy, X } from "lucide-react";
+import { Copy, Sparkles, Star, X } from "lucide-react";
 import { openWelcome, closeWindow, panelView, harnessList, onSettingsSection, type HarnessInfo, appInfo, autostartState, setAutostart, type AutostartState, machineSettings, setMachineSetting, createDesktopProfile, desktopProfiles, setHarnessConnection, harnessConnections, reviewHooks, live, type Connection, globalShortcuts, onShortcutsChanged, openUrl, setAccount, trashAccount, type Account, type AppInfo, type AssistantState, type GlobalShortcut } from "../backend";
 import { useAccounts } from "../accounts";
 import { useFileSettings } from "../fileView";
@@ -11,7 +12,8 @@ import { PlatformFacts, platformFacts } from "./PlatformFacts";
 import { AccountMark, MarkPicker } from "./ProjectMark";
 import { useConnections } from "../assistant";
 import { closeDialog, useDialog, type SettingsSection } from "../dialogs";
-import { lang, setLang, t, T } from "../i18n";
+import { lang, LOCALE, setLang, t, T } from "../i18n";
+import { ModelChangesDialog } from "./ModelChangesDialog";
 import { EventsChoice, ThemeChoice } from "./ThemeChoice";
 import { useWindowHelp, WindowHelp } from "./WindowHelp";
 import { AttentionChoice, QuietChoice } from "./AttentionChoice";
@@ -287,6 +289,7 @@ export function SettingsWindow() {
           {section === "tools" && shownTool && <ToolPage harness={shownTool} />}
         </div>
       </div>
+      <ModelChangesDialog harnesses={harnesses} />
     </div>
   );
 }
@@ -656,11 +659,18 @@ function AccountCard({ account, profiles, connection, harness }: { account: Acco
   const elsewhere = account.connected && !!connection?.other;
   const button = "shrink-0 rounded-md px-2.5 py-0.5 text-[12px] font-medium disabled:opacity-40";
   const [name, setName] = useState(account.name);
+  const [defaultModel, setDefaultModel] = useState(account.defaultModel ?? "");
   const [confirm, setConfirm] = useState(false);
   const [picking, setPicking] = useState(false);
   useEffect(() => setName(account.name), [account.name]);
+  useEffect(() => setDefaultModel(account.defaultModel ?? ""), [account.defaultModel]);
   const home = (p: string) => p.replace(/^\/home\/[^/]+/, "~");
   const options = [...new Set([...profiles, ...(account.desktopProfile ? [account.desktopProfile] : [])])];
+  const knownModels = (useDeckSettings().known?.[harness.id]?.models ?? []).filter((m) => !m.standard);
+  const modelOptions =
+    account.defaultModel && !knownModels.some((m) => m.id === account.defaultModel)
+      ? [{ id: account.defaultModel, label: account.defaultModel }, ...knownModels]
+      : knownModels;
   // Whole class names: Tailwind finds only those it can read in the source
   const [text, dot, state] = elsewhere
     ? ["text-changed", "bg-changed", t("Connected to another CodeDeck")]
@@ -720,6 +730,40 @@ function AccountCard({ account, profiles, connection, harness }: { account: Acco
         {account.connected && harness.hookReview && connection?.review && (
           <Field label={t("Approval")}>
             <ReviewState review={connection.review} harness={harness} onApprove={() => setReviewing(true)} />
+          </Field>
+        )}
+        {harness.capabilities.launch && (
+          <Field label={t("Default model")}>
+            {modelOptions.length > 0 ? (
+              <select
+                value={account.defaultModel ?? ""}
+                onChange={(e) => void setAccount(account.dir, "defaultModel", e.target.value || null)}
+                aria-label={t("Default model")}
+                title={t("Preselected for new sessions in the deck and used for new remote sessions of this account.")}
+                className="max-w-full min-w-0 rounded-md border border-overlay-line bg-base px-1.5 py-0.5 text-slate-200"
+              >
+                <option value="">{t("the tool's default")}</option>
+                {modelOptions.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={defaultModel}
+                onChange={(e) => setDefaultModel(e.target.value)}
+                onBlur={() => {
+                  const trimmed = defaultModel.trim();
+                  if (trimmed !== (account.defaultModel ?? "")) void setAccount(account.dir, "defaultModel", trimmed || null);
+                }}
+                onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                placeholder={t("the tool's default")}
+                aria-label={t("Default model")}
+                title={t("Preselected for new sessions in the deck and used for new remote sessions of this account.")}
+                className="w-full max-w-[16rem] rounded-md border border-overlay-line bg-base px-2 py-0.5 text-slate-200 outline-none placeholder:text-slate-500 focus:border-slate-500"
+              />
+            )}
           </Field>
         )}
         {harness.capabilities.desktopProfiles && (
@@ -924,6 +968,91 @@ function DeckTalkChoice({ harness }: { harness: string }) {
   );
 }
 
+/** Compact tool-level model settings: pinned favourites (grouped by base model) and last model changes. */
+function ToolModels({ harness }: { harness: string }) {
+  const settings = useDeckSettings();
+  const [editing, setEditing] = useState(false);
+  const allModels = settings.known?.[harness]?.models ?? [];
+  const plain = allModels.filter((m) => !m.standard);
+  const last = settings.lastChanges?.[harness];
+  if (plain.length <= 1 && !last) return null;
+  const savedFavs = (settings.favorites?.[harness] ?? []).filter((id) => plain.some((m) => m.id === id));
+  const favSet = new Set(savedFavs);
+  const toggle = (id: string) => {
+    const next = favSet.has(id) ? savedFavs.filter((x) => x !== id) : [...savedFavs, id];
+    setDeckSettings({ favorites: { ...(settings.favorites ?? {}), [harness]: next } });
+  };
+  const clear = () => setDeckSettings({ favorites: { ...(settings.favorites ?? {}), [harness]: [] } });
+  const groups = groupModelChoices(plain);
+  return (
+    <div className="mb-4 rounded-lg border border-overlay-line px-3 py-2.5 text-[12px]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-medium text-slate-200">{t("Models")}</span>
+        {plain.length > 1 && (
+          <span className="text-slate-400">
+            {savedFavs.length > 0
+              ? t("{n} favourites · {m} under “More”", { n: savedFavs.length, m: plain.length - savedFavs.length })
+              : t("All {n} models shown directly", { n: plain.length })}
+          </span>
+        )}
+        <span className="ml-auto flex flex-wrap items-center gap-3">
+          {last && (
+            <button
+              type="button"
+              onClick={() => openModelNotice({ harness, models: allModels, changes: last.changes, at: last.at })}
+              className="action-text flex items-center gap-1 text-[12px] text-slate-400"
+            >
+              <Sparkles className="size-3" />
+              {t("Last changes ({date})", { date: new Date(last.at).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" }) })}
+            </button>
+          )}
+          {plain.length > 1 && (
+            <button type="button" onClick={() => setEditing(!editing)} className="action-text text-[12px] text-slate-300">
+              {editing ? t("Done") : t("Choose favourites…")}
+            </button>
+          )}
+        </span>
+      </div>
+      {editing && (
+        <div className="mt-2.5 flex flex-col gap-2 border-t border-overlay-line pt-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-400">
+            <span>{t("Pinned models appear directly in the start field and conversation; the rest stay under “More”.")}</span>
+            {savedFavs.length > 0 && (
+              <button type="button" onClick={clear} className="action-text shrink-0 text-[11.5px] text-slate-400">
+                {t("Show all")}
+              </button>
+            )}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {groups.map((g, i) => (
+              <div key={g.base ?? `flat-${i}`} className="flex flex-wrap items-center gap-1.5">
+                {g.base && <span className="w-36 shrink-0 truncate text-[11.5px] text-slate-400">{g.base}</span>}
+                <div className="flex flex-wrap gap-1">
+                  {g.items.map(({ choice, short }) => {
+                    const on = favSet.has(choice.id);
+                    return (
+                      <button
+                        key={choice.id}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => toggle(choice.id)}
+                        className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11.5px] ${on ? "border-ai bg-ai/15 text-slate-100" : "border-overlay-line text-slate-400 hover:border-slate-500 hover:text-slate-200"}`}
+                      >
+                        <Star className={`size-2.5 ${on ? "fill-current text-ai" : "opacity-40"}`} />
+                        {short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** One tool's page: its state, a sentence on connecting (the details folded away), its accounts. */
 function ToolPage({ harness: h }: { harness: HarnessInfo }) {
   const hooks = useConnections();
@@ -968,6 +1097,7 @@ function ToolPage({ harness: h }: { harness: HarnessInfo }) {
         )}
       </details>
       {h.capabilities.converse && <DeckTalkChoice harness={h.id} />}
+      <ToolModels harness={h.id} />
       {own.length ? (
         <ul className="flex flex-col gap-3">
           {own.map((a) => (

@@ -403,6 +403,9 @@ pub struct Event {
     /// the tool tells
     #[serde(default)]
     pub account: Option<String>,
+    /// The model the session runs with, where a hook names it (e.g. `SessionStart`)
+    #[serde(default)]
+    pub model: Option<String>,
     /// Where the session runs, as `codedeck hook` saw it from inside the tool's process tree; every
     /// message brings all of it. The adapter leaves it empty, the transport fills it in
     #[serde(default)]

@@ -19,6 +19,121 @@ export interface Choice {
   standard?: boolean;
 }
 
+/** What changed in the models a tool offers since its last conversation. */
+export interface ModelChanges {
+  added: Choice[];
+  removed: Choice[];
+  renamed: { id: string; from: string; to: string }[];
+  standardChanged: { from: string; to: string } | null;
+}
+
+/**
+ * Compares a tool's previously known models with the ones it offers now. Returns `null` when
+ * nothing changed or when there was no previous list yet (first conversation of that tool).
+ */
+export function diffModels(before: Choice[], after: Choice[]): ModelChanges | null {
+  if (before.length === 0 || after.length === 0) return null;
+  const plain = (list: Choice[]) => list.filter((m) => !m.standard);
+  const prevById = new Map(plain(before).map((m) => [m.id, m]));
+  const nextById = new Map(plain(after).map((m) => [m.id, m]));
+  const added = plain(after).filter((m) => !prevById.has(m.id));
+  const removed = plain(before).filter((m) => !nextById.has(m.id));
+  const renamed = plain(after)
+    .filter((m) => {
+      const old = prevById.get(m.id);
+      return old && old.label !== m.label;
+    })
+    .map((m) => ({ id: m.id, from: prevById.get(m.id)!.label || m.id, to: m.label || m.id }));
+  const prevStd = before.find((m) => m.standard)?.label?.trim() || null;
+  const nextStd = after.find((m) => m.standard)?.label?.trim() || null;
+  const standardChanged = prevStd && nextStd && prevStd !== nextStd ? { from: prevStd, to: nextStd } : null;
+  if (added.length === 0 && removed.length === 0 && renamed.length === 0 && !standardChanged) return null;
+  return { added, removed, renamed, standardChanged };
+}
+
+/**
+ * Groups model variants sharing a base name (`Gemini Neon (Low)`, `Gemini Neon (High)` →
+ * `Gemini Neon (Low, High)`) so a change notice stays concise.
+ */
+export function compactModelNames(models: Choice[]): string[] {
+  const order: string[] = [];
+  const variants = new Map<string, string[]>();
+  const single = new Map<string, string>();
+  for (const m of models) {
+    const label = m.label || m.id;
+    const match = /^(.+?)\s*\(([^()]+)\)$/.exec(label);
+    if (match) {
+      const base = match[1].trim();
+      const variant = match[2].trim();
+      if (!variants.has(base)) {
+        variants.set(base, []);
+        order.push(base);
+      }
+      const list = variants.get(base)!;
+      if (!list.includes(variant)) list.push(variant);
+    } else if (!single.has(label)) {
+      single.set(label, label);
+      order.push(`\0${label}`);
+    }
+  }
+  return order.map((key) => {
+    if (key.startsWith("\0")) return key.slice(1);
+    const list = variants.get(key)!;
+    return `${key} (${list.join(", ")})`;
+  });
+}
+
+/**
+ * Splits a tool's offered models into those shown directly (`primary`) and those tucked under
+ * "More" (`more`). When the user pinned favourites for the tool, those (plus the active model) come
+ * first; otherwise the tool's own `more` flag decides.
+ */
+export function splitModels(models: Choice[], favorites: readonly string[] | undefined, activeId: string | null): { primary: Choice[]; more: Choice[] } {
+  const favs = (favorites ?? []).filter((id) => models.some((m) => m.id === id));
+  if (favs.length > 0) {
+    const favSet = new Set(favs);
+    const primary = models.filter((m) => favSet.has(m.id) || (activeId !== null && m.id === activeId));
+    const primaryIds = new Set(primary.map((m) => m.id));
+    return { primary, more: models.filter((m) => !primaryIds.has(m.id)) };
+  }
+  const primary = models.filter((m) => !m.more || (activeId !== null && m.id === activeId));
+  const primaryIds = new Set(primary.map((m) => m.id));
+  return { primary, more: models.filter((m) => !primaryIds.has(m.id)) };
+}
+
+/**
+ * Groups models by base name (`Gemini Neon (High)` → group `Gemini Neon`, variant `High`) for a
+ * tidy selector in Settings; models without a parenthesised variant stay in a single flat group
+ * (`base: null`).
+ */
+export function groupModelChoices(models: Choice[]): { base: string | null; items: { choice: Choice; short: string }[] }[] {
+  const groups: { base: string | null; items: { choice: Choice; short: string }[] }[] = [];
+  const byBase = new Map<string, { base: string | null; items: { choice: Choice; short: string }[] }>();
+  let plain: { base: string | null; items: { choice: Choice; short: string }[] } | null = null;
+  for (const choice of models) {
+    const label = choice.label || choice.id;
+    const match = /^(.+?)\s*\(([^()]+)\)$/.exec(label);
+    if (match) {
+      const base = match[1].trim();
+      const short = match[2].trim();
+      let g = byBase.get(base);
+      if (!g) {
+        g = { base, items: [] };
+        byBase.set(base, g);
+        groups.push(g);
+      }
+      g.items.push({ choice, short });
+    } else {
+      if (!plain) {
+        plain = { base: null, items: [] };
+        groups.push(plain);
+      }
+      plain.items.push({ choice, short: label });
+    }
+  }
+  return groups;
+}
+
 export interface Offer {
   id: string;
   what: "edits_free" | "rule";

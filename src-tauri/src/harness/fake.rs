@@ -83,6 +83,7 @@ impl Harness for Fake {
             task_ended: text("ended"),
             detail: text("detail"),
             account: text("account"),
+            model: None,
             place: None,
         })
     }

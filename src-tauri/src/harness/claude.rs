@@ -165,6 +165,7 @@ impl Harness for Claude {
             background: (name == "Stop").then(|| running_tasks(raw)),
             task_ended: raw["prompt"].as_str().and_then(task_ended_by),
             account: raw["transcript_path"].as_str().and_then(account_from_log),
+            model: None,
             place: None,
         })
     }

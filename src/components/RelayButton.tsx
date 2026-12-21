@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { Repeat } from "lucide-react";
 import type { AccountUsage, Session } from "../backend";
-import { limitsOf } from "../usage";
+import { isTight } from "../usage";
 import { changesText } from "../changes";
 import { gather, GAP } from "../review";
 import { lang, t } from "../i18n";
@@ -19,7 +19,7 @@ import { useReviewFacts } from "../windowFacts";
 function tight(usage: AccountUsage[], account: string | null | undefined, now: number, model: string | null): boolean {
   // By how full it is, not by the pace: "too fast" alone is no reason to hand the work on. Only the
   // limits of the session's group of models count, when its account has groups
-  return limitsOf(usage.find((u) => u.account === account), now, model).some((l) => l.window.used >= 90);
+  return isTight(usage.find((u) => u.account === account), now, model, 90);
 }
 
 /**

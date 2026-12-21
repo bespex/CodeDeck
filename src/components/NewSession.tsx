@@ -9,13 +9,14 @@ import { ChevronDown, Loader, MessagesSquare, RadioTower, Settings } from "lucid
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { awaitSessionStart, bindAwaitedTmux, setDeckSettings, startsInDeck, useDeckSettings, type OpensAfter } from "../talk";
+import { splitModels } from "../talkModel";
 import { openSession, openSettings, pendingSession, pendingSessions, promptRead, setProject, startSession, type Account, type AssistantState, type ProjectInfo } from "../backend";
 import { useAccounts } from "../accounts";
 import { useNow } from "../attention";
 import { LOCALE, since, t } from "../i18n";
 import { useProjectAccount, useProjectLook } from "../projectLook";
 import { usePreparedPrompts } from "../prompts";
-import { blockedUntil, limitName, limitsOf, resetAt, STANDING_FILL, worst, type Limit } from "../usage";
+import { blockedUntil, isTight, limitName, limitsOf, resetAt, STANDING_FILL, worst, type Limit } from "../usage";
 import { usePopover } from "./ProjectHeader";
 import { AccountMark } from "./ProjectMark";
 import { store } from "../store";
@@ -60,26 +61,50 @@ export function useStarter(project: ProjectInfo | null, assistant: AssistantStat
   const all = useAccounts();
   const accounts = useMemo(() => all.filter((a) => a.kind !== "backup" && tools.some((h) => h.id === a.harness)), [all, tools]);
   // With the `model` it will start with, only the limits of that model's group count (an account whose
-  // tool has groups of models); without one, all of them
+  // tool has groups of models); without one, only when every group is tight/blocked
   const standing = (a: Account, model?: string | null): Standing => {
-    const limits = limitsOf(assistant.usage.find((u) => u.account === a.dir), now, model);
-    return { limits, blocked: blockedUntil(assistant.usage, a.dir, now, model), tight: limits.some((l) => l.window.used >= TIGHT) };
+    const usage = assistant.usage.find((u) => u.account === a.dir);
+    const limits = limitsOf(usage, now, model);
+    return { limits, blocked: blockedUntil(assistant.usage, a.dir, now, model), tight: isTight(usage, now, model, TIGHT) };
   };
   const [busy, setBusy] = useState(false);
   const settings = useDeckSettings();
   const toolOf = (a: Account | null) => tools.find((h) => h.id === (a?.harness ?? tools[0]?.id));
+  // The model an account would start with (account's configured default model first; for in-deck
+  // sessions falling back to the tool's last choice, default, or first offered model)
+  const defaultModelChoiceOf = (a: Account, deck: boolean): { id: string; label: string; standard: boolean } | null => {
+    const h = toolOf(a)?.id;
+    if (!h) return null;
+    const allModels = settings.known?.[h]?.models ?? [];
+    if (a.defaultModel) {
+      const found = allModels.find((m) => m.id === a.defaultModel);
+      return { id: a.defaultModel, label: found?.label ?? a.defaultModel, standard: false };
+    }
+    if (!deck) return null;
+    const saved = settings.models?.[h] ?? null;
+    const list = allModels.filter((m) => !m.more || m.id === saved);
+    const chosen = list.find((m) => m.id === saved) ?? list.find((m) => m.standard) ?? list[0] ?? null;
+    return chosen ? { id: chosen.id, label: chosen.label, standard: !!chosen.standard } : saved ? { id: saved, label: saved, standard: false } : null;
+  };
+  const modelOf = (a: Account, deck: boolean): string | null => {
+    const c = defaultModelChoiceOf(a, deck);
+    return c ? `${c.id} ${c.label}` : null;
+  };
   // Whether a session of this account can be led from the deck (and that is not switched off for its tool)
   const canConverse = (a: Account | null) => !!toolOf(a)?.capabilities.converse && !settings.off.includes(toolOf(a)?.id ?? "");
   const deckable = accounts.filter((a) => canConverse(a));
   const deckPossible = deckable.length > 0 || (accounts.length === 0 && canConverse(null));
-  const roomy = (a: Account) => a.connected && !standing(a).tight && standing(a).blocked === null;
+  const roomy = (a: Account, deck: boolean) => {
+    const s = standing(a, modelOf(a, deck));
+    return a.connected && !s.tight && s.blocked === null;
+  };
   // What a click at a place starts with: the account chosen last there, unless its limit is (nearly) used
   // up and another connected one has room. It says so, it does not switch in silence
   const offerIn = (deck: boolean) => {
     const list = deck ? deckable : accounts;
     const kept = project ? localStorage.getItem(placeKey(project.path, deck)) : null;
     const fallback = list.find((a) => a.dir === kept) ?? list.find((a) => a.dir === remembered?.dir) ?? list[0] ?? null;
-    const offered = fallback && !roomy(fallback) ? (list.find((a) => a.dir !== fallback.dir && roomy(a)) ?? fallback) : fallback;
+    const offered = fallback && !roomy(fallback, deck) ? (list.find((a) => a.dir !== fallback.dir && roomy(a, deck)) ?? fallback) : fallback;
     return { offered, fallback, switched: !!offered && !!fallback && offered.dir !== fallback.dir };
   };
   // The place chosen last: where a prepared prompt starts with one click
@@ -103,7 +128,18 @@ export function useStarter(project: ProjectInfo | null, assistant: AssistantStat
         inDeck ? "deck" : "remote",
         assistant.sessions.map((s) => s.id),
       );
-      const name = await startSession(project.path, true, prompt, readOnly, inDeck, inDeck ? model : null);
+      // When the caller did not specify a model (quick-start button or prepared prompt), use the
+      // account's configured default model (for both deck and remote) or the deck's remembered one
+      const resolvedModel =
+        model !== undefined
+          ? model
+          : account
+            ? (() => {
+                const c = defaultModelChoiceOf(account, inDeck);
+                return c && !c.standard ? c.id : null;
+              })()
+            : null;
+      const name = await startSession(project.path, true, prompt, readOnly, inDeck, resolvedModel);
       if (name) bindAwaitedTmux(name);
       if (name && !inDeck) {
         const after = settings.after === "desktop" && !toolOf(account)?.capabilities.desktop ? "terminal" : settings.after;
@@ -116,7 +152,7 @@ export function useStarter(project: ProjectInfo | null, assistant: AssistantStat
   };
   const canReadOnly = (a: Account | null) => !!toolOf(a)?.capabilities.readOnly;
   // The backend knows: the project's tool starts sessions, and tmux is there (the bell says what lacks)
-  return { can: assistant.canStart && !!project, accounts, deckable, deckPossible, offerIn, lastDeck, offered, fallback, switched, standing, start, busy, canReadOnly, canConverse, toolOf, now };
+  return { can: assistant.canStart && !!project, accounts, deckable, deckPossible, offerIn, lastDeck, offered, fallback, switched, standing, modelOf, defaultModelChoiceOf, start, busy, canReadOnly, canConverse, toolOf, now };
 }
 export type Starter = ReturnType<typeof useStarter>;
 
@@ -280,22 +316,43 @@ export function StartField({ starter, deck: given, switchable = false, initialTe
       .then((body) => setText(body))
       .catch(() => setText(""));
   };
-  // In the deck: mode and model as the tool offered them in its last conversation (it tells them only once it runs)
+  // In the deck: mode and model as the tool offered them in its last conversation (it tells them only once it runs).
+  // An account's configured `defaultModel` takes precedence and preselects the model for that account;
+  // picking another model in the start field overrides it for this session only.
   const known = settings.known?.[harness];
   const mode = settings.modes[harness] ?? null;
-  const model = settings.models?.[harness] ?? null;
+  const accountDefault = chosen?.defaultModel ?? null;
+  const [pickedModel, setPickedModel] = useState<string | null>(null);
+  const [showAllModels, setShowAllModels] = useState(false);
+  useEffect(() => {
+    setPickedModel(null);
+    setShowAllModels(false);
+  }, [chosen?.dir]);
+  const activeModelId = pickedModel ?? accountDefault ?? settings.models?.[harness] ?? null;
   const modes = known?.modes.filter((m) => !m.more || m.id === mode) ?? [];
-  const models = known?.models.filter((m) => !m.more || m.id === model) ?? [];
-  const chosenModel = models.find((m) => m.id === model) ?? models.find((m) => m.standard) ?? null;
+  const allKnownModels = known?.models ?? [];
+  const modelSplit = splitModels(allKnownModels, settings.favorites?.[harness], activeModelId);
+  const models = showAllModels ? allKnownModels : modelSplit.primary;
+  const chosenModel =
+    allKnownModels.find((m) => m.id === activeModelId) ??
+    (activeModelId ? { id: activeModelId, label: activeModelId, more: false, standard: false } : null) ??
+    modelSplit.primary.find((m) => m.standard) ??
+    modelSplit.primary[0] ??
+    null;
   const desktop = !!tool?.capabilities.desktop;
   const after: OpensAfter = settings.after === "desktop" && !desktop ? "terminal" : settings.after;
-  // The model chosen for the deck, by id and name, for the accounts of its tool
-  const modelOf = (a: Account) => (inDeck && a.harness === harness && chosenModel ? `${chosenModel.id} ${chosenModel.label}` : null);
+  const modelOf = (a: Account) =>
+    inDeck && chosen && a.dir === chosen.dir && chosenModel ? `${chosenModel.id} ${chosenModel.label}` : starter.modelOf(a, inDeck);
   const blocked = chosen ? standing(chosen, modelOf(chosen)).blocked : null;
   const reading = canReadOnly(chosen);
   // A used up limit only warns: the figure may be stale (it is as fresh as the last report of a session of that
-  // account), and the tool itself says whether it can work (user, 2026-12-20)
-  const go = () => !busy && onStart(chosen, from === NONE ? "" : text, reading && readOnly, inDeck, inDeck && chosenModel && !chosenModel.standard ? chosenModel.id : null);
+  // account), and the tool itself says whether it can work (user, 2026-12-20).
+  // Empty string tells the backend to use the tool's own default even when the account has a `defaultModel`.
+  const go = () => {
+    if (busy) return;
+    const startModel = inDeck ? (chosenModel ? (chosenModel.standard ? "" : chosenModel.id) : null) : accountDefault;
+    onStart(chosen, from === NONE ? "" : text, reading && readOnly, inDeck, startModel);
+  };
   const Sign = inDeck ? DeckSign : RemoteSign;
   const field = (
     <div
@@ -377,9 +434,29 @@ export function StartField({ starter, deck: given, switchable = false, initialTe
       )}
       {inDeck && models.length > 0 && (
         <section className="flex flex-col gap-1.5">
-          <h3 className={HEAD}>{t("Model")}</h3>
-          <Segments label={t("Model")} value={chosenModel?.id ?? null} options={models.map((m) => ({ id: m.id, ...modelWords(m) }))} onChoose={(id) => setDeckSettings({ models: { ...(settings.models ?? {}), [harness]: id } })} />
+          <div className="flex items-center justify-between gap-2">
+            <h3 className={HEAD}>{t("Model")}</h3>
+            {modelSplit.more.length > 0 && (
+              <button type="button" onClick={() => setShowAllModels(!showAllModels)} className="action-text text-[11px] text-slate-400">
+                {showAllModels ? t("Fewer") : t("More ({n})…", { n: modelSplit.more.length })}
+              </button>
+            )}
+          </div>
+          <Segments
+            label={t("Model")}
+            value={chosenModel?.id ?? null}
+            options={models.map((m) => ({ id: m.id, ...modelWords(m) }))}
+            onChoose={(id) => {
+              setPickedModel(id);
+              if (!accountDefault) setDeckSettings({ models: { ...(settings.models ?? {}), [harness]: id } });
+            }}
+          />
         </section>
+      )}
+      {!inDeck && accountDefault && (
+        <p className="text-[11px] text-slate-400">
+          {t("Default model: {model}", { model: chosen ? (starter.defaultModelChoiceOf(chosen, false)?.label ?? accountDefault) : accountDefault })}
+        </p>
       )}
       {!inDeck && (
         <section className="flex flex-col gap-1.5">
@@ -512,11 +589,20 @@ function PromptRow({ on, onClick, name, about, badge, age }: { on: boolean; onCl
 function AccountState({ account: a, standing: s, now, small = false }: { account: Account; standing: Standing; now: number; small?: boolean }) {
   if (!a.connected) return <span className="shrink-0 text-[11px] text-changed">{t("not connected")}</span>;
   if (s.blocked !== null) return <span className="shrink-0 text-[11px] text-problem">{t("used up until {time}", { time: resetAt(s.blocked, now, LOCALE) })}</span>;
-  const top = [...s.limits].sort((x, y) => y.window.used - x.window.used)[0];
+  // When an account has several groups of models and no model is fixed (e.g. remote start), show
+  // the bar for the groups that still have room so one exhausted group does not paint the account red
+  const blockedGroups = new Set(s.limits.filter((l) => l.group !== null && l.standing === "limit").map((l) => l.group));
+  const free = blockedGroups.size ? s.limits.filter((l) => l.group === null || !blockedGroups.has(l.group)) : s.limits;
+  const pool = free.length ? free : s.limits;
+  const top = [...pool].sort((x, y) => y.window.used - x.window.used)[0];
   if (!top) return null;
   const used = Math.round(top.window.used);
+  const tip =
+    blockedGroups.size > 0
+      ? s.limits.map((l) => `${limitName(l)}: ${Math.round(l.window.used)} %`).join("\n")
+      : `${limitName(top)}: ${used} %`;
   return (
-    <span title={`${limitName(top)}: ${used} %`} className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-400 tabular-nums">
+    <span title={tip} className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-400 tabular-nums">
       <span className={`h-1 overflow-hidden rounded-full bg-line ${small ? "w-7" : "w-10"}`}>
         <span className={`block h-full ${STANDING_FILL[worst([top])]}`} style={{ width: `${Math.min(100, used)}%` }} />
       </span>

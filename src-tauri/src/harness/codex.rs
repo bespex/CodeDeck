@@ -202,6 +202,7 @@ impl Harness for Codex {
             background: None,
             task_ended: None,
             account: raw["transcript_path"].as_str().and_then(account_from_log),
+            model: None,
             place: None,
         })
     }

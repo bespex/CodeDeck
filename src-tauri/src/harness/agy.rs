@@ -412,6 +412,7 @@ fn from_hook(raw: &Value) -> Option<Event> {
         background: None,
         task_ended: None,
         account: Some(root().display().to_string()),
+        model: cut(&raw["modelName"], 200),
         place: None,
     })
 }
@@ -505,6 +506,7 @@ fn from_state(raw: &Value, told: &Told, before: Option<Doing>) -> Option<Event> 
         background: None,
         task_ended: None,
         account: Some(root().display().to_string()),
+        model: None,
         place: None,
     })
 }
@@ -599,6 +601,9 @@ fn usage_from_cli(raw: &Value, account: String) -> Option<Usage> {
         // Its id from its buckets, as the status line names them; else its place in the list
         let id = buckets.iter().find_map(|b| b["id"].as_str().and_then(group_of)).unwrap_or_else(|| format!("group-{i}"));
         for bucket in buckets {
+            if bucket["disabled"].as_bool() == Some(true) {
+                continue;
+            }
             let Some(minutes) = bucket["window"].as_str().or_else(|| bucket["id"].as_str()).and_then(minutes_of) else { continue };
             limits.extend(window_of(minutes, bucket, Some(id.clone())));
         }
@@ -963,6 +968,7 @@ mod tests {
         // The title command's idle, first seen, is a conversation that is there
         assert_eq!(kinds, [Some(SessionStarted), Some(PromptSubmitted), None, Some(BeforeWrite), Some(AfterWrite), Some(BeforeWrite), None, Some(TurnDone), Some(Waiting), Some(SessionStarted), None, None]);
         assert_eq!(event(0).unwrap().log.as_deref(), Some("/h/.gemini/antigravity-cli/brain/da7b/.system_generated/logs/transcript_full.jsonl"));
+        assert_eq!(event(0).unwrap().model.as_deref(), Some("gemini-4-hydrogen-high"));
         assert_eq!(event(1).unwrap().prompt.as_deref(), Some("Create b.txt"));
         assert_eq!(event(3).unwrap().file.as_deref(), Some("/p/b.txt"));
         let shell = event(5).unwrap();
@@ -1142,7 +1148,8 @@ mod tests {
                             "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
                             "buckets": [
                                 { "id": "3p-weekly", "window": "weekly", "remaining_fraction": 1.0 },
-                                { "id": "3p-5h", "window": "5h", "remaining_fraction": 1.0 }
+                                { "id": "3p-5h", "window": "5h", "remaining_fraction": 1.0 },
+                                { "id": "3p-daily", "window": "daily", "disabled": true, "remaining_fraction": 0.0 }
                             ]
                         }
                     ]

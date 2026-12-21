@@ -53,11 +53,16 @@ function labelOf(minutes: number): string {
 
 const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
-/** As `groupOf` in src/usage.ts: the group listing a model whose every word is in `model`. */
-function groupOf(usage: AccountUsage, model: string | null | undefined): string | null {
-  if (!model || !usage.groups?.length) return null;
+/** As `groupOf` in src/usage.ts: listed model words first, else a unique group id match. */
+function groupOf(usage: AccountUsage | null | undefined, model: string | null | undefined): string | null {
+  if (!model || !usage) return null;
   const has = new Set(words(model));
-  return usage.groups.find((g) => g.models.some((m) => words(m).length > 0 && words(m).every((w) => has.has(w))))?.id ?? null;
+  if (has.size === 0) return null;
+  const hit = usage.groups?.find((g) => g.models.some((m) => words(m).length > 0 && words(m).every((w) => has.has(w))));
+  if (hit) return hit.id;
+  const ids = [...new Set([...(usage.groups ?? []).map((g) => g.id), ...(usage.limits ?? []).map((w) => w.group).filter((g): g is string => !!g)])];
+  const byId = ids.filter((id) => words(id).length > 0 && words(id).every((w) => has.has(w)));
+  return byId.length === 1 ? byId[0] : null;
 }
 
 /** The limits still current, shortest first; with a `model` of a known group only that group's. As `limitsOf` in src/usage.ts. */
@@ -83,10 +88,26 @@ export function limitsOf(usage: AccountUsage | null | undefined, now: number, mo
 const RANK: Record<Standing, number> = { fine: 0, near: 1, pace: 1, limit: 2 };
 export const worst = (limits: Limit[]): Standing => limits.reduce<Standing>((w, l) => (RANK[l.standing] > RANK[w] ? l.standing : w), "fine");
 
-/** When the account's limit starts over, if it is used up now (Unix seconds); else `null`. As `blockedUntil` in src/usage.ts. */
+/** When the account's limit starts over, if it is used up now (Unix seconds); else `null`. As `accountBlockedUntil` in src/usage.ts. */
 export function blockedUntil(usage: AccountUsage | null | undefined, now: number, model?: string | null): number | null {
-  const found = limitsOf(usage, now, model).filter((l) => l.standing === "limit");
-  return found.length ? Math.max(...found.map((l) => l.window.resetsAt)) : null;
+  if (!usage) return null;
+  const limits = limitsOf(usage, now, model);
+  const whole = limits.filter((l) => l.window.group == null && l.standing === "limit");
+  if (whole.length) return Math.max(...whole.map((l) => l.window.resetsAt));
+  const grouped = limits.filter((l) => l.window.group != null);
+  if (grouped.length === 0) return null;
+  if (groupOf(usage, model) !== null) {
+    const hit = grouped.filter((l) => l.standing === "limit");
+    return hit.length ? Math.max(...hit.map((l) => l.window.resetsAt)) : null;
+  }
+  const allGroups = new Set([...(usage.groups ?? []).map((g) => g.id), ...grouped.map((l) => l.window.group!)]);
+  let earliest = Infinity;
+  for (const id of allGroups) {
+    const hit = grouped.filter((l) => l.window.group === id && l.standing === "limit");
+    if (hit.length === 0) return null;
+    earliest = Math.min(earliest, Math.max(...hit.map((l) => l.window.resetsAt)));
+  }
+  return Number.isFinite(earliest) ? earliest : null;
 }
 
 /** `3 h 5 min`, `22 min`, `3 d 1 h`. */

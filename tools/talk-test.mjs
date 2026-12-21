@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { talkOf, taken, answerOf, asidesOf, writtenIn, workOf, waitingOn, busy, draftsIn, resultsOf, pagesIn, spanOf, clockOf, sessionToShow, GO_ON, EMPTY_TALK } from "../src/talkModel.ts";
+import { talkOf, taken, answerOf, asidesOf, writtenIn, workOf, waitingOn, busy, draftsIn, resultsOf, pagesIn, spanOf, clockOf, sessionToShow, diffModels, compactModelNames, splitModels, groupModelChoices, GO_ON, EMPTY_TALK } from "../src/talkModel.ts";
 import { inLanguage } from "../src/userLanguage.ts";
 
 const asked = (text) => ({ kind: "asked", text, images: 0 });
@@ -217,4 +217,54 @@ test("what CodeDeck asks names the user's language at its end", () => {
   assert.ok(german.startsWith(GO_ON) && german.includes("answer in German"));
   // An English interface does not claim that the user writes English
   assert.ok(!inLanguage("en", GO_ON).includes("English"));
+});
+
+test("detects added, removed, renamed models and standard changes, and groups variants", () => {
+  const m = (id, label, extra = {}) => ({ id, label, more: false, ...extra });
+  const before = [
+    m("default", "Opus 5.5", { standard: true }),
+    m("opus", "Opus 5.5"),
+    m("gemini-4-neon-low", "Gemini Neon (Low)"),
+    m("gemini-4-neon-high", "Gemini Neon (High)"),
+  ];
+  // First discovery or identical list: no change
+  assert.equal(diffModels([], before), null);
+  assert.equal(diffModels(before, before), null);
+
+  const after = [
+    m("default", "Opus 6", { standard: true }),
+    m("opus", "Opus 6"),
+    m("gemini-5-xenon-low", "Gemini Xenon (Low)"),
+    m("gemini-5-xenon-high", "Gemini Xenon (High)"),
+  ];
+  const diff = diffModels(before, after);
+  assert.ok(diff);
+  assert.deepEqual(diff.standardChanged, { from: "Opus 5.5", to: "Opus 6" });
+  assert.deepEqual(diff.renamed, [{ id: "opus", from: "Opus 5.5", to: "Opus 6" }]);
+  assert.deepEqual(compactModelNames(diff.added), ["Gemini Xenon (Low, High)"]);
+  assert.deepEqual(compactModelNames(diff.removed), ["Gemini Neon (Low, High)"]);
+});
+
+test("splits models by favourites and groups variants for settings", () => {
+  const m = (id, label, extra = {}) => ({ id, label, more: false, ...extra });
+  const list = [
+    m("a-low", "Alpha (Low)"),
+    m("a-high", "Alpha (High)"),
+    m("b", "Beta"),
+    m("old", "Legacy", { more: true }),
+  ];
+  // Without favourites: tool's `more` flag decides
+  const plain = splitModels(list, [], null);
+  assert.deepEqual(plain.primary.map((x) => x.id), ["a-low", "a-high", "b"]);
+  assert.deepEqual(plain.more.map((x) => x.id), ["old"]);
+  // With favourites: pinned + active model come first, rest under More
+  const fav = splitModels(list, ["a-high"], "b");
+  assert.deepEqual(fav.primary.map((x) => x.id), ["a-high", "b"]);
+  assert.deepEqual(fav.more.map((x) => x.id), ["a-low", "old"]);
+  // Grouping by base name keeps variants together and flat models separate
+  const grouped = groupModelChoices(list);
+  assert.equal(grouped[0].base, "Alpha");
+  assert.deepEqual(grouped[0].items.map((i) => i.short), ["Low", "High"]);
+  assert.equal(grouped[1].base, null);
+  assert.deepEqual(grouped[1].items.map((i) => i.short), ["Beta", "Legacy"]);
 });

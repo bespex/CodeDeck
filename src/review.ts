@@ -221,8 +221,8 @@ function requestText(request: string, refs: ChangeRef[], said: Report[], paths: 
 }
 
 /** Starts the reviewer in `account` with the request: a handover (docs/ARBEITSMODI.md 3). Its id. */
-export async function startReview(project: string, account: string, source: ReviewSource, request: string, got: Gathered, scope: ReviewScope, look = "", report = false, deck = false): Promise<string> {
-  return startHandover(project, account, { ...reviewRequest(source, request, got, scope, look, report), deck: deck && !report });
+export async function startReview(project: string, account: string, source: ReviewSource, request: string, got: Gathered, scope: ReviewScope, look = "", report = false, deck = false, model?: string | null): Promise<string> {
+  return startHandover(project, account, { ...reviewRequest(source, request, got, scope, look, report), deck: deck && !report, ...(model !== undefined ? { model } : {}) });
 }
 
 /** The handover for a new reviewer, as `startReview` gives it. */
@@ -275,10 +275,11 @@ export const onReviewAsked = asked.subscribe;
 
 /* ── The review dialogue (docs/ARBEITSMODI.md 10.11) ─────────────────────── */
 
-/** What the dialog keeps per project: who gives the second opinion, and how. */
+/** What the dialog keeps per project: who gives the second opinion, how, and which model per account. */
 export interface ReviewPrefs {
   account?: string;
   mode?: "report" | "deck" | "conversation";
+  models?: Record<string, string>;
 }
 
 const prefsKey = (project: string) => `codedeck.review.prefs:${project}`;

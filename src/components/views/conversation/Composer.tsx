@@ -6,7 +6,7 @@ import { dropAnswerNote, notesText, sentAnswerNotes, useAnswerNotes, type Answer
 import { clipboardPaste, type AccountUsage as AccountUsageFigures, type SessionContext } from "../../../backend";
 import { t } from "../../../i18n";
 import { draftOf, keepDraft, onGivenBack, rememberChoices, say, setDeckSettings, useComposerFocusRequest, useDeckSettings } from "../../../talk";
-import { busy, waitingOn, type Choice, type Command, type Talk } from "../../../talkModel";
+import { busy, splitModels, waitingOn, type Choice, type Command, type Talk } from "../../../talkModel";
 import { DropUp } from "../../DropUp";
 import { AccountMark } from "../../ProjectMark";
 import { accountLook, useAccounts } from "../../../accounts";
@@ -358,7 +358,16 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
             className="block w-full resize-none bg-transparent px-3 pt-2 pb-1 text-[13px] leading-relaxed outline-none disabled:opacity-60"
           />
           <div className="flex h-8 items-center gap-3 px-1.5 text-[12px] whitespace-nowrap text-slate-500">
-            {account && <AccountChip dir={account} usage={usage} model={talk.model} />}
+            {account && (
+              <AccountChip
+                dir={account}
+                usage={usage}
+                model={(() => {
+                  const m = talk.model ? talk.models.find((c) => c.id === talk.model) : null;
+                  return m ? `${m.id} ${m.label}` : talk.model;
+                })()}
+              />
+            )}
             {open && <WorkChoices session={session} harness={harness} talk={talk} onFailed={setFailed} />}
             {about && (
               <span title={about.title} className="shrink-0">
@@ -448,14 +457,15 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
  * tool in the deck starts, so that its first prompt does not ask what is always allowed.
  */
 function WorkChoices({ session, harness, talk, onFailed }: { session: string; harness: string; talk: Talk; onFailed: (why: string) => void }) {
-  const modes = useDeckSettings().modes;
+  const settings = useDeckSettings();
+  const modes = settings.modes;
   const fail = (e: unknown) => onFailed(String(e));
   // What the tool offers, kept for the start field of the next session in the deck
   useEffect(() => rememberChoices(harness, talk.modes, talk.models), [harness, talk.modes, talk.models]);
-  // The ones offered first; one chosen from further down stays in sight
-  const models = talk.models.filter((m) => !m.more || m.id === talk.model);
+  // Pinned favourites (or tool's primary models) first, the rest reachable under "More"
+  const modelSplit = splitModels(talk.models, settings.favorites?.[harness], talk.model);
   const mode = talk.modes.find((m) => m.id === talk.mode);
-  const shownModel = models.find((m) => m.id === talk.model);
+  const shownModel = talk.models.find((m) => m.id === talk.model);
   return (
     <span className="flex shrink-0 items-center gap-1">
       {talk.modes.length > 0 && (
@@ -471,13 +481,14 @@ function WorkChoices({ session, harness, talk, onFailed }: { session: string; ha
           }}
         />
       )}
-      {models.length > 0 && (
+      {modelSplit.primary.length > 0 && (
         <DropUp
           label={t("Model")}
           title={t("Model")}
           value={talk.model}
           shown={shownModel ? modelWords(shownModel).label : (talk.model ?? t("Model"))}
-          options={models.map((m) => ({ id: m.id, ...modelWords(m) }))}
+          options={modelSplit.primary.map((m) => ({ id: m.id, ...modelWords(m) }))}
+          moreOptions={modelSplit.more.map((m) => ({ id: m.id, ...modelWords(m) }))}
           onChoose={(model) => say(session, { kind: "model", model }).catch(fail)}
         />
       )}

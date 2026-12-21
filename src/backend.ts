@@ -1898,6 +1898,8 @@ export interface HandoverRequest {
   report?: boolean;
   /** The new session is led from the deck (never a report) */
   deck?: boolean;
+  /** Optional model override (`""`: tool's own default, omitted/null: account's default model) */
+  model?: string | null;
 }
 
 let mockHandovers = 0;
@@ -2949,17 +2951,19 @@ export interface Account {
   mark: ProjectMarkSpec | null;
   /** The desktop app's data folder for it; `null`: the app's default */
   desktopProfile: string | null;
+  /** The default model for new sessions of this account; `null`: the tool's default */
+  defaultModel: string | null;
   /** in use (has sessions) · not used yet · looks like a backup copy */
   kind: "used" | "unused" | "backup";
   connected: boolean;
 }
 
 const mockAccounts: Account[] = [
-  { harness: "claude", dir: "/home/me/.claude", name: "Work", color: "#7f95ff", mark: { kind: "icon", value: "briefcase" }, desktopProfile: "/home/me/.config/claude-desktop-work", kind: "used", connected: true },
-  { harness: "claude", dir: "/home/me/.claude-private", name: "Private", color: "#4fc9bd", mark: { kind: "icon", value: "house" }, desktopProfile: null, kind: "used", connected: false },
-  { harness: "codex", dir: "/home/me/.codex", name: "codex", color: "#e8a33d", mark: { kind: "icon", value: "agent-codex" }, desktopProfile: null, kind: "used", connected: true },
-  { harness: "agy", dir: "/home/me/.gemini", name: "Antigravity", color: "#5fb3a3", mark: { kind: "icon", value: "agent-agy" }, desktopProfile: null, kind: "used", connected: false },
-  { harness: "claude", dir: "/home/me/.claude-cleanup-2026", name: "claude-cleanup-2026", color: "#e391d0", mark: { kind: "icon", value: "agent-claude" }, desktopProfile: null, kind: "backup", connected: false },
+  { harness: "claude", dir: "/home/me/.claude", name: "Work", color: "#7f95ff", mark: { kind: "icon", value: "briefcase" }, desktopProfile: "/home/me/.config/claude-desktop-work", defaultModel: null, kind: "used", connected: true },
+  { harness: "claude", dir: "/home/me/.claude-private", name: "Private", color: "#4fc9bd", mark: { kind: "icon", value: "house" }, desktopProfile: null, defaultModel: null, kind: "used", connected: false },
+  { harness: "codex", dir: "/home/me/.codex", name: "codex", color: "#e8a33d", mark: { kind: "icon", value: "agent-codex" }, desktopProfile: null, defaultModel: null, kind: "used", connected: true },
+  { harness: "agy", dir: "/home/me/.gemini", name: "Antigravity", color: "#5fb3a3", mark: { kind: "icon", value: "agent-agy" }, desktopProfile: null, defaultModel: null, kind: "used", connected: false },
+  { harness: "claude", dir: "/home/me/.claude-cleanup-2026", name: "claude-cleanup-2026", color: "#e391d0", mark: { kind: "icon", value: "agent-claude" }, desktopProfile: null, defaultModel: null, kind: "backup", connected: false },
 ];
 const mockAccountListeners = new Set<() => void>();
 
@@ -2968,8 +2972,8 @@ export function accountsList(): Promise<Account[]> {
   return Promise.resolve(mockAccounts.map((a) => ({ ...a })));
 }
 
-/** Changes an account's name, colour or desktop profile (`null`: back to the default). */
-export function setAccount(dir: string, field: "name" | "color" | "desktopProfile" | "mark", value: unknown): Promise<void> {
+/** Changes an account's name, colour, desktop profile or default model (`null`: back to the default). */
+export function setAccount(dir: string, field: "name" | "color" | "desktopProfile" | "defaultModel" | "mark", value: unknown): Promise<void> {
   if (live) return invoke("set_account", { dir, field, value });
   const a = mockAccounts.find((x) => x.dir === dir);
   if (a) Object.assign(a, { [field]: value ?? (field === "name" ? dir.split("/").pop()!.replace(/^\./, "") : null) });

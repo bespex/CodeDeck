@@ -15,6 +15,7 @@ import { RepoActions, type Anchor } from "./components/RepoActions";
 import { useAttention } from "./attention";
 import { setNewsProject } from "./news";
 import { Dialogs } from "./components/Dialogs";
+import { ModelChangesDialog } from "./components/ModelChangesDialog";
 import { openDialog } from "./dialogs";
 import { revealInTree } from "./fileView";
 import { projectSwitched } from "./windowIcon";
@@ -241,6 +242,7 @@ export default function App() {
       </div>
       {logOpen && <GitLog onClose={() => setLogOpen(false)} />}
       <Dialogs assistant={assistant} />
+      <ModelChangesDialog harnesses={assistant.harnesses} />
       {actions && actionsRepo && (
         <RepoActions
           key={actions.repo}
