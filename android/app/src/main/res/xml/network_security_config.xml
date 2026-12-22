@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cleartext HTTP is used only during initial LAN pairing to fetch CodeDeck's own CA certificate
+     (/codedeck-ca.crt); all API and WebView traffic afterwards runs over HTTPS pinned to that CA. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

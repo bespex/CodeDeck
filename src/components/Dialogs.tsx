@@ -184,6 +184,7 @@ export function Shortcuts() {
     ]),
     [`${t("Ctrl")}+W`, t("Close project (its window; the last one leaves the start page)")],
     [`${t("Ctrl")}+Tab`, t("Back to the project shown before")],
+    [`${t("Ctrl")}+1–4`, t("Switch between the tabs of the deck (Conversation, Workbench, Changes, Activity)")],
     [`${t("Ctrl")}+G`, t("Git actions of the project's repository: commit, pull, push, fetch")],
     [t("Ctrl+Shift+G"), t("Git commands CodeDeck ran")],
     [t("Ctrl+Shift+P"), t("Open or close the project management")],

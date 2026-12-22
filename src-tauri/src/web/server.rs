@@ -225,6 +225,19 @@ async fn handle(req: Request<Incoming>, peer: SocketAddr, secure: bool, ctx: &Ct
                 Err(e) => json_status(StatusCode::CONFLICT, json!({ "error": e })),
             }
         }
+        (Method::POST, "/api/seen", Some(_)) => {
+            let Some(session) = param(&query, "session") else { return text(StatusCode::BAD_REQUEST, "Which session?") };
+            super::seen(&ctx.app, &session);
+            json_response(json!({ "ok": true }))
+        }
+        (Method::POST, "/api/stop", Some(device)) => {
+            let Some(session) = param(&query, "session") else { return text(StatusCode::BAD_REQUEST, "Which session?") };
+            eprintln!("codedeck: web access: {} stops {session}", device.name);
+            match super::stop_session(&ctx.app, &session) {
+                Ok(()) => json_response(json!({ "ok": true })),
+                Err(e) => json_status(StatusCode::CONFLICT, json!({ "error": e })),
+            }
+        }
         (Method::POST, "/api/unpair", Some(device)) => {
             let _ = devices::remove(Some(&device.id));
             super::removed();

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CodeDeck" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/cd_bg</item>
+        <item name="android:statusBarColor">@color/cd_bg</item>
+        <item name="android:navigationBarColor">@color/cd_bg</item>
+        <item name="colorPrimary">@color/cd_accent</item>
+    </style>
+</resources>

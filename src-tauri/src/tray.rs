@@ -42,7 +42,7 @@ pub struct Tray {
 /// it; a tray host that starts later (the panel after login) picks the icon up then.
 pub fn start(app: &AppHandle) {
     app.manage(Tray::default());
-    let icons = [&include_bytes!("../icons/32x32.png")[..], &include_bytes!("../icons/128x128.png")[..]]
+    let icons = [&include_bytes!("../icons/tray-32.png")[..], &include_bytes!("../icons/tray-128.png")[..]]
         .iter()
         .filter_map(|bytes| tauri::image::Image::from_bytes(bytes).ok())
         .map(|img| (img.width(), img.rgba().to_vec()))

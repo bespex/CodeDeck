@@ -204,6 +204,22 @@ body::after {
 @utility deck-head {
   border-bottom: 1px solid color-mix(in srgb, var(--color-line) 60%, transparent);
 }
+/*
+ * Alternating recessed full-bleed bands for deck views (Changes, Workbench, Activity; user, 2026-12-22):
+ * odd sections stay on the stage's base colour; even sections sit slightly darker with crisp top/bottom
+ * borders and a subtle inset depth shadow so sections stand clearly apart from inner dividers.
+ */
+.deck-band {
+  padding: 1rem 1.25rem;
+}
+.deck-band:nth-of-type(even) {
+  background-color: light-dark(rgb(0 0 0 / 0.045), rgb(0 0 0 / 0.24));
+  border-top: 1px solid color-mix(in srgb, var(--color-line) 80%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 80%, transparent);
+  box-shadow:
+    inset 0 10px 16px -12px light-dark(rgb(27 37 54 / 0.22), rgb(0 0 0 / 0.78)),
+    inset 0 -10px 16px -12px light-dark(rgb(27 37 54 / 0.16), rgb(0 0 0 / 0.60));
+}
 /* The session whose conversation the deck shows: a stroke at its card, as for the chosen row of a list */
 .shown-session::before {
   content: "";

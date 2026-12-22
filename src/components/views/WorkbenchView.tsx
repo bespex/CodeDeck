@@ -41,7 +41,7 @@ export function WorkbenchView({ assistant }: { assistant: AssistantState }) {
   const kept = useMemo(() => ({ kept: fileMarks.kept ?? [], keep: (path: string, on: boolean) => setFileMark("kept", path, on) }), [fileMarks.kept, setFileMark]);
   return (
     <KeptContext.Provider value={kept}>
-      <div className="@container flex min-h-full flex-col gap-5 px-4 py-4">
+      <div className="@container flex min-h-full flex-col">
         {plan && (plan.roadmap || plan.tasks) && (
           <Zone section="plan">
             <ZoneHead
@@ -77,7 +77,7 @@ function ReadyNotice() {
   const ready = (usePreparedPrompts().prompts ?? []).filter((p) => !p.started);
   if (!ready.length) return null;
   return (
-    <button type="button" onClick={showReadyPrompts} title={t("Show them under the sessions")} className="deck-card group/notice flex min-w-0 shrink-0 items-start gap-2 px-3 py-2.5 text-left hover:bg-raised/40">
+    <button type="button" onClick={showReadyPrompts} title={t("Show them under the sessions")} className="deck-card group/notice mx-5 my-3 flex min-w-0 shrink-0 items-start gap-2 px-3 py-2.5 text-left hover:bg-raised/40">
       <Play className="mt-0.5 size-4 shrink-0 text-ai" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-[13px] font-semibold text-slate-100">{plural(ready.length, "prompt ready to start", "prompts ready to start")}</span>

@@ -112,6 +112,24 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
   useEffect(() => {
     if (canTalk) setWhyNot(false);
   }, [canTalk]);
+  // Ctrl+1..4 switches directly to the four tabs of the deck
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+      const index = Number(e.key) - 1;
+      if (!Number.isInteger(index) || index < 0 || index >= views.length) return;
+      e.preventDefault();
+      const target = views[index].id;
+      if (target === "conversation" && !canTalk && currentView() !== "conversation") {
+        setWhyNot(true);
+        return;
+      }
+      setWhyNot(false);
+      setView(target);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canTalk, setView]);
   const off = useDeckSettings().off;
   const converse = assistant.harnesses.some((h) => h.capabilities.converse && !off.includes(h.id));
   // A project opens in Changes (D14) unless a session led from the deck is there: then in Conversation.
@@ -185,8 +203,9 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
         role="tablist"
         aria-label={t("Deck views")}
       >
-        {views.map(({ id, label, story }) => {
+        {views.map(({ id, label, story }, index) => {
           const active = id === view;
+          const shortcut = `${t("Ctrl")}+${index + 1}`;
           // Workbench: the files left outside the project, not fetched yet (since E5 @ai stands at the files)
           const workbench = assistant.found.outside.filter((f) => !f.fetched).length;
           // Conversation: the sessions led from here that wait for an answer
@@ -243,7 +262,7 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
               key={id}
               pointer
               className="flex shrink-0"
-              content={<ToolTipBody label={t(label)} says={<>{story().says}{counted(id, badge) && <span className="mt-1.5 block text-slate-300">{counted(id, badge)}</span>}</>} hint={story().hint} />}
+              content={<ToolTipBody label={`${t(label)} (${shortcut})`} says={<>{story().says}{counted(id, badge) && <span className="mt-1.5 block text-slate-300">{counted(id, badge)}</span>}</>} hint={story().hint} />}
             >
             <button
               type="button"

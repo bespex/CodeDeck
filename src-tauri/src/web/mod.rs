@@ -60,6 +60,36 @@ struct Running {
     stop: watch::Sender<bool>,
     port: u16,
     address: String,
+    /// Optional `avahi-publish-service` child announcing `_codedeck._tcp` in the LAN
+    mdns: Option<std::process::Child>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.mdns.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// Announces CodeDeck's web server over mDNS (`_codedeck._tcp`) when `avahi-publish-service` is available.
+fn announce_mdns(host: &str, port: u16) -> Option<std::process::Child> {
+    use std::process::{Command, Stdio};
+    Command::new("avahi-publish-service")
+        .args([
+            "--no-fail",
+            &format!("CodeDeck ({host})"),
+            "_codedeck._tcp",
+            &port.to_string(),
+            &format!("plain={}", port + 1),
+            &format!("host={host}"),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()
 }
 
 #[derive(Default)]
@@ -132,7 +162,8 @@ fn start(app: &AppHandle) {
             }
         };
         *web.error.locked() = None;
-        *web.running.locked() = Some(Running { stop: stop_tx, port, address: address.clone() });
+        let mdns = announce_mdns(&certs::host(), port);
+        *web.running.locked() = Some(Running { stop: stop_tx, port, address: address.clone(), mdns });
         changed(&app);
         let ctx = Arc::new(server::Ctx { app: app.clone(), hosts, port, address, bus, stop: stop_rx });
         if let Err(e) = server::serve(tls, plain, cert, ctx).await {
@@ -239,6 +270,28 @@ fn restyle(app: &AppHandle, session: &str, body: &Value) -> Result<(), String> {
 fn show(app: &AppHandle, session: &str) -> Result<(), String> {
     let (_, root) = project_of(app, session).ok_or("This session is not known here.")?;
     crate::windows::show_project(app, &root)
+}
+
+/// Marks a session's finished turn as seen from a paired device, so it no longer waits.
+fn seen(app: &AppHandle, session: &str) {
+    if let Some((bridge, _)) = project_of(app, session) {
+        bridge.seen(app, session);
+    }
+}
+
+/// Ends a held session CodeDeck started in tmux; its conversation is kept on disk.
+fn stop_session(app: &AppHandle, session: &str) -> Result<(), String> {
+    let (bridge, _) = project_of(app, session).ok_or("This session is not known here.")?;
+    let (_, _, place) = bridge.session_place(session).ok_or("This session is not known (any more).")?;
+    let actions = bridge.ways_of(session).unwrap_or_default().actions;
+    if !actions.contains(&crate::doors::Action::Stop) {
+        return Err("This session cannot be ended right now.".into());
+    }
+    let name = place
+        .and_then(|p| p.tmux)
+        .and_then(|t| t.session)
+        .ok_or("This session does not run in tmux.")?;
+    crate::tmux::stop(&name)
 }
 
 /// What the page needs to know first: who it is and in what language to speak.

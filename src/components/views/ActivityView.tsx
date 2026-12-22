@@ -7,7 +7,7 @@ import { FileText, Gauge, GitCompareArrows, Hourglass, ListOrdered, MessageSquar
 import { openFile, type AssistantState, type Snapshot } from "../../backend";
 import { projectHarness, shortId, useSessionMarks } from "../../assistant";
 import type { GitView } from "../../git";
-import { Toolbar, useFold } from "../blocks";
+import { useFold } from "../blocks";
 import { SessionBadge } from "../SessionBadge";
 import { LOCALE } from "../../i18n";
 import { UsageCards } from "../UsagePanel";
@@ -86,26 +86,28 @@ export function ActivityView({ assistant, git, snapshots }: { assistant: Assista
   // Every tool that states a usage, named in the text: "Claude", or "Claude / Codex"
   const usageTools = assistant.harnesses.filter((h) => h.capabilities.usage);
   const usageTool = usageTools.length ? usageTools.map((h) => h.shortName).join(" / ") : projectHarness(assistant).shortName;
+  const rangePicker = (
+    <span className="flex items-center gap-2 text-[12px]">
+      <span className="text-slate-500">{t("Looking back on")}</span>
+      <span className="flex rounded-md border border-line bg-base p-0.5" role="radiogroup" aria-label={t("Looking back on")}>
+        {RANGES.map((r) => (
+          <button
+            key={r}
+            type="button"
+            role="radio"
+            aria-checked={r === range}
+            onClick={() => setRange(r)}
+            className={`rounded px-2 py-0.5 ${r === range ? "bg-raised font-medium text-slate-100" : "text-slate-400 hover:text-slate-100"}`}
+          >
+            {RANGE_LABEL[r]()}
+          </button>
+        ))}
+      </span>
+    </span>
+  );
   return (
     <div className="flex min-h-full flex-col">
-      <Toolbar>
-        <span className="text-slate-500">{t("Looking back on")}</span>
-        <span className="flex rounded-md border border-line p-0.5" role="radiogroup" aria-label={t("Looking back on")}>
-          {RANGES.map((r) => (
-            <button
-              key={r}
-              type="button"
-              role="radio"
-              aria-checked={r === range}
-              onClick={() => setRange(r)}
-              className={`rounded px-2 py-0.5 ${r === range ? "bg-raised text-slate-100" : "text-slate-400 hover:text-slate-100"}`}
-            >
-              {RANGE_LABEL[r]()}
-            </button>
-          ))}
-        </span>
-      </Toolbar>
-      <div className="flex flex-col gap-5 p-4">
+      <div className="flex flex-col">
         <Zone section="quiet">
           <ZoneHead
             icon={Gauge}
@@ -115,7 +117,7 @@ export function ActivityView({ assistant, git, snapshots }: { assistant: Assista
           />
           <UsageCards assistant={assistant} onlySetUp />
         </Zone>
-        <Requests asks={asks} turns={turns} now={now} assistant={assistant}>
+        <Requests asks={asks} turns={turns} now={now} assistant={assistant} rangePicker={rangePicker}>
           <Timeline assistant={assistant} snapshots={snapshots} lines={lines} span={span} now={now} />
         </Requests>
         <HowYouWorked asks={asks} from={from} now={now} />
@@ -134,7 +136,7 @@ function turnOf(a: Ask, turns: Turn[]): Turn | undefined {
 const FIRST = 8;
 
 /** Every prompt of every session, newest first, by day; the timeline above them. */
-function Requests({ asks, turns, now, assistant, children }: { asks: Ask[]; turns: Turn[]; now: number; assistant: AssistantState; children: React.ReactNode }) {
+function Requests({ asks, turns, now, assistant, rangePicker, children }: { asks: Ask[]; turns: Turn[]; now: number; assistant: AssistantState; rangePicker: React.ReactNode; children: React.ReactNode }) {
   const [all, setAll] = useState(false);
   const shown = all ? asks : asks.slice(0, FIRST);
   return (
@@ -144,6 +146,7 @@ function Requests({ asks, turns, now, assistant, children }: { asks: Ask[]; turn
         title={t("Your requests")}
         count={asks.length}
         says={t("Every prompt of every AI session, the newest on top, with what came of it.")}
+        aside={rangePicker}
         help={t("A request runs from your prompt until the AI session reports that it is done. Its last words are those it said at the end. Only what CodeDeck heard while it was connected counts.")}
       />
       {children}

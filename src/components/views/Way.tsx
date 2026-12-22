@@ -5,7 +5,7 @@
 // a snapshot or a comparison opens in place: the view does not switch.
 
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Anchor, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, Columns2, ScrollText, Flag, FolderGit2, GitBranch, GitCompareArrows, Layers, Pencil, RefreshCw, ScanSearch, Undo2 } from "lucide-react";
+import { Anchor, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, Columns2, ScrollText, Flag, Folder, FolderGit2, GitBranch, GitCompareArrows, Layers, Pencil, RefreshCw, ScanSearch, Sparkles, Undo2 } from "lucide-react";
 import {
   gitCommitDiff,
   gitRestoreSnapshot,
@@ -134,18 +134,6 @@ function LineButton({ onClick, children, title, danger }: { onClick: () => void;
 
 const MAIN = "flex shrink-0 items-center gap-1 rounded-md bg-brand-fill px-2.5 py-0.5 font-medium text-on-accent not-aria-disabled:hover:bg-brand-fill-hover aria-disabled:cursor-default aria-disabled:opacity-40";
 
-/** The point of a station on the line. */
-function Dot({ tone }: { tone: "now" | "ahead" | "remote" | "quiet" | "local" }) {
-  const look = {
-    now: "border-changed bg-[radial-gradient(circle,var(--color-changed)_0_3.5px,var(--color-base)_4px)]",
-    ahead: "border-changed bg-base",
-    remote: "border-slate-400 bg-slate-400",
-    quiet: "border-slate-600 bg-base",
-    local: "border-dashed border-slate-500 bg-base",
-  }[tone];
-  return <span className={`absolute top-[7px] -left-[22px] size-4 rounded-full border-2 ${look}`} />;
-}
-
 /** A station's head: what it is, its numbers, its tools on hover and its one action. */
 function StationHead({ title, facts, tools, action }: { title: ReactNode; facts?: ReactNode; tools?: ReactNode; action?: ReactNode }) {
   return (
@@ -195,7 +183,7 @@ export function RepoWay(props: WayProps) {
   return (
     <section className="min-w-0">
       {named && (
-        <button type="button" aria-expanded={open} onClick={fold.toggle} className="mb-1 flex h-[30px] w-full items-center gap-2 rounded-md text-left hover:bg-raised/40">
+        <button type="button" aria-expanded={open} onClick={fold.toggle} className="flex h-[34px] w-full items-center gap-2 border-b border-line/60 px-5 text-left hover:bg-raised/40">
           {open ? <ChevronDown className="size-3.5 text-slate-500" /> : <ChevronRight className="size-3.5 text-slate-500" />}
           <FolderGit2 className="size-4 text-brand-soft" />
           <span className="text-[14px] font-semibold text-slate-100">{repo.name}</span>
@@ -209,9 +197,7 @@ export function RepoWay(props: WayProps) {
       {open && (
         // Commits and snapshots line up their signs across the stations; the uncommitted files and an opened
         // point measure their own (docs/ZEILENWERKZEUGE.md)
-        <AlignedSigns className="relative pl-[22px]">
-          {/* The line that joins the stations: it took the trail's place */}
-          <span className="absolute top-3.5 bottom-3.5 left-[7px] border-l-2 border-line" />
+        <AlignedSigns className="flex flex-col">
           <NowStation {...props} />
           <AheadStation {...props} />
           <RemoteStation {...props} />
@@ -221,7 +207,25 @@ export function RepoWay(props: WayProps) {
   );
 }
 
-/** Not committed: the files by session since the commit, Commit in the head. */
+type GroupBy = "session" | "folder" | "relevance";
+type FocusFilter = "all" | "unviewed" | "hints";
+
+const GROUP_KEY = "codedeck.changes.groupBy";
+
+function readGroupBy(): GroupBy {
+  const saved = localStorage.getItem(GROUP_KEY);
+  return saved === "folder" || saved === "relevance" ? saved : "session";
+}
+
+/** Groups a repo-relative path into a readable folder bucket (up to 2 segments, e.g. `src/web`). */
+function folderBucket(inRepoPath: string): string {
+  const slash = inRepoPath.lastIndexOf("/");
+  if (slash < 0) return ".";
+  const parts = inRepoPath.slice(0, slash).split("/");
+  return parts.slice(0, 2).join("/");
+}
+
+/** Not committed: the files grouped by session, folder or relevance, with focus filters and Commit in the head. */
 function NowStation(props: WayProps) {
   const { repo } = props;
   const all = useUncommitted();
@@ -230,33 +234,86 @@ function NowStation(props: WayProps) {
   const files = useMemo(() => work?.files ?? [], [work]);
   const ours = useMemo(() => [...all.files.values()].filter((f) => f.repo.path === repo.path), [all.files, repo.path]);
   const [committing, setCommitting] = useState(false);
+  const [groupBy, setGroupByState] = useState<GroupBy>(readGroupBy);
+  const [filter, setFilter] = useState<FocusFilter>("all");
+  const setGroupBy = (next: GroupBy) => {
+    setGroupByState(next);
+    localStorage.setItem(GROUP_KEY, next);
+  };
   // All its files' tools at one place, across the groups (docs/ZEILENWERKZEUGE.md)
-  const signsList = useAlignedSigns<HTMLDivElement>();
+  const signsList = useAlignedSigns<HTMLElement>();
   const reviewed = useReviewed();
+  const tally = useHintTally();
+  const flagOpen = useFlagOpen();
+  const hasHints = (f: FileWork) =>
+    f.flags.some((fl) => flagOpen(f.repo.path, fl)) || hintCountOf(tally.files, f.path, false).open > 0;
+
   const viewed = ours.filter((f) => reviewed(f.key)).length;
+  const unviewedCount = ours.length - viewed;
+  const hintsCount = ours.filter(hasHints).length;
+  const shown = useMemo(() => {
+    if (filter === "unviewed") return ours.filter((f) => !reviewed(f.key));
+    if (filter === "hints") return ours.filter(hasHints);
+    return ours;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ours, filter, reviewed, tally.files, flagOpen]);
+
   const added = patch?.changes.reduce((n, c) => n + (c.added ?? 0), 0) ?? 0;
   const removed = patch?.changes.reduce((n, c) => n + (c.removed ?? 0), 0) ?? 0;
   const scope: ChangeScope = { repo, range: ["diff", repo.head ? "HEAD" : EMPTY_TREE], label: `Uncommitted changes${inRepo(repo)}`, shown: `${t("Uncommitted changes")}${inRepoShown(repo)}`, worktree: true };
 
   if (repo.files.length === 0) {
     return (
-      <div className="relative mb-3">
-        <Dot tone="quiet" />
-        <div className="flex min-h-[30px] items-center gap-2 text-[12px] text-slate-500">
-          <span className="font-medium text-slate-400">{t("Not committed")}</span>
-          {t("nothing: every file is as in its last commit")}
-        </div>
-      </div>
+      <section className="deck-band flex min-h-[30px] items-center gap-2 text-[12px] text-slate-500">
+        <span className="font-medium text-slate-400">{t("Not committed")}</span>
+        {t("nothing: every file is as in its last commit")}
+      </section>
     );
   }
 
-  // By session: a file two sessions changed stands at both; the order is the one they first wrote in
-  const sessions = all.sessions.filter((s) => ours.some((f) => f.sessions.includes(s)));
-  const without = ours.filter((f) => f.sessions.length === 0);
+  // Primary session per file (latest writer): each file appears once instead of duplicating across groups
+  const primaryOf = (f: FileWork) => (f.sessions.length ? f.sessions[f.sessions.length - 1] : null);
+  const sessions = all.sessions.filter((s) => shown.some((f) => primaryOf(f) === s));
+  const without = shown.filter((f) => primaryOf(f) === null);
+
+  const folders = useMemo(() => {
+    if (groupBy !== "folder") return [];
+    const map = new Map<string, FileWork[]>();
+    for (const f of shown) {
+      const bucket = folderBucket(f.inRepo);
+      const list = map.get(bucket) ?? [];
+      list.push(f);
+      map.set(bucket, list);
+    }
+    return [...map.entries()].sort(([a], [b]) => (a === "." ? 1 : b === "." ? -1 : a.localeCompare(b)));
+  }, [groupBy, shown]);
+
+  const byRelevance = useMemo(() => {
+    if (groupBy !== "relevance") return [];
+    const rank = (f: FileWork) => {
+      if (hasHints(f)) return 0;
+      const isBinary = f.change?.added === null;
+      if (!reviewed(f.key)) return isBinary ? 2 : 1;
+      return isBinary ? 4 : 3;
+    };
+    return [...shown].sort((a, b) => rank(a) - rank(b) || a.inRepo.localeCompare(b.inRepo));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupBy, shown, reviewed, tally.files, flagOpen]);
+
+  const segBtn = (on: boolean) =>
+    `h-6 rounded-md px-2 text-[11.5px] transition-colors ${on ? "bg-raised font-medium text-slate-100" : "text-slate-400 hover:text-slate-100"}`;
+  const chipBtn = (on: boolean, tone?: "warn") =>
+    `h-6 rounded-full border px-2.5 text-[11.5px] transition-colors ${
+      on
+        ? "border-slate-500 bg-raised font-medium text-slate-100"
+        : tone === "warn"
+          ? "border-changed/40 text-changed hover:bg-raised/60"
+          : "border-line text-slate-400 hover:bg-raised/60 hover:text-slate-100"
+    }`;
+
   return (
     <ScopeProvider scope={scope} patch={patch} files={files} meta={worktreeMeta(repo)}>
-      <div ref={signsList} className="relative mb-3.5">
-        <Dot tone="now" />
+      <section ref={signsList} className="deck-band">
         <StationHead
           title={t("Not committed")}
           facts={
@@ -278,38 +335,127 @@ function NowStation(props: WayProps) {
             </button>
           }
         />
+        {ours.length > 0 && (
+          <div className="sticky top-0 z-10 mt-1 mb-1.5 flex flex-wrap items-center gap-2 bg-base/95 py-1.5 backdrop-blur-sm">
+            {/* Grouping first (user, 2026-12-22): Session | Folder | Relevance */}
+            <div className="flex items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5" role="group" aria-label={t("Group by")}>
+              <button type="button" className={segBtn(groupBy === "session")} onClick={() => setGroupBy("session")}>
+                {t("Session")}
+              </button>
+              <button type="button" className={segBtn(groupBy === "folder")} onClick={() => setGroupBy("folder")}>
+                {t("Folder")}
+              </button>
+              <button type="button" className={segBtn(groupBy === "relevance")} onClick={() => setGroupBy("relevance")}>
+                {t("Relevance")}
+              </button>
+            </div>
+            <span className="h-4 w-px bg-line" aria-hidden />
+            {/* Focus filters right behind grouping */}
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("Filter")}>
+              <button type="button" className={chipBtn(filter === "all")} onClick={() => setFilter("all")}>
+                {t("All")} ({ours.length})
+              </button>
+              <button type="button" className={chipBtn(filter === "unviewed")} onClick={() => setFilter("unviewed")}>
+                {t("Unviewed")} ({unviewedCount})
+              </button>
+              <button type="button" className={chipBtn(filter === "hints", hintsCount > 0 ? "warn" : undefined)} onClick={() => setFilter("hints")}>
+                ⚑ &amp; @ai ({hintsCount})
+              </button>
+            </div>
+          </div>
+        )}
         {committing && <CommitBox repo={repo} files={ours} onDone={props.git.refresh} onCommitted={() => setCommitting(false)} />}
         {work?.error && <p className="selectable text-problem">{work.error}</p>}
-        {sessions.map((s) => (
-          <SessionGroup key={s} session={s} files={ours.filter((f) => f.sessions.includes(s))} patch={patch} all={files} {...props} />
-        ))}
-        {without.length > 0 && (
+        {ours.length > 0 && shown.length === 0 && (
+          <div className="flex items-center justify-center gap-3 py-5 text-[12.5px] text-slate-400">
+            <span className="text-added">✓</span>
+            <span>{filter === "unviewed" ? t("All files viewed.") : t("No open hints in uncommitted changes.")}</span>
+            <button type="button" className="action-text text-[12px]" onClick={() => setFilter("all")}>
+              {t("Show all")}
+            </button>
+          </div>
+        )}
+        {groupBy === "session" && (
+          <>
+            {sessions.map((s) => {
+              const groupFiles = shown.filter((f) => primaryOf(f) === s);
+              return (
+                <SessionGroup key={s} session={s} files={groupFiles} patch={patch} all={files} {...props} />
+              );
+            })}
+            {without.length > 0 && (
+              <Group
+                foldKey={`changes.grp.${repo.path}.none`}
+                files={without}
+                repo={repo}
+                several={props.several}
+                sign={<span className="grid size-[18px] place-items-center rounded-[5px] bg-raised text-[11px] text-slate-500">·</span>}
+                name={<span className="text-slate-400">{sessions.length ? t("without a session") : t("Changed files")}</span>}
+                count={without.length}
+              >
+                {without.map((f) => (
+                  <WorkRow key={f.path} file={f} {...props} />
+                ))}
+              </Group>
+            )}
+          </>
+        )}
+        {groupBy === "folder" &&
+          folders.map(([bucket, list]) => (
+            <Group
+              key={bucket}
+              foldKey={`changes.grp.${repo.path}.dir.${bucket}`}
+              defaultOpen={false}
+              files={list}
+              repo={repo}
+              several={props.several}
+              sign={<Folder className="size-4 text-slate-400" />}
+              name={<span className="font-mono text-[12.5px] text-slate-100">{bucket === "." ? t("Project root") : bucket}</span>}
+              count={list.length}
+            >
+              {list.map((f) => (
+                <WorkRow key={f.path} file={f} showSessions={f.sessions} {...props} />
+              ))}
+            </Group>
+          ))}
+        {groupBy === "relevance" && byRelevance.length > 0 && (
           <Group
-            files={without}
+            foldKey={`changes.grp.${repo.path}.relevance`}
+            files={byRelevance}
             repo={repo}
             several={props.several}
-            sign={<span className="grid size-[18px] place-items-center rounded-[5px] bg-raised text-[11px] text-slate-500">·</span>}
-            name={<span className="text-slate-400">{sessions.length ? t("without a session") : t("Changed files")}</span>}
-            count={without.length}
+            sign={<Sparkles className="size-3.5 text-changed" />}
+            name={<span className="text-slate-100">{t("Sorted by attention")}</span>}
+            count={byRelevance.length}
           >
-            {without.map((f) => (
-              <WorkRow key={f.path} file={f} {...props} />
+            {byRelevance.map((f) => (
+              <WorkRow key={f.path} file={f} showSessions={f.sessions} {...props} />
             ))}
           </Group>
         )}
         {ours.length === 0 && !work?.error && <p className="py-1 text-[12px] text-slate-500">{t("Reading the changes…")}</p>}
         {patch?.truncated && <p className="py-1 text-[12px] text-changed">{t("The diff is very long: the files are all listed, the code only of the first ones.")}</p>}
-      </div>
+      </section>
     </ScopeProvider>
   );
 }
 
-/** A row heading a group of files: a session, or the files without one. */
-function Group(props: { sign: ReactNode; name: ReactNode; chips?: ReactNode; count: number; tools?: ReactNode; lit?: boolean; anchor?: React.Ref<HTMLDivElement>; files: FileWork[]; repo: RepoStatus; several: boolean; children: ReactNode }) {
+/** A collapsible row heading a group of files: a session, a folder, or the files without a session. */
+function Group(props: { foldKey?: string; defaultOpen?: boolean; sign: ReactNode; name: ReactNode; chips?: ReactNode; count: number; tools?: ReactNode; lit?: boolean; anchor?: React.Ref<HTMLDivElement>; files: FileWork[]; repo: RepoStatus; several: boolean; children: ReactNode }) {
   const [looking, setLooking] = useState(false);
+  const fold = useFold(props.foldKey ?? "changes.grp.default", props.defaultOpen ?? true);
+  const reviewed = useReviewed();
+  const activeFiles = props.files.filter((f) => f.change && f.change.status !== "D");
+  const allViewed = activeFiles.length > 0 && activeFiles.every((f) => reviewed(f.key));
   return (
     <div className="mt-1 mb-1.5" ref={props.anchor}>
-      <div className={`group relative -mx-1.5 flex h-7 items-center gap-2 rounded-md px-1.5 transition-colors hover:bg-raised/40 ${props.lit ? "bg-raised" : ""}`}>
+      <div
+        onClick={fold.toggle}
+        className={`group relative -mx-1.5 flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 transition-colors select-none hover:bg-raised/40 ${props.lit ? "bg-raised" : ""} ${allViewed ? "opacity-65 hover:opacity-100" : ""}`}
+      >
+        <span className="grid size-4 shrink-0 place-items-center text-slate-500">
+          {fold.open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        </span>
         {props.sign}
         <span className="min-w-0 truncate font-medium">{props.name}</span>
         {/* Its tools at the left edge of its signs, not over the chips (docs/ZEILENWERKZEUGE.md) */}
@@ -324,10 +470,12 @@ function Group(props: { sign: ReactNode; name: ReactNode; chips?: ReactNode; cou
           </span>
         </SignsWithTools>
       </div>
-      <div className="pl-[26px]">
-        {looking && <Looks files={props.files} repo={props.repo} several={props.several} />}
-        {props.children}
-      </div>
+      {fold.open && (
+        <div className="pl-[26px]">
+          {looking && <Looks files={props.files} repo={props.repo} several={props.several} />}
+          {props.children}
+        </div>
+      )}
     </div>
   );
 }
@@ -379,7 +527,10 @@ function LookChip({ files, repo, open, onToggle }: { files: FileWork[]; repo: Re
     <button
       type="button"
       aria-expanded={open}
-      onClick={onToggle}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
       title={left ? t("Look at this: {n} open", { n: left }) : t("Look at this: nothing open")}
       className={`flex h-[18px] items-center gap-1 rounded-full border px-1.5 text-[11px] ${open ? "border-slate-500 bg-raised text-slate-100" : left ? "border-changed/50 text-changed hover:bg-raised" : "border-line text-slate-500 hover:bg-raised"}`}
     >
@@ -453,6 +604,7 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
   const reference = sessionReference({ id: session, title: mark?.title ?? null, touched: files.map((f) => ({ path: f.path, at: 0 })) }, mark?.short);
   return (
     <Group
+      foldKey={`changes.grp.${repo.path}.s.${session}`}
       files={files}
       repo={repo}
       several={props.several}
@@ -481,7 +633,7 @@ function SessionGroup(props: WayProps & { session: string; files: FileWork[]; pa
       }
     >
       {files.map((f) => (
-        <WorkRow key={f.path} file={f} {...props} />
+        <WorkRow key={f.path} file={f} showSessions={f.sessions.filter((id) => id !== session)} {...props} />
       ))}
     </Group>
   );
@@ -499,7 +651,7 @@ export function HintsDone({ session }: { session: string }) {
 }
 
 /** An uncommitted file's row. */
-function WorkRow(props: WayProps & { file: FileWork }) {
+function WorkRow(props: WayProps & { file: FileWork; showSessions?: string[] }) {
   const { file } = props;
   const tally = useHintTally();
   const open = useFlagOpen();
@@ -513,6 +665,7 @@ function WorkRow(props: WayProps & { file: FileWork }) {
       worktree
       flags={file.flags.filter((f) => open(file.repo.path, f))}
       hints={hintCountOf(tally.files, file.path, false)}
+      sessions={props.showSessions}
       selected={props.selected === file.path}
       onDone={props.git.refresh}
     />
@@ -601,8 +754,7 @@ function AheadStation(props: WayProps) {
   const removed = ahead.reduce((n, c) => n + c.commit.deletions, 0);
   const target = repo.upstream ?? `${remoteOf(repo)}/${repo.branch}`;
   return (
-    <div className="relative mb-3.5">
-      <Dot tone="ahead" />
+    <section className="deck-band">
       <StationHead
         title={repo.upstream ? t("Committed, not pushed") : t("Not published yet")}
         facts={
@@ -628,7 +780,7 @@ function AheadStation(props: WayProps) {
       {ahead.map((c) => (
         <CommitRow key={c.commit.hash} entry={c} repoCommits={own.map((x) => x.commit)} {...props} />
       ))}
-    </div>
+    </section>
   );
 }
 
@@ -785,8 +937,7 @@ function RemoteStation(props: WayProps) {
   const canPull = !!repo.upstream && repo.behind > 0 && repo.ahead === 0;
   const name = repo.upstream ?? (remote ? remoteOf(repo) : null);
   return (
-    <div className="relative mb-1">
-      <Dot tone={remote ? "remote" : "local"} />
+    <section className="deck-band">
       <StationHead
         title={
           name ? (
@@ -828,15 +979,22 @@ function RemoteStation(props: WayProps) {
         {shots.length ? t("Earlier states: commits and {snapshots}", { snapshots: plural(shots.length, "snapshot") }) : t("Earlier commits")}
       </button>
       {fold.open && <Earlier {...props} own={own} shots={shots} />}
-    </div>
+    </section>
   );
 }
 
 type Item = { kind: "commit"; entry: HistoryCommit; at: number } | { kind: "snapshot"; snapshot: Snapshot; at: number };
 type Row = { kind: "item"; item: Item } | { kind: "fold"; run: Snapshot[] } | { kind: "day"; day: string };
+type EarlierKind = "commits" | "all" | "snapshots";
+
+const EARLIER_KEY = "codedeck.changes.earlierKind";
+function readEarlierKind(): EarlierKind {
+  const saved = localStorage.getItem(EARLIER_KEY);
+  return saved === "all" || saved === "snapshots" ? saved : "commits";
+}
 
 /** Runs of snapshots from this many on fold into one row until it is opened. */
-const FOLD_FROM = 3;
+const FOLD_FROM = 2;
 /** Rows shown before "Show more". */
 const EARLIER_SHOWN = 40;
 
@@ -844,16 +1002,30 @@ const EARLIER_SHOWN = 40;
 function Earlier(props: WayProps & { own: HistoryCommit[]; shots: Snapshot[] }) {
   const { repo, sessionFilter, point } = props;
   const marks = useSessionMarks();
+  const [kind, setKindState] = useState<EarlierKind>(readEarlierKind);
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(EARLIER_SHOWN);
+  const setKind = (next: EarlierKind) => {
+    setKindState(next);
+    localStorage.setItem(EARLIER_KEY, next);
+  };
   const remote = repo.remotes.length > 0;
   const sessions = [...new Set(props.shots.map((s) => s.session).filter((s): s is string => !!s))];
   const shots = sessionFilter ? props.shots.filter((s) => s.session === sessionFilter || s.back) : props.shots;
   // With a remote, the commits not pushed stand at their station above
   const commits = props.own.filter((c) => !remote || !c.commit.unpushed || !repo.branch);
+  // If a snapshot is currently opened/compared or filtered by session, ensure snapshots are shown
+  const effectiveKind: EarlierKind =
+    props.shots.length === 0
+      ? "commits"
+      : sessionFilter || (point.kind === "snapshot" && point.repo === repo.path)
+        ? kind === "commits"
+          ? "all"
+          : kind
+        : kind;
   const items: Item[] = [
-    ...commits.map((entry) => ({ kind: "commit" as const, entry, at: entry.commit.at })),
-    ...shots.map((snapshot) => ({ kind: "snapshot" as const, snapshot, at: snapshot.at })),
+    ...(effectiveKind !== "snapshots" ? commits.map((entry) => ({ kind: "commit" as const, entry, at: entry.commit.at })) : []),
+    ...(effectiveKind !== "commits" ? shots.map((snapshot) => ({ kind: "snapshot" as const, snapshot, at: snapshot.at })) : []),
   ].sort((a, b) => b.at - a.at);
   const picked = (s: Snapshot) => (point.kind === "snapshot" && point.hash === s.hash) || (point.kind === "compare" && (point.from === s.hash || point.to === s.hash));
 
@@ -877,31 +1049,57 @@ function Earlier(props: WayProps & { own: HistoryCommit[]; shots: Snapshot[] }) 
     }
   }
   const shown = rows.slice(0, limit);
-  const chip = (on: boolean) => `rounded-full border px-2 text-[11px] leading-[18px] ${on ? "border-slate-500 bg-raised text-slate-100" : "border-line text-slate-400 hover:text-slate-100"}`;
+  const segBtn = (on: boolean) =>
+    `h-6 rounded-md px-2 text-[11.5px] transition-colors ${on ? "bg-raised font-medium text-slate-100" : "text-slate-400 hover:text-slate-100"}`;
+  const shortTitle = (id: string) => {
+    const raw = marks.of(id)?.title ?? shortId(id);
+    return raw.length > 42 ? `${raw.slice(0, 41)}…` : raw;
+  };
   return (
     <div className="pb-1">
-      {sessions.length > 1 && (
-        <div className="my-1 flex flex-wrap items-center gap-1.5 text-[12px] text-slate-500">
-          {t("Snapshots of")}
-          <button type="button" className={chip(!sessionFilter)} onClick={() => props.onSessionFilter(null)}>
-            {t("all sessions")}
-          </button>
-          {sessions.map((s) => {
-            const mark = marks.of(s);
-            return (
-              <button key={s} type="button" className={`flex items-center gap-1 ${chip(sessionFilter === s)}`} onClick={() => props.onSessionFilter(sessionFilter === s ? null : s)}>
-                {mark && <span className="size-2 rounded-[2px]" style={{ background: mark.color }} />}
-                {mark?.title ?? shortId(s)}
-              </button>
-            );
-          })}
+      {props.shots.length > 0 && (
+        <div className="mt-1 mb-2 flex flex-wrap items-center gap-2 py-1">
+          <div className="flex items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5" role="group" aria-label={t("Filter")}>
+            <button type="button" className={segBtn(effectiveKind === "commits")} onClick={() => { props.onSessionFilter(null); setKind("commits"); }}>
+              {t("Commits")} ({commits.length})
+            </button>
+            <button type="button" className={segBtn(effectiveKind === "all")} onClick={() => setKind("all")}>
+              {t("All")}
+            </button>
+            <button type="button" className={segBtn(effectiveKind === "snapshots")} onClick={() => setKind("snapshots")}>
+              {t("Snapshots")} ({props.shots.length})
+            </button>
+          </div>
+          {effectiveKind !== "commits" && sessions.length > 1 && (
+            <select
+              value={sessionFilter ?? ""}
+              onChange={(e) => props.onSessionFilter(e.target.value || null)}
+              aria-label={t("Snapshots of")}
+              className="h-7 max-w-[300px] rounded-md border border-line bg-base px-2 text-[12px] text-slate-200 outline-none focus:border-ai"
+            >
+              <option value="">{t("all sessions")}</option>
+              {sessions.map((s) => {
+                const count = props.shots.filter((x) => x.session === s).length;
+                return (
+                  <option key={s} value={s}>
+                    {shortTitle(s)} ({count})
+                  </option>
+                );
+              })}
+            </select>
+          )}
         </div>
       )}
-      {rows.length === 0 && <p className="py-1 text-[12px] text-slate-500">{t("No commits yet.")}</p>}
+      {rows.length === 0 && (
+        <p className="py-2 text-[12px] text-slate-500">
+          {effectiveKind === "snapshots" ? t("No snapshots yet.") : t("No commits yet.")}
+        </p>
+      )}
       {shown.map((row, i) =>
         row.kind === "day" ? (
-          <div key={`d${i}`} className="mt-2 mb-0.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-            {row.day}
+          <div key={`d${i}`} className="mt-2.5 mb-1 flex items-center gap-2 text-[10.5px] font-semibold tracking-wider text-slate-500 uppercase">
+            <span>{row.day}</span>
+            <span className="h-px flex-1 bg-line/70" />
           </div>
         ) : row.kind === "fold" ? (
           <button
@@ -915,9 +1113,12 @@ function Earlier(props: WayProps & { own: HistoryCommit[]; shots: Snapshot[] }) 
               <Layers className="size-3.5" />
               {row.run.length}
             </span>
-            <span className="min-w-0 truncate text-slate-400 italic">
-              {plural(row.run.length, "snapshot")}
-              {sessionNames(row.run, marks.of)}
+            <span className="flex min-w-0 items-center gap-1.5 truncate text-[12px] text-slate-400">
+              <span className="italic">{plural(row.run.length, "snapshot")}</span>
+              {[...new Set(row.run.map((s) => s.session).filter((s): s is string => !!s))].slice(0, 3).map((id) => {
+                const m = marks.of(id);
+                return m ? <SessionBadge key={id} mark={m} /> : null;
+              })}
             </span>
             <span className="ml-auto min-w-[64px] shrink-0 text-right text-[11.5px] whitespace-nowrap text-slate-500 tabular-nums">
               {clock(row.run[row.run.length - 1].at)}–{clock(row.run[0].at)}
@@ -937,11 +1138,6 @@ function Earlier(props: WayProps & { own: HistoryCommit[]; shots: Snapshot[] }) 
     </div>
   );
 }
-
-const sessionNames = (run: Snapshot[], of: (id: string | null) => { title: string | null; short: string } | null) => {
-  const names = [...new Set(run.map((s) => s.session))].map((s) => of(s)).filter((m) => !!m).map((m) => m!.title ?? m!.short);
-  return names.length ? `, ${names.join(", ")}` : "";
-};
 
 /** One snapshot; a click opens it in place (what changed since, going back), Ctrl+click compares. */
 function SnapshotRow(props: WayProps & { snapshot: Snapshot }) {

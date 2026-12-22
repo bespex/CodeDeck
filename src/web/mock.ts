@@ -389,6 +389,24 @@ if (query.has("question")) {
     },
   );
 }
+if (query.has("plan")) {
+  list[0].state = "asking";
+  list[0].asks = "Plan to approve";
+  talks.get("s1")?.push(
+    { kind: "step_done", id: "b2", output: null, failed: false },
+    {
+      kind: "request",
+      id: "r3",
+      step: null,
+      at: now - MIN,
+      ask: {
+        about: "plan",
+        text: "## Rotate API keys\n\n1. Check key age in `src/keys/rotate.ts`.\n2. Only rotate when older than 10 minutes.\n3. Add unit tests in `test/keys/rotate.test.ts`.",
+        offers: [{ id: "0", what: "edits_free", text: null }],
+      },
+    },
+  );
+}
 // The accounts' limits are used up (`?limit`), or have started over since (`?limit=over`): one turn was cut off
 if (query.has("limit"))
   for (const s of list) {
@@ -508,6 +526,17 @@ export function restyle(session: string, body: { title?: string; short?: string;
   if (body.short) info.short = body.short;
   if (body.color !== undefined) info.color = body.color;
   listeners.forEach((l) => l.changed());
+}
+
+export function stop(session: string) {
+  const at = list.findIndex((s) => s.session === session);
+  if (at >= 0) list.splice(at, 1);
+  listeners.forEach((l) => l.changed());
+}
+
+export function seen(session: string) {
+  const info = list.find((s) => s.session === session)?.info;
+  if (info && info.turnDone && !info.seen) info.seen = true;
 }
 
 export function sessions(): WebSession[] {

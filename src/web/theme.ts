@@ -16,6 +16,7 @@ export function applyTheme() {
   const dark = chosen === "dark" || (chosen === "system" && darkQuery.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#202328" : "#ffffff");
+  (window as unknown as { CodeDeckAndroid?: { setTheme?: (dark: boolean) => void } }).CodeDeckAndroid?.setTheme?.(dark);
 }
 
 export function setTheme(next: Theme) {

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CodeDeck</string>
+    <string name="pair_title">Mit CodeDeck verbinden</string>
+    <string name="pair_subtitle">Öffne in CodeDeck am Rechner: Einstellungen → Webzugriff → Gerät koppeln und scanne den QR-Code.</string>
+    <string name="pair_scan">QR-Code scannen</string>
+    <string name="pair_manual_heading">Oder manuell eingeben</string>
+    <string name="pair_url_hint">Adresse (z. B. 192.168.1.10:7421)</string>
+    <string name="pair_code_hint">Koppel-Code (z. B. ABCD-EFGH)</string>
+    <string name="pair_connect">Koppeln</string>
+    <string name="pair_working">Verbinde …</string>
+    <string name="pair_scan_prompt">CodeDeck QR-Code scannen</string>
+    <string name="error_title">CodeDeck nicht erreichbar</string>
+    <string name="error_retry">Erneut versuchen</string>
+    <string name="error_repair">Neu koppeln</string>
+    <string name="back_again">Nochmal zurück zum Beenden</string>
+    <string name="unpaired_notice">Dieses Gerät ist nicht mehr gekoppelt.</string>
+    <string name="open_file_failed">Datei konnte nicht geöffnet werden.</string>
+    <string name="pair_discovered_heading">Im lokalen Netz gefunden</string>
+    <string name="notify_channel_service">Verbindung im Hintergrund</string>
+    <string name="notify_channel_alerts">Anfragen &amp; fertige Runden</string>
+    <string name="notify_service_title">CodeDeck verbunden</string>
+    <string name="notify_service_body">Meldet Anfragen und fertige Runden im WLAN</string>
+    <string name="notify_service_stop">Beenden</string>
+    <string name="notify_request_title">CodeDeck fragt</string>
+    <string name="notify_request_fallback">Eine Session wartet auf deine Antwort.</string>
+    <string name="notify_plan_body">Ein Plan wartet auf Freigabe.</string>
+    <string name="notify_done_title">Runde fertig</string>
+    <string name="notify_done_body">Tippen, um die Antwort zu lesen.</string>
+    <string name="reconnected_ip">CodeDeck unter neuer Adresse gefunden.</string>
+</resources>

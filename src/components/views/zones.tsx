@@ -22,25 +22,24 @@ const GLYPH: Record<SectionId, string> = { plan: "text-brand-soft", todo: "text-
 const SectionContext = createContext<SectionId>("todo");
 
 /**
- * A section of the Workbench as a card: a calm surface with a hairline and a light shadow, its head
- * set off by a line, not by colour (look A of the sketch, user 2026-11-27: cards yes, but not colourful).
- * A container of its own, so its lists go to two columns by the card's width, not the window's.
+ * A section of the Workbench or Activity: full-bleed band alternating with a subtle recessed band
+ * (`.deck-band` in `index.css`), without outer card frames.
  */
 export function Zone({ section = "todo", children }: { section?: SectionId; children: ReactNode }) {
   return (
     <SectionContext.Provider value={section}>
-      <CardContext.Provider value={true}>
-        <section className="deck-card @container/zone min-w-0 overflow-hidden px-3 pb-3">{children}</section>
+      <CardContext.Provider value={false}>
+        <section className="deck-band @container/zone min-w-0">{children}</section>
       </CardContext.Provider>
     </SectionContext.Provider>
   );
 }
 
-/** The head of a card: symbol in the section's colour, title, count, where from, and one sentence on what is in it. */
+/** The head of a section: symbol in the section's colour, title, count, where from, and one sentence on what is in it. */
 export function ZoneHead({ icon: Icon, title, count, note, says, aside, help }: { icon: LucideIcon; title: string; count?: number; note?: ReactNode; says?: string; aside?: ReactNode; help?: ReactNode }) {
   const section = useContext(SectionContext);
   return (
-    <div className="deck-head -mx-3 mb-2.5 px-3 py-2.5">
+    <div className="mb-2.5">
       <div className="flex min-h-7 items-center gap-2">
         <Icon className={`size-4 shrink-0 ${GLYPH[section]}`} />
         {/* Title, count and note read as one line of text: on one baseline, a word's space apart */}

@@ -74,10 +74,12 @@ export function ChangesView(props: Props) {
   const compareRepo = point.kind === "compare" ? git.repos.find((r) => r.path === point.repo) : undefined;
 
   return (
-      <div className="flex flex-col gap-4 px-4 pt-3 pb-10">
+      <div className="flex flex-col pb-10">
         <DirqFailed />
         {point.kind === "compare" && compareRepo && (
-          <Compare key={`${point.from}:${point.to}`} repo={compareRepo} point={point} commits={props.commits} snapshots={snapshots} several={several} selected={props.selected} onClose={props.onShowNow} />
+          <div className="mx-5 mt-3">
+            <Compare key={`${point.from}:${point.to}`} repo={compareRepo} point={point} commits={props.commits} snapshots={snapshots} several={several} selected={props.selected} onClose={props.onShowNow} />
+          </div>
         )}
         {busy.map((repo) => (
           <RepoWay
@@ -101,7 +103,7 @@ export function ChangesView(props: Props) {
           />
         ))}
         {idle.length > 0 && (
-          <p className="px-1.5 text-[12px] text-slate-500">
+          <p className="px-5 pt-3 text-[12px] text-slate-500">
             {t("Without changes:")} {idle.map((r) => r.name).join(", ")}
           </p>
         )}
@@ -171,7 +173,7 @@ function DirqFailed() {
   useEffect(() => onDirqCommentError(() => setError(dirqCommentError())), []);
   if (!error) return null;
   return (
-    <p className="selectable flex items-start gap-2 rounded-md border border-problem/40 px-3 py-1.5 text-[12px] text-problem">
+    <p className="selectable mx-5 mt-3 flex items-start gap-2 rounded-md border border-problem/40 px-3 py-1.5 text-[12px] text-problem">
       <span className="min-w-0 flex-1">{t("A comment from Dirq could not go into its file: {error}", { error })}</span>
       <button type="button" aria-label={t("Close")} onClick={() => setError(null)} className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-raised hover:text-slate-100">
         <X className="size-3.5" />

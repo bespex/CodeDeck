@@ -16,6 +16,8 @@ import { commentsReference, fileReference } from "../../reference";
 import type { FileDiff } from "../../diff";
 import type { Flag } from "../../flags";
 import { FileTools, FlagMark, HintMark } from "../FileLine";
+import { useSessionMarks } from "../../assistant";
+import { SessionBadge } from "../SessionBadge";
 import { openHintsOf, type HintCount } from "../../markers";
 import { ReferenceTool, SignPlace, SignsWithTools, Tool, ToolGap } from "../RowTools";
 import { pathItems, useContextMenu, type MenuItem } from "../ContextMenu";
@@ -65,8 +67,11 @@ export function ChangeRow(props: {
   onDone?: () => void;
   /** What "viewed" hangs on, when it is known already (`FileWork.key`): saves hashing the diff again */
   reviewKey?: string;
+  /** Session badges to show on this row (when grouped by folder/relevance, or co-editors) */
+  sessions?: string[];
 }) {
   const { repo, change: c, diff } = props;
+  const marks = useSessionMarks();
   const dirq = useContext(DirqContext);
   const scope = useChangeScope();
   const reviewed = useReviewed();
@@ -133,10 +138,13 @@ export function ChangeRow(props: {
 
   const moved = c.from && c.from !== c.path ? t("was {name}", { name: c.from }) : null;
   const slash = c.path.lastIndexOf("/");
+  const fileName = slash >= 0 ? c.path.slice(slash + 1) : c.path;
+  const dirPath = slash >= 0 ? c.path.slice(0, slash) : "";
+  const sessionMarks = (props.sessions ?? []).map((id) => ({ id, mark: marks.of(id) })).filter((x) => !!x.mark);
   return (
     <div ref={row}>
       <div
-        className={`group relative flex h-6 cursor-default items-center gap-2 rounded-md px-1.5 select-none hover:bg-raised/70 ${lit ? "bg-raised" : ""} ${open ? "bg-raised/50" : ""}`}
+        className={`group relative flex h-6 cursor-default items-center gap-2 rounded-md px-1.5 select-none hover:bg-raised/70 ${lit ? "bg-raised" : ""} ${open ? "bg-raised/50" : ""} ${looked && props.worktree ? "opacity-60 hover:opacity-100" : ""}`}
         title={`${viewer ? t("Click: view in its program") : dirq ? t("Double click: open in Dirq and mark as viewed") : t("Click: show the diff here")}\n${t("Right click: more (open with, reference, discard)")}`}
         onClick={(e) => {
           if (viewer) {
@@ -150,10 +158,14 @@ export function ChangeRow(props: {
         <span className={`w-3 shrink-0 text-center font-mono text-[11px] font-bold ${KIND_COLOR[c.status]}`} title={t(KIND_SAYS[c.status])}>
           {c.status}
         </span>
-        <span className={`min-w-0 truncate text-[12.5px] ${gone ? "text-slate-400 line-through decoration-problem/50" : "text-slate-100"}`}>
-          {slash >= 0 && <span className="text-slate-500">{c.path.slice(0, slash + 1)}</span>}
-          {c.path.slice(slash + 1)}
+        <span className={`shrink-0 text-[12.5px] font-medium ${gone ? "text-slate-400 line-through decoration-problem/50" : "text-slate-100"}`}>
+          {fileName}
         </span>
+        {dirPath && (
+          <span className="min-w-0 truncate text-[11.5px] text-slate-500" title={c.path}>
+            {dirPath}
+          </span>
+        )}
         {moved && <span className="min-w-0 truncate text-[11px] text-slate-500">{moved}</span>}
         {/* The tools at the left edge of the signs, over the end of the name: at the same place in every row of
             the list, never over a sign (docs/ZEILENWERKZEUGE.md) */}
@@ -177,6 +189,13 @@ export function ChangeRow(props: {
           }
         >
           <>
+            {sessionMarks.length > 0 && (
+              <span className="flex shrink-0 items-center gap-1">
+                {sessionMarks.map(({ id, mark }) => (
+                  <SessionBadge key={id} mark={mark!} />
+                ))}
+              </span>
+            )}
             {failed && (
               <span className="text-[11px] text-problem" title={`${failed.command}\n${failed.output}`}>
                 {t("failed")}

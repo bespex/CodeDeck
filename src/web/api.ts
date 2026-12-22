@@ -61,8 +61,16 @@ export interface TalkTold {
 
 export const PREVIEW = location.protocol === "http:";
 
+/** Thrown when the server rejects requests with HTTP 401 (device was unpaired). */
+export class UnpairedError extends Error {
+  constructor() {
+    super("Not paired");
+  }
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path, { credentials: "same-origin" });
+  if (res.status === 401) throw new UnpairedError();
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
   return res.json() as Promise<T>;
 }
@@ -74,6 +82,7 @@ async function post(path: string, body: unknown): Promise<void> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (res.status === 401) throw new UnpairedError();
   if (!res.ok) {
     const text = await res.text();
     let error = text;
@@ -130,6 +139,18 @@ export function show(session: string): Promise<void> {
   return post(`/api/show?session=${encodeURIComponent(session)}`, {});
 }
 
+/** Marks a session's finished turn as seen so it no longer waits. */
+export function seen(session: string): Promise<void> {
+  if (PREVIEW) return mock().then((m) => m.seen(session));
+  return post(`/api/seen?session=${encodeURIComponent(session)}`, {});
+}
+
+/** Ends a held session in tmux; its conversation is kept. */
+export function stop(session: string): Promise<void> {
+  if (PREVIEW) return mock().then((m) => m.stop(session));
+  return post(`/api/stop?session=${encodeURIComponent(session)}`, {});
+}
+
 export function unpair(): Promise<void> {
   if (PREVIEW) return Promise.resolve();
   return post("/api/unpair", {});
@@ -140,6 +161,8 @@ export interface Listeners {
   /** A session came or went, or everything should be read again */
   changed: () => void;
   live: (live: boolean) => void;
+  /** Server rejected the device cookie (HTTP 401): stop reconnecting */
+  unpaired?: () => void;
 }
 
 /** Follows what CodeDeck tells; the browser connects again by itself. Returns how to stop. */
@@ -152,15 +175,30 @@ export function follow(on: Listeners): () => void {
     });
     return () => off();
   }
+  let stopped = false;
   const events = new EventSource("/api/events");
   events.onopen = () => on.live(true);
-  events.onerror = () => on.live(false);
+  events.onerror = () => {
+    on.live(false);
+    // Distinguish a lost connection from an unpaired device (HTTP 401 stops EventSource)
+    void fetch("/api/hello", { credentials: "same-origin" })
+      .then((res) => {
+        if (!stopped && res.status === 401) {
+          events.close();
+          on.unpaired?.();
+        }
+      })
+      .catch(() => {});
+  };
   events.addEventListener("told", (e) =>
     on.told(JSON.parse((e as MessageEvent).data) as TalkTold),
   );
   events.addEventListener("changed", () => on.changed());
   events.addEventListener("reload", () => on.changed());
-  return () => events.close();
+  return () => {
+    stopped = true;
+    events.close();
+  };
 }
 
 // The preview's made-up sessions are loaded only there

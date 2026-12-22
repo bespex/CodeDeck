@@ -11,6 +11,8 @@ import {
 } from "react";
 import {
   ArrowLeft,
+  Bell,
+  BellOff,
   Check,
   ChevronDown,
   ChevronRight,
@@ -31,6 +33,7 @@ import {
   SunMoon,
   MoreHorizontal,
   Pencil,
+  Power,
   RefreshCw,
   Smartphone,
   Send,
@@ -97,28 +100,81 @@ const waits = (s: WebSession) =>
   s.state === "asking" ||
   (s.state === "idle" && !!s.info?.turnDone && !s.info.seen);
 
+interface AndroidBridge {
+  setTheme?: (dark: boolean) => void;
+  repair?: () => void;
+  switchServer?: () => void;
+  isBackgroundNotifyEnabled?: () => boolean;
+  setBackgroundNotify?: (enabled: boolean) => void;
+}
+const android = () =>
+  (window as unknown as { CodeDeckAndroid?: AndroidBridge }).CodeDeckAndroid;
+
+/** Stack of in-app back handlers (sheets, preview, conversation → list) for Android's back gesture. */
+const backStack: (() => boolean)[] = [];
+(window as unknown as { __codedeckBack?: () => boolean }).__codedeckBack = () => {
+  for (let i = backStack.length - 1; i >= 0; i--) {
+    if (backStack[i]()) return true;
+  }
+  return false;
+};
+
+function useBackHandler(handler: () => boolean) {
+  const ref = useRef(handler);
+  ref.current = handler;
+  useEffect(() => {
+    const fn = () => ref.current();
+    backStack.push(fn);
+    return () => {
+      const at = backStack.lastIndexOf(fn);
+      if (at >= 0) backStack.splice(at, 1);
+    };
+  }, []);
+}
+
 export function App() {
   const width = useWidth();
   const [me, setMe] = useState<Hello | null>(null);
   const [list, setList] = useState<WebSession[] | null>(null);
   const [live, setLive] = useState(true);
+  const [unpaired, setUnpaired] = useState(false);
   const [open, setOpen] = useState<string | null>(() =>
     new URLSearchParams(location.search).get("session"),
   );
+  const openRef = useRef(open);
+  openRef.current = open;
   const [talks, setTalks] = useState<Record<string, Talk>>({});
   const [, redraw] = useState(0);
 
   useEffect(() => {
-    void api.hello().then((h) => {
-      setLang(h.language);
-      setMe(h);
-      redraw((n) => n + 1);
-    });
+    void api.hello().then(
+      (h) => {
+        setLang(h.language);
+        setMe(h);
+        redraw((n) => n + 1);
+      },
+      (e) => {
+        if (e instanceof api.UnpairedError) {
+          setUnpaired(true);
+          setLive(false);
+        }
+      },
+    );
   }, []);
 
   // Without an answer the list stays as it was: the installed app opens with what it knew
   const reload = useCallback(
-    () => void api.sessions().then(setList, () => setLive(false)),
+    () =>
+      void api.sessions().then(
+        (sessions) => {
+          setUnpaired(false);
+          setList(sessions);
+        },
+        (e) => {
+          if (e instanceof api.UnpairedError) setUnpaired(true);
+          setLive(false);
+        },
+      ),
     [],
   );
   // Read again shortly after something happened, once for a burst
@@ -131,11 +187,17 @@ export function App() {
     }, 400);
   }, [reload]);
 
-  // The conversation of a session, read whole the first time it is shown
+  // The conversation of a session, read whole when opened or after reconnecting/waking up
   const readTalk = useCallback((session: string) => {
-    void api
-      .heard(session)
-      .then((h) => setTalks((all) => ({ ...all, [session]: talkOf(h.told) })));
+    void api.heard(session).then(
+      (h) => setTalks((all) => ({ ...all, [session]: talkOf(h.told) })),
+      (e) => {
+        if (e instanceof api.UnpairedError) {
+          setUnpaired(true);
+          setLive(false);
+        }
+      },
+    );
   }, []);
 
   useEffect(() => {
@@ -156,20 +218,49 @@ export function App() {
       },
       live: (now) => {
         setLive(now);
-        if (now) reload();
+        if (now) {
+          setUnpaired(false);
+          reload();
+          // Refresh the open conversation so nothing missed while offline stays missing
+          if (openRef.current) readTalk(openRef.current);
+        }
+      },
+      unpaired: () => {
+        setUnpaired(true);
+        setLive(false);
       },
     });
+    // Waking up from phone standby or returning to the tab: catch up right away
+    const wake = () => {
+      if (document.visibilityState === "hidden") return;
+      reload();
+      if (openRef.current) readTalk(openRef.current);
+    };
+    (window as unknown as { __codedeckResume?: () => void }).__codedeckResume = wake;
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
     // What the events do not carry (a title changed at the computer) comes with this
     const every = window.setInterval(reload, 30_000);
     return () => {
       stop();
+      delete (window as unknown as { __codedeckResume?: () => void }).__codedeckResume;
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
       window.clearInterval(every);
     };
-  }, [reload, reloadSoon]);
+  }, [reload, reloadSoon, readTalk]);
 
   useEffect(() => {
     if (open && !talks[open]) readTalk(open);
   }, [open, talks, readTalk]);
+
+  const markSeen = useCallback((session: string) => {
+    setList((all) =>
+      all?.map((s) =>
+        s.session === session && s.info ? { ...s, info: { ...s.info, seen: true } } : s,
+      ) ?? null,
+    );
+  }, []);
 
   // The tab's title counts what waits, as the windows' title does
   const waiting = (list ?? []).filter(waits).length;
@@ -179,14 +270,28 @@ export function App() {
 
   const shown = list?.find((s) => s.session === open) ?? null;
   const talk = open ? talks[open] : undefined;
+  const otherWaiting = shown
+    ? (list ?? []).filter((s) => s.session !== shown.session && waits(s)).length
+    : 0;
 
   const choose = (session: string | null) => {
+    const wasOpen = open;
     setOpen(session);
     const url = new URL(location.href);
     if (session) url.searchParams.set("session", session);
     else url.searchParams.delete("session");
-    history.replaceState(null, "", url);
+    if (width === "phone" && session && !wasOpen) history.pushState({ session }, "", url);
+    else history.replaceState({ session }, "", url);
   };
+
+  useEffect(() => {
+    const onPop = () => {
+      const next = new URLSearchParams(location.search).get("session");
+      setOpen(next);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   let main;
   {
@@ -198,8 +303,10 @@ export function App() {
         key={shown.session}
         session={shown}
         talk={talk}
-        live={live}
+        live={live && !unpaired}
         width={width}
+        otherWaiting={otherWaiting}
+        onSeen={markSeen}
         onBack={() => choose(null)}
       />
     ) : null;
@@ -216,13 +323,27 @@ export function App() {
   return (
     <div className={`app ${width}`} lang={lang}>
       <div className="col" style={{ flex: 1, minWidth: 0 }}>
-        {!live && (
+        {unpaired ? (
           <div className="conn bad">
-            <WifiOff className="i s" />
+            <Unplug className="i s" />
             <span style={{ flex: 1 }}>
-              {t("Connection lost. Trying again…")}
+              {t("This device is no longer paired.")}
             </span>
+            {android()?.repair && (
+              <button className="btn" onClick={() => android()?.repair?.()}>
+                {t("Pair again")}
+              </button>
+            )}
           </div>
+        ) : (
+          !live && (
+            <div className="conn bad">
+              <WifiOff className="i s" />
+              <span style={{ flex: 1 }}>
+                {t("Connection lost. Trying again…")}
+              </span>
+            </div>
+          )
         )}
         <div className="main">{main}</div>
       </div>
@@ -418,12 +539,16 @@ function Conversation({
   talk,
   live,
   width,
+  otherWaiting,
+  onSeen,
   onBack,
 }: {
   session: WebSession;
   talk: Talk | undefined;
   live: boolean;
   width: Width;
+  otherWaiting: number;
+  onSeen: (session: string) => void;
   onBack: () => void;
 }) {
   const shown = talk ?? EMPTY_TALK;
@@ -434,6 +559,38 @@ function Conversation({
   const [preview, setPreview] = useState<string | null>(null);
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const seenTurn = useRef<number | null>(null);
+  // Tell the computer that this finished turn was read here, so it no longer waits
+  useEffect(() => {
+    const doneAt = session.state === "idle" && session.info?.turnDone && !session.info.seen ? session.info.turnDone : null;
+    if (!doneAt) return;
+    const tell = () => {
+      if (document.visibilityState === "hidden" || seenTurn.current === doneAt) return;
+      seenTurn.current = doneAt;
+      onSeen(session.session);
+      void api.seen(session.session).catch(() => {
+        seenTurn.current = null;
+      });
+    };
+    tell();
+    document.addEventListener("visibilitychange", tell);
+    return () => document.removeEventListener("visibilitychange", tell);
+  }, [session.session, session.state, session.info?.turnDone, session.info?.seen, onSeen]);
+  useBackHandler(() => {
+    if (preview) {
+      setPreview(null);
+      return true;
+    }
+    if (tab === "results") {
+      setTab("talk");
+      return true;
+    }
+    if (width === "phone") {
+      onBack();
+      return true;
+    }
+    return false;
+  });
   const [toast, setToastNow] = useState<string | null>(null);
   const setToast = (text: string) => {
     setToastNow(text);
@@ -516,6 +673,7 @@ function Conversation({
           title={session.project.name}
           color={session.project.color}
           onBack={width === "phone" ? onBack : undefined}
+          backBadge={otherWaiting}
         >
           <UsageChip session={session} width={width} />
           <button
@@ -617,8 +775,10 @@ function Conversation({
           )}
           {request && (
             <RequestBand
+              key={request.id}
               request={request}
               disabled={!live}
+              onOpen={open}
               onReply={(reply) =>
                 sayIt({ kind: "answer", request: request.id, reply })
               }
@@ -814,99 +974,177 @@ function TurnBlock({
 function RequestBand({
   request,
   disabled,
+  onOpen,
   onReply,
 }: {
   request: Request;
   disabled: boolean;
-  onReply: (reply: Extract<Said, { kind: "answer" }>["reply"]) => void;
+  onOpen: (path: string) => void;
+  onReply: (reply: Extract<Said, { kind: "answer" }>["reply"]) => Promise<boolean>;
 }) {
   const ask = request.ask;
-  const [text, setText] = useState("");
-  if (ask.about === "question")
+  const [sent, setSent] = useState(false);
+  const [why, setWhy] = useState("");
+  const [chosen, setChosen] = useState<string[][]>(() =>
+    ask.about === "question" ? ask.questions.map(() => []) : [],
+  );
+  const [own, setOwn] = useState<string[]>(() =>
+    ask.about === "question" ? ask.questions.map(() => "") : [],
+  );
+  const busyNow = disabled || sent;
+  const reply = (r: Extract<Said, { kind: "answer" }>["reply"]) => {
+    if (busyNow) return;
+    setSent(true);
+    void onReply(r).then((went) => {
+      if (!went) setSent(false);
+    });
+  };
+
+  if (ask.about === "question") {
+    const complete = ask.questions.every(
+      (_, i) => (chosen[i]?.length ?? 0) > 0 || (own[i] ?? "").trim().length > 0,
+    );
+    const submit = () => {
+      if (!complete) return;
+      reply({
+        is: "chosen",
+        answers: ask.questions.map((_, i) => ({
+          labels: chosen[i] ?? [],
+          text: (own[i] ?? "").trim() || null,
+        })),
+      });
+    };
     return (
-      <div className="req">
+      <div className={`req ${sent ? "sending" : ""}`}>
         {ask.questions.map((q, i) => (
           <div
-            key={i}
+            key={q.text}
             style={{ display: "flex", flexDirection: "column", gap: 8 }}
           >
             <div className="q">{q.text}</div>
-            {q.options.map((o) => (
-              <button
-                key={o.label}
-                className="opt"
-                disabled={disabled}
-                onClick={() =>
-                  onReply({ is: "chosen", answers: [{ labels: [o.label] }] })
-                }
-              >
-                <div>
-                  <b>{o.label}</b>
-                  {o.description && <span>{o.description}</span>}
-                </div>
-              </button>
-            ))}
+            {q.options.map((o) => {
+              const on = (chosen[i] ?? []).includes(o.label);
+              return (
+                <button
+                  key={o.label}
+                  className={`opt ${on ? "on" : ""}`}
+                  aria-pressed={on}
+                  disabled={busyNow}
+                  onClick={() =>
+                    setChosen((all) =>
+                      all.map((c, j) =>
+                        j !== i
+                          ? c
+                          : q.multi
+                            ? on
+                              ? c.filter((l) => l !== o.label)
+                              : [...c, o.label]
+                            : on
+                              ? []
+                              : [o.label],
+                      ),
+                    )
+                  }
+                >
+                  <div>
+                    <b>{o.label}</b>
+                    {o.description && <span>{o.description}</span>}
+                  </div>
+                </button>
+              );
+            })}
+            <input
+              className="why"
+              value={own[i] ?? ""}
+              disabled={busyNow}
+              placeholder={t("Your own answer…")}
+              onChange={(e) =>
+                setOwn((all) =>
+                  all.map((w, j) => (j === i ? e.target.value : w)),
+                )
+              }
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+            />
           </div>
         ))}
         <div className="row">
-          <input
-            className="opt"
-            style={{ flex: 1 }}
-            value={text}
-            placeholder={t("Your own answer…")}
-            onChange={(e) => setText(e.target.value)}
-          />
           <button
-            className="btn"
-            disabled={disabled || !text.trim()}
-            onClick={() =>
-              onReply({ is: "chosen", answers: [{ labels: [], text }] })
-            }
+            className="btn pri big"
+            disabled={busyNow || !complete}
+            onClick={submit}
           >
-            {t("Send")}
+            {t("Answer")}
+          </button>
+          <button
+            className="btn big"
+            disabled={busyNow}
+            onClick={() => reply({ is: "deny", why: null })}
+          >
+            {t("Do not answer")}
           </button>
         </div>
       </div>
     );
-  const what = ask.about === "permission" ? ask.text : ask.text;
-  const title =
-    ask.about === "permission"
-      ? t("May it run this?")
-      : t("Is this plan fine?");
+  }
+
+  const isPlan = ask.about === "plan";
+  const allowReason = !(ask.about === "permission" && ask.no_reason);
+  const deny = () =>
+    reply({ is: "deny", why: allowReason ? why.trim() || null : null });
   return (
-    <div className="req">
-      <div className="q">{title}</div>
+    <div className={`req ${sent ? "sending" : ""}`}>
+      <div className="q">
+        {isPlan ? t("A plan to approve") : t("May the session do this?")}
+      </div>
       {ask.about === "permission" && ask.reason && (
         <div className="small muted">{ask.reason}</div>
       )}
-      <pre>{what}</pre>
+      {isPlan ? (
+        <div className="plan-box">
+          <MarkdownText className="answer" text={ask.text} onPath={onOpen} />
+        </div>
+      ) : (
+        <pre>{ask.text}</pre>
+      )}
       <div className="row">
         <button
           className="btn pri big"
-          disabled={disabled}
-          onClick={() => onReply({ is: "allow" })}
+          disabled={busyNow}
+          onClick={() => reply({ is: "allow" })}
         >
-          {t("Allow")}
+          {isPlan ? t("Carry out") : t("Allow")}
         </button>
-        <button
-          className="btn big"
-          disabled={disabled}
-          onClick={() => onReply({ is: "deny" })}
-        >
-          {t("Deny")}
+        <button className="btn big" disabled={busyNow} onClick={deny}>
+          {isPlan ? t("Keep planning") : t("Deny")}
         </button>
       </div>
+      {allowReason && (
+        <input
+          className="why"
+          value={why}
+          disabled={busyNow}
+          placeholder={
+            isPlan
+              ? t("What should be different")
+              : t("… and tell the session why")
+          }
+          onChange={(e) => setWhy(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && why.trim() && deny()}
+        />
+      )}
       {ask.offers.map((o) => (
         <button
           key={o.id}
           className="action-text small"
           style={{ alignSelf: "flex-start" }}
-          disabled={disabled}
-          onClick={() => onReply({ is: "allow", offer: o.id })}
+          disabled={busyNow}
+          onClick={() => reply({ is: "allow", offer: o.id })}
         >
           {o.what === "edits_free"
-            ? t("Allow, and let it edit files without asking")
-            : t("Always allow {rule}", { rule: o.text ?? "" })}
+            ? isPlan
+              ? t("Carry out, change files without asking")
+              : t("Change files without asking from now on")
+            : t("From now on without asking: {rule}", { rule: o.text ?? "" })}
         </button>
       ))}
     </div>
@@ -1480,18 +1718,24 @@ function TopBar({
   title,
   color,
   onBack,
+  backBadge = 0,
   children,
 }: {
   title: string;
   color?: string;
   onBack?: () => void;
+  backBadge?: number;
   children?: React.ReactNode;
 }) {
+  const backLabel = backBadge > 0
+    ? t("Back ({n} waiting)", { n: backBadge })
+    : t("Back");
   return (
     <header className="topbar">
       {onBack && (
-        <button className="ib" onClick={onBack} title={t("Back")} aria-label={t("Back")}>
+        <button className="ib" onClick={onBack} title={backLabel} aria-label={backLabel}>
           <ArrowLeft className="i" />
+          {backBadge > 0 && <span className="back-badge">{backBadge}</span>}
         </button>
       )}
       <img className="mark" src="/web-icon-192.png" alt="" />
@@ -1515,6 +1759,10 @@ function Sheet({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  useBackHandler(() => {
+    onClose();
+    return true;
+  });
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);
@@ -1586,6 +1834,14 @@ function AppMenu({
   onClose: () => void;
 }) {
   const [gone, setGone] = useState(false);
+  const [bgNotify, setBgNotify] = useState(() => Boolean(android()?.isBackgroundNotifyEnabled?.()));
+  useEffect(() => {
+    const sync = () => setBgNotify(Boolean(android()?.isBackgroundNotifyEnabled?.()));
+    (window as unknown as { __codedeckNotifyChanged?: () => void }).__codedeckNotifyChanged = sync;
+    return () => {
+      delete (window as unknown as { __codedeckNotifyChanged?: () => void }).__codedeckNotifyChanged;
+    };
+  }, []);
   return (
     <Sheet anchor={anchor} width={width} onClose={onClose}>
       <div className="mhead">
@@ -1616,8 +1872,26 @@ function AppMenu({
         />
       )}
       <Appearance />
+      {android()?.setBackgroundNotify && (
+        <Item
+          icon={bgNotify ? Bell : BellOff}
+          label={bgNotify ? t("Background notifications: on") : t("Background notifications: off")}
+          sub={t("Alerts in your Wi-Fi when the screen is locked")}
+          onClick={() => android()?.setBackgroundNotify?.(!bgNotify)}
+        />
+      )}
       <div className="sep" />
       <Item icon={RefreshCw} label={t("Reload")} onClick={() => location.reload()} />
+      {android()?.switchServer && (
+        <Item
+          icon={Monitor}
+          label={t("Switch computer…")}
+          onClick={() => {
+            onClose();
+            android()?.switchServer?.();
+          }}
+        />
+      )}
       {!gone && (
         <Item
           icon={Unplug}
@@ -1626,7 +1900,10 @@ function AppMenu({
           danger
           onClick={() => {
             if (!confirm(t("Unpair this device? To come back, pair it again at the computer."))) return;
-            void api.unpair().then(() => setGone(true));
+            void api.unpair().then(() => {
+              if (android()?.repair) android()?.repair?.();
+              else setGone(true);
+            });
           }}
         />
       )}
@@ -1703,6 +1980,25 @@ function SessionMenu({
           );
         }}
       />
+      {session.state !== "working" && (
+        <>
+          <div className="sep" />
+          <Item
+            icon={Power}
+            label={t("End the session")}
+            sub={t("Ends the process; the conversation is kept")}
+            danger
+            onClick={() => {
+              if (!confirm(t("End this session? The process stops, the conversation is kept."))) return;
+              onClose();
+              void api.stop(session.session).then(
+                () => onDone(t("Session ended.")),
+                (e: Error) => onDone(e.message),
+              );
+            }}
+          />
+        </>
+      )}
     </Sheet>
   );
 }

@@ -112,7 +112,24 @@ impl Talks {
             return true;
         }
         let socket = crate::talk::socket_of(session);
-        let stream = match UnixStream::connect(&socket) {
+        // Resolve bound-id symlinks to the holder's canonical socket id so we never open two links to the same holder
+        let canonical = std::fs::canonicalize(&socket).unwrap_or_else(|_| socket.clone());
+        let session_owned = canonical
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(session)
+            .to_string();
+        if links.contains_key(&session_owned) {
+            if session_owned != session {
+                if let Some(link) = links.get(&session_owned).cloned() {
+                    links.insert(session.to_string(), link);
+                    HELD.locked().get_or_insert_with(Default::default).insert(session.to_string());
+                }
+            }
+            return true;
+        }
+        let stream = match UnixStream::connect(&canonical) {
             Ok(stream) => stream,
             Err(e) => {
                 // Its holder was killed and could not take its socket along: nobody answers there any more
@@ -132,10 +149,14 @@ impl Talks {
             keeps_id: Mutex::new(true),
             bound: Mutex::new(None),
         });
-        links.insert(session.to_string(), link.clone());
-        HELD.locked().get_or_insert_with(Default::default).insert(session.to_string());
+        links.insert(session_owned.clone(), link.clone());
+        HELD.locked().get_or_insert_with(Default::default).insert(session_owned.clone());
+        if session_owned != session {
+            links.insert(session.to_string(), link.clone());
+            HELD.locked().get_or_insert_with(Default::default).insert(session.to_string());
+        }
         drop(links);
-        let (app, session) = (app.clone(), session.to_string());
+        let (app, session) = (app.clone(), session_owned);
         std::thread::spawn(move || {
             // What the holder kept from before comes first, all at once: taken in quietly, and the
             // windows told once at its end (they read it whole), not with an event for each line
@@ -257,11 +278,22 @@ impl Talks {
         }
     }
 
-    /// The sessions held right now: id, folder, tool, what they do, and whether a message can go
-    /// into a running turn.
+    /// The sessions held right now (deduplicated across bound-id aliases, under each session's
+    /// primary id): id, folder, tool, what they do, and whether a message can go into a running turn.
     pub fn held(&self) -> Vec<(String, PathBuf, String, crate::talk::Now, bool)> {
-        let links: Vec<(String, Arc<Link>)> = self.links.locked().iter().map(|(s, l)| (s.clone(), l.clone())).collect();
-        links
+        let entries: Vec<(String, Arc<Link>)> = {
+            let links = self.links.locked();
+            let mut seen: Vec<(*const Link, String, Arc<Link>)> = Vec::new();
+            for (key, link) in links.iter() {
+                let ptr = Arc::as_ptr(link);
+                let is_bound = link.bound.locked().as_deref() == Some(key.as_str());
+                if !is_bound && !seen.iter().any(|(p, _, _)| *p == ptr) {
+                    seen.push((ptr, key.clone(), link.clone()));
+                }
+            }
+            seen.into_iter().filter_map(|(_, holder_id, link)| Some((link.primary_id(&holder_id)?, link))).collect()
+        };
+        entries
             .into_iter()
             .map(|(session, link)| {
                 let heard = link.heard.locked();

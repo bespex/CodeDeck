@@ -110,5 +110,5 @@ pub fn not_paired() -> String {
             "Dieses Gerät ist nicht gekoppelt. In CodeDeck am Rechner: Einstellungen → Webzugriff → Gerät koppeln, dann den Code scannen."
         )
     );
-    page("CodeDeck", &body)
+    page("CodeDeck", &body).replace("<body>", "<body data-unpaired=\"1\">")
 }

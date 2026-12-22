@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cd_bg">#121417</color>
+    <color name="cd_panel">#1A1E24</color>
+    <color name="cd_line">#2B313B</color>
+    <color name="cd_text">#E6EAF0</color>
+    <color name="cd_muted">#94A3B8</color>
+    <color name="cd_accent">#7F95FF</color>
+    <color name="cd_error">#F87171</color>
+</resources>
