@@ -38,6 +38,17 @@ const EVENTS: &[(&str, Option<&str>, EventKind)] = &[
     ("SessionEnd", None, EventKind::SessionEnded),
 ];
 
+/// Notifications that only tell something: nobody has to answer them, so they are no event. Any other
+/// kind, an unknown one too, counts as a question: a missed one would leave the session waiting unseen.
+const ONLY_TELLS: &[&str] = &[
+    "auth_success",
+    "elicitation_complete",
+    "elicitation_response",
+    "agent_completed",
+    "quota_auto_resume_fired",
+    "quota_auto_resume_disabled",
+];
+
 /// Seconds Claude Code waits for the hook at most; a snapshot of a large tree takes a moment.
 const HOOK_TIMEOUT: u64 = 30;
 /// Only the end of a log is read: the latest prompt, title and writes are there.
@@ -138,6 +149,9 @@ impl Harness for Claude {
     fn translate(&self, raw: &Value) -> Option<Event> {
         let name = raw["hook_event_name"].as_str()?;
         let kind = EVENTS.iter().find(|(event, ..)| *event == name)?.2;
+        if kind == EventKind::Waiting && raw["notification_type"].as_str().is_some_and(|t| ONLY_TELLS.contains(&t)) {
+            return None;
+        }
         // "Waiting for your input", a minute after a turn: no question, the turn is simply over.
         // Not a safe net for a turn cut short: after a denied permission plus Esc neither `Stop` nor
         // this came (journal 2026-11-17, plan step 2.3c)
@@ -1432,6 +1446,24 @@ mod tests {
         assert_eq!(Claude.translate(&notice).unwrap().task_ended.as_deref(), Some("bw7r"));
         let typed = json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "what is <task-id>?" });
         assert_eq!(Claude.translate(&typed).unwrap().task_ended, None);
+    }
+
+    #[test]
+    fn a_notification_that_only_tells_is_no_question() {
+        let kind = |t: &str| {
+            let raw = json!({ "session_id": "s1", "hook_event_name": "Notification", "notification_type": t, "message": "Claude Code login successful" });
+            Claude.translate(&raw).map(|e| e.kind)
+        };
+        for told in ONLY_TELLS {
+            assert_eq!(kind(told), None, "{told}");
+        }
+        assert_eq!(kind("idle_prompt"), Some(EventKind::TurnDone));
+        for asks in ["permission_prompt", "elicitation_dialog", "agent_needs_input", "quota_auto_resume_stale", "auth_storage_failure", "not_known_yet"] {
+            assert_eq!(kind(asks), Some(EventKind::Waiting), "{asks}");
+        }
+        // An older version names no kind
+        let plain = json!({ "session_id": "s1", "hook_event_name": "Notification", "message": "Claude needs your permission" });
+        assert_eq!(Claude.translate(&plain).unwrap().kind, EventKind::Waiting);
     }
 
     #[test]
