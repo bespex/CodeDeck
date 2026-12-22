@@ -4,7 +4,7 @@ import type { Account, Handover, HarnessInfo, RepoStatus, Session } from "../bac
 import { useAccounts } from "../accounts";
 import { dialogueOf, doneAsking, gather, inDeck, keepPrefs, showWhenStarted, useNewPlace, looksLikeDocuments, onReviewAsked, opinionText, recheck, recheckText, reviewAsked, reviewerOf, reviewPrefs, scopesOf, startReview, type Gathered, type ReviewKind, type ReviewScope, type ReviewSource } from "../review";
 import { t } from "../i18n";
-import { useDeckSettings } from "../talk";
+import { offeredTo, useDeckSettings } from "../talk";
 import { splitModels } from "../talkModel";
 import { AccountMark } from "./ProjectMark";
 import { sessionName } from "../assistant";
@@ -129,7 +129,7 @@ function ReviewDialog({ source, sessions, handovers, repos, harnesses, project, 
   const reviewer = choices.find((a) => a.dir === chosen);
   const tool = harnesses.find((h) => h.id === reviewer?.harness);
   const deckSettings = useDeckSettings();
-  const knownModels = useMemo(() => (tool ? (deckSettings.known?.[tool.id]?.models ?? []).filter((m) => !m.standard) : []), [deckSettings.known, tool]);
+  const knownModels = useMemo(() => (tool ? (offeredTo(deckSettings, tool.id, reviewer?.dir)?.models ?? []).filter((m) => !m.standard) : []), [deckSettings, tool, reviewer?.dir]);
   const [pickedModel, setPickedModel] = useState<string | null>(null);
   useEffect(() => setPickedModel(null), [chosen]);
   const modelValue = pickedModel ?? (chosen && prefs.models && chosen in prefs.models ? prefs.models[chosen] : (reviewer?.defaultModel ?? ""));

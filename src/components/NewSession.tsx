@@ -8,7 +8,7 @@
 import { ChevronDown, Loader, MessagesSquare, RadioTower, Settings } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { awaitSessionStart, bindAwaitedTmux, setDeckSettings, startsInDeck, useDeckSettings, type OpensAfter } from "../talk";
+import { awaitSessionStart, bindAwaitedTmux, offeredTo, setDeckSettings, startsInDeck, useDeckSettings, type OpensAfter } from "../talk";
 import { splitModels } from "../talkModel";
 import { openSession, openSettings, pendingSession, pendingSessions, promptRead, setProject, startSession, type Account, type AssistantState, type ProjectInfo } from "../backend";
 import { useAccounts } from "../accounts";
@@ -75,7 +75,7 @@ export function useStarter(project: ProjectInfo | null, assistant: AssistantStat
   const defaultModelChoiceOf = (a: Account, deck: boolean): { id: string; label: string; standard: boolean } | null => {
     const h = toolOf(a)?.id;
     if (!h) return null;
-    const allModels = settings.known?.[h]?.models ?? [];
+    const allModels = offeredTo(settings, h, a.dir)?.models ?? [];
     if (a.defaultModel) {
       const found = allModels.find((m) => m.id === a.defaultModel);
       return { id: a.defaultModel, label: found?.label ?? a.defaultModel, standard: false };
@@ -319,7 +319,7 @@ export function StartField({ starter, deck: given, switchable = false, initialTe
   // In the deck: mode and model as the tool offered them in its last conversation (it tells them only once it runs).
   // An account's configured `defaultModel` takes precedence and preselects the model for that account;
   // picking another model in the start field overrides it for this session only.
-  const known = settings.known?.[harness];
+  const known = offeredTo(settings, harness, chosen?.dir);
   const mode = settings.modes[harness] ?? null;
   const accountDefault = chosen?.defaultModel ?? null;
   const [pickedModel, setPickedModel] = useState<string | null>(null);

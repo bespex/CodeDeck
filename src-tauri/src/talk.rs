@@ -519,7 +519,7 @@ impl Holder {
                     }
                 }
             }
-            if let Told::TurnDone { at, .. } | Told::Request { at, .. } = &mut told {
+            if let Told::Facts { at, .. } | Told::TurnDone { at, .. } | Told::Request { at, .. } = &mut told {
                 *at = Some(crate::now_ms());
             }
             // A tool that names its model only once a turn begins: until then it runs the one it was

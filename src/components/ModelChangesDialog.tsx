@@ -6,7 +6,7 @@ import { AlertTriangle, Sparkles, X } from "lucide-react";
 import { setAccount, type HarnessInfo } from "../backend";
 import { useAccounts } from "../accounts";
 import { LOCALE, t } from "../i18n";
-import { dismissModelNotice, useModelNotice } from "../talk";
+import { dismissModelNotice, offeredTo, useDeckSettings, useModelNotice } from "../talk";
 import { compactModelNames } from "../talkModel";
 import { DialogFrame } from "./DialogFrame";
 import { AccountMark } from "./ProjectMark";
@@ -14,6 +14,7 @@ import { AccountMark } from "./ProjectMark";
 export function ModelChangesDialog({ harnesses }: { harnesses: HarnessInfo[] }) {
   const notice = useModelNotice();
   const allAccounts = useAccounts();
+  const settings = useDeckSettings();
   if (!notice) return null;
   const tool = harnesses.find((h) => h.id === notice.harness);
   const toolName = tool?.name ?? notice.harness;
@@ -105,7 +106,12 @@ export function ModelChangesDialog({ harnesses }: { harnesses: HarnessInfo[] }) 
             <ul className="flex flex-col gap-2">
               {accounts.map((a) => {
                 const missing = !!a.defaultModel && removedIds.has(a.defaultModel);
-                const opts = missing && a.defaultModel ? [{ id: a.defaultModel, label: `${a.defaultModel} (${t("no longer offered")})` }, ...selectable] : selectable;
+                const own = offeredTo(settings, a.harness, a.dir)?.models.filter((m) => !m.standard) ?? selectable;
+                // Its choice stays in sight even where this account is not offered it
+                const opts =
+                  a.defaultModel && !own.some((m) => m.id === a.defaultModel)
+                    ? [{ id: a.defaultModel, label: missing ? `${a.defaultModel} (${t("no longer offered")})` : a.defaultModel }, ...own]
+                    : own;
                 return (
                   <li key={a.dir} className="flex flex-wrap items-center gap-2">
                     <span className="flex min-w-0 flex-1 items-center gap-1.5">

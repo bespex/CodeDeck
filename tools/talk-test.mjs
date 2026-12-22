@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { talkOf, taken, answerOf, asidesOf, writtenIn, workOf, waitingOn, busy, draftsIn, resultsOf, pagesIn, spanOf, clockOf, sessionToShow, diffModels, compactModelNames, splitModels, groupModelChoices, GO_ON, EMPTY_TALK } from "../src/talkModel.ts";
+import { talkOf, taken, answerOf, asidesOf, writtenIn, workOf, waitingOn, busy, draftsIn, resultsOf, pagesIn, spanOf, clockOf, sessionToShow, diffModels, takeOffer, offeredByAll, compactModelNames, splitModels, groupModelChoices, GO_ON, EMPTY_TALK } from "../src/talkModel.ts";
 import { inLanguage } from "../src/userLanguage.ts";
 
 const asked = (text) => ({ kind: "asked", text, images: 0 });
@@ -243,6 +243,33 @@ test("detects added, removed, renamed models and standard changes, and groups va
   assert.deepEqual(diff.renamed, [{ id: "opus", from: "Opus 5.5", to: "Opus 6" }]);
   assert.deepEqual(compactModelNames(diff.added), ["Gemini Xenon (Low, High)"]);
   assert.deepEqual(compactModelNames(diff.removed), ["Gemini Neon (Low, High)"]);
+});
+
+test("models are compared per account, and only with what is newer", () => {
+  const m = (id, label, extra = {}) => ({ id, label, more: false, ...extra });
+  const offer = (at, models) => ({ harness: "tool", at, modes: [], models });
+  const v5 = [m("default", "Opus 5.5", { standard: true }), m("opus", "Opus 5.5")];
+  const v6 = [m("default", "Opus 5.6", { standard: true }), m("opus", "Opus 5.6")];
+  const more = [...v6, m("old", "Opus 5.5", { more: true })];
+  // Two accounts with different lists: each is first heard of in silence, in turns nothing changes
+  let took = takeOffer({}, "/work", offer(1, more));
+  assert.equal(took.changes, null);
+  took = takeOffer(took.offers, "/private", offer(2, v6));
+  assert.equal(took.changes, null);
+  took = takeOffer(took.offers, "/work", offer(3, more));
+  assert.equal(took.changes, null);
+  // An older conversation shown again says nothing new
+  assert.equal(takeOffer(took.offers, "/work", offer(2, v5)), null);
+  assert.equal(takeOffer(took.offers, "/work", offer(3, more)), null);
+  // Together they offer everything, each once
+  assert.deepEqual(offeredByAll(took.offers, "tool").models.map((x) => x.id), ["default", "opus", "old"]);
+  assert.equal(offeredByAll(took.offers, "other"), null);
+  // A real change is told once, not again by the second account
+  took = takeOffer(takeOffer({}, "/work", offer(1, v5)).offers, "/private", offer(1, v5));
+  took = takeOffer(took.offers, "/work", offer(4, v6));
+  assert.deepEqual(took.changes.renamed, [{ id: "opus", from: "Opus 5.5", to: "Opus 5.6" }]);
+  took = takeOffer(took.offers, "/private", offer(5, v6));
+  assert.equal(took.changes, null);
 });
 
 test("splits models by favourites and groups variants for settings", () => {

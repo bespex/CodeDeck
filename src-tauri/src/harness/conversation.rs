@@ -88,6 +88,9 @@ pub enum Told {
         /// Its slash commands and skills, as typed after `/` (T118); a prompt starting with one runs it
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         commands: Vec<Command>,
+        /// Holder: Unix milliseconds, when the tool said so. A log shown again later tells of then, not of now
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
     },
     /// Holder: this prompt went to the session, a turn begins
     Asked {

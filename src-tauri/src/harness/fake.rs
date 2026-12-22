@@ -197,7 +197,7 @@ impl super::Conversation for Starter {
         Out::told(match verb {
             "facts" => {
                 let models = rest.split(' ').map(|m| Choice { id: m.into(), label: m.into(), more: false, kind: None, standard: false }).collect();
-                vec![Told::Facts { models, modes: Vec::new(), model: None, mode: None, commands: Vec::new() }]
+                vec![Told::Facts { models, modes: Vec::new(), model: None, mode: None, commands: Vec::new(), at: None }]
             }
             "part" => vec![Told::Piece { text: rest.into(), parent: None }],
             "text" => vec![Told::Text { text: rest.into(), parent: None }],
@@ -242,7 +242,7 @@ impl super::Conversation for Starter {
     fn samples(&self) -> Vec<(&'static str, Vec<Told>)> {
         let permission = Ask::Permission { title: "Do".into(), text: "it".into(), file: None, reason: None, offers: Vec::new(), no_reason: false };
         vec![
-            ("facts fake-1", vec![Told::Facts { models: vec![Choice { id: "fake-1".into(), label: "fake-1".into(), more: false, kind: None, standard: false }], modes: Vec::new(), model: None, mode: None, commands: Vec::new() }]),
+            ("facts fake-1", vec![Told::Facts { models: vec![Choice { id: "fake-1".into(), label: "fake-1".into(), more: false, kind: None, standard: false }], modes: Vec::new(), model: None, mode: None, commands: Vec::new(), at: None }]),
             ("part Hel", vec![Told::Piece { text: "Hel".into(), parent: None }]),
             ("text Hello", vec![Told::Text { text: "Hello".into(), parent: None }]),
             ("wants r1 it", vec![Told::Request { at: None, id: "r1".into(), step: None, ask: permission }]),

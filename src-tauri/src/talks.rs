@@ -652,7 +652,7 @@ mod tests {
             Choice { id: "model-a-high".into(), label: "Model A (High)".into(), more: false, kind: None, standard: false },
             Choice { id: "model-b-high".into(), label: "Model B (High)".into(), more: false, kind: None, standard: false },
         ];
-        let mut told = vec![Told::Facts { models, modes: vec![], model: Some("model-a-high".into()), mode: None, commands: vec![] }];
+        let mut told = vec![Told::Facts { models, modes: vec![], model: Some("model-a-high".into()), mode: None, commands: vec![], at: None }];
         assert_eq!(model_in(&told).as_deref(), Some("Model A (High)"));
         told.push(Told::State { model: Some("model-b-high".into()), mode: None });
         assert_eq!(model_in(&told).as_deref(), Some("Model B (High)"));

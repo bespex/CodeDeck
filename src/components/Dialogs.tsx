@@ -1,4 +1,4 @@
-import { openModelNotice, setDeckSettings, useDeckSettings } from "../talk";
+import { offeredTo, openModelNotice, setDeckSettings, useDeckSettings } from "../talk";
 import { groupModelChoices } from "../talkModel";
 import { StartRules } from "./StartRules";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
@@ -667,7 +667,7 @@ function AccountCard({ account, profiles, connection, harness }: { account: Acco
   useEffect(() => setDefaultModel(account.defaultModel ?? ""), [account.defaultModel]);
   const home = (p: string) => p.replace(/^\/home\/[^/]+/, "~");
   const options = [...new Set([...profiles, ...(account.desktopProfile ? [account.desktopProfile] : [])])];
-  const knownModels = (useDeckSettings().known?.[harness.id]?.models ?? []).filter((m) => !m.standard);
+  const knownModels = (offeredTo(useDeckSettings(), harness.id, account.dir)?.models ?? []).filter((m) => !m.standard);
   const modelOptions =
     account.defaultModel && !knownModels.some((m) => m.id === account.defaultModel)
       ? [{ id: account.defaultModel, label: account.defaultModel }, ...knownModels]

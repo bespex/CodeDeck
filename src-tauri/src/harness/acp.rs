@@ -297,7 +297,7 @@ fn handle_response(m: &Value, memory: &mut Value) -> Out {
         return Out {
             told: vec![
                 Told::Bound { id: sid },
-                Told::Facts { models, modes, model: current_model, mode: current_mode, commands: Vec::new() },
+                Told::Facts { models, modes, model: current_model, mode: current_mode, commands: Vec::new(), at: None },
             ],
             send,
             ready: true,
@@ -513,7 +513,7 @@ fn handle_update(u: &Value, memory: &mut Value) -> Out {
             let modes: Vec<Choice> = serde_json::from_value(memory["facts"]["modes"].clone()).unwrap_or_default();
             let model = memory["facts"]["model"].as_str().map(String::from);
             let mode = memory["facts"]["mode"].as_str().map(String::from);
-            Out::told(vec![Told::Facts { models, modes, model, mode, commands }])
+            Out::told(vec![Told::Facts { models, modes, model, mode, commands, at: None }])
         }
         "usage_update" => {
             let used = u["used"].as_u64().unwrap_or(0);
@@ -711,6 +711,7 @@ pub fn samples() -> Vec<(&'static str, Vec<Told>)> {
                     model: Some("gemini-4-neon-medium".into()),
                     mode: Some("default".into()),
                     commands: vec![],
+                    at: None,
                 },
             ],
         ),
@@ -727,6 +728,7 @@ pub fn samples() -> Vec<(&'static str, Vec<Told>)> {
                 model: Some("gemini-4-neon-medium".into()),
                 mode: Some("default".into()),
                 commands: vec![Command { name: "compact".into(), about: Some("Compact context".into()), hint: None }],
+                at: None,
             }],
         ),
         (

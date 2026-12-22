@@ -8,7 +8,7 @@ import { followMachine } from "./machine";
 import { store, type Store } from "./store";
 import { openView } from "./view";
 import { recall, remember, shownProject } from "./projectMemory";
-import { diffModels, EMPTY_TALK, pagesIn, resultsOf, sessionToShow, taken, talkOf, waitingOn, type Choice, type ModelChanges, type Request, type Said, type Talk } from "./talkModel";
+import { EMPTY_TALK, offeredByAll, pagesIn, resultsOf, sessionToShow, takeOffer, taken, talkOf, waitingOn, type Choice, type ModelChanges, type ToolOffer, type Request, type Said, type Talk } from "./talkModel";
 import { relativeTo } from "./paths";
 
 export interface TalkState {
@@ -162,6 +162,8 @@ interface DeckSettings {
   /** The modes and models a tool offered in its last conversation: the start field offers them before
    *  any session of it runs (the tool tells them only once it runs) */
   known: Record<string, { modes: Choice[]; models: Choice[] }>;
+  /** The same per account (its folder): accounts of one tool may be offered different models */
+  offers: Record<string, ToolOffer>;
   /** Pinned favourite model ids per tool: shown directly in start field and composer, rest under "More" */
   favorites: Record<string, string[]>;
   /** Last detected model changes per tool (with timestamp), so Settings can re-open the summary */
@@ -170,11 +172,19 @@ interface DeckSettings {
   after: OpensAfter;
 }
 const DECK_KEY = "deckTalk";
-const DECK_DEFAULTS: DeckSettings = { start: false, off: [], modes: {}, models: {}, known: {}, favorites: {}, lastChanges: {}, after: "terminal" };
+const DECK_DEFAULTS: DeckSettings = { start: false, off: [], modes: {}, models: {}, known: {}, offers: {}, favorites: {}, lastChanges: {}, after: "terminal" };
 const deck = store<DeckSettings>(DECK_DEFAULTS);
-followMachine((m) => deck.set({ ...DECK_DEFAULTS, ...((m[DECK_KEY] as Partial<DeckSettings> | undefined) ?? {}) }));
+let deckRead = false;
+followMachine((m) => {
+  deckRead = true;
+  deck.set({ ...DECK_DEFAULTS, ...((m[DECK_KEY] as Partial<DeckSettings> | undefined) ?? {}) });
+});
 
 export const useDeckSettings = () => deck.use();
+
+/** What an account's tool offers, else what is known of the tool from its other accounts. */
+export const offeredTo = (settings: DeckSettings, harness: string, account: string | null | undefined) =>
+  (account ? settings.offers?.[account] : undefined) ?? settings.known?.[harness];
 
 export function setDeckSettings(change: Partial<DeckSettings>) {
   const next = { ...deck.get(), ...change };
@@ -200,25 +210,25 @@ export const openModelNotice = (notice: ModelNotice) => modelNotice.set(notice);
 
 export const dismissModelNotice = () => modelNotice.set(null);
 
-/** Keeps what a tool offers (from a running conversation), for the start field; written only when it changed. */
-export function rememberChoices(harness: string, modes: Choice[], models: Choice[]) {
-  if (!harness || (modes.length === 0 && models.length === 0)) return;
+/** Keeps what a tool offers an account (from a conversation), for the start field. `at`: when the tool
+ *  said so; without it (a holder or log from before it was told) it counts only while nothing is known. */
+export function rememberChoices(harness: string, account: string | null, at: number | null, modes: Choice[], models: Choice[]) {
+  // Before the settings are read, writing would put the defaults in their place
+  if (!deckRead || !harness || (modes.length === 0 && models.length === 0)) return;
   const current = deck.get();
   const known = current.known ?? {};
-  const before = known[harness]?.models ?? [];
-  const now = { modes, models };
-  if (JSON.stringify(known[harness]) === JSON.stringify(now)) return;
-  const changes = diffModels(before, models);
-  if (changes) {
-    const at = Date.now();
-    setDeckSettings({
-      known: { ...known, [harness]: now },
-      lastChanges: { ...(current.lastChanges ?? {}), [harness]: { at, changes } },
-    });
-    modelNotice.set({ harness, models, changes, at });
-  } else {
-    setDeckSettings({ known: { ...known, [harness]: now } });
+  if (at === null) {
+    if (!known[harness]) setDeckSettings({ known: { ...known, [harness]: { modes, models } } });
+    return;
   }
+  const took = takeOffer(current.offers ?? {}, account ?? harness, { harness, at, modes, models });
+  if (!took) return;
+  const now = offeredByAll(took.offers, harness) ?? { modes, models };
+  const next = { offers: took.offers, known: { ...known, [harness]: now } };
+  if (!took.changes) return setDeckSettings(next);
+  const seen = Date.now();
+  setDeckSettings({ ...next, lastChanges: { ...(current.lastChanges ?? {}), [harness]: { at: seen, changes: took.changes } } });
+  modelNotice.set({ harness, models: now.models, changes: took.changes, at: seen });
 }
 
 /** Whether a new session of this tool starts in the deck, as things are chosen now. */

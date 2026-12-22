@@ -368,7 +368,7 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
                 })()}
               />
             )}
-            {open && <WorkChoices session={session} harness={harness} talk={talk} onFailed={setFailed} />}
+            {open && <WorkChoices session={session} harness={harness} account={account} talk={talk} onFailed={setFailed} />}
             {about && (
               <span title={about.title} className="shrink-0">
                 {about.short}
@@ -456,12 +456,13 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
  * first, deciding itself) and its model. The mode chosen is also where the next session of this
  * tool in the deck starts, so that its first prompt does not ask what is always allowed.
  */
-function WorkChoices({ session, harness, talk, onFailed }: { session: string; harness: string; talk: Talk; onFailed: (why: string) => void }) {
+function WorkChoices({ session, harness, account, talk, onFailed }: { session: string; harness: string; account: string | null; talk: Talk; onFailed: (why: string) => void }) {
   const settings = useDeckSettings();
   const modes = settings.modes;
   const fail = (e: unknown) => onFailed(String(e));
   // What the tool offers, kept for the start field of the next session in the deck
-  useEffect(() => rememberChoices(harness, talk.modes, talk.models), [harness, talk.modes, talk.models]);
+  // (with the settings among the reasons: what came before they were read is taken in then)
+  useEffect(() => rememberChoices(harness, account, talk.offeredAt, talk.modes, talk.models), [harness, account, talk.offeredAt, talk.modes, talk.models, settings]);
   // Pinned favourites (or tool's primary models) first, the rest reachable under "More"
   const modelSplit = splitModels(talk.models, settings.favorites?.[harness], talk.model);
   const mode = talk.modes.find((m) => m.id === talk.mode);

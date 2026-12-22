@@ -51,6 +51,50 @@ export function diffModels(before: Choice[], after: Choice[]): ModelChanges | nu
   return { added, removed, renamed, standardChanged };
 }
 
+/** What an account's tool offered when it last said so. The accounts of one tool may differ. */
+export interface ToolOffer {
+  harness: string;
+  /** Unix ms, when the tool said so */
+  at: number;
+  modes: Choice[];
+  models: Choice[];
+}
+
+/** What the accounts of a tool offer together, the newest word first; `null`: nothing known. */
+export function offeredByAll(offers: Record<string, ToolOffer>, harness: string): { modes: Choice[]; models: Choice[] } | null {
+  const own = Object.values(offers)
+    .filter((o) => o.harness === harness)
+    .sort((a, b) => b.at - a.at);
+  if (own.length === 0) return null;
+  const merged = (lists: Choice[][]) => lists.flat().filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i);
+  return { modes: merged(own.map((o) => o.modes)), models: merged(own.map((o) => o.models)) };
+}
+
+/**
+ * Takes in what an account's tool offers. `null` when it is no newer than what is known: a
+ * conversation of yesterday, shown again, tells of yesterday's models. `changes` compares with the
+ * same account only, and leaves out what another account of the tool made known already.
+ */
+export function takeOffer(offers: Record<string, ToolOffer>, account: string, offer: ToolOffer): { offers: Record<string, ToolOffer>; changes: ModelChanges | null } | null {
+  const before = offers[account];
+  if (before && before.at >= offer.at) return null;
+  const next = { ...offers, [account]: offer };
+  const all = before ? diffModels(before.models, offer.models) : null;
+  if (!all) return { offers: next, changes: null };
+  const others = Object.entries(offers)
+    .filter(([dir, o]) => dir !== account && o.harness === offer.harness)
+    .flatMap(([, o]) => o.models);
+  const elsewhere = (id: string) => others.some((m) => m.id === id);
+  const changes: ModelChanges = {
+    added: all.added.filter((m) => !elsewhere(m.id)),
+    removed: all.removed.filter((m) => !elsewhere(m.id)),
+    renamed: all.renamed.filter((r) => !others.some((m) => m.id === r.id && m.label === r.to)),
+    standardChanged: all.standardChanged && others.some((m) => m.standard && m.label.trim() === all.standardChanged!.to) ? null : all.standardChanged,
+  };
+  const none = changes.added.length === 0 && changes.removed.length === 0 && changes.renamed.length === 0 && !changes.standardChanged;
+  return { offers: next, changes: none ? null : changes };
+}
+
 /**
  * Groups model variants sharing a base name (`Gemini Neon (Low)`, `Gemini Neon (High)` →
  * `Gemini Neon (Low, High)`) so a change notice stays concise.
@@ -154,7 +198,7 @@ export type Ask =
 
 /** What a conversation tells, as the backend sends it. */
 export type Told =
-  | { kind: "facts"; models: Choice[]; modes: Choice[]; model: string | null; mode: string | null; commands?: Command[] }
+  | { kind: "facts"; models: Choice[]; modes: Choice[]; model: string | null; mode: string | null; commands?: Command[]; at?: number | null }
   | { kind: "asked"; text: string; images: number; at?: number | null }
   /** `now`: meant for the running turn, goes in at its next step */
   | { kind: "queued"; id: string; text: string; now?: boolean }
@@ -260,13 +304,15 @@ export interface Talk {
   mode: string | null;
   /** Its slash commands and skills */
   commands: Command[];
+  /** When the tool said what it offers (Unix ms); `null`: not known */
+  offeredAt: number | null;
   /** What the adapter did not understand */
   trouble: string[];
   /** The tool's process is gone (the conversation can be continued) */
   ended: boolean;
 }
 
-export const EMPTY_TALK: Talk = { turns: [], arrivals: [], queued: [], back: [], models: [], modes: [], model: null, mode: null, commands: [], trouble: [], ended: false };
+export const EMPTY_TALK: Talk = { turns: [], arrivals: [], queued: [], back: [], models: [], modes: [], model: null, mode: null, commands: [], offeredAt: null, trouble: [], ended: false };
 
 const newTurn = (prompt: string, images: number, at: number | null = null): Turn => ({ prompt, at, images, steps: [], texts: [], writing: "", interjected: [], requests: [], scratched: [], beside: [], done: null });
 
@@ -282,7 +328,7 @@ export function taken(talk: Talk, told: Told): Talk {
   };
   switch (told.kind) {
     case "facts":
-      return { ...talk, ended: false, models: told.models, modes: told.modes, model: told.model ?? talk.model, mode: told.mode ?? talk.mode, commands: told.commands ?? talk.commands };
+      return { ...talk, ended: false, models: told.models, modes: told.modes, model: told.model ?? talk.model, mode: told.mode ?? talk.mode, commands: told.commands ?? talk.commands, offeredAt: told.at ?? null };
     case "state":
       return { ...talk, model: told.model ?? talk.model, mode: told.mode ?? talk.mode };
     case "asked":

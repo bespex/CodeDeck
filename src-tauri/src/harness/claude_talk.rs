@@ -286,7 +286,15 @@ fn facts(told: &Value, memory: &mut Value) -> Told {
             let id = m["value"].as_str()?;
             // "Default (recommended)" says nothing about what runs: named by the model it resolves to
             let standard = id == "default";
-            let label = if standard { m["resolvedModel"].as_str().map(|r| model_name(models, r)).unwrap_or_default() } else { m["displayName"].as_str().unwrap_or(id).into() };
+            let resolved = m["resolvedModel"].as_str().map(|r| model_name(models, r));
+            let label = if standard {
+                resolved.unwrap_or_default()
+            } else {
+                // Some accounts get the bare family ("Opus"), others the version with it ("Opus 5.6"):
+                // the same model has one name here
+                let shown = m["displayName"].as_str().unwrap_or(id);
+                resolved.filter(|r| r.strip_prefix(shown).is_some_and(|rest| rest.starts_with(' '))).unwrap_or_else(|| shown.into())
+            };
             Some(Choice { id: id.into(), label, more: m["overflow"] == true, kind: None, standard })
         })
         .collect();
@@ -307,7 +315,7 @@ fn facts(told: &Value, memory: &mut Value) -> Told {
             Some(Command { name: c["name"].as_str()?.trim_start_matches('/').into(), about: text("description"), hint: text("argumentHint") })
         })
         .collect();
-    Told::Facts { models: offered, modes, model: None, mode: told["current_permission_mode"].as_str().map(String::from), commands }
+    Told::Facts { models: offered, modes, model: None, mode: told["current_permission_mode"].as_str().map(String::from), commands, at: None }
 }
 
 /// A use of one of its tools as a step; none for the tools that ask the user.
@@ -477,6 +485,7 @@ mod tests {
                     model: None,
                     mode: Some("default".into()),
                     commands: vec![Command { name: "compact".into(), about: Some("Free up context".into()), hint: None }],
+                    at: None,
                 }],
             ),
             (r#"{"type":"system","subtype":"hook_started","session_id":"s1"}"#, vec![]),
@@ -699,5 +708,17 @@ mod tests {
         assert_eq!(output(&json!(long)).map(|t| t.chars().count()), Some(OUTPUT_KEPT));
         assert_eq!(output(&json!([{ "type": "text", "text": "a" }, { "type": "image" }, { "type": "text", "text": "b" }])), Some("a\nb".into()));
         assert_eq!(output(&json!("")), None);
+    }
+
+    #[test]
+    fn a_bare_family_name_gets_its_version() {
+        let told = json!({ "models": [
+            { "value": "default", "resolvedModel": "claude-opus-5-6", "displayName": "Default (recommended)" },
+            { "value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus" },
+            { "value": "sonnet", "resolvedModel": "claude-sonnet-5-6", "displayName": "Sonnet 5.6" },
+            { "value": "opusplan", "resolvedModel": "claude-opus-5-6", "displayName": "Opus Plan Mode" },
+        ] });
+        let Told::Facts { models, .. } = facts(&told, &mut json!({})) else { panic!("no facts") };
+        assert_eq!(models.iter().map(|m| m.label.as_str()).collect::<Vec<_>>(), ["Opus 5.6", "Opus 5.6", "Sonnet 5.6", "Opus Plan Mode"]);
     }
 }
