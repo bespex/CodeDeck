@@ -224,7 +224,13 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
   // One list in the order the sessions started: with one to three of them a card that changes its
   // place each time it asks or finishes costs more than it shows (user, 2026-11-20; replaces the
   // group "Needs you" of D27). What waits for you says so on its own card
-  const earlier = state.sessions.filter((s) => isEarlier(s));
+  // Those of a project in a subfolder stay out of it, in their own section with the running ones: among
+  // the project's own they looked like its sessions (user, 2026-12-22)
+  const whereOf = (s: Session) => marks.of(s.id)?.elsewhere?.where ?? null;
+  const inside = (s: Session) => whereOf(s) === "below";
+  const allEarlier = state.sessions.filter((s) => isEarlier(s));
+  const earlier = allEarlier.filter((s) => !inside(s));
+  const nestedEarlier = allEarlier.filter(inside);
   // Folded until opened: earlier sessions are rarely what one is here for (user, 2026-12-03)
   const [showEarlier, setShowEarlier] = useState<boolean | null>(null);
   const earlierOpen = showEarlier ?? false;
@@ -266,9 +272,7 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
   // they made the project's own hard to find). One of a project below stays: it works in this folder
   // The other way round, a session of a project in a subfolder of this one (an umbrella project) is that
   // project's: in a section of its own too (user, 2026-12-19). A plain subfolder (`src-tauri`) stays here
-  const whereOf = (s: Session) => marks.of(s.id)?.elsewhere?.where ?? null;
   const outside = (s: Session) => whereOf(s) === "above" || whereOf(s) === "beside";
-  const inside = (s: Session) => whereOf(s) === "below";
   const current = state.sessions.filter((s) => !isEarlier(s));
   useSessionKeys(current, waiting);
   // Once a freshly started or resumed session reports, select it (and for deck sessions, open Conversation
@@ -316,9 +320,11 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
             />
             <FoldedSessions
               sessions={nested}
+              earlier={nestedEarlier}
               title={t("From projects inside")}
               hint={t("Sessions of projects in a subfolder of this one: they belong to that project and may change code here")}
               item={item}
+              onTidied={setTidied}
             />
             {earlier.length + started.length > 0 && (
               <>
@@ -350,7 +356,7 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
               </>
             )}
             {/* When tidying took everything off, the bar goes, the word stays */}
-            {tidied && earlier.length === 0 && tidiedLine}
+            {tidied && earlier.length + started.length === 0 && tidiedLine}
           </div>
         ) : hooks.setups && !hooks.connected ? (
           <div className="px-3 text-[12px] text-slate-300">
@@ -749,6 +755,13 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
           >
             {titleOf(s)}
           </button>
+        )}
+        {/* Folded, the line below that names its project is not there */}
+        {folded && mark.elsewhere && (
+          <span title={otherLine(mark.elsewhere.name)} className="flex max-w-[40%] shrink-0 items-center gap-1 text-[11px] text-slate-400">
+            <span aria-hidden style={{ background: mark.elsewhere.color }} className="size-2 shrink-0 rounded-full" />
+            <span className="truncate">{mark.elsewhere.name}</span>
+          </span>
         )}
         <button
           type="button"
@@ -1150,9 +1163,9 @@ function startedAs(p: PreparedPrompt, sessions: Session[]): string {
 
 /** Sessions that are not the project's own, in a section folded at first: what counts is said in its
  *  header, also while folded (a question is not missed, work here is named). */
-function FoldedSessions({ sessions, title, hint, item }: { sessions: Session[]; title: string; hint: string; item: (s: Session) => ReactNode }) {
+function FoldedSessions({ sessions, earlier = [], title, hint, item, onTidied }: { sessions: Session[]; earlier?: Session[]; title: string; hint: string; item: (s: Session, earlier?: boolean) => ReactNode; onTidied?: (said: string | null) => void }) {
   const [open, setOpen] = useState(false);
-  if (sessions.length === 0) return null;
+  if (sessions.length + earlier.length === 0) return null;
   const Fold = open ? ChevronDown : ChevronRight;
   const ask = sessions.filter((s) => s.status === "waiting").length;
   // Files it wrote here are project-relative; elsewhere absolute
@@ -1168,11 +1181,22 @@ function FoldedSessions({ sessions, title, hint, item }: { sessions: Session[]; 
       >
         <Fold className="size-3.5 shrink-0" />
         <span className="truncate">{title}</span>
-        <span className="font-normal tracking-normal normal-case">{sessions.length}</span>
+        <span className="font-normal tracking-normal normal-case">{sessions.length + earlier.length}</span>
         {ask > 0 && <span className="shrink-0 rounded-full bg-changed/20 px-1.5 font-medium tracking-normal text-changed normal-case">{plural(ask, "asks", "ask")}</span>}
         {write > 0 && <span className="shrink-0 rounded-full bg-ai/15 px-1.5 font-medium tracking-normal text-ai normal-case">{plural(write, "writes here", "write here")}</span>}
       </button>
       {open && <ul className="flex flex-col gap-1.5 px-2 pt-1.5 pb-2">{sessions.map((s) => item(s))}</ul>}
+      {open && earlier.length > 0 && (
+        <>
+          <div className="flex items-center justify-between pr-2 pl-3 text-[11px] text-slate-500">
+            <span>
+              {t("Earlier")} {earlier.length}
+            </span>
+            {onTidied && <TidyEarlier sessions={earlier} onDone={onTidied} />}
+          </div>
+          <ul className="flex flex-col gap-1.5 px-2 pt-1.5 pb-2">{[...earlier].sort((a, b) => b.last - a.last).map((s) => item(s, true))}</ul>
+        </>
+      )}
     </>
   );
 }

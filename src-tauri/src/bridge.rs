@@ -129,9 +129,10 @@ pub struct Session {
     /// Its process still runs; `None` when that is not known (a session known from its log only).
     /// Worked out when the state is asked for, not kept
     alive: Option<bool>,
-    /// It was started in a folder above the project (one that holds it): it may touch the project,
-    /// but it is not the project's, and never waits for the user here. Worked out with the state
-    above: bool,
+    /// It was started in a folder above the project (one that holds it) or in a listed project below
+    /// it: it may touch the project, but it is not the project's, and never waits for the user here.
+    /// Worked out with the state
+    foreign: bool,
     /// Whether it needs you (`Session::needs`): the one place that decides it, the interface only shows
     /// it. Worked out when the state is asked for
     needs: Option<Need>,
@@ -145,6 +146,18 @@ impl Session {
     /// Started in a folder above `root`: its home is outside the project and holds it.
     fn from_above(&self, root: &Path) -> bool {
         self.home.as_deref().is_some_and(|h| h.starts_with('/') && root != Path::new(h) && root.starts_with(h))
+    }
+
+    /// Runs in one of the listed projects below `root` (`nested`): it is that project's.
+    fn from_nested(&self, root: &Path, nested: &[PathBuf]) -> bool {
+        // `join` takes an absolute folder as it is
+        let at = root.join(self.home.as_deref().unwrap_or(&self.cwd));
+        nested.iter().any(|p| at.starts_with(p))
+    }
+
+    /// Another project's, though heard here: see [`Session::foreign`].
+    fn is_foreign(&self, root: &Path, nested: &[PathBuf]) -> bool {
+        self.from_above(root) || self.from_nested(root, nested)
     }
 
     /// It needs you: it asks, or its turn is over. Only sessions that report count: of one known from
@@ -163,9 +176,10 @@ impl Session {
     }
 
     /// It waits for the user in the project at `root`: it asks, or its turn is over and not seen
-    /// (`Some(true)` and `Some(false)`), as `waitsForYou` in the interface. One from above does not.
-    fn waits_in(&self, root: &Path) -> Option<bool> {
-        if self.from_above(root) {
+    /// (`Some(true)` and `Some(false)`), as `waitsForYou` in the interface. Another project's does not: it
+    /// waits there, and every listed project hears its own (user, 2026-12-22: it counted twice).
+    fn waits_in(&self, root: &Path, nested: &[PathBuf]) -> Option<bool> {
+        if self.is_foreign(root, nested) {
             return None;
         }
         match self.needs()? {
@@ -543,12 +557,13 @@ impl Bridge {
     /// is known but that it was there.
     pub fn waits(&self) -> Vec<crate::attention::Wait> {
         let root = self.project.root.clone();
+        let nested = crate::projects::below(&root);
         let inner = self.inner.locked();
         inner
             .sessions
             .values()
             .filter_map(|s| {
-                let asks = s.waits_in(&root)?;
+                let asks = s.waits_in(&root, &nested)?;
                 Some(crate::attention::Wait {
                     // A new key is a new reason to tell: each question once, each finished turn once
                     key: if asks { format!("{}:asks", s.id) } else { format!("{}:done:{}", s.id, s.turn_done.unwrap_or(0)) },
@@ -574,12 +589,13 @@ impl Bridge {
     /// The state, with the list and accounts read already (the overview asks for every project at once).
     pub fn state_with(&self, starts: &mut crate::projects::Starts) -> AssistantState {
         let start = starts.of(&self.project.root);
+        let nested = crate::projects::below(&self.project.root);
         let inner = self.inner.locked();
         let harnesses = harness::all().iter().map(|h| HarnessInfo::of(*h)).collect();
         let root = self.project.root.clone();
         let mut sessions = inner.listed();
         for s in &mut sessions {
-            s.above = s.from_above(&root);
+            s.foreign = s.is_foreign(&root, &nested);
         }
         let newest = sessions.iter().max_by_key(|s| s.last).map(|s| s.harness);
         let harness = start.as_ref().ok().map(|(t, _)| t.id()).or(newest).or_else(|| harness::all().first().map(|h| h.id())).unwrap_or_default();
@@ -1039,10 +1055,11 @@ impl Bridge {
     /// counts once.
     pub fn waiting(&self, now: u64, done_for: u64) -> (Vec<String>, Vec<String>) {
         let root = self.project.root.clone();
+        let nested = crate::projects::below(&root);
         let inner = self.inner.locked();
         let (mut asks, mut done) = (Vec::new(), Vec::new());
         for s in inner.sessions.values() {
-            match s.waits_in(&root) {
+            match s.waits_in(&root, &nested) {
                 Some(true) => asks.push(s.id.clone()),
                 Some(false) if s.turn_done.is_some_and(|at| now.saturating_sub(at) < done_for) => done.push(s.id.clone()),
                 _ => {}
@@ -1970,7 +1987,7 @@ fn new_session(id: &str, harness: &dyn Harness) -> Session {
         touched: Vec::new(),
         place: None,
         alive: None,
-        above: false,
+        foreign: false,
         needs: None,
         ways: Default::default(),
     }
@@ -2755,7 +2772,7 @@ mod tests {
     }
 
     #[test]
-    fn a_session_from_above_never_waits_one_from_below_does() {
+    fn only_its_own_sessions_wait_in_a_project() {
         // The project /p/sub hears both: one started in /p above it, one in its own subfolder
         let root = Path::new("/p/sub");
         let mut inner = Inner::default();
@@ -2768,9 +2785,13 @@ mod tests {
         step(&mut inner, r#"{"who":"in","did":"started","in":"/p/sub/x"}"#);
         step(&mut inner, r#"{"who":"in","did":"asks","in":"/p/sub/x","text":"May I?"}"#);
         let up = &inner.sessions["up"];
-        assert!(up.from_above(root) && up.waits_in(root).is_none());
+        assert!(up.from_above(root) && up.waits_in(root, &[]).is_none());
         let below = &inner.sessions["in"];
-        assert!(!below.from_above(root) && below.waits_in(root) == Some(true));
+        assert!(!below.from_above(root) && below.waits_in(root, &[]) == Some(true));
+        // Once that subfolder is a project of its own, it waits there and no longer here
+        let nested = [PathBuf::from("/p/sub/x")];
+        assert!(below.is_foreign(root, &nested) && below.waits_in(root, &nested).is_none());
+        assert!(!below.is_foreign(root, &[PathBuf::from("/p/sub/xy")]));
         // Its own folder is not above it
         assert!(!below.from_above(Path::new("/p/sub/x")));
     }

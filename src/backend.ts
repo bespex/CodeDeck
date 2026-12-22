@@ -1089,8 +1089,9 @@ export interface Session {
   cwd: string;
   /** Where it was started, in the same form: the project it belongs to, whatever it changes into later */
   home?: string | null;
-  /** Started in a folder above the project: it may touch it, but never waits for you here */
-  above?: boolean;
+  /** Another project's (started above this one, or in a listed project below it): it may touch this one,
+   *  but never waits for you here */
+  foreign?: boolean;
   /** It needs you: it asks, or its turn is over (seen or not). Decided by the backend only */
   needs?: "asks" | "done" | null;
   /** The tool's account it runs in, if it told: the usage is the account's */
@@ -1624,6 +1625,15 @@ if (mockLimit !== null) {
   if (mockLimit !== "over") mockAssistant.usage = mockAssistant.usage.map((u) => ({ ...u, limits: u.limits.map((l, i) => (i === 0 ? { ...l, used: 100 } : l)) }));
 }
 
+// `?nested`: a listed project in a subfolder, with a session that asks and an earlier one
+const mockNested = !live && new URLSearchParams(window.location.search).has("nested");
+if (mockNested) {
+  const there = { cwd: "web", home: "web", foreign: true, touched: [], turn: [], turnDone: null, report: null };
+  mockAssistant.sessions.push(
+    { ...mockAssistant.sessions[0], ...there, id: "nested-asks", short: "X", title: "Web: asks something", status: "waiting", message: "May I run npm install?" },
+    { ...mockAssistant.sessions[0], ...there, id: "nested-earlier", short: "Y", title: "Web: over since yesterday", status: "ended", last: Date.now() - 20 * 3600_000 },
+  );
+}
 const mockAssistantListeners = new Set<(state: AssistantState) => void>();
 
 export function assistantState(): Promise<AssistantState> {
@@ -2820,6 +2830,7 @@ const mockOverview = (): Omit<OverviewProject, "recent">[] => [
     account: "/home/me/.claude-private",
     mark: { kind: "emoji", value: "🧠" },
   },
+  ...(mockNested ? [{ label: null, name: "web", path: "/home/me/projects/acme/acme-orbit-api/web", color: "#c98bdb", state: null, summary: null, front: false, listed: true, visible: false, account: null, mark: null }] : []),
   { label: null, name: "billing-ui", path: "/home/me/projects/acme/billing-ui", color: "#c3cf6c", state: null, summary: null, front: false, listed: true, visible: false, account: null, mark: null },
   // Not pinned: qiew has a finished turn nobody looked at yet (it shows for a while in the bar), tasqlet is quiet
   {

@@ -44,6 +44,11 @@ pub fn list_with_missing() -> Vec<Listed> {
     file().map(|f| load(&f)).unwrap_or_default()
 }
 
+/// The listed projects in a subfolder of `root`: what runs in them is theirs, not `root`'s.
+pub fn below(root: &Path) -> Vec<PathBuf> {
+    list().into_iter().map(|p| p.path).filter(|p| p != root && p.starts_with(root)).collect()
+}
+
 /// The tool and account a project's sessions start with (docs/SITZUNGEN-PRUEFUNG.md K6): the tool
 /// of the project's account, else the only tool CodeDeck can start. A tool without accounts starts
 /// with none (`account` stays `None`: its default configuration).

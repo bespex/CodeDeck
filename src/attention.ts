@@ -34,10 +34,10 @@ export const needsYou = (s: Session): "asks" | "done" | null => s.needs ?? null;
  */
 const DONE_SHOWN_MS = 6 * 3600_000;
 
-/** It waits for you now: it asks, or its turn is over and you have not seen it yet. Not one started
- *  above the project: that one waits in its own project (user, 2026-11-22). */
+/** It waits for you now: it asks, or its turn is over and you have not seen it yet. Not one of
+ *  another project, above or below this one: it waits in its own (user, 2026-11-22, 2026-12-22). */
 export const waitsForYou = (s: Session, now: number) =>
-  !s.above &&
+  !s.foreign &&
   (needsYou(s) === "asks" || (needsYou(s) === "done" && !s.seen && now - (s.turnDone ?? s.last) < DONE_SHOWN_MS));
 
 /** When the window opened: what needs you from before is not new, and does not light up. */
