@@ -669,6 +669,25 @@ fn remove_ai_comment(path: String, text: String, window: WebviewWindow) -> Resul
     std::fs::write(&full, markers::remove_comment(&path, &file, &text)?).map_err(|e| format!("{path}: {e}"))
 }
 
+/// The file or folder a session's text names, in the project or outside it.
+#[tauri::command(async)]
+fn path_named(name: &str, window: WebviewWindow) -> Result<fileops::Named, String> {
+    Ok(fileops::named(&*project_of(&window)?, name))
+}
+
+/// Shows a file outside the project that a session's text names in the file manager, a folder opened.
+/// Only shown, never opened in a program: the path comes from the text of an AI.
+#[tauri::command(async)]
+fn show_named_outside(path: &str, app: AppHandle) -> Result<(), String> {
+    let full = Path::new(path).canonicalize().map_err(|e| format!("{path}: {e}"))?;
+    if full.is_dir() {
+        app.opener().open_path(full.to_string_lossy(), None::<&str>)
+    } else {
+        app.opener().reveal_item_in_dir(&full)
+    }
+    .map_err(|e| e.to_string())
+}
+
 /// Every file of the project, for the search over the whole project.
 #[tauri::command]
 async fn project_files(window: WebviewWindow) -> Result<Vec<String>, String> {
@@ -1585,6 +1604,8 @@ pub fn run() {
             path_trash,
             open_terminal_in,
             project_files,
+            path_named,
+            show_named_outside,
             guide_files,
             guide_plan,
             roadmap_reorder,

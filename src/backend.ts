@@ -476,6 +476,27 @@ export function projectFiles(): Promise<string[]> {
   return Promise.resolve([...mockTree.flatMap((n) => leaves(n)).map((f) => f.path), ...mockScratch.map((f) => f.path)].sort());
 }
 
+/** What a name in a session's text means (`fileops::named`): files of the project, or one outside it. */
+export interface Named {
+  inside: string[];
+  outside: string | null;
+}
+
+export async function pathNamed(name: string): Promise<Named> {
+  if (live) return invoke("path_named", { name });
+  if (/^[/~]/.test(name)) return { inside: [], outside: name };
+  const end = name.replace(/^\.\//, "").replace(/\/$/, "");
+  const files = await projectFiles();
+  return { inside: files.includes(end) ? [end] : files.filter((f) => f.endsWith(`/${end}`)), outside: null };
+}
+
+/** Shows a file outside the project in the file manager. */
+export function showNamedOutside(path: string): Promise<void> {
+  if (live) return invoke("show_named_outside", { path });
+  console.info("would show in the file manager", path);
+  return Promise.resolve();
+}
+
 /** The role of a guide file (`guides.rs`). */
 export type GuideRole = "instructions" | "readme" | "tasks" | "roadmap";
 
@@ -2039,7 +2060,7 @@ function mockTalkSample(session?: string): Told[] {
   if (mockDeckAsk && session === MOCK_DECK_ASKS)
     return [
       { kind: "asked", text: "Which settings does the limiter read?", images: 0, at: Date.now() - 9 * 60_000 },
-      { kind: "text", text: "Three, all from the environment:\n\n| Variable | Default | Meaning |\n|:---------|--------:|---------|\n| `LIMIT_RPS` | 20 | requests per second and client |\n| `LIMIT_BURST` | 40 | what may come at once |\n| `LIMIT_OFF` | *unset* | switches it off for tests |\n\n> The names follow [the twelve-factor app](https://12factor.net/config); see also https://example.com/limits.", parent: null },
+      { kind: "text", text: "Three, all from the environment:\n\n| Variable | Default | Meaning |\n|:---------|--------:|---------|\n| `LIMIT_RPS` | 20 | requests per second and client |\n| `LIMIT_BURST` | 40 | what may come at once |\n| `LIMIT_OFF` | *unset* | switches it off for tests |\n\nThe start is at `config.rs:12`, notes on the ports lie in `~/notes/ports.md`, compared with `origin/main`; see also `rate_limit.rs`.\n\n> The names follow [the twelve-factor app](https://12factor.net/config); see also https://example.com/limits.", parent: null },
       { kind: "turn_done", ok: true, stopped: false, error: null, at: Date.now() - 8 * 60_000 },
       { kind: "asked", text: "Document the limiter", images: 0, at: Date.now() - 4 * 60_000 },
       { kind: "step", id: "doc-step", parent: null, what: "command", title: "cargo test --all -- --nocapture", file: null, detail: "Runs all tests to quote their output" },

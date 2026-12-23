@@ -2,7 +2,8 @@
 //! place, a new file or folder, moved into another folder, into the trash. Never deleted for good, never outside the project,
 //! never in `.git`. Git sees the outcome like any other change of the working folder.
 
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Component, Path, PathBuf};
 
 use crate::project::Project;
 
@@ -225,6 +226,62 @@ pub fn all_files(project: &Project) -> Vec<String> {
     found
 }
 
+/// What a name in a session's text means ([`named`]).
+#[derive(serde::Serialize, Debug, PartialEq, Default)]
+pub struct Named {
+    /// Project-relative; several when the name alone does not say which one
+    pub inside: Vec<String>,
+    /// In full, for one that exists outside the project
+    pub outside: Option<String>,
+}
+
+/// More files of one name than this are not a choice any more.
+const NAMED_AT_MOST: usize = 12;
+
+/// Finds the file or folder a text names: in full, from `~`, from the project's folder, else by the
+/// end of its path (`web/order.ts`, `order.ts`). Nothing found: both parts empty.
+pub fn named(project: &Project, name: &str) -> Named {
+    let full = match name.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
+        None => project.root.join(name),
+    };
+    // ".." and "." taken out by the text alone, so that a link in the project keeps its place in the tree
+    let mut plain = PathBuf::new();
+    for part in full.components() {
+        match part {
+            Component::ParentDir => drop(plain.pop()),
+            Component::CurDir => {}
+            part => plain.push(part),
+        }
+    }
+    if plain.exists() {
+        let real = || plain.canonicalize().ok().and_then(|p| project.relative(&p));
+        return match project.relative(&plain).or_else(real) {
+            Some(path) if !path.is_empty() => Named { inside: vec![path], outside: None },
+            _ => Named { inside: Vec::new(), outside: Some(plain.to_string_lossy().into_owned()) },
+        };
+    }
+    let end = name.trim_start_matches("./").trim_end_matches('/');
+    if end.is_empty() || Path::new(end).is_absolute() || end.starts_with('~') || end.split('/').any(|p| p == "..") {
+        return Named::default();
+    }
+    let mut found = BTreeSet::new();
+    let (file, folder) = (format!("/{end}"), format!("/{end}/"));
+    for path in all_files(project) {
+        let rooted = format!("/{path}");
+        if rooted.ends_with(&file) {
+            found.insert(path);
+        } else if let Some(at) = rooted.find(&folder) {
+            found.insert(rooted[1..at + file.len()].to_string());
+        }
+    }
+    // A draft's copy of a file is meant only where the project itself has none
+    if found.iter().any(|p| !p.starts_with(".scratch/")) {
+        found.retain(|p| !p.starts_with(".scratch/"));
+    }
+    Named { inside: found.into_iter().take(NAMED_AT_MOST).collect(), outside: None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,6 +337,34 @@ mod tests {
         assert!(move_into(&p, &["../x".into()], "src").is_err());
         assert_eq!(move_into(&p, &["src/a.rs".into(), "docs/b.rs".into()], "src").unwrap(), vec![("docs/b.rs".to_string(), "src/b.rs".to_string())]);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_name_in_a_text_is_found_as_a_whole_path_or_by_its_end() {
+        let (p, root) = project();
+        let (_, other) = project();
+        for dir in ["src/web", "lib/web", ".scratch/try"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in ["src/web/order.ts", "src/web/mod.rs", "lib/web/mod.rs", ".scratch/try/order.ts", ".scratch/try/only.html"] {
+            std::fs::write(root.join(file), "x").unwrap();
+        }
+        let inside = |name: &str| named(&p, name).inside;
+        assert_eq!(inside("src/a.rs"), ["src/a.rs"]);
+        assert_eq!(inside("./src/../src/web/"), ["src/web"]);
+        assert_eq!(inside(&root.join("src/a.rs").to_string_lossy()), ["src/a.rs"]);
+        assert_eq!(inside("order.ts"), ["src/web/order.ts"], "not the draft's copy");
+        assert_eq!(inside("only.html"), [".scratch/try/only.html"]);
+        assert_eq!(inside("web/mod.rs"), ["lib/web/mod.rs", "src/web/mod.rs"]);
+        assert_eq!(inside("web"), ["lib/web", "src/web"]);
+        assert_eq!(named(&p, "der.ts"), Named::default(), "only whole parts of a path");
+        assert_eq!(named(&p, "origin/main"), Named::default());
+        assert_eq!(named(&p, "/no/such/a.rs"), Named::default());
+        let away = other.join("src/a.rs").to_string_lossy().into_owned();
+        assert_eq!(named(&p, &away), Named { inside: vec![], outside: Some(away.clone()) });
+        for dir in [root, other] {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[test]

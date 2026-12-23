@@ -2204,4 +2204,6 @@ export const de: Record<string, string> = {
   "From projects inside": "Aus Projekten darin",
   "Sessions started in a folder outside this project, above or beside it: they may change code here": "Sessions, die in einem Ordner außerhalb dieses Projekts gestartet wurden, darüber oder daneben: sie können hier Code ändern",
   "Sessions of projects in a subfolder of this one: they belong to that project and may change code here": "Sessions von Projekten in einem Unterordner dieses Projekts: sie gehören zu jenem Projekt und können hier Code ändern",
+  "Several files are called {name}": "Mehrere Dateien heißen {name}",
+  "{name} is neither in this project nor elsewhere on this computer": "{name} gibt es weder in diesem Projekt noch sonst auf diesem Rechner",
 };

@@ -97,7 +97,7 @@ Kein endloses Protokoll, sondern Blöcke, je Runde einer. Das ist die Einheit, d
 |---|---|
 | Dein Prompt | wie geschrieben, mit seinen Referenzen und Bildern; beim Überfahren „Noch einmal“ und „Kopieren“ |
 | Arbeit | **eine** leise Zeile: „14 Schritte · 4 Dateien · 2 Befehle · 1 Subagent“. Während der Runde zeigt sie den laufenden Schritt. Aufgeklappt: die Schritte als Zeilen, Befehle mit Ausgabe, Subagenten eingerückt |
-| Antwort | Markdown, gestreamt. Pfade im Text sind anklickbar (`action-text`) |
+| Antwort | Markdown, gestreamt. Pfade im Text sind anklickbar (`action-text`): Klick zeigt die Datei im Dateibaum, außerhalb des Projekts im Dateimanager, Doppelklick öffnet sie im Betrachter; passt ein Name auf mehrere, wählt man (`src/namedPath.ts`, `fileops::named`) |
 | Fuß der Runde | die Dateien der Runde als Dateizeilen (`FileLine`: ±, angesehen, ⚑, „Im Baum zeigen“), „Runde in Änderungen“ (`showTurn`), „Auf den Stand davor“ |
 
 Zwischentexte der KI („Ich sehe mir erst … an“) stehen in der aufgeklappten Arbeit, nicht in der Antwort: Die Antwort

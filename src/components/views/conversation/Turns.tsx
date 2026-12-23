@@ -4,8 +4,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ChevronDown, ChevronRight, Check, Flag, SquareTerminal } from "lucide-react";
 import { openUrl, type PublishedPage } from "../../../backend";
-import { revealInTree } from "../../../fileView";
 import { LOCALE, plural, t } from "../../../i18n";
+import { goToPath } from "../../../namedPath";
 import { baseName, relativeTo } from "../../../paths";
 import { keepPlace, placeIn, say, useDraftSeen, useOpenedIn } from "../../../talk";
 import { AnswerTools } from "./AnswerTools";
@@ -287,7 +287,7 @@ function TurnBlock({
         ))}
         {answer !== null || turn.writing ? (
           <>
-            <MarkdownText find className="mt-2.5" text={turn.writing || answer || ""} onPath={(path) => revealInTree(inProject(path))} onLink={(url) => void openUrl(url)} />
+            <MarkdownText find className="mt-2.5" text={turn.writing || answer || ""} opens onPath={(path, e, how) => void goToPath(path, e, how)} onLink={(url) => void openUrl(url)} />
             <AnswerTools text={turn.writing || answer || ""} done={answer} viewKey={`${session}:${at}`} title={`${sessionTitle} · ${t("Turn {n}", { n: at + 1 })}`} />
           </>
         ) : (
@@ -439,7 +439,7 @@ function Steps({ turn, inProject }: { turn: Turn; inProject: (file: string) => s
         <div key={step.id} className={step.parent ? "pl-4" : ""}>
           <span className={step.failed ? "text-problem" : !step.done ? "text-ai" : ""}>{t(VERBS[step.what])}</span>{" "}
           {step.file ? (
-            <button type="button" onClick={() => revealInTree(inProject(step.file as string))} className="action-text !m-0 !px-1 !py-0 font-mono text-slate-200" title={inProject(step.file)}>
+            <button type="button" onClick={(e) => void goToPath(step.file as string, e)} className="action-text !m-0 !px-1 !py-0 font-mono text-slate-200" title={inProject(step.file)}>
               {baseName(step.file)}
             </button>
           ) : (

@@ -7,6 +7,7 @@ import { PanelRight, Search } from "lucide-react";
 import { openSession, sessionSeen, type AssistantState, type Session } from "../../../backend";
 import { useSessionMarks } from "../../../assistant";
 import { t } from "../../../i18n";
+import { usePathChoice } from "../../../namedPath";
 import { useProjectLook } from "../../../projectLook";
 import { say, setDeckSettings, shownIn, useDeckSettings, useShownSession, useTalk } from "../../../talk";
 import { busy } from "../../../talkModel";
@@ -66,6 +67,7 @@ export function ConversationView({ assistant }: { assistant: AssistantState }) {
   const [find, setFind] = useState<Find | null>(null);
   const [found, setFound] = useState<{ count: number; turn: number | null }>({ count: 0, turn: null });
   const view = useRef<HTMLDivElement>(null);
+  const pathChoice = usePathChoice();
   const openFind = () => setFind((f) => ({ query: f?.query ?? "", index: f?.index ?? 0, focus: Date.now() }));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -92,6 +94,7 @@ export function ConversationView({ assistant }: { assistant: AssistantState }) {
   };
   return (
     <div ref={view} className="flex h-full min-h-0 flex-col" onKeyDown={onKey}>
+      {pathChoice}
       <Head session={session} open={state.open} panel={panel} onPanel={() => setPanel(!panel)} onFind={() => (find ? setFind(null) : openFind())} finding={!!find} root={root} renaming={renaming} setRenaming={setRenaming} />
       {!state.known ? null : !state.open && state.talk.turns.length === 0 ? (
         <NotHere session={session} converse={converse && session.capabilities.converse} root={root} />

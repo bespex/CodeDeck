@@ -5,8 +5,8 @@ import { useState } from "react";
 import { ChevronLeft, ChevronRight, GitCompareArrows, Quote, ScanSearch } from "lucide-react";
 import { openAs } from "../../../apps";
 import { openUrl, type PublishedPage, type Session } from "../../../backend";
-import { revealInTree } from "../../../fileView";
 import { t } from "../../../i18n";
+import { goToPath } from "../../../namedPath";
 import { baseName, relativeTo } from "../../../paths";
 import { filesReference } from "../../../reference";
 import { askReview } from "../../../review";
@@ -156,7 +156,7 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
                 return (
                   <li key={path} className="flex h-6 items-center gap-1.5">
                     {f ? <ViewedCircle work={f} /> : <span className="size-4 shrink-0" />}
-                    <button type="button" onClick={() => revealInTree(path)} title={`${path}\n${t("Show in the file list")}`} className="action-text !m-0 min-w-0 flex-1 truncate !px-1 text-left">
+                    <button type="button" onClick={(e) => void goToPath(path, e)} title={`${path}\n${t("Show in the file list")}`} className="action-text !m-0 min-w-0 flex-1 truncate !px-1 text-left">
                       {baseName(path)}
                     </button>
                     {flags.length > 0 && <FlagMark flags={flags} />}
@@ -188,7 +188,7 @@ export function TurnPanel({ session, talk, at, root, pages, onGo }: { session: S
             <ul>
               {(allRead ? results.read : results.read.slice(0, LIST_SHOWN)).map((path) => (
                 <li key={path} className="flex h-6 items-center">
-                  <button type="button" onClick={() => revealInTree(path)} title={`${path}\n${t("Show in the file list")}`} className="action-text !m-0 min-w-0 truncate !px-1 text-left text-slate-300">
+                  <button type="button" onClick={(e) => void goToPath(path, e)} title={`${path}\n${t("Show in the file list")}`} className="action-text !m-0 min-w-0 truncate !px-1 text-left text-slate-300">
                     {baseName(path) || path}
                   </button>
                 </li>

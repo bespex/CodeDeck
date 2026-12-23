@@ -1,16 +1,27 @@
 // Text of a session as it writes it: Markdown, shown with its paragraphs, lists, headings, code, tables,
 // quotes and links. Small on purpose and without raw HTML: what a session says is text, never markup to run.
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type MouseEvent, type ReactNode } from "react";
 import { blocksOf, inlineOf, webAddress, type Block, type Inline, type List, type Table } from "../markdown";
 
-/** A word in backticks that reads like a path: a dot or a slash, no spaces. */
-const pathLike = (code: string) => /^[\w@~./-]+$/.test(code) && /[./]/.test(code) && /[A-Za-z]/.test(code);
+/** A word in backticks that reads like a path: a dot or a slash, no spaces; a line may follow (`a.ts:12`). */
+const pathLike = (code: string) => /^[\w@~./+-]+(:\d+([:-]\d+)?)?$/.test(code) && /[./]/.test(code) && /[A-Za-z]/.test(code);
+
+type OnPath = (path: string, at: MouseEvent, how: { open: boolean; line?: number }) => void;
+
+/** The clicks on a path: the first shows it, with `opens` a double click opens it. */
+function clicks(text: string, onPath: OnPath, opens = false) {
+  const [, path, line] = /^(.*?)(?::(\d+).*)?$/.exec(text)!;
+  const go = (open: boolean) => (e: MouseEvent) => onPath(path, e, { open, line: line ? Number(line) : undefined });
+  return { onClick: (e: MouseEvent) => (!opens || e.detail < 2) && go(false)(e), onDoubleClick: opens ? go(true) : undefined };
+}
 
 /** What a click on a path or a link does; without `onLink` a link opens as the page opens links (the web view). */
 interface Ways {
-  onPath?: (path: string) => void;
+  onPath?: OnPath;
   onLink?: (url: string) => void;
+  /** A double click on a path opens it (`how.open`) */
+  opens?: boolean;
 }
 
 function parts(list: Inline[], ways: Ways): ReactNode[] {
@@ -20,9 +31,8 @@ function parts(list: Inline[], ways: Ways): ReactNode[] {
         return <Fragment key={i}>{p.text}</Fragment>;
       case "code":
         if (ways.onPath && pathLike(p.text)) {
-          const onPath = ways.onPath;
           return (
-            <button key={i} type="button" onClick={() => onPath(p.text)} className="action-text !m-0 !px-1 !py-0 font-mono text-[0.92em]">
+            <button key={i} type="button" {...clicks(p.text, ways.onPath, ways.opens)} className="action-text !m-0 !px-1 !py-0 font-mono text-[0.92em]">
               {p.text}
             </button>
           );
@@ -42,9 +52,8 @@ function parts(list: Inline[], ways: Ways): ReactNode[] {
         // Only to the web or a mail: a link to a path is a path, anything else stays text
         if (!webAddress(p.href)) {
           if (ways.onPath && pathLike(p.href)) {
-            const onPath = ways.onPath;
             return (
-              <button key={i} type="button" title={p.href} onClick={() => onPath(p.href)} className="action-text !m-0 !px-0.5 !py-0">
+              <button key={i} type="button" title={p.href} {...clicks(p.href, ways.onPath, ways.opens)} className="action-text !m-0 !px-0.5 !py-0">
                 {parts(p.parts, ways)}
               </button>
             );
@@ -162,12 +171,12 @@ function Blocks({ blocks, ways }: { blocks: Block[]; ways: Ways }) {
   );
 }
 
-/** `onPath`: a path the text names was clicked; `onLink`: a web address (else it opens as a link of the page). */
-export function MarkdownText({ text, onPath, onLink, className = "", find = false }: { text: string; onPath?: (path: string) => void; onLink?: (url: string) => void; className?: string; find?: boolean }) {
+/** `onPath`: a path the text names was clicked (with `opens` double clicks too); `onLink`: a web address (else it opens as a link of the page). */
+export function MarkdownText({ text, onPath, onLink, opens, className = "", find = false }: { text: string; onPath?: OnPath; opens?: boolean; onLink?: (url: string) => void; className?: string; find?: boolean }) {
   return (
     // `find`: the search in the conversation looks in here (`FindBar`)
     <div data-find={find || undefined} className={`selectable flex min-w-0 flex-col gap-2 leading-relaxed ${className}`}>
-      <Blocks blocks={blocksOf(text)} ways={{ onPath, onLink }} />
+      <Blocks blocks={blocksOf(text)} ways={{ onPath, onLink, opens }} />
     </div>
   );
 }
