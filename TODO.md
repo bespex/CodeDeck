@@ -27,7 +27,7 @@
   - `bespex.github.io`, `manual/de/anhang/wayland.md` (heute Entwurf), mit dem Kürzel je Desktop (Cinnamon, GNOME, KDE); Ergebnisse aus T4.
 - [ ] T58 Markenbild `brand/board.png` auf den neuen Stand bringen
 - [ ] T63 AUR-Paket für CodeDeck
-  - Warum: Nach dem Release 0.6.0 gibt es im AUR weder `codeck-bin` noch `codedeck-bin`; die Paketliste im AUR-Ordner neben dem Projekt nennt noch den alten Paketnamen, und der Ablauf dort ist nicht eingerichtet.
+  - Warum: Nach dem Release 0.6.0 gibt es im AUR weder `codeck-bin` noch `codedeck-bin`; die frühere Vorbereitung dafür ist am 2026-12-24 entfernt, die AUR-Ablage der be-spex-Apps wird neu aufgesetzt.
   - Fertig, wenn: das Paket mit der aktuellen Version im AUR liegt.
 - [ ] T62 „Ablösen“ bei knappem Konto im Alltag prüfen
   - Im Testlauf 5 nicht testbar (kein Konto knapp); dazu die offenen Kästchen in Abschnitt 10 des Bogens, soweit noch nicht gesehen.
