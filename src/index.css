@@ -220,17 +220,16 @@ body::after {
     inset 0 10px 16px -12px light-dark(rgb(27 37 54 / 0.22), rgb(0 0 0 / 0.78)),
     inset 0 -10px 16px -12px light-dark(rgb(27 37 54 / 0.16), rgb(0 0 0 / 0.60));
 }
-/* The session whose conversation the deck shows: a stroke at its card, as for the chosen row of a list */
+/* The session whose conversation the deck shows: its card's left edge in its colour. A border over the
+   card's own, so that it follows the round corners and runs out in them instead of breaking off */
 .shown-session::before {
   content: "";
   position: absolute;
-  left: -1px;
-  top: 0.4rem;
-  bottom: 0.4rem;
-  width: 3px;
-  border-radius: 2px;
+  inset: -1px;
+  border-radius: inherit;
   /* Its own colour, as the head of the Conversation tab carries it */
-  background: var(--shown-color, var(--color-ai));
+  border-left: 3px solid var(--shown-color, var(--color-ai));
+  pointer-events: none;
   z-index: 1;
 }
 
