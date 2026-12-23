@@ -55,6 +55,7 @@ const PRIVATE = { name: "Private", color: "#c3cf6c" };
 const list: WebSession[] = [
   {
     session: "s1",
+    worked: now - 2 * MIN,
     folder: ORBIT.path,
     harness: "claude",
     interject: true,
@@ -78,6 +79,7 @@ const list: WebSession[] = [
   },
   {
     session: "s2",
+    worked: now - 40 * MIN,
     folder: ORBIT.path,
     harness: "claude",
     interject: true,
@@ -102,6 +104,7 @@ const list: WebSession[] = [
   },
   {
     session: "s3",
+    worked: now - 5 * MIN,
     folder: SHOP.path,
     harness: "claude",
     interject: true,
@@ -122,6 +125,29 @@ const list: WebSession[] = [
       last: now - 5 * MIN,
       turnDone: now - 5 * MIN,
       seen: false,
+    },
+  },
+  {
+    session: "s4",
+    worked: now - 180 * MIN,
+    folder: "/home/me/projects/atlas-docs",
+    harness: "claude",
+    state: "idle",
+    asks: null,
+    project: { path: "/home/me/projects/atlas-docs", name: "atlas-docs", color: "#e0a458" },
+    account: WORK,
+    files: "",
+    usage: null,
+    info: {
+      id: "s4",
+      title: "Chapter on backups",
+      color: 3,
+      short: "CB",
+      model: "Sonnet 5.5",
+      report: "The chapter is written and linked from the index",
+      last: now - 180 * MIN,
+      turnDone: now - 180 * MIN,
+      seen: true,
     },
   },
 ];
@@ -440,6 +466,7 @@ function tell(session: string, told: Told) {
     if (s.info) s.info.last = Date.now();
     if (told.kind === "turn_done" && s.info) {
       s.info.turnDone = Date.now();
+      s.worked = s.info.turnDone;
       s.info.seen = false;
     }
   }

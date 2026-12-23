@@ -65,6 +65,7 @@ import {
 } from "../talkModel";
 import { inLanguage } from "../userLanguage";
 import * as api from "./api";
+import { activeProjects, projectOrder } from "./order";
 import type { Hello, WebSession } from "./api";
 import { ago, clock, lang, plural, setLang, t } from "./i18n";
 import { blockedUntil, limitsOf, resetAt, span, worst, type Limit } from "./usage";
@@ -396,7 +397,7 @@ function State({ s }: { s: WebSession }) {
   if (waits(s)) return <span className="st done">{t("done")}</span>;
   return (
     <span className="st idle">
-      {s.info?.last ? ago(s.info.last) : t("idle")}
+      {(s.worked ?? s.info?.last) ? ago((s.worked ?? s.info?.last)!) : t("idle")}
     </span>
   );
 }
@@ -441,7 +442,12 @@ function SessionList({
       g.sessions.push(s);
       byProject.set(s.project.path, g);
     }
-    return { first, projects: [...byProject.values()] };
+    // Waiting sessions stand above, but count for where their project comes
+    const projects = projectOrder(all).flatMap((path) => {
+      const g = byProject.get(path);
+      return g ? [{ path, ...g }] : [];
+    });
+    return { first, projects, active: activeProjects(all) };
   }, [list]);
 
   const card = (s: WebSession, withProject: boolean) => {
@@ -450,7 +456,7 @@ function SessionList({
     return (
       <div
         key={s.session}
-        className={`sc ${waits(s) ? "wait" : ""} ${open === s.session ? "sel" : ""}`}
+        className={`sc ${groups.active.has(s.project.path) ? "active" : ""} ${waits(s) ? "wait" : ""} ${open === s.session ? "sel" : ""}`}
         style={{ "--project": s.project.color } as React.CSSProperties}
         onClick={() => onOpen(s.session)}
       >
@@ -509,7 +515,7 @@ function SessionList({
           </>
         )}
         {groups.projects.map((g) => (
-          <div key={g.name}>
+          <div key={g.path}>
             <div className="phead" style={{ "--project": g.color } as React.CSSProperties}>
               <span className="dot" />
               <span className="name">{g.name}</span>

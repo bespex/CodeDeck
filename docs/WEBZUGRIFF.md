@@ -126,7 +126,9 @@ Eine Session hat dieselbe Kopfzeile mit dem Projektnamen und ⋯ für ihr Menü,
 Zustand, Konto und Modell. Der Bereich „Verbindung“ ist damit ins ☰ gewandert; die Leiste der Bereiche (unten bzw.
 links) kommt wieder, sobald es mehr als die Sessions gibt (Dateien, T137).
 
-**Sessions:** „Wartet auf dich“ oben, darunter nach Projekt. Je Session eine Karte: Zeichen und Farbe wie im
+**Sessions:** „Wartet auf dich“ oben, darunter nach Projekt: Projekte, die gerade arbeiten oder fragen, zuerst (unter
+sich nach Namen), dann nach der letzten Arbeit. Die Projektfarbe am linken Rand der Karte haben nur Projekte, die in
+der letzten Stunde gearbeitet haben, arbeiten oder fragen (Nutzer, 2026-12-23; `src/web/order.ts`). Je Session eine Karte: Zeichen und Farbe wie im
 Fenster, Titel, Zustand mit Zeit, Frage bzw. Schlussworte in zwei Zeilen, Konto und Modell.
 
 **Gespräch:** Runden mit Trennlinie „Runde n · Uhrzeit · Dauer“, Prompt, Arbeit eingeklappt („5 steps · 2 files“),

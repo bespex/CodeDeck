@@ -38,6 +38,8 @@ export interface WebSession {
   asks: string | null;
   /** A message can go into a running turn (T140) */
   interject?: boolean;
+  /** When it last worked (Unix ms); `info.last` also moves when CodeDeck restarts */
+  worked?: number | null;
   project: { path: string; name: string; color: string };
   info: Info | null;
   account: { name: string; color: string } | null;

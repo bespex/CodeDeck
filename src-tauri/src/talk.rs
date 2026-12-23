@@ -217,6 +217,15 @@ pub fn now_in(told: impl Iterator<Item = Told>) -> Now {
     }
 }
 
+/// When a session last worked, by the times in its conversation (Unix ms). Unlike the bridge's `last`
+/// it survives a restart of CodeDeck, which hears of every held session anew.
+pub fn worked_at(told: &[Told]) -> Option<u64> {
+    told.iter().rev().find_map(|t| match t {
+        Told::Asked { at, .. } | Told::Interjected { at, .. } | Told::Request { at, .. } | Told::TurnDone { at, .. } => *at,
+        _ => None,
+    })
+}
+
 /// How big the kept conversation of a session is, in bytes; `None` when none is kept.
 pub fn log_size(session: &str) -> Option<u64> {
     std::fs::metadata(log_of(session)?).ok().map(|m| m.len())
@@ -1007,6 +1016,9 @@ mod tests {
         let asked = || Told::Asked { text: "go".into(), images: 0, at: None };
         let request = Told::Request { at: None, id: "r1".into(), step: None, ask: Ask::Permission { title: "Bash".into(), text: "cargo test".into(), file: None, reason: None, offers: Vec::new(), no_reason: false } };
         assert_eq!(now_in(std::iter::empty()), Now::Idle);
+        assert_eq!(worked_at(&[]), None);
+        let ended = Told::TurnDone { ok: true, stopped: false, error: None, at: Some(7) };
+        assert_eq!(worked_at(&[Told::Asked { text: "a".into(), images: 0, at: Some(5) }, ended, Told::Ended { error: None }]), Some(7));
         assert_eq!(now_in([asked()].into_iter()), Now::Working);
         assert_eq!(now_in([asked(), request.clone()].into_iter()), Now::Asking("cargo test".into()));
         assert_eq!(now_in([asked(), request.clone(), Told::Settled { id: "r1".into() }].into_iter()), Now::Working);

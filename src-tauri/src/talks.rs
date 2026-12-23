@@ -279,8 +279,9 @@ impl Talks {
     }
 
     /// The sessions held right now (deduplicated across bound-id aliases, under each session's
-    /// primary id): id, folder, tool, what they do, and whether a message can go into a running turn.
-    pub fn held(&self) -> Vec<(String, PathBuf, String, crate::talk::Now, bool)> {
+    /// primary id): id, folder, tool, what they do, whether a message can go into a running turn,
+    /// and when they last worked.
+    pub fn held(&self) -> Vec<(String, PathBuf, String, crate::talk::Now, bool, Option<u64>)> {
         let entries: Vec<(String, Arc<Link>)> = {
             let links = self.links.locked();
             let mut seen: Vec<(*const Link, String, Arc<Link>)> = Vec::new();
@@ -298,7 +299,7 @@ impl Talks {
             .map(|(session, link)| {
                 let heard = link.heard.locked();
                 let now = crate::talk::now_in(heard.told.iter().cloned());
-                (session, link.folder.locked().clone(), heard.harness.clone(), now, heard.interject)
+                (session, link.folder.locked().clone(), heard.harness.clone(), now, heard.interject, crate::talk::worked_at(&heard.told))
             })
             .collect()
     }

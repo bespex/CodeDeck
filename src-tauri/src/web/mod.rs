@@ -199,7 +199,7 @@ fn sessions(app: &AppHandle) -> Value {
     let list: Vec<Value> = talks
         .held()
         .into_iter()
-        .map(|(session, folder, harness, now, interject)| {
+        .map(|(session, folder, harness, now, interject, worked)| {
             let (state, asks) = match now {
                 crate::talk::Now::Working => ("working", None),
                 crate::talk::Now::Asking(what) => ("asking", Some(what)),
@@ -233,6 +233,7 @@ fn sessions(app: &AppHandle) -> Value {
                 "session": session, "folder": folder, "harness": harness, "state": state, "asks": asks,
                 // A message can go into a running turn (T140)
                 "interject": interject,
+                "worked": worked,
                 "project": { "path": root, "name": name, "color": color },
                 "info": info, "account": account, "usage": usage,
                 "files": format!("/f/{}/", files::grant(&root, crate::now_ms())),

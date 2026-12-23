@@ -132,7 +132,7 @@ Menschen, Teil 4 das Zielbild; nur die Abschnitte lesen, die ein Schritt braucht
 - Jede neue Backend-Funktion bekommt in `backend.ts` einen Mock, sonst bricht die Vorschau.
 - Außerhalb von `harness/claude.rs` und `harness/claude_talk.rs` kommt weder „claude“ noch ein Hook-Feldname vor (Ausnahmen: `history.rs`
   `AI_MARKS`, Beispieldaten). Das Frontend fragt `capabilities`, nie den Namen des Werkzeugs.
-- Prüfen: `cd src-tauri && cargo test` · `npx tsc --noEmit -p .` · `node --experimental-strip-types --test tools/flags-test.mjs tools/activity-test.mjs tools/review-test.mjs tools/drafts-test.mjs tools/compact-test.mjs tools/talk-test.mjs tools/markdown-test.mjs` (Themen prüft das Kit: dort `npm run check`) · Vorschau: `npx vite --port 5391`,
+- Prüfen: `cd src-tauri && cargo test` · `npx tsc --noEmit -p .` · `node --experimental-strip-types --test tools/flags-test.mjs tools/activity-test.mjs tools/review-test.mjs tools/drafts-test.mjs tools/compact-test.mjs tools/talk-test.mjs tools/markdown-test.mjs tools/web-order-test.mjs` (Themen prüft das Kit: dort `npm run check`) · Vorschau: `npx vite --port 5391`,
   dann `node tools/shot.mjs` (Aufruf steht im Kopf der Datei).
 - Vorschau-Server: starten mit `setsid npx vite --port 5391 --strictPort >/dev/null 2>&1 &`, beenden mit
   `pkill -f "^node .*vite --port 5391"`. Das Muster braucht den Anker `^node`, sonst trifft `pgrep`/`pkill`
