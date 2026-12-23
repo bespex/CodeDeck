@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CornerDownLeft, ImagePlus, MessageSquareQuote, Square, Undo2, X } from "lucide-react";
 import { dropAnswerNote, notesText, sentAnswerNotes, useAnswerNotes, type AnswerNote } from "../../../answerNotes";
 import { clipboardPaste, type AccountUsage as AccountUsageFigures, type SessionContext } from "../../../backend";
+import { fitHeight } from "../../../fieldHeight";
 import { t } from "../../../i18n";
 import { draftOf, keepDraft, onGivenBack, rememberChoices, say, setDeckSettings, useComposerFocusRequest, useDeckSettings } from "../../../talk";
 import { busy, splitModels, waitingOn, type Choice, type Command, type Talk } from "../../../talkModel";
@@ -175,10 +176,7 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
   useEffect(() => onGivenBack((back) => back === session && setText(draftOf(session))), [session]);
   // As tall as its text, up to a third of the window
   useLayoutEffect(() => {
-    const el = field.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, window.innerHeight / 3)}px`;
+    if (field.current) fitHeight(field.current);
   }, [text]);
   // Comments made in Marq on its answers: they go before the prompt, the quoted block with the remark
   const notes = useAnswerNotes(session);

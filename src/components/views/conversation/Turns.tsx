@@ -89,6 +89,16 @@ export function Turns({
     reading();
     lookAtFoot();
   }, [talk]);
+  // The field below grows with its text and takes the room from here: the end stays in view
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const watch = new ResizeObserver(() => {
+      if (atEnd.current) el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   // A turn chosen in the side panel comes into view
   useEffect(() => {
     if (wanted) box.current?.querySelector(`[data-turn="${wanted.at}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });

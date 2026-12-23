@@ -65,6 +65,7 @@ import {
 } from "../talkModel";
 import { inLanguage } from "../userLanguage";
 import * as api from "./api";
+import { fitHeight } from "../fieldHeight";
 import { activeProjects, projectOrder } from "./order";
 import type { Hello, WebSession } from "./api";
 import { ago, clock, lang, plural, setLang, t } from "./i18n";
@@ -1297,10 +1298,7 @@ function Composer({
   }, [talk, session]);
   // As tall as its text, up to a third of the screen
   useLayoutEffect(() => {
-    const el = field.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, window.innerHeight / 3)}px`;
+    if (field.current) fitHeight(field.current);
   }, [text]);
 
   const add = (files: File[]) => {
