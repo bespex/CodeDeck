@@ -339,8 +339,8 @@ const DONE_SHOWN = 2600;
 
 /**
  * Whether the last turn works, asks or just finished, at its foot (T122, user 2026-12-17): working with its
- * step and its time and a way to stop; asking in the colour of a question, with how long it waits, a click
- * brings the question into view; finished for a moment, then nothing. `floating`: the copy at the bottom of
+ * step and its time and a way to stop; asking only as the floating copy (at the foot the question itself
+ * stands right above), with how long it waits, a click brings it into view; finished for a moment, then nothing. `floating`: the copy at the bottom of
  * the view for someone reading further up (a click goes to the end).
  */
 function FootChip({ turn, at, session, floating = false, onClick }: { turn: Turn; at: number; session: string; floating?: boolean; onClick?: () => void }) {
@@ -358,14 +358,16 @@ function FootChip({ turn, at, session, floating = false, onClick }: { turn: Turn
   const base = `inline-flex items-center gap-2 rounded-full border py-[3px] pr-1.5 pl-3 text-[12px] ${shadow}`;
   const turnName = floating ? `${t("Turn {n}", { n: at + 1 })} · ` : "";
   if (request) {
+    // At the foot itself the coloured question stands right above it
+    if (!floating) return null;
     const show = () => (onClick ? onClick() : document.querySelector(`[data-turn="${at}"] [data-event="waiting"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
     return (
-      <button type="button" onClick={show} className={`${base} foot-asks border-changed/60 text-changed ${floating ? "bg-area-wait" : "bg-changed/10"}`}>
+      <button type="button" onClick={show} className={`${base} foot-asks border-changed/60 bg-area-wait text-changed`}>
         <Flag className="size-3" />
         {turnName}
         {t("waits for you")}
         {request.at !== null && <span className="pr-1.5 tabular-nums opacity-80">{t("since {time}", { time: clockOf(now - request.at) })}</span>}
-        {floating && <ArrowDown className="mr-1 size-3" />}
+        <ArrowDown className="mr-1 size-3" />
       </button>
     );
   }

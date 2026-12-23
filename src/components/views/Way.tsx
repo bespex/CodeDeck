@@ -225,6 +225,9 @@ function folderBucket(inRepoPath: string): string {
   return parts.slice(0, 2).join("/");
 }
 
+/** Fewer files than this are seen at a glance: grouping and filters would only stand in the way (user, 2026-12-24). */
+const SORT_FROM = 8;
+
 /** Not committed: the files grouped by session, folder or relevance, with focus filters and Commit in the head. */
 function NowStation(props: WayProps) {
   const { repo } = props;
@@ -234,8 +237,12 @@ function NowStation(props: WayProps) {
   const files = useMemo(() => work?.files ?? [], [work]);
   const ours = useMemo(() => [...all.files.values()].filter((f) => f.repo.path === repo.path), [all.files, repo.path]);
   const [committing, setCommitting] = useState(false);
-  const [groupBy, setGroupByState] = useState<GroupBy>(readGroupBy);
-  const [filter, setFilter] = useState<FocusFilter>("all");
+  const [groupChosen, setGroupByState] = useState<GroupBy>(readGroupBy);
+  const [filterChosen, setFilter] = useState<FocusFilter>("all");
+  // What was chosen counts only while the controls are there to change it
+  const sortable = ours.length >= SORT_FROM;
+  const groupBy = sortable ? groupChosen : "session";
+  const filter = sortable ? filterChosen : "all";
   const setGroupBy = (next: GroupBy) => {
     setGroupByState(next);
     localStorage.setItem(GROUP_KEY, next);
@@ -335,7 +342,7 @@ function NowStation(props: WayProps) {
             </button>
           }
         />
-        {ours.length > 0 && (
+        {sortable && (
           <div className="sticky top-0 z-10 mt-1 mb-1.5 flex flex-wrap items-center gap-2 bg-base/95 py-1.5 backdrop-blur-sm">
             {/* Grouping first (user, 2026-12-22): Session | Folder | Relevance */}
             <div className="flex items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5" role="group" aria-label={t("Group by")}>

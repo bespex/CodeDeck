@@ -120,6 +120,7 @@ Verlauf        14:52  L „Per-client limits …“  +58 −10     ← Überfahr
   stehen zusammengefasst seit dem Commit. Runden erscheinen nicht im Weg (Nutzer, 2026-12-03: zu kleinteilig); an der
   Session steht beim Überfahren „Bericht in Marq“ mit Fragen und Schlussworten ihrer Runden. Zurückgehen und Vergleichen
   gehen über die Snapshots unter „Frühere Stände“. Eine Datei, die zwei Sessions geändert haben, steht bei beiden.
+- **Gruppieren und Filtern** erst ab acht Dateien je Repository (Nutzer, 2026-12-24); darunter stehen sie nach Session.
 - **Zeilen** (Nutzer, 2026-12-03): rechts das Bedienelement (Kreis an der Datei, Chip ⚑ an der Session), davor immer ±
   bzw. die Zahl der Dateien, links davon, was nur manchmal da ist. Die Werkzeuge beim Überfahren liegen immer an
   derselben Stelle über Zeichen und Zahlen, wie im Dateibaum. Kein Baum der Änderungen.

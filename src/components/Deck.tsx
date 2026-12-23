@@ -88,7 +88,10 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
     talking?.doors[0] !== "deck"
       ? null
       : talking.status === "waiting"
-        ? { word: t("asks"), tone: "text-changed", dot: "bg-changed" }
+        ? // Its question stands right below, coloured: the tab does not say it again (user, 2026-12-24)
+          view === "conversation"
+          ? null
+          : { word: t("asks"), tone: "text-changed", dot: "bg-changed" }
         : talking.status === "working"
           ? { word: t("working"), tone: "text-ai", dot: "bg-ai" }
           : unseenDraft
@@ -208,8 +211,9 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
           const shortcut = `${t("Ctrl")}+${index + 1}`;
           // Workbench: the files left outside the project, not fetched yet (since E5 @ai stands at the files)
           const workbench = assistant.found.outside.filter((f) => !f.fetched).length;
-          // Conversation: the sessions led from here that wait for an answer
-          const asking = assistant.sessions.filter((s) => s.doors[0] === "deck" && s.status === "waiting").length;
+          // Conversation: the other sessions led from here that wait for an answer; the shown one says it
+          // in words, and with the tab open they stand over the field (`Interjections`)
+          const asking = view === "conversation" ? 0 : assistant.sessions.filter((s) => s.doors[0] === "deck" && s.status === "waiting" && s.id !== deckId).length;
           const badge =
             id === "conversation" && asking > 0
               ? asking
@@ -221,7 +225,7 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
           // Each tab counts something else: the tooltip says what, so a number is never a riddle
           const counted = (tab: ViewId, n: number | undefined) => {
             const lines: string[] = [];
-            if (tab === "conversation" && n) lines.push(t("The number: {what}.", { what: plural(n, "session waiting for your answer", "sessions waiting for your answer") }));
+            if (tab === "conversation" && n) lines.push(t("The number: {what}.", { what: plural(n, "other session waiting for your answer", "other sessions waiting for your answer") }));
             if (tab === "changes" && n) lines.push(t("The number: {what}.", { what: plural(n, "file with uncommitted changes", "files with uncommitted changes") }));
             if (tab === "workbench") {
               const outside = assistant.found.outside.filter((f) => !f.fetched).length;

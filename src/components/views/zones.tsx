@@ -1,7 +1,7 @@
 // The cards of the deck views (roadmap U8.4, rules in docs/KONZEPT.md 4.7 "Eine Karte, eine Frage"):
 // a card answers one question of its tab; inside it only rows, subheadings and room, no further frame
 // except the subject (an open diff, a picture) and the decision at its end. Its head is always the
-// same: symbol in the colour of what it is about, title, count, note, actions, "?", one sentence.
+// same: symbol in the colour of what it is about, title, count, note, actions, "?" with one sentence on what it is.
 
 import { createContext, useContext, type ReactNode } from "react";
 import { CircleHelp, FileArchive, FileCode, FileImage, FileSpreadsheet, FileText, File as FileIcon, type LucideIcon } from "lucide-react";
@@ -35,7 +35,7 @@ export function Zone({ section = "todo", children }: { section?: SectionId; chil
   );
 }
 
-/** The head of a section: symbol in the section's colour, title, count, where from, and one sentence on what is in it. */
+/** The head of a section: symbol in the section's colour, title, count, where from. The sentence on what is in it stands first behind the "?" (user, 2026-12-24). */
 export function ZoneHead({ icon: Icon, title, count, note, says, aside, help }: { icon: LucideIcon; title: string; count?: number; note?: ReactNode; says?: string; aside?: ReactNode; help?: ReactNode }) {
   const section = useContext(SectionContext);
   return (
@@ -50,8 +50,15 @@ export function ZoneHead({ icon: Icon, title, count, note, says, aside, help }: 
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1">
           {aside}
-          {help && (
-            <Tooltip content={<span className="flex flex-col">{help}</span>}>
+          {(says || help) && (
+            <Tooltip
+              content={
+                <span className="flex flex-col gap-1.5">
+                  {says && <span>{says}</span>}
+                  {help}
+                </span>
+              }
+            >
               <span className="rounded p-1 text-slate-500 hover:text-slate-200" aria-label={t("More about this")}>
                 <CircleHelp className="size-3.5" />
               </span>
@@ -59,7 +66,6 @@ export function ZoneHead({ icon: Icon, title, count, note, says, aside, help }: 
           )}
         </span>
       </div>
-      {says && <div className="pl-6 text-[12px] text-slate-500">{says}</div>}
     </div>
   );
 }

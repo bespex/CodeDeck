@@ -27,6 +27,7 @@ import {
   Power,
   RotateCcw,
   Search,
+  CircleHelp,
   Shapes,
   SquareTerminal,
   X,
@@ -75,6 +76,7 @@ import { loadCollapsed, markName, nameIn, saveCollapsed, sectionsOf, shortNameOf
 import { HOME_URL, manualUrl } from "./Dialogs";
 import { copyDiagnostics, reportProblem } from "./HeaderBar";
 import { store } from "../store";
+import { Tooltip } from "./Tooltip";
 
 // The project management (T44, user 2026-12-04; draft in .scratch/projektverwaltung, variant B): my
 // projects as cards, one card per group. The groups come from the folders the projects lie in
@@ -1025,8 +1027,14 @@ function Summary({ projects, cards, now, onSelect, onOpen }: { projects: Overvie
   return (
     <aside aria-label={t("Overview")} className="flex w-[300px] shrink-0 flex-col border-l border-line bg-base/40">
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <h3 className="text-[15px] font-semibold text-slate-100">{t("Overview")}</h3>
-        <p className="mt-0.5 text-[11.5px] text-slate-500">{t("Click a project for its details; a double click opens it.")}</p>
+        <div className="flex items-center justify-between">
+          <h3 className="text-[15px] font-semibold text-slate-100">{t("Overview")}</h3>
+          <Tooltip content={<span>{t("Click a project for its details; a double click opens it.")}</span>}>
+            <span className="rounded p-1 text-slate-500 hover:text-slate-200" aria-label={t("More about this")}>
+              <CircleHelp className="size-3.5" />
+            </span>
+          </Tooltip>
+        </div>
         <div className="mt-3 grid grid-cols-2 gap-1.5">
           {tile(mine.length, t("projects"))}
           {tile(cards.filter((c) => c.group).length, t("groups"))}

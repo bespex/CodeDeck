@@ -116,26 +116,6 @@ export const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortI
 const markOf = (s: Session, known: SessionMark | null): SessionMark =>
   known ?? { id: s.id, color: `var(--color-session-${s.color})`, short: s.short, title: s.title };
 
-/** The heading of an area: small capitals, as quiet as the area itself. */
-function AreaHeader({ title, count, hint, asks, children }: { title: string; count?: number; hint?: string; asks?: boolean; children?: ReactNode }) {
-  // The count is amber only while a session asks; finished turns alone are no call for attention
-  const badge = `rounded-full px-1.5 text-[11px] font-semibold ${asks ? "bg-changed text-[var(--sx-on-warn,var(--color-base))]" : "bg-raised text-slate-200"}`;
-  return (
-    <header className="flex h-9 shrink-0 items-center gap-2 px-3">
-      <h2 className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">{title}</h2>
-      {!!count &&
-        (hint ? (
-          <Tooltip content={<span>{hint}</span>}>
-            <span className={badge}>{count}</span>
-          </Tooltip>
-        ) : (
-          <span className={badge}>{count}</span>
-        ))}
-      {children && <div className="ml-auto flex min-w-0 items-center gap-1">{children}</div>}
-    </header>
-  );
-}
-
 /* ── Needs you ─────────────────────────────────────────────────────────────── */
 
 /** A session that reports but has been idle this long is no longer one you are busy with. To become a setting. */
@@ -246,7 +226,6 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
   const pending = allPending;
   const waiting = useWaiting(state);
   const waits = new Map(waiting.map((s) => [s.id, needsYou(s) ?? undefined]));
-  const asking = waiting.filter((s) => needsYou(s) === "asks").length;
   const item = (s: Session, earlier = false) => {
     const tool = state.harnesses.find((h) => h.id === s.harness) ?? harness;
     const wait = waits.get(s.id);
@@ -291,12 +270,8 @@ function Sessions({ state, onShowFile, started, onOpenPrompt, onPromptsChanged }
     // No tint of its own (user, 2026-11-17); a theme with zones colours the column
     <section className="flex min-h-0 flex-col border-b border-line">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <AreaHeader
-          title={t("Sessions")}
-          count={asking}
-          asks={asking > 0}
-          hint={plural(asking, "AI session asks you", "AI sessions ask you")}
-        />
+        {/* No count: the cards right below say who asks, the project bar says it from afar (user, 2026-12-24) */}
+        <h2 className="flex h-9 items-center px-3 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">{t("Sessions")}</h2>
         {state.sessions.length > 0 || pending.length > 0 ? (
           // Left as a whole: between two sessions the highlight stays, so nothing flickers on the way
           <div onMouseLeave={() => marks.hover(null)}>
