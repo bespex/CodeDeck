@@ -35,7 +35,7 @@ const TOUCHED_KEPT: usize = 200;
 /// Sessions remembered; the ones heard of longest ago go first.
 const SESSIONS_KEPT: usize = 20;
 /// A running turn kept for a window started later is given up after this long without news.
-const OPEN_TURN_MS: u64 = 12 * 3600_000;
+const OPEN_TURN_MS: u64 = 12 * 3_600_000;
 
 /// Why a session needs the user.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -380,7 +380,7 @@ impl Bridge {
         // knows the allowance before the first prompt.
         crate::talks::poll_all_usage(&app, Duration::ZERO);
         std::thread::spawn(move || {
-            for tick in 0u64.. {
+            for tick in 0u64..=u64::MAX {
                 std::thread::sleep(CUT_SHORT_EVERY);
                 // Refresh CLI-polled quotas periodically even while idle (every 3 minutes)
                 crate::talks::poll_all_usage(&app, Duration::from_secs(180));
@@ -463,7 +463,7 @@ impl Bridge {
         }
         let root = self.project.root.clone();
         let running: Vec<(&'static str, String, Option<String>)> = harness::all()
-            .into_iter()
+            .iter()
             .flat_map(|h| h.launcher().map(|l| l.running(&root)).unwrap_or_default().into_iter().map(move |(id, place)| (h.id(), id, place.remote)))
             .collect();
         let changed = {
@@ -1173,10 +1173,10 @@ impl Bridge {
         self.journal.write(root, &journal::Line::of(e, root, now_ms()).with(said.as_deref(), asked), now_ms());
 
         // Kept with the session: what a finished turn shows in the list
-        if let (EventKind::TurnDone, Some(text)) = (e.kind, &said) {
-            if let Some(session) = self.inner.locked().sessions.get_mut(&e.session) {
-                session.report = Some(report_shown(text));
-            }
+        if let (EventKind::TurnDone, Some(text)) = (e.kind, &said)
+            && let Some(session) = self.inner.locked().sessions.get_mut(&e.session)
+        {
+            session.report = Some(report_shown(text));
         }
         // The start rules ask for the link of a page published elsewhere at the end of the turn
         if let (EventKind::TurnDone, Some(text)) = (e.kind, &said) {
@@ -1489,13 +1489,13 @@ impl Inner {
             session.report = seen.report.as_deref().map(report_shown);
         }
         for (file, at) in seen.writes {
-            if let Some(path) = relative(root, &file) {
-                if !session.touched.iter().any(|t| t.path == path) {
-                    session.touched.push(Touch { path, at });
-                }
+            if let Some(path) = relative(root, &file)
+                && !session.touched.iter().any(|t| t.path == path)
+            {
+                session.touched.push(Touch { path, at });
             }
         }
-        session.touched.sort_by(|a, b| b.at.cmp(&a.at));
+        session.touched.sort_by_key(|a| std::cmp::Reverse(a.at));
         session.touched.truncate(TOUCHED_KEPT);
     }
 
@@ -1693,12 +1693,12 @@ impl Inner {
             self.wrote_outside(harness, root, f, &e.session, now);
         }
         let session = self.sessions.get_mut(&e.session).expect("just looked up");
-        if e.kind == EventKind::AfterWrite {
-            if let Some(path) = file.as_deref().and_then(|f| relative(root, f)) {
-                session.touched.retain(|t| t.path != path);
-                session.touched.insert(0, Touch { path, at: now });
-                session.touched.truncate(TOUCHED_KEPT);
-            }
+        if e.kind == EventKind::AfterWrite
+            && let Some(path) = file.as_deref().and_then(|f| relative(root, f))
+        {
+            session.touched.retain(|t| t.path != path);
+            session.touched.insert(0, Touch { path, at: now });
+            session.touched.truncate(TOUCHED_KEPT);
         }
         let label = match &session.prompt {
             Some(p) => format!("Before: {p}"),
@@ -1719,13 +1719,13 @@ impl Inner {
             self.ruled = Some(Ruled { session: e.session.clone(), at: now });
         }
         // A conversation cleared where a session was to hand on: the new one starts with the handover (T124)
-        if e.kind == EventKind::SessionStarted && capabilities.start_rules && !e.resumed {
-            if let Some(text) = self.hand_on(e, root, now) {
-                context = Some(match context {
-                    Some(rules) => format!("{rules}\n\n{text}"),
-                    None => text,
-                });
-            }
+        if e.kind == EventKind::SessionStarted && capabilities.start_rules && !e.resumed
+            && let Some(text) = self.hand_on(e, root, now)
+        {
+            context = Some(match context {
+                Some(rules) => format!("{rules}\n\n{text}"),
+                None => text,
+            });
         }
         // A handover taken on (its prompt names the file), or answered (the turn of its session ended)
         let launched = e.place.as_ref().and_then(|p| p.launched.clone());
@@ -1734,10 +1734,10 @@ impl Inner {
             EventKind::TurnDone => crate::handovers::on_turn_done(&mut self.handovers, &e.session, now),
             _ => false,
         };
-        if moved {
-            if let Some(root) = self.project.clone() {
-                crate::handovers::save(&root, &self.handovers);
-            }
+        if moved
+            && let Some(root) = self.project.clone()
+        {
+            crate::handovers::save(&root, &self.handovers);
         }
         let mut snapshot_repos = Vec::new();
         if e.kind == EventKind::BeforeWrite {
@@ -1853,15 +1853,15 @@ impl Inner {
         {
             session.report = Some(report);
         }
-        if session.role.is_none() {
-            if let Some(expected) = self.roles.remove(held.launched) {
-                self.identities.set_role(held.id, &expected.role);
-                if let Some(s) = self.sessions.get_mut(held.id) {
-                    s.role = Some(expected.role);
-                }
-                if let Some(title) = expected.title.as_deref() {
-                    self.rename(held.id, Some(title), None);
-                }
+        if session.role.is_none()
+            && let Some(expected) = self.roles.remove(held.launched)
+        {
+            self.identities.set_role(held.id, &expected.role);
+            if let Some(s) = self.sessions.get_mut(held.id) {
+                s.role = Some(expected.role);
+            }
+            if let Some(title) = expected.title.as_deref() {
+                self.rename(held.id, Some(title), None);
             }
         }
         if !existed {
@@ -1901,10 +1901,10 @@ pub struct Expected {
 /// tmux for the session's name, and the same pane is the same tmux session.
 fn moved_to(before: Option<Place>, now: &Place) -> Place {
     let mut place = now.clone();
-    if let (Some(new), Some(old)) = (place.tmux.as_mut(), before.and_then(|p| p.tmux)) {
-        if new.session.is_none() && new.pane == old.pane {
-            new.session = old.session;
-        }
+    if let (Some(new), Some(old)) = (place.tmux.as_mut(), before.and_then(|p| p.tmux))
+        && new.session.is_none() && new.pane == old.pane
+    {
+        new.session = old.session;
     }
     place
 }
@@ -1942,11 +1942,11 @@ fn apply_parked(sessions: &mut HashMap<String, Session>, parked: Parked) {
     }
     // Its turn ended with a question (the tool tells it apart from a turn that is simply done):
     // it waits for an answer as much as one that asks for a permission
-    if let Some(question) = parked.question {
-        if session.capabilities.live_status && session.status == Status::Idle && session.turn_done.is_some() {
-            session.status = Status::Waiting;
-            session.message = Some(question);
-        }
+    if let Some(question) = parked.question
+        && session.capabilities.live_status && session.status == Status::Idle && session.turn_done.is_some()
+    {
+        session.status = Status::Waiting;
+        session.message = Some(question);
     }
     if let Some(origin) = parked.continues.and_then(|o| sessions.get_mut(&o)) {
         origin.moved_to = Some(parked.id);
@@ -2137,6 +2137,17 @@ pub use crate::now_ms;
 /// every project's list).
 fn everywhere(folder: &Path) -> bool {
     folder == Path::new("/") || std::env::home_dir().is_some_and(|home| folder == home)
+}
+
+/// The step a waiting session asks about: only when the question names that step's tool (as
+/// `askedAbout` in the frontend); another question (a choice) has nothing to do with it.
+fn asked_about(s: &Session) -> Option<String> {
+    if s.status != Status::Waiting {
+        return None;
+    }
+    let step = s.step.as_deref()?;
+    let tool = step.split(' ').next()?;
+    (step != tool && s.message.as_deref().is_some_and(|m| m.contains(tool))).then(|| step.to_string())
 }
 
 #[cfg(test)]
@@ -2865,16 +2876,4 @@ mod tests {
         assert_eq!(inner.sessions.len(), 1);
         assert_eq!(todo.context.as_deref(), Some(rules::start_rules().as_str()));
     }
-}
-
-/// The step a waiting session asks about: only when the question names that step's tool (as
-/// `askedAbout` in the frontend); another question (a choice) has nothing to do with it.
-fn asked_about(s: &Session) -> Option<String> {
-    if s.status != Status::Waiting {
-        return None;
-    }
-    let step = s.step.as_deref()?;
-    let tool = step.split(' ').next()?;
-    (step != tool && s.message.as_deref().is_some_and(|m| m.contains(tool))).then(|| step.to_string())
-
 }

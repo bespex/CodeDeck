@@ -77,10 +77,10 @@ pub fn forward(args: &[String]) -> i32 {
         harness.translate(&raw)
     });
     let spoke = event.is_some_and(|event| deliver(harness, event, true));
-    if !spoke {
-        if let Some(text) = harness.quiet_reply() {
-            print!("{text}");
-        }
+    if !spoke
+        && let Some(text) = harness.quiet_reply()
+    {
+        print!("{text}");
     }
     0
 }
@@ -131,11 +131,11 @@ fn deliver(harness: &dyn harness::Harness, mut event: Event, speak: bool) -> boo
         print!("{text}");
     }
     // After the answer is out: the windows need not wait for it
-    if let Some(usage) = harness.allowance().and_then(|a| a.with_event(&event)) {
-        if let Ok(line) = serde_json::to_string(&crate::usage::Message { usage }) {
-            let _ = std::io::stdout().flush();
-            broadcast(&line);
-        }
+    if let Some(usage) = harness.allowance().and_then(|a| a.with_event(&event))
+        && let Ok(line) = serde_json::to_string(&crate::usage::Message { usage })
+    {
+        let _ = std::io::stdout().flush();
+        broadcast(&line);
     }
     reply.is_some()
 }
@@ -144,16 +144,16 @@ fn deliver(harness: &dyn harness::Harness, mut event: Event, speak: bool) -> boo
 fn tell_usage(harness: &dyn harness::Harness, raw: &Value) -> Option<crate::usage::Usage> {
     let allowance = harness.allowance()?;
     let usage = allowance.from_status_line(raw);
-    if let Some(usage) = &usage {
-        if let Ok(line) = serde_json::to_string(&crate::usage::Message { usage: usage.clone() }) {
-            broadcast(&line);
-        }
+    if let Some(usage) = &usage
+        && let Ok(line) = serde_json::to_string(&crate::usage::Message { usage: usage.clone() })
+    {
+        broadcast(&line);
     }
     // How full the session's context is: only the status line knows the window's size (docs/ARBEITSMODI.md 8.2)
-    if let Some((session, context)) = allowance.context_from_status_line(raw) {
-        if let Ok(line) = serde_json::to_string(&crate::usage::ContextMessage { session, context }) {
-            broadcast(&line);
-        }
+    if let Some((session, context)) = allowance.context_from_status_line(raw)
+        && let Ok(line) = serde_json::to_string(&crate::usage::ContextMessage { session, context })
+    {
+        broadcast(&line);
     }
     usage
 }

@@ -33,10 +33,10 @@ pub fn terminal(place: &Place, attach: Option<Launched>) -> Result<(), String> {
             crate::tmux::name_windows(name);
             crate::tmux::title_of(name)
         });
-        if let Some(title) = &title {
-            if crate::platform::get().x11 && crate::tmux::clients_of(&target).into_iter().any(|client| raise_window_of(client, Some(title))) {
-                return Ok(());
-            }
+        if let Some(title) = &title
+            && crate::platform::get().x11 && crate::tmux::clients_of(&target).into_iter().any(|client| raise_window_of(client, Some(title)))
+        {
+            return Ok(());
         }
         return crate::terminal::open(&["tmux", "attach-session", "-t", &target]);
     }

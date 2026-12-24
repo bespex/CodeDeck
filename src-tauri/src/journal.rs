@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::harness::{Background, Event};
 
 /// Lines older than this go.
-const KEPT_MS: u64 = 7 * 24 * 3600_000;
+const KEPT_MS: u64 = 7 * 24 * 3_600_000;
 /// Prompts and messages are kept this short: enough to recognise them on a timeline.
 const TEXT_MAX: usize = 160;
 
@@ -61,10 +61,10 @@ impl Line {
     /// The end of a turn with its last words (shortened like a prompt), and a question with the
     /// step it asks about: what Activity lists per prompt (U11)
     pub fn with(mut self, report: Option<&str>, about: Option<String>) -> Self {
-        if self.kind == "turn_done" {
-            if let Some(r) = report {
-                self.text = Some(r.chars().take(TEXT_MAX).collect());
-            }
+        if self.kind == "turn_done"
+            && let Some(r) = report
+        {
+            self.text = Some(r.chars().take(TEXT_MAX).collect());
         }
         if self.kind == "waiting" {
             self.about = about;

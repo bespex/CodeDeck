@@ -86,10 +86,10 @@ const PANES_FRESH: Duration = Duration::from_secs(1);
 pub fn tmux_panes() -> Vec<Pane> {
     use std::sync::Mutex;
     static LAST: Mutex<Option<(Instant, Vec<Pane>)>> = Mutex::new(None);
-    if let Some((at, panes)) = LAST.lock().ok().and_then(|l| l.clone()) {
-        if at.elapsed() < PANES_FRESH {
-            return panes;
-        }
+    if let Some((at, panes)) = LAST.lock().ok().and_then(|l| l.clone())
+        && at.elapsed() < PANES_FRESH
+    {
+        return panes;
     }
     let panes = read_tmux_panes();
     if let Ok(mut last) = LAST.lock() {

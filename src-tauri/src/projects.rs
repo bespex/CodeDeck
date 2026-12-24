@@ -233,7 +233,10 @@ fn sort_in(file: &Path) -> Result<(), String> {
 }
 
 fn remove_in(file: &Path, root: &Path) -> Result<(), String> {
-    change(file, |list| Ok(list.retain(|p| p.path != root)))
+    change(file, |list| {
+        list.retain(|p| p.path != root);
+        Ok(())
+    })
 }
 
 #[cfg(test)]

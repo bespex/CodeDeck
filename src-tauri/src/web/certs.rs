@@ -85,10 +85,10 @@ fn server_in(dir: &Path, names: &[String]) -> Result<ServerCert, String> {
     let (cert_file, key_file, made_file) = (dir.join("server.der"), dir.join("server.key.der"), dir.join("server.json"));
     let made: Made = crate::store::read(&made_file);
     let fresh = OffsetDateTime::now_utc() + Duration::days(30);
-    if made.names == names && made.until > fresh.unix_timestamp() {
-        if let (Ok(cert), Ok(key)) = (std::fs::read(&cert_file), std::fs::read(&key_file)) {
-            return Ok(ServerCert { cert, key });
-        }
+    if made.names == names && made.until > fresh.unix_timestamp()
+        && let (Ok(cert), Ok(key)) = (std::fs::read(&cert_file), std::fs::read(&key_file))
+    {
+        return Ok(ServerCert { cert, key });
     }
     let (ca_key, _) = authority(dir)?;
     let issuer = authority_params(&host()).self_signed(&ca_key).map_err(|e| e.to_string())?;

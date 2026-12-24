@@ -84,10 +84,10 @@ impl Git {
     pub(crate) fn take_snapshot(&self, report: Report, repo: &Repo, origin: &Origin) -> Result<Taken, String> {
         let tree = self.tree_now(report, repo)?;
         let head = self.head(report, repo);
-        if let Some(last) = self.list_snapshots(report, repo).into_iter().next() {
-            if self.tree_of(report, repo, &last.hash).as_deref() == Some(tree.as_str()) && last.parent == head {
-                return Ok(Taken { hash: last.hash, new: false });
-            }
+        if let Some(last) = self.list_snapshots(report, repo).into_iter().next()
+            && self.tree_of(report, repo, &last.hash).as_deref() == Some(tree.as_str()) && last.parent == head
+        {
+            return Ok(Taken { hash: last.hash, new: false });
         }
         Ok(Taken { hash: self.keep(report, repo, &tree, head.as_deref(), origin)?, new: true })
     }
@@ -158,7 +158,7 @@ impl Git {
     pub fn snapshots(&self, report: Report, project: &Project, repos: &[String]) -> Vec<Snapshot> {
         let mut all: Vec<Snapshot> =
             repos.iter().filter_map(|path| self.find(project, path)).flat_map(|r| self.list_snapshots(report, &r)).collect();
-        all.sort_by(|a, b| b.at.cmp(&a.at));
+        all.sort_by_key(|a| std::cmp::Reverse(a.at));
         all
     }
 

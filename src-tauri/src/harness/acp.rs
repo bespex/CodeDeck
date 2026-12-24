@@ -262,20 +262,20 @@ fn handle_response(m: &Value, memory: &mut Value) -> Out {
 
         let mut send = Vec::new();
         // Honor `--read-only` by switching to plan mode when offered
-        if memory["read_only"] == true && modes.iter().any(|m| m.kind == Some(ModeKind::Plan)) {
-            if let Some(plan) = modes.iter().find(|m| m.kind == Some(ModeKind::Plan)) {
-                let req_id = next_id(memory);
-                memory["modes_asked"][req_id.to_string()] = json!(plan.id);
-                send.push(
-                    json!({
-                        "jsonrpc": "2.0",
-                        "id": req_id,
-                        "method": "session/set_mode",
-                        "params": { "sessionId": sid, "modeId": plan.id }
-                    })
-                    .to_string(),
-                );
-            }
+        if memory["read_only"] == true && modes.iter().any(|m| m.kind == Some(ModeKind::Plan))
+            && let Some(plan) = modes.iter().find(|m| m.kind == Some(ModeKind::Plan))
+        {
+            let req_id = next_id(memory);
+            memory["modes_asked"][req_id.to_string()] = json!(plan.id);
+            send.push(
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "method": "session/set_mode",
+                    "params": { "sessionId": sid, "modeId": plan.id }
+                })
+                .to_string(),
+            );
         }
         // Honor `--model` chosen in the deck's start field
         if let Some(wanted) = memory["initial_model"].as_str().filter(|m| !m.is_empty()).map(String::from)
@@ -531,7 +531,7 @@ fn handle_update(u: &Value, memory: &mut Value) -> Out {
 fn flush_writing(memory: &mut Value) -> Option<Told> {
     let text = memory["writing"].as_str().unwrap_or_default().to_string();
     memory["writing"] = json!("");
-    (!text.trim().is_empty()).then(|| Told::Text { text, parent: None })
+    (!text.trim().is_empty()).then_some(Told::Text { text, parent: None })
 }
 
 fn parse_models(models: &Value) -> Vec<Choice> {

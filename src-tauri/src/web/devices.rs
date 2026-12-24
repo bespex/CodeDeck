@@ -98,16 +98,16 @@ pub fn check(cookie: &str, now: u64) -> Option<Device> {
     if !same(device.hash.as_bytes(), hash(secret).as_bytes()) {
         return None;
     }
-    if now.saturating_sub(device.seen_ms) > 60_000 {
-        if let Some(file) = file() {
-            let id = device.id.clone();
-            let _ = crate::store::update(&file, move |all: &mut Vec<Device>| {
-                if let Some(d) = all.iter_mut().find(|d| d.id == id) {
-                    d.seen_ms = now;
-                }
-                Ok(())
-            });
-        }
+    if now.saturating_sub(device.seen_ms) > 60_000
+        && let Some(file) = file()
+    {
+        let id = device.id.clone();
+        let _ = crate::store::update(&file, move |all: &mut Vec<Device>| {
+            if let Some(d) = all.iter_mut().find(|d| d.id == id) {
+                d.seen_ms = now;
+            }
+            Ok(())
+        });
     }
     Some(device)
 }

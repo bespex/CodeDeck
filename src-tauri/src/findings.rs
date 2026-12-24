@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::project::Project;
 
 /// Kept this long, then forgotten.
-const KEPT_MS: u64 = 30 * 24 * 3600_000;
+const KEPT_MS: u64 = 30 * 24 * 3_600_000;
 /// Per kind and project at most.
 const KEPT: usize = 100;
 
@@ -85,7 +85,7 @@ impl Found {
             }
             None => self.outside.push(Outside { path, session: session.to_string(), at, fetched: None }),
         }
-        self.outside.sort_by(|a, b| b.at.cmp(&a.at));
+        self.outside.sort_by_key(|a| std::cmp::Reverse(a.at));
         self.outside.truncate(KEPT);
         self.dirty = true;
     }
@@ -99,7 +99,7 @@ impl Found {
             }
             self.dirty = true;
         }
-        self.pages.sort_by(|a, b| b.at.cmp(&a.at));
+        self.pages.sort_by_key(|a| std::cmp::Reverse(a.at));
         self.pages.truncate(KEPT);
     }
 
@@ -196,10 +196,10 @@ pub fn page_links(text: &str, more_hosts: &[&str]) -> Vec<(String, String)> {
 
 fn title_of(line: &str, before: &str, url: &str) -> String {
     // [title](url)
-    if let Some(label) = before.strip_suffix("](").and_then(|b| b.rfind('[').map(|i| &b[i + 1..])) {
-        if !label.trim().is_empty() {
-            return label.trim().to_string();
-        }
+    if let Some(label) = before.strip_suffix("](").and_then(|b| b.rfind('[').map(|i| &b[i + 1..]))
+        && !label.trim().is_empty()
+    {
+        return label.trim().to_string();
     }
     // The words leading up to it ("The mock-up: https://…"), else the line without it
     let clean = |text: &str| {

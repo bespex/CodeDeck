@@ -359,19 +359,16 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 pub fn claim_shortcuts(app: AppHandle) {
     let wayland = !crate::platform::abilities().global_shortcuts;
     std::thread::spawn(move || loop {
-        let mut keys = Vec::new();
-        for (keys_text, action) in [(TO_FRONT, "toFront")] {
-            let shortcut = parse(keys_text);
-            let manager = app.global_shortcut();
-            let state = if wayland {
-                "unsupported"
-            } else if manager.is_registered(shortcut) || manager.register(shortcut).is_ok() {
-                "here"
-            } else {
-                "taken"
-            };
-            keys.push(ShortcutInfo { keys: keys_text, action, state });
-        }
+        let shortcut = parse(TO_FRONT);
+        let manager = app.global_shortcut();
+        let state = if wayland {
+            "unsupported"
+        } else if manager.is_registered(shortcut) || manager.register(shortcut).is_ok() {
+            "here"
+        } else {
+            "taken"
+        };
+        let keys = vec![ShortcutInfo { keys: TO_FRONT, action: "toFront", state }];
         let settled = keys.iter().all(|k| k.state == "here" || k.state == "unsupported");
         let changed = {
             let kept = app.state::<Shortcuts>();

@@ -687,11 +687,11 @@ fn follow_program(dir: &Path, current: &Path) -> Result<bool, String> {
         changed = true;
     }
     // The status line of ours too: if its program is gone the user's status line would go blank
-    if let Some((program, _)) = settings["statusLine"]["command"].as_str().and_then(split_status) {
-        if program != current && left_over_program(program, current) {
-            set_statusline(dir, true)?;
-            changed = true;
-        }
+    if let Some((program, _)) = settings["statusLine"]["command"].as_str().and_then(split_status)
+        && program != current && left_over_program(program, current)
+    {
+        set_statusline(dir, true)?;
+        changed = true;
     }
     Ok(changed)
 }
@@ -912,10 +912,10 @@ fn recent(root: &Path) -> Vec<SessionInfo> {
             for log in std::fs::read_dir(folder.path()).into_iter().flatten().flatten() {
                 let path = log.path();
                 let fresh = log.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < RECENT));
-                if path.extension().is_some_and(|e| e == "jsonl") && fresh {
-                    if let Some(seen) = read(&path).filter(|s| s.cwd.as_deref().is_some_and(|c| c.starts_with(root) || root.starts_with(c))) {
-                        found.push(seen);
-                    }
+                if path.extension().is_some_and(|e| e == "jsonl") && fresh
+                    && let Some(seen) = read(&path).filter(|s| s.cwd.as_deref().is_some_and(|c| c.starts_with(root) || root.starts_with(c)))
+                {
+                    found.push(seen);
                 }
             }
         }
@@ -1002,17 +1002,17 @@ fn parse<'a>(lines: impl Iterator<Item = &'a str>) -> SessionInfo {
                 }
                 for part in message["content"].as_array().into_iter().flatten() {
                     // The main thread's words only, not those of a helper it started
-                    if part["type"] == "text" && entry["isSidechain"] != true {
-                        if let Some(text) = part["text"].as_str().filter(|t| !t.trim().is_empty()) {
-                            seen.report = Some(text.chars().take(REPORT_MAX).collect());
-                        }
+                    if part["type"] == "text" && entry["isSidechain"] != true
+                        && let Some(text) = part["text"].as_str().filter(|t| !t.trim().is_empty())
+                    {
+                        seen.report = Some(text.chars().take(REPORT_MAX).collect());
                     }
                     let writes = part["name"].as_str().is_some_and(|n| WRITE_TOOLS.contains(&n));
                     let file = part["input"]["file_path"].as_str().or_else(|| part["input"]["notebook_path"].as_str());
-                    if part["type"] == "tool_use" && writes {
-                        if let Some(file) = file {
-                            seen.writes.push((PathBuf::from(file), at.unwrap_or(seen.last)));
-                        }
+                    if part["type"] == "tool_use" && writes
+                        && let Some(file) = file
+                    {
+                        seen.writes.push((PathBuf::from(file), at.unwrap_or(seen.last)));
                     }
                 }
             }
@@ -1190,8 +1190,8 @@ mod tests {
         // The start rules, printed by `SessionStart`
         assert_eq!(Claude.reply(&event(0), &handed[..1]).as_deref(), Some("focus"));
         assert!(!event(0).resumed);
-        for i in 2..RECORDED.len() - 2 {
-            assert_eq!(Claude.reply(&event(i), &handed), None, "{}", RECORDED[i]);
+        for (i, line) in RECORDED.iter().enumerate().take(RECORDED.len() - 2).skip(2) {
+            assert_eq!(Claude.reply(&event(i), &handed), None, "{}", line);
         }
         let resumed = RECORDED[0].replace("startup", "resume");
         assert!(Claude.translate(&serde_json::from_str(&resumed).unwrap()).unwrap().resumed);

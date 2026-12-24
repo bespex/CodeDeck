@@ -124,12 +124,12 @@ impl Store {
     pub fn take(&mut self, mut usage: Usage, now: u64) -> bool {
         // A source that knows the groups only by their ids (a tool's status line) keeps the names and
         // models another source told before (the tool's usage command)
-        if usage.groups.is_empty() {
-            if let Some(before) = self.accounts.get(&usage.account) {
-                let known = |id: &String| before.usage.groups.iter().any(|g| &g.id == id);
-                if usage.limits.iter().any(|w| w.group.is_some()) && usage.limits.iter().filter_map(|w| w.group.as_ref()).all(known) {
-                    usage.groups = before.usage.groups.clone();
-                }
+        if usage.groups.is_empty()
+            && let Some(before) = self.accounts.get(&usage.account)
+        {
+            let known = |id: &String| before.usage.groups.iter().any(|g| &g.id == id);
+            if usage.limits.iter().any(|w| w.group.is_some()) && usage.limits.iter().filter_map(|w| w.group.as_ref()).all(known) {
+                usage.groups = before.usage.groups.clone();
             }
         }
         let changed = self.accounts.get(&usage.account).is_none_or(|s| s.usage != usage);

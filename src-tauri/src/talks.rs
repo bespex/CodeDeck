@@ -121,11 +121,11 @@ impl Talks {
             .unwrap_or(session)
             .to_string();
         if links.contains_key(&session_owned) {
-            if session_owned != session {
-                if let Some(link) = links.get(&session_owned).cloned() {
-                    links.insert(session.to_string(), link);
-                    HELD.locked().get_or_insert_with(Default::default).insert(session.to_string());
-                }
+            if session_owned != session
+                && let Some(link) = links.get(&session_owned).cloned()
+            {
+                links.insert(session.to_string(), link);
+                HELD.locked().get_or_insert_with(Default::default).insert(session.to_string());
             }
             return true;
         }
@@ -207,7 +207,7 @@ impl Talks {
                 }
                 if let Some((_, Told::Measured { limits, context })) = told {
                     for id in link.ids(&session) {
-                        measured(&app, &id, limits.clone(), context.clone());
+                        measured(&app, &id, limits.clone(), context);
                     }
                     // While a session works and emits context updates without limits (e.g. `agy acp`),
                     // refresh account quota at most every 30 s so the meter moves live during long turns
@@ -418,7 +418,7 @@ fn poll_usage_throttled(app: &AppHandle, link: &Link, session: &str, min_gap: st
     let account = link
         .ids(session)
         .into_iter()
-        .find_map(|id| bridges.iter().find(|b| b.knows(&id)).and_then(|b| b.account_of(&id).map(String::from)));
+        .find_map(|id| bridges.iter().find(|b| b.knows(&id)).and_then(|b| b.account_of(&id)));
     let app = app.clone();
     std::thread::spawn(move || {
         if let Some(usage) = allowance.poll(account.as_deref())

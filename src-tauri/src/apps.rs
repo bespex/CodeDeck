@@ -488,10 +488,10 @@ pub fn marq_live(key: &str, title: &str, text: &str, start: bool, socket: Option
     let key = key.to_string();
     std::thread::spawn(move || {
         let _ = child.wait();
-        if let Ok(mut live) = LIVE.lock() {
-            if live.get(&key).is_some_and(|(p, _)| *p == pid) {
-                live.remove(&key);
-            }
+        if let Ok(mut live) = LIVE.lock()
+            && live.get(&key).is_some_and(|(p, _)| *p == pid)
+        {
+            live.remove(&key);
         }
     });
     Ok(true)

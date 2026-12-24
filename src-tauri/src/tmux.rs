@@ -294,10 +294,10 @@ pub fn started_for(root: &Path) -> Vec<Started> {
         };
         // The pane's process was `exec`ed into the tool: its environment carries the id
         let id = crate::place::launched_by(pid);
-        if let (true, Some(id)) = (mine, id) {
-            if !found.iter().any(|s| s.name == name) {
-                found.push(Started { name: name.to_string(), id, pid, pane, since, title, harness, role, subject });
-            }
+        if let (true, Some(id)) = (mine, id)
+            && !found.iter().any(|s| s.name == name)
+        {
+            found.push(Started { name: name.to_string(), id, pid, pane, since, title, harness, role, subject });
         }
     }
     found

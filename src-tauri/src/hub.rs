@@ -84,10 +84,10 @@ impl Hub {
     pub fn close(&self) {
         let _ = std::fs::remove_file(&self.socket);
         // Only if it still names this process: a newer start may have taken over
-        if let Some(file) = &self.instance {
-            if std::fs::read_to_string(file).is_ok_and(|t| t.trim() == std::process::id().to_string()) {
-                let _ = std::fs::remove_file(file);
-            }
+        if let Some(file) = &self.instance
+            && std::fs::read_to_string(file).is_ok_and(|t| t.trim() == std::process::id().to_string())
+        {
+            let _ = std::fs::remove_file(file);
         }
     }
 }
@@ -126,15 +126,15 @@ fn serve(app: &AppHandle, mut stream: UnixStream) {
     }
     // A comment on a block of an answer shown live in Marq: to the windows of the project it came from.
     // Before Dirq's: its message would read as one of Dirq's too, and be dropped there
-    if let Ok(message) = serde_json::from_str::<MarqMessage>(&text) {
-        if message.source == "marq" {
-            if let Some((root, comment)) = marq_comment(&message, &marq_docs()) {
-                for win in app.state::<crate::windows::Windows>().all().iter().filter(|w| w.current.get().root == root) {
-                    let _ = app.emit_to(win.label.as_str(), MARQ_COMMENT, comment.clone());
-                }
+    if let Ok(message) = serde_json::from_str::<MarqMessage>(&text)
+        && message.source == "marq"
+    {
+        if let Some((root, comment)) = marq_comment(&message, &marq_docs()) {
+            for win in app.state::<crate::windows::Windows>().all().iter().filter(|w| w.current.get().root == root) {
+                let _ = app.emit_to(win.label.as_str(), MARQ_COMMENT, comment.clone());
             }
-            return;
         }
+        return;
     }
     // A comment on a line, from Dirq: to the windows of the project its patch belongs to
     if let Ok(message) = serde_json::from_str::<DirqMessage>(&text) {

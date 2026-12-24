@@ -36,7 +36,7 @@ pub fn get() -> &'static Platform {
         return found;
     }
     let mut slot = FOUND.write().unwrap_or_else(|e| e.into_inner());
-    *slot.get_or_insert_with(|| Box::leak(Box::new(detect())))
+    slot.get_or_insert_with(|| Box::leak(Box::new(detect())))
 }
 
 /// Looks again, e.g. after the user installed tmux while the welcome was open.

@@ -180,15 +180,15 @@ pub struct Plan {
 /// `**A** Do it` → `A · Do it` (practice test 2026-11-30: a list showed only "A" and "B").
 fn title_of(text: &str) -> String {
     let t = text.trim();
-    if let Some(rest) = t.strip_prefix("**") {
-        if let Some(end) = rest.find("**") {
-            let bold = rest[..end].trim();
-            let after = rest[end + 2..].trim();
-            if bold.chars().count() <= 3 && !after.is_empty() {
-                return format!("{bold} · {}", title_of(after));
-            }
-            return bold.trim_end_matches(':').to_string();
+    if let Some(rest) = t.strip_prefix("**")
+        && let Some(end) = rest.find("**")
+    {
+        let bold = rest[..end].trim();
+        let after = rest[end + 2..].trim();
+        if bold.chars().count() <= 3 && !after.is_empty() {
+            return format!("{bold} · {}", title_of(after));
         }
+        return bold.trim_end_matches(':').to_string();
     }
     let plain = t.replace("**", "").replace('`', "");
     let mut out: String = plain.chars().take(400).collect();
@@ -439,10 +439,10 @@ pub fn line_at(root: &std::path::Path) -> Option<PlanLine> {
     type Known = std::collections::HashMap<std::path::PathBuf, (Vec<(String, Option<std::time::SystemTime>, u64)>, Option<PlanLine>)>;
     static KNOWN: std::sync::Mutex<Option<Known>> = std::sync::Mutex::new(None);
     use crate::Locked;
-    if let Some((was, line)) = KNOWN.locked().get_or_insert_with(Default::default).get(root) {
-        if *was == stamp {
-            return line.clone();
-        }
+    if let Some((was, line)) = KNOWN.locked().get_or_insert_with(Default::default).get(root)
+        && *was == stamp
+    {
+        return line.clone();
     }
     let line = plan_line(root, &found);
     KNOWN.locked().get_or_insert_with(Default::default).insert(root.to_path_buf(), (stamp, line.clone()));

@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 /// How long a grant holds; the page asks for the sessions every 30 s and gets a fresh one in time.
-const GRANT_MS: u64 = 12 * 3600_000;
+const GRANT_MS: u64 = 12 * 3_600_000;
 /// Larger files are not sent (a video, a database): nothing to look at on a phone
 const LARGEST: u64 = 25 << 20;
 
@@ -23,7 +23,7 @@ static GRANTS: Mutex<Vec<(String, Grant)>> = Mutex::new(Vec::new());
 pub fn grant(root: &Path, now: u64) -> String {
     let mut grants = GRANTS.lock().unwrap_or_else(|e| e.into_inner());
     grants.retain(|(_, g)| g.until > now);
-    if let Some((name, _)) = grants.iter().find(|(_, g)| g.root == root && g.until > now + 3600_000) {
+    if let Some((name, _)) = grants.iter().find(|(_, g)| g.root == root && g.until > now + 3_600_000) {
         return name.clone();
     }
     let name: String = super::random::<16>().iter().map(|b| format!("{b:02x}")).collect();

@@ -72,10 +72,10 @@ impl Git {
         let shown = tally.step(&heads, found, crate::bridge::now_ms(), wrote);
         // Written only when it says something new: this runs after every change of a file, and in a
         // project without markers nothing changes
-        if let (Some(file), Ok(text)) = (file, serde_json::to_string(&tally)) {
-            if stored.as_deref() != Some(text.as_str()) {
-                let _ = crate::config::write(&file, text.as_bytes());
-            }
+        if let (Some(file), Ok(text)) = (file, serde_json::to_string(&tally))
+            && stored.as_deref() != Some(text.as_str())
+        {
+            let _ = crate::config::write(&file, text.as_bytes());
         }
         shown
     }
@@ -551,7 +551,7 @@ fn markdown_insert(lines: &[String], at: usize, comment: &str) -> (usize, usize,
     let text: String = lines.join("\n");
     let fenced = fenced_lines(&text);
     let front = front_matter_end(lines);
-    let is_item = |l: &str| list_marker(l.trim_start_matches(|c: char| c == '>' || c == ' ' || c == '\t')).is_some();
+    let is_item = |l: &str| list_marker(l.trim_start_matches(['>', ' ', '\t'])).is_some();
     let blank = |l: &str| l.trim_start_matches(['>', ' ', '\t']).is_empty();
     let mut start = at.min(lines.len().saturating_sub(1)).max(front);
     // A fence: before its opening line
@@ -568,7 +568,7 @@ fn markdown_insert(lines: &[String], at: usize, comment: &str) -> (usize, usize,
     let first = lines.get(start).map(String::as_str).unwrap_or("");
     // The quote prefix the block stands in (`> > `), kept on every line written
     let quote: String = {
-        let rest = first.trim_start_matches(|c: char| c == '>' || c == ' ');
+        let rest = first.trim_start_matches(['>', ' ']);
         first[..first.len() - rest.len()].to_string()
     };
     let inner = &first[quote.len()..];
@@ -600,16 +600,16 @@ fn list_marker(line: &str) -> Option<usize> {
 }
 
 fn heading(line: &str) -> bool {
-    let l = line.trim_start_matches(|c: char| c == '>' || c == ' ');
+    let l = line.trim_start_matches(['>', ' ']);
     l.starts_with('#') && l.trim_start_matches('#').starts_with([' ', '\t']) || !l.is_empty() && (l.chars().all(|c| c == '=') || l.len() > 2 && l.chars().all(|c| c == '-'))
 }
 
 /// The first line after front matter (`---` … `---` at the top), `0` without.
 fn front_matter_end(lines: &[String]) -> usize {
-    if lines.first().is_some_and(|l| l == "---") {
-        if let Some(i) = lines.iter().skip(1).position(|l| l == "---" || l == "...") {
-            return i + 2;
-        }
+    if lines.first().is_some_and(|l| l == "---")
+        && let Some(i) = lines.iter().skip(1).position(|l| l == "---" || l == "...")
+    {
+        return i + 2;
     }
     0
 }
@@ -628,7 +628,7 @@ pub fn remove_comment(path: &str, file: &str, text: &str) -> Result<String, Stri
     let line = lines[i].clone();
     let rest = strip_containers(&line);
     let quote_and_marker = &line[..line.len() - rest.len()];
-    if markdown(path) && list_marker(quote_and_marker.trim_start_matches(|c: char| c == '>' || c == ' ')).is_some() {
+    if markdown(path) && list_marker(quote_and_marker.trim_start_matches(['>', ' '])).is_some() {
         // `- <!-- @ai -->` ↵ `  Text` → `- Text`
         match lines.get(i + 1).cloned() {
             Some(next) if !next.trim().is_empty() && next.starts_with(&" ".repeat(quote_and_marker.len().min(next.len() - next.trim_start().len()))) => {
@@ -882,7 +882,7 @@ mod tests {
 
     #[test]
     fn a_comment_is_written_over_its_line_in_the_form_of_the_language() {
-        let w = |path: &str, file: &str, line: u32, code: &str| write_comment(path, file, line, code, "name it --> better */ now").map(|(t, n)| (t, n));
+        let w = |path: &str, file: &str, line: u32, code: &str| write_comment(path, file, line, code, "name it --> better */ now");
         assert_eq!(w("a.rs", "fn a() {\n    let x = 1;\n}\n", 2, "    let x = 1;").unwrap(), ("fn a() {\n    // @ai: name it --> better */ now\n    let x = 1;\n}\n".into(), 2));
         assert_eq!(w("b.py", "x = 1\r\ny = 2", 2, "y = 2").unwrap().0, "x = 1\r\n# @ai: name it --> better */ now\r\ny = 2");
         assert_eq!(w("c.json", "{\n  \"a\": 1\n}\n", 2, "  \"a\": 1").unwrap().0, "{\n  /* @ai: name it --> better * / now */\n  \"a\": 1\n}\n");

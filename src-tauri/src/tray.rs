@@ -14,7 +14,7 @@ use crate::Locked;
 
 /// A finished turn counts as waiting until the user saw it, but no longer than this: by then its
 /// session is under "Earlier" (as `DONE_SHOWN_MS` in `attention.ts`)
-const DONE_SHOWN_MS: u64 = 6 * 3600_000;
+const DONE_SHOWN_MS: u64 = 6 * 3_600_000;
 
 /// What the tray shows; it is told again only when this changes.
 #[derive(Clone, PartialEq, Default)]
@@ -166,7 +166,7 @@ impl ksni::Tray for CodeDeckTray {
 
 /// Pixels as ARGB32 in network byte order, as StatusNotifierItem expects.
 fn rgba_to_argb(rgba: &[u8]) -> Vec<u8> {
-    rgba.chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect()
+    rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect()
 }
 
 /// The interface's language as the machine settings have it (`language`), else the system's. The

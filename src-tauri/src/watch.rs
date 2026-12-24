@@ -46,10 +46,10 @@ impl Watch {
     pub fn start(app: AppHandle, label: String, current: Arc<Current>) -> notify::Result<Self> {
         let (tx, rx) = mpsc::channel::<Event>();
         let watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
-            if let Ok(event) = result {
-                if !matches!(event.kind, EventKind::Access(_)) {
-                    let _ = tx.send(event);
-                }
+            if let Ok(event) = result
+                && !matches!(event.kind, EventKind::Access(_))
+            {
+                let _ = tx.send(event);
             }
         })?;
 

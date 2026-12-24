@@ -231,7 +231,7 @@ pub fn trash(project: &Project, name: &str) -> Result<(), String> {
 /// The prompts whose time is over, by the days of drafts in the scratch folder's expiry: a started one
 /// counted from its start, a ready one from its last change. Pure, for the tests.
 pub fn due(prompts: &[Prompt], now: u64, days: u64) -> Vec<String> {
-    let span = days * 24 * 3600_000;
+    let span = days * 24 * 3_600_000;
     prompts.iter().filter(|p| now.saturating_sub(p.started.as_ref().map_or(p.modified, |s| s.at.max(p.modified))) > span).map(|p| p.name.clone()).collect()
 }
 
@@ -313,7 +313,7 @@ mod tests {
         set_started(&p, "Plan 2", None).unwrap();
         assert!(list(&p).0[0].started.is_none() && !root.join(DIR).join(STARTED).exists());
 
-        const DAY: u64 = 24 * 3600_000;
+        const DAY: u64 = 24 * 3_600_000;
         let prompt = |name: &str, modified: u64, started: Option<u64>| Prompt { name: name.into(), path: String::new(), size: 0, modified, preview: String::new(), by: None, after_clear: None, started: started.map(|at| Started { at, ..Default::default() }) };
         let all = [prompt("old", 0, None), prompt("fresh", 9 * DAY, None), prompt("started late", 0, Some(9 * DAY)), prompt("started early", 0, Some(DAY))];
         assert_eq!(due(&all, 10 * DAY, 7), ["old", "started early"]);

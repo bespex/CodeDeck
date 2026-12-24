@@ -1359,7 +1359,7 @@ fn trash_account(dir: String, app: AppHandle) -> Result<(), String> {
 #[tauri::command(async)]
 fn create_desktop_profile(dir: String, app: AppHandle) -> Result<String, String> {
     let account = accounts::list().into_iter().find(|a| a.dir == dir).ok_or("unknown account")?;
-    let tool = harness::by_id(Some(&account.harness)).ok_or("unknown tool")?;
+    let tool = harness::by_id(Some(account.harness)).ok_or("unknown tool")?;
     let (profile, command) = tool.desktop().and_then(|d| d.new_profile(&account.name)).ok_or("this tool's desktop app has no profiles")?;
     let mut start = std::process::Command::new(&command[0]);
     start.args(&command[1..]);
@@ -1733,10 +1733,10 @@ pub fn run() {
         .expect("error while building CodeDeck")
         .run(|app, event| {
             // State is not dropped on exit: the socket would stay behind
-            if let tauri::RunEvent::Exit = event {
-                if let Some(hub) = app.try_state::<hub::Hub>() {
-                    hub.close();
-                }
+            if let tauri::RunEvent::Exit = event
+                && let Some(hub) = app.try_state::<hub::Hub>()
+            {
+                hub.close();
             }
         });
 }
@@ -1762,10 +1762,10 @@ mod registration {
             }
             let Some(next) = lines.peek() else { break };
             let after = next.trim().trim_start_matches("pub ").trim_start_matches("async ");
-            if let Some(name) = after.strip_prefix("fn ").and_then(|r| r.split(['(', '<']).next()) {
-                if !listed.contains(name) {
-                    missing.push(name.to_string());
-                }
+            if let Some(name) = after.strip_prefix("fn ").and_then(|r| r.split(['(', '<']).next())
+                && !listed.contains(name)
+            {
+                missing.push(name.to_string());
             }
         }
         assert!(missing.is_empty(), "commands not in generate_handler!: {missing:?}");

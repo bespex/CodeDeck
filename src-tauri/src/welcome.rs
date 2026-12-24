@@ -261,10 +261,10 @@ fn monitor_for(app: &AppHandle, welcome: &tauri::WebviewWindow) -> Option<tauri:
 pub fn at_start(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        if due(crate::config::machine_settings().get(SETTING), &checks(crate::platform::get())) {
-            if let Err(e) = open(&app) {
-                eprintln!("codedeck: welcome: {e}");
-            }
+        if due(crate::config::machine_settings().get(SETTING), &checks(crate::platform::get()))
+            && let Err(e) = open(&app)
+        {
+            eprintln!("codedeck: welcome: {e}");
         }
     });
 }

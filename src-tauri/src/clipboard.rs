@@ -94,12 +94,12 @@ fn unescape(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Some(n) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                out.push(n);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%' && i + 2 < bytes.len()
+            && let Some(n) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(n);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -114,12 +114,11 @@ fn file(path: &Path) -> Option<Pasted> {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let media = PICTURES.iter().find(|(e, _)| *e == ext).map(|(_, m)| *m);
     let size = std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len());
-    if let (Some(media), Some(size)) = (media, size) {
-        if size <= PICTURE_MAX {
-            if let Ok(bytes) = std::fs::read(path) {
-                return Some(Pasted { name, path: Some(shown), media: Some(media.into()), data: Some(crate::scratch::base64(&bytes)) });
-            }
-        }
+    if let (Some(media), Some(size)) = (media, size)
+        && size <= PICTURE_MAX
+        && let Ok(bytes) = std::fs::read(path)
+    {
+        return Some(Pasted { name, path: Some(shown), media: Some(media.into()), data: Some(crate::scratch::base64(&bytes)) });
     }
     Some(Pasted { name, path: Some(shown), media: None, data: None })
 }

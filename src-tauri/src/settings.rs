@@ -26,10 +26,10 @@ pub fn is_panel(label: &str) -> bool {
 /// Opens the settings at `section` (default: the first), or brings them to the front there.
 pub fn open(app: &AppHandle, section: Option<&str>) -> Result<(), String> {
     let section = section.filter(|s| SECTIONS.contains(s));
-    if app.get_webview_window(LABEL).is_some() {
-        if let Some(section) = section {
-            let _ = app.emit_to(LABEL, "settings_section", section);
-        }
+    if app.get_webview_window(LABEL).is_some()
+        && let Some(section) = section
+    {
+        let _ = app.emit_to(LABEL, "settings_section", section);
     }
     open_panel(app, LABEL, &format!("&section={}", section.unwrap_or(SECTIONS[0])))
 }

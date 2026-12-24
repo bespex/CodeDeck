@@ -886,10 +886,10 @@ fn parse(text: &str) -> SessionInfo {
             seen.report = Some(words.chars().take(REPORT_MAX).collect());
         }
         for call in s["tool_calls"].as_array().into_iter().flatten() {
-            if call["name"].as_str().is_some_and(|n| WRITE_TOOLS.contains(&n)) {
-                if let Some(file) = file_of(&call["args"]) {
-                    seen.writes.push((PathBuf::from(file), at(&s)));
-                }
+            if call["name"].as_str().is_some_and(|n| WRITE_TOOLS.contains(&n))
+                && let Some(file) = file_of(&call["args"])
+            {
+                seen.writes.push((PathBuf::from(file), at(&s)));
             }
         }
     }

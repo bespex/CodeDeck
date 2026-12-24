@@ -79,10 +79,10 @@ fn load<T: DeserializeOwned + Default>(file: &Path) -> Result<(T, Option<Vec<u8>
                 }
                 known
             };
-            if !known {
-                if let Some(tell) = TELL.get() {
-                    tell(&problem);
-                }
+            if !known
+                && let Some(tell) = TELL.get()
+            {
+                tell(&problem);
             }
             if moved { Ok((T::default(), None)) } else { Err(format!("{}: {}", file.display(), problem.error)) }
         }
@@ -142,7 +142,10 @@ mod tests {
         let dir = dir("plain");
         let file = dir.join("sub/list.json");
         assert_eq!(read::<Vec<String>>(&file), Vec::<String>::new());
-        update(&file, |list: &mut Vec<String>| Ok(list.push("a".into()))).unwrap();
+        update(&file, |list: &mut Vec<String>| {
+            list.push("a".into());
+            Ok(())
+        }).unwrap();
         assert_eq!(update(&file, |list: &mut Vec<String>| Ok(list.len())).unwrap(), 1);
         assert_eq!(read::<Vec<String>>(&file), ["a"]);
         // An error changes nothing
@@ -161,7 +164,10 @@ mod tests {
         let dir = dir("broken");
         let file = dir.join("projects.json");
         std::fs::write(&file, r#"[{"path": "/p/a"}, {"path": "/p/b"#).unwrap();
-        update(&file, |list: &mut Vec<String>| Ok(list.push("new".into()))).unwrap();
+        update(&file, |list: &mut Vec<String>| {
+            list.push("new".into());
+            Ok(())
+        }).unwrap();
         // The new list is there, and so is everything the broken file held
         assert_eq!(read::<Vec<String>>(&file), ["new"]);
         let aside = dir.join("projects.json.corrupt");

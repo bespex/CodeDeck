@@ -71,10 +71,10 @@ fn one_entry(project: &Project, dir: &Path) -> Option<WorkFile> {
     type Sums = HashMap<PathBuf, (Instant, Option<SystemTime>, WorkFile)>;
     static SUMS: Mutex<Option<Sums>> = Mutex::new(None);
     let changed = std::fs::metadata(dir).and_then(|m| m.modified()).ok();
-    if let Some((at, top, sum)) = SUMS.locked().get_or_insert_with(HashMap::new).get(dir) {
-        if at.elapsed() < SUM_HOLDS && *top == changed {
-            return Some(sum.clone());
-        }
+    if let Some((at, top, sum)) = SUMS.locked().get_or_insert_with(HashMap::new).get(dir)
+        && at.elapsed() < SUM_HOLDS && *top == changed
+    {
+        return Some(sum.clone());
     }
     // Walked outside the lock: another project's list need not wait for it
     let sum = sum_up(project, dir)?;
@@ -251,10 +251,10 @@ pub fn twins(project: &Project, files: &[WorkFile]) -> Vec<Twin> {
             let mut bytes: Option<Vec<u8>> = None;
             for f in candidates.iter().filter(|f| f.size == meta.len()) {
                 let mine = bytes.get_or_insert_with(|| std::fs::read(entry.path()).unwrap_or_default());
-                if std::fs::read(project.root.join(&f.path)).is_ok_and(|other| &other == mine) {
-                    if let Some(path) = project.relative(&entry.path()) {
-                        found.push(Twin { scratch: f.path.clone(), project: path });
-                    }
+                if std::fs::read(project.root.join(&f.path)).is_ok_and(|other| &other == mine)
+                    && let Some(path) = project.relative(&entry.path())
+                {
+                    found.push(Twin { scratch: f.path.clone(), project: path });
                 }
             }
         }
@@ -372,12 +372,12 @@ fn markdown_title(text: &str) -> Option<String> {
         let l = line.trim_start();
         if l.starts_with("```") || l.starts_with("~~~") {
             fence = !fence;
-        } else if !fence {
-            if let Some(rest) = l.strip_prefix('#') {
-                let heading = rest.trim_start_matches('#').trim().trim_end_matches('#').trim();
-                if !heading.is_empty() && rest.starts_with([' ', '#']) {
-                    return Some(heading.replace("**", "").replace('`', ""));
-                }
+        } else if !fence
+            && let Some(rest) = l.strip_prefix('#')
+        {
+            let heading = rest.trim_start_matches('#').trim().trim_end_matches('#').trim();
+            if !heading.is_empty() && rest.starts_with([' ', '#']) {
+                return Some(heading.replace("**", "").replace('`', ""));
             }
         }
     }
@@ -501,7 +501,7 @@ pub fn expiry_days(setting: &serde_json::Value) -> Option<std::collections::Hash
 /// as a whole (`draft_of`, by the days of drafts), judged by their newest file. A unit stays when
 /// anything in it is kept, protected or named.
 pub fn due(files: &[WorkFile], now: u64, days: &std::collections::HashMap<&str, u64>, kept: &[String], mentioned: &[String], protected: &std::collections::HashSet<String>) -> Vec<String> {
-    const DAY: u64 = 24 * 3600_000;
+    const DAY: u64 = 24 * 3_600_000;
     let is_kept = |path: &str| kept.iter().any(|k| path == k || path.starts_with(&format!("{k}/")));
     let is_named = |path: &str| mentioned.iter().any(|text| text.contains(path));
     let drafts: std::collections::HashSet<&str> = files.iter().filter_map(|f| draft_of(&f.path)).collect();
@@ -642,7 +642,7 @@ mod tests {
         std::fs::create_dir_all(root.join(".scratch/.git")).unwrap();
         assert!(list(&p).0.iter().any(|f| f.path == ".scratch/new.md"));
 
-        const DAY: u64 = 24 * 3600_000;
+        const DAY: u64 = 24 * 3_600_000;
         let days = expiry_days(&serde_json::json!(null)).unwrap();
         let none = std::collections::HashSet::new();
         let at = |age: u64| vec![WorkFile { path: ".scratch/wt".into(), size: 1, modified: (100 - age) * DAY, files: Some(3) }];
@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn expiry_goes_by_kind_and_spares_what_is_kept_named_or_protected() {
-        const DAY: u64 = 24 * 3600_000;
+        const DAY: u64 = 24 * 3_600_000;
         let now = 100 * DAY;
         let f = |path: &str, age: u64| WorkFile { path: path.into(), size: 1, modified: now - age * DAY, files: None };
         let files = vec![
@@ -767,7 +767,7 @@ mod tests {
 
     #[test]
     fn a_draft_folder_expires_as_a_whole_by_the_days_of_drafts() {
-        const DAY: u64 = 24 * 3600_000;
+        const DAY: u64 = 24 * 3_600_000;
         let now = 100 * DAY;
         let f = |path: &str, age: u64| WorkFile { path: path.into(), size: 1, modified: now - age * DAY, files: None };
         let days = expiry_days(&serde_json::json!(null)).unwrap();
