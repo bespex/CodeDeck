@@ -162,7 +162,7 @@ export default function App() {
     });
     projectSwitched();
     showProject(next.path);
-    shownSessionMoves(old, next.path);
+    shownSessionMoves(old, next.path, assistant.sessions);
     setSelected(recall<string | null>(next.path, "selected") ?? null);
     openView((view as ViewId | undefined) ?? recall<ViewId>(next.path, "view") ?? "changes");
     setActions(null);

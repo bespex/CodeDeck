@@ -533,14 +533,17 @@ export function clockOf(ms: number): string {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
 }
 
+/** Whether a session is the project's own: neither started in a folder outside it nor in a listed project
+ *  inside it. The folder is project-relative inside the project, absolute outside it. */
+export const isOwn = (s: { cwd: string; home?: string | null; foreign?: boolean }) => !s.foreign && !(s.home ?? s.cwd).startsWith("/");
+
 /** The session the conversation shows: the one chosen, else the latest led from the deck that belongs to the
  *  project. One that runs in another folder ("From folders outside", "From projects inside") shows only when it was chosen: a project
  *  opened with the conversation of the project above it (user, 2026-12-19). */
-export function sessionToShow<S extends { id: string; doors: string[]; started: number; cwd: string; home?: string | null }>(sessions: S[], chosen: string | null): S | null {
+export function sessionToShow<S extends { id: string; doors: string[]; started: number; cwd: string; home?: string | null; foreign?: boolean }>(sessions: S[], chosen: string | null): S | null {
   const found = sessions.find((s) => s.id === chosen);
   if (found) return found;
-  // Project-relative inside the project, absolute outside it
-  const own = sessions.filter((s) => s.doors[0] === "deck" && !(s.home ?? s.cwd).startsWith("/"));
+  const own = sessions.filter((s) => s.doors[0] === "deck" && isOwn(s));
   return own.reduce<S | null>((best, s) => (!best || s.started > best.started ? s : best), null);
 }
 

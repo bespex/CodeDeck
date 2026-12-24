@@ -205,11 +205,14 @@ test("a project opens with its own session, one from another folder only when ch
   // Started above, works in here right now: still the other folder's
   const visiting = s("visiting", 10, "", { home: "/p/bespex" });
   const terminal = s("terminal", 11, "", { doors: ["terminal"] });
-  const all = [above, visiting, terminal, below, own];
+  // In a listed project inside this one (user, 2026-12-24): that project's
+  const nested = s("nested", 12, "web", { home: "web", foreign: true });
+  const all = [above, visiting, terminal, nested, below, own];
   assert.equal(sessionToShow(all, null)?.id, "below");
   assert.equal(sessionToShow(all, "gone")?.id, "below");
   assert.equal(sessionToShow(all, "above")?.id, "above");
-  assert.equal(sessionToShow([above, visiting, terminal], null), null);
+  assert.equal(sessionToShow(all, "nested")?.id, "nested");
+  assert.equal(sessionToShow([above, visiting, terminal, nested], null), null);
 });
 
 test("what CodeDeck asks names the user's language at its end", () => {

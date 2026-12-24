@@ -8,7 +8,7 @@ import { followMachine } from "./machine";
 import { store, type Store } from "./store";
 import { openView } from "./view";
 import { recall, remember, shownProject } from "./projectMemory";
-import { EMPTY_TALK, offeredByAll, pagesIn, resultsOf, sessionToShow, takeOffer, taken, talkOf, waitingOn, type Choice, type ModelChanges, type ToolOffer, type Request, type Said, type Talk } from "./talkModel";
+import { EMPTY_TALK, isOwn, offeredByAll, pagesIn, resultsOf, sessionToShow, takeOffer, taken, talkOf, waitingOn, type Choice, type ModelChanges, type ToolOffer, type Request, type Said, type Talk } from "./talkModel";
 import { relativeTo } from "./paths";
 
 export interface TalkState {
@@ -319,9 +319,13 @@ export function shownIn(state: AssistantState, chosen: string | null): Session |
 export const useShownSession = () => shown.use();
 
 /** The window goes from one project to another: the session chosen stays with its project and comes back with
- *  it. Kept across, one of the project above would show in the next one, whose list has it too. */
-export function shownSessionMoves(from: string | null, to: string) {
-  remember(from, "shownSession", shown.get());
+ *  it. Kept across, one of the project above would show in the next one, whose list has it too. Only one of the project's own comes back (user, 2026-12-24): one of
+ *  another project shows for as long as one looks at it. `sessions`: those of the project left. */
+export function shownSessionMoves(from: string | null, to: string, sessions: Session[]) {
+  const chosen = sessions.find((s) => s.id === shown.get());
+  remember(from, "shownSession", chosen && !isOwn(chosen) ? null : shown.get());
+  // A start still awaited belongs to the project left: any session of the next one would pass for it
+  cancelAwaitedStart();
   shown.set(recall<string | null>(to, "shownSession") ?? null);
 }
 

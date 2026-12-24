@@ -170,6 +170,8 @@ im Reiter. Sessions im Deck und im Terminal stehen gemischt in derselben Spalte,
 
 - Ein Klick auf eine Karte zeigt ihr Gespräch. Die gezeigte Karte trägt den Strich in ihrer Farbe (wie die gewählte
   Zeile im Baum); der Kopf des Reiters trägt dasselbe Zeichen, damit man nie rätselt, mit wem man spricht.
+- Beim Öffnen oder Wechseln eines Projekts zeigt der Reiter nur eine eigene Session des Projekts (die zuletzt gewählte,
+  sonst die neueste im Deck), nie eine aus einem Projekt darin oder einem Ordner außerhalb; die zeigt nur ein Klick.
 - Je Session bleibt erhalten, was man verließ: Stelle im Verlauf, angefangener Text, Aufgeklapptes.
 - Tastatur: `Alt+↓`/`Alt+↑` nächste/vorige Session, `Alt+W` die nächste, die wartet.
 - Das Zeichen der Karte führt weiter zum Ort der Session (Terminal, Desktop), wie heute.
