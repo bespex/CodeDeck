@@ -104,9 +104,12 @@ therefore built by GitHub Actions on Ubuntu 24.04 ([`.github/workflows/release.y
 2. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0`
 3. The workflow tests, builds the `.deb` and the signed AppImage and publishes a GitHub release with
    both, `latest.json` (read by the AppImage's updater; installed as `.deb`, APT keeps it current)
-   and `SHA256SUMS`. It needs the repository secret `TAURI_SIGNING_PRIVATE_KEY` (the updater key,
-   see `plugins.updater.pubkey`; a local `tauri build` needs it in the environment, too, because
-   `createUpdaterArtifacts` signs the AppImage). Started by hand (Actions → Release → Run workflow) it only builds and
+   and `SHA256SUMS`. Started by hand (Actions → Release → Run workflow) it does everything except publishing and
    keeps the packages as workflow artifacts.
+
+The steps are [shared by all be spex apps](https://github.com/bespex/.github), and so is the check that runs on every push
+(`check.yml`). The release needs the repository secret `TAURI_SIGNING_PRIVATE_KEY` (the updater key, see
+`plugins.updater.pubkey`; a local `tauri build` needs it in the environment, too, because `createUpdaterArtifacts` signs the
+AppImage). What CodeDeck changes in its `.deb` is in `.github/package.sh`, how to install in `.github/install.md`.
 
 Logo candidates: `design/logos/index.html`.
