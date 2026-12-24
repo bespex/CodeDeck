@@ -36,7 +36,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-opener = "2"
 # Already part of Tauri on Linux: which programs open which file type
-gio = "0.18"
+gio = "0.22"
+gio-unix = "0.22"
 # Desktop notifications over D-Bus, with the click on one reported back (zbus is in the tree already)
 notify-rust = { version = "4", default-features = false, features = ["z"] }
 # Bringing the window to the front as a pager does (X11): the desktop refuses the focus to a
@@ -49,7 +50,7 @@ ksni = "0.3"
 # setsid for programs CodeDeck starts (apps::detach); already in the tree
 libc = "0.2"
 toml_edit = "0.19"
-gtk = "0.18"
+gtk = "0.19"
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "ring"] }
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 hyper = { version = "1.13.1", features = ["server", "http1"] }

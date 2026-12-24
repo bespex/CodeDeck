@@ -145,7 +145,7 @@ fn mime_of(path: &Path) -> String {
         .ok()
         .and_then(|info| info.content_type())
         .map(|t| t.to_string())
-        .unwrap_or_else(|| gio::content_type_guess(Some(path), &[]).0.to_string())
+        .unwrap_or_else(|| gio::content_type_guess(Some(path), None).0.to_string())
 }
 
 /// The viewers of be spex (Qiew): program, desktop entry, the file endings each one is made for.
@@ -183,7 +183,7 @@ fn qiew_for(name: &str, installed: impl Fn(&str) -> bool) -> Option<(&'static st
 fn qiew_app(path: &Path) -> Option<gio::AppInfo> {
     let name = path.file_name()?.to_string_lossy();
     let (_, desktop) = qiew_for(&name, |program| viewer(program).is_some())?;
-    gio::DesktopAppInfo::new(desktop).map(|app| app.upcast())
+    gio_unix::DesktopAppInfo::new(desktop).map(|app| app.upcast())
 }
 
 /// The program of a be spex viewer, if the app is one: it is started with the options then.
@@ -231,7 +231,7 @@ fn system_default(mime: &str) -> Option<gio::AppInfo> {
 /// A stored choice, as long as the program is still installed.
 fn chosen(stored: &mut Stored, role: Role, kind: &str) -> Option<gio::AppInfo> {
     let id = stored.of(role).get(kind)?;
-    gio::DesktopAppInfo::new(id).map(|app| app.upcast())
+    gio_unix::DesktopAppInfo::new(id).map(|app| app.upcast())
 }
 
 pub fn for_file(path: &Path) -> FileApps {
@@ -273,7 +273,7 @@ pub fn choose(path: &Path, role: Role, app: Option<String>) -> Result<(), String
     let mut stored = Stored::load();
     match app {
         Some(id) => {
-            gio::DesktopAppInfo::new(&id).ok_or_else(|| format!("{id}: not installed"))?;
+            gio_unix::DesktopAppInfo::new(&id).ok_or_else(|| format!("{id}: not installed"))?;
             stored.of(role).insert(kind, id)
         }
         None => stored.of(role).remove(&kind),
