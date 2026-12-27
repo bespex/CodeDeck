@@ -187,7 +187,7 @@ export function sessionItems({ project, session: s }: Row, onError: (why: string
 
 /** What the chosen session was asked and said last, where one answers it, and the way into its project: the one
  *  filled button here. */
-export function SessionPane({ row, name, now, onOpen, onError }: { row: Row | undefined; name: string; now: number; onOpen: (view: string) => void; onError: (why: string) => void }) {
+export function SessionPane({ row, name, now, write, onOpen, onError }: { row: Row | undefined; name: string; now: number; write: boolean; onOpen: (view: string) => void; onError: (why: string) => void }) {
   if (!row)
     return (
       <section className="grid min-w-0 place-content-center gap-1 bg-base p-6 text-center">
@@ -196,7 +196,7 @@ export function SessionPane({ row, name, now, onOpen, onError }: { row: Row | un
       </section>
     );
   const { project, session: s } = row;
-  const glance = { open: () => onOpen(homeOf(s)), changes: () => onOpen(arrivalAt("changes", s.id)) };
+  const glance = { open: () => onOpen(homeOf(s)), changes: () => onOpen(arrivalAt("changes", s.id)), write };
   return (
     <section aria-label={titleOf(s)} className="flex min-h-0 min-w-0 flex-col bg-base">
       <header className="zone-tabs flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-3">

@@ -67,6 +67,7 @@ import { loadCollapsed, markName, nameIn, saveCollapsed, sectionsOf, shortNameOf
 import { HOME_URL, manualUrl } from "./Dialogs";
 import { copyDiagnostics, reportProblem } from "./HeaderBar";
 import { store } from "../store";
+import { useNextWaiting } from "../nextWaiting";
 import { followMachine } from "../machine";
 import { byUrgency } from "../overviewModel";
 import { DialogFrame, useEscape } from "./DialogFrame";
@@ -418,12 +419,16 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
   useEffect(() => void (shownId && setChosenId(shownId)), [shownId]);
   const shownAt = useRef(0);
   useEffect(() => void (shownAt.current = Date.now()), [shownId]);
-  const choose = (id: string) => {
+  // Chosen with Ctrl+. one goes on to answer it: the keyboard goes into its field
+  const [write, setWrite] = useState(false);
+  const choose = (id: string, answer = false) => {
     // Going on from a finished one: it was read, and waits no longer. Not one that only stood there for a moment
     const s = chosen?.session;
     if (s && s.id !== id && needsYou(s) === "done" && !s.seen && Date.now() - shownAt.current >= READ_MS) void sessionSeen(s.id).catch((e) => tell(String(e)));
     setChosenId((lastChosen = id));
+    setWrite(answer);
   };
+  useNextWaiting(() => rowsOf(projects, Date.now()), shownId, (row) => choose(row.session.id, true));
 
   // A project gone from the list is no longer selected
   useEffect(() => setSelected((old) => (old.every((p) => byPath.has(p)) ? old : old.filter((p) => byPath.has(p)))), [byPath]);
@@ -649,8 +654,8 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
           )}
         </footer>
       </section>
-      <SessionList rows={rows} projects={projects} now={now} chosen={chosen?.session.id ?? null} onChoose={choose} onMenu={(e, row) => menu.open(e, titleOf(row.session), [{ icon: ArrowRight, label: t("Open in the project"), run: () => open(row.project.path, false, homeOf(row.session)) }, ...sessionItems(row, tell)])} />
-      <SessionPane row={chosen} name={chosen ? (shortNameOf(projects, chosen.project.path) ?? chosen.project.name) : ""} now={now} onOpen={(view) => chosen && open(chosen.project.path, false, view)} onError={tell} />
+      <SessionList rows={rows} projects={projects} now={now} chosen={chosen?.session.id ?? null} onChoose={(id) => choose(id)} onMenu={(e, row) => menu.open(e, titleOf(row.session), [{ icon: ArrowRight, label: t("Open in the project"), run: () => open(row.project.path, false, homeOf(row.session)) }, ...sessionItems(row, tell)])} />
+      <SessionPane row={chosen} name={chosen ? (shortNameOf(projects, chosen.project.path) ?? chosen.project.name) : ""} now={now} write={write} onOpen={(view) => chosen && open(chosen.project.path, false, view)} onError={tell} />
       {picked.length > 0 && <Bulk chosen={picked} onPick={setPicking} onClear={() => setSelected([])} />}
       <Told />
       {drag && <DragGhost project={byPath.get(drag.from)} name={shortNameOf(projects, drag.from) ?? ""} at={drag.ghost} />}

@@ -1,6 +1,9 @@
 import type { ProjectInfo } from "../backend";
 import { drawn } from "../perf";
-import OverviewApp, { type InWindow } from "./OverviewApp";
+import OverviewApp, { useOverview, type InWindow } from "./OverviewApp";
+import { homeOf, rowsOf, type Row } from "./OverviewSessions";
+import { useNextWaiting } from "../nextWaiting";
+import { useShownSession } from "../talk";
 import { memo, useEffect, useRef, useState } from "react";
 import { ProjectBar } from "./ProjectBar";
 import { AppMenu } from "./HeaderBar";
@@ -54,10 +57,21 @@ export const ProjectsPanel = memo(function ProjectsPanel({ project, onOpen, mana
         </header>
       </Tooltip>
       <ProjectBar inWindow={inWindow} onManage={() => onManage(true)} />
+      <NextWaiting inWindow={inWindow} on={!managing} />
       {managing && <Manage inWindow={inWindow} onClose={() => onManage(false)} />}
     </aside>
   );
 });
+
+/** Ctrl+. in the project: to the next session that waits, here or in another project. A part of its own, so that
+ *  what the sessions of other projects do does not draw the column. */
+function NextWaiting({ inWindow, on }: { inWindow: InWindow; on: boolean }) {
+  const [projects] = useOverview();
+  const shown = useShownSession();
+  const go = ({ project, session }: Row) => inWindow.onOpen(project.path, !!project.label && project.path !== inWindow.current, homeOf(session));
+  useNextWaiting(() => rowsOf(projects, Date.now()), shown, go, on);
+  return null;
+}
 
 /** The overview over the whole window (E32): the project underneath stays as it was left, Escape goes back to it. */
 function Manage({ inWindow, onClose }: { inWindow: InWindow; onClose: () => void }) {

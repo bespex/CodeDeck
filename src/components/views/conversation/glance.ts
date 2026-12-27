@@ -10,6 +10,8 @@ export interface Glance {
   open: () => void;
   /** Opens what it changed, in its project */
   changes: () => void;
+  /** Chosen to answer it (Ctrl+.): the field takes the keyboard */
+  write: boolean;
 }
 
 export const GlanceContext = createContext<Glance | null>(null);

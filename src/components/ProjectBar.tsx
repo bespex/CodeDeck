@@ -169,7 +169,7 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
         <button
           type="button"
           aria-label={t("Projects and sessions")}
-          title={[t("The sessions of all projects, and every project · Ctrl+Shift+P"), waiting.length > 0 && t("{sessions} waiting for you", { sessions: plural(waiting.length, "session") }), t("Right click: switch projects fast")].filter(Boolean).join("\n")}
+          title={[t("The sessions of all projects, and every project · Ctrl+Shift+P"), waiting.length > 0 && t("{sessions} waiting for you · Ctrl+. goes to the next", { sessions: plural(waiting.length, "session") }), t("Right click: switch projects fast")].filter(Boolean).join("\n")}
           onClick={onManage}
           className="relative rounded-md p-1.5 text-slate-400 transition-colors hover:bg-raised hover:text-slate-100"
         >

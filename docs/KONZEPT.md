@@ -559,7 +559,7 @@ die sich melden, bis du sie angesehen hast, und das gezeigte Projekt. Die angehe
 Angeheftetes kommt ans Ende (seit 2026-12-13). „In einem neuen Fenster öffnen“ holt ein schon offenes Fenster des Projekts nach vorn,
 auch bei `codedeck <ordner>`. Ein Projekt, dessen Ordner fehlt, ist durchgestrichen; ein Klick zeigt, was zu tun bleibt. Der Knopf unter dem Logo öffnet
 seit 2026-12-27 die **Übersicht** (`Strg+Umschalt+P`): links alle Projekte, daneben die Sessions aller Projekte, Wartendes
-zuerst, rechts die letzte Runde der gewählten Session mit Eingabefeld (nur bei Sessions im Deck) und „Im Projekt öffnen“. Eine Zahl am Knopf sagt, wie viele Sessions warten. Die Übersicht
+zuerst, rechts die letzte Runde der gewählten Session mit Eingabefeld (nur bei Sessions im Deck) und „Im Projekt öffnen“. Eine Zahl am Knopf sagt, wie viele Sessions warten; `Strg+.` geht von überall zur nächsten. Die Übersicht
 hält Sessions am Laufen, beurteilt wird im Projekt; `Esc` führt dorthin zurück. Auf Wunsch steht sie in einem eigenen Fenster
 neben den Projekten, ohne Projektfenster ist sie die Startseite (`docs/PROJEKTE-UND-SESSIONS.md`). Ein Rechtsklick auf den
 Knopf oder auf eine freie Stelle der Leiste zeigt alle Projekte zum schnellen Wechseln (suchen, öffnen, anheften). Am Fuß der

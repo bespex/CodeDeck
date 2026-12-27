@@ -65,9 +65,6 @@
   - Steht: Fähigkeit `interject`, `Said::Interject`/`Told::Interjected`, Halter schickt nur bei offenem Schritt (sonst wartet es, endet die Runde vorher, wird es der nächste Prompt), Alt+Enter und Knopfwort im Fenster, langes Drücken in der Web-Ansicht, Anzeige in der Runde; Tests im Halter und im Modell.
   - Fertig, wenn: mit einer echten Deck-Session aus dem Dev-Build geprüft (Fenster und Handy).
   - Siehe: docs/GESPRAECH.md (Während der Runde)
-- [ ] T147 Taste „Nächste wartende Session“ (`Strg+.`)
-  - Fertig, wenn: sie in der Übersicht in der Liste weiterspringt und im Projektfenster zur nächsten wartenden Session, auch in einem anderen Projekt.
-  - Siehe: docs/PROJEKTE-UND-SESSIONS.md
 
 ## Ideen
 <!-- Entwürfe. Nicht ohne ausdrückliche Freigabe umsetzen. Sortiert nach Kosten/Nutzen, das günstigste zuerst (2026-11-30). -->

@@ -189,6 +189,7 @@ export function Shortcuts() {
     [t("Ctrl+Shift+G"), t("Git commands CodeDeck ran")],
     [t("Ctrl+Shift+P"), t("Open or close the overview of projects and sessions")],
     ["Alt+↓ / Alt+↑", t("Conversation of the next or previous session in the deck")],
+    [t("Ctrl+."), t("Next session that waits for you, of any project; in the overview: on in its list")],
     ["Alt+W", t("Conversation of the next session in the deck that waits for you")],
     [t("Ctrl+F"), t("In the conversation: search prompts and answers; Enter goes to the next match")],
     [t("Ctrl+click"), t("On a project or folder: open it in a new window. On a commit or snapshot in Changes: compare with the point shown")],

@@ -172,12 +172,18 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
   const field = useRef<HTMLTextAreaElement>(null);
   const focusWanted = useComposerFocusRequest();
   useEffect(() => {
-    // Not in the overview: going through its list with the arrow keys would end in the first field
-    if (focusWanted > 0 && open && !glance) {
-      const id = requestAnimationFrame(() => field.current?.focus());
+    // In the overview only when chosen to be answered: going through its list with the arrow keys would end in
+    // the first field
+    if ((glance ? glance.write : focusWanted > 0) && open) {
+      const id = requestAnimationFrame(() => {
+        const el = field.current;
+        el?.focus();
+        // Behind a draft left there, to go on with it
+        el?.setSelectionRange(el.value.length, el.value.length);
+      });
       return () => cancelAnimationFrame(id);
     }
-  }, [focusWanted, open, session]);
+  }, [focusWanted, open, session, glance?.write]);
   const running = busy(talk);
   const waits = waitingOn(talk);
   // The draft changed elsewhere: what waited and was not asked came back (`giveBack`), or one wrote in the

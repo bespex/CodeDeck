@@ -37,3 +37,11 @@ export function byProject<P, S>(rows: SessionRow<P, S>[], order: P[]): { project
   const sorted = [...rows].sort(compare);
   return order.map((project) => ({ project, rows: sorted.filter((r) => r.project === project) })).filter((s) => s.rows.length > 0);
 }
+
+/** The next one that waits: by urgency those one has not been at, then the one left longest ago, so that an
+ *  unanswered question does not hold up the rest. `been`: the keys of those one was at, the latest last. */
+export function nextWaiting<P, S>(rows: SessionRow<P, S>[], been: string[], keyOf: (row: SessionRow<P, S>) => string): SessionRow<P, S> | undefined {
+  const left = (row: SessionRow<P, S>) => been.indexOf(keyOf(row));
+  // The sort keeps the order of urgency among those not been at (all -1)
+  return rows.filter((r) => r.place === "waits").sort(compare).sort((a, b) => left(a) - left(b))[0];
+}
