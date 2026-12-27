@@ -64,6 +64,7 @@ import type { PreparedPrompt } from "../backend";
 import { usePerProject } from "../projectMemory";
 import { useReviewFacts } from "../windowFacts";
 import { askHandOn } from "../handOn";
+import { DeckSign, RemoteSign } from "./NewSession";
 import { useSessionActions } from "./views/conversation/WholeSession";
 import { CardAsk } from "./views/conversation/QuickAnswer";
 
@@ -416,7 +417,7 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
           {terminal && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} hint={t("Also: click its sign")} onClick={() => void act(false)} />}
           {commands?.start && <Tool icon={Copy} label={t("Copy how it was started")} says={commands.tool ?? commands.start} onClick={() => void navigator.clipboard.writeText(commands.start!)} />}
           <ToolGap />
-          <Tool icon={Power} danger label={t("End this AI session (nothing is lost; it never began)")} says={commands?.stop} onClick={() => void act(true)} />
+          <Tool icon={Power} danger label={t("End this AI session (it has not reported yet)")} says={commands?.stop} onClick={() => void act(true)} />
         </HoverTools>
         <span className={`flex shrink-0 items-center gap-1 font-medium ${pending.waits && !deck ? "text-slate-100" : "text-slate-400"}`}>
           <span>{pending.ready && !deck ? t("waits for your prompt") : pending.waits && !deck ? t("may be asking") : t("starting")}</span>
@@ -887,6 +888,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
 
       {/* 3. Status bar at the foot: same background as the card body, clearly separated by a line */}
       <div className={`flex min-w-0 items-center gap-2 px-2.5 py-1.5 text-[11px] ${folded ? "" : "border-t border-line"}`}>
+        {!folded && actions.move && <Whereabouts deck={!actions.move.toDeck} outside={s.noMove === "outside"} open={!!menu.element} onOpen={(e) => menu.open(e, "", [actions.move!.item])} />}
         <Who session={s} toolShort={toolShort} />
         <span className="flex-1" />
         {s.role && <RoleChip role={s.role} />}
@@ -1026,6 +1028,22 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
       <dt className="text-slate-500">{label}</dt>
       <dd className="min-w-0 break-words text-slate-400">{children}</dd>
     </>
+  );
+}
+
+/**
+ * Where a session runs (an ended one: ran last), led from the deck or remote, and the way to the other place
+ * (user, 2026-12-25): a click offers it instead of doing it, as it ends the running process.
+ */
+function Whereabouts({ deck, outside, open, onOpen }: { deck: boolean; outside: boolean; open: boolean; onOpen: (e: React.MouseEvent) => void }) {
+  const Sign = deck ? DeckSign : outside ? SquareTerminal : RemoteSign;
+  const word = deck ? t("Deck") : outside ? t("Outside") : t("Remote");
+  return (
+    // No tooltip while its menu is open: it lay over the menu and took the click
+    <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={word} onClick={onOpen} title={open ? undefined : t("Runs here: {place} · click to go on elsewhere", { place: word })} className="action-text flex shrink-0 items-center gap-1 text-slate-300">
+      <Sign className="size-3 shrink-0" />
+      <span className="hidden @[15rem]/card:inline">{word}</span>
+    </button>
   );
 }
 

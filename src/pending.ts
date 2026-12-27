@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { onSessionsStarted, pendingSessions, type PendingSession } from "./backend";
+import { silent, type Known } from "./pendingModel";
 
 /** How long a fresh session counts as starting. A tool that has not reported by then most
  *  likely waits for an answer (it usually reports within a few seconds). */
@@ -11,11 +12,6 @@ const STARTING_FOR = 20_000;
 
 /** A pending session, and whether it probably waits for an answer rather than still starting. */
 export type Pending = PendingSession & { waits: boolean };
-
-type Known = { id: string; last: number; place?: { launched?: string | null } | null }[];
-
-/** Not heard of since its tmux session began (matching either its own id or the launch id it was started with). */
-const silent = (p: PendingSession, known: Known) => !known.some((k) => (k.id === p.id || k.place?.launched === p.id) && k.last >= p.since);
 
 /** The pending sessions of a project, asked of tmux when a session was started anywhere, when the
  *  window gets the focus, and then every few seconds for as long as one is still silent (it leaves

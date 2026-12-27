@@ -1273,7 +1273,12 @@ impl Inner {
     /// under it, or one CodeDeck started under it whose tool chose an id of its own (see
     /// [`crate::harness::Launch::id`]); only its environment still carries the one it was given.
     fn heard_of(&self, id: &str, since: u64) -> bool {
-        self.sessions.values().any(|s| (s.id == id || s.place.as_ref().and_then(|p| p.launched.as_deref()) == Some(id)) && s.last >= since)
+        self.sessions
+            .values()
+            .filter(|s| s.id == id || s.place.as_ref().and_then(|p| p.launched.as_deref()) == Some(id))
+            // Times alone do not tell: a clock set back after the start (2026-12-27, a day ahead at boot)
+            // leaves every report before it. One that reported and whose process still runs was heard
+            .any(|s| s.last >= since || (s.status != Status::Ended && s.capabilities.live_status && s.place.as_ref().and_then(crate::place::alive) == Some(true)))
     }
 
     /// Another session reported later from the same process or the same tmux pane: a terminal that went
@@ -2862,6 +2867,12 @@ mod tests {
         assert!(inner.take_held(&HeldSession { place: place.clone(), ..held }, &Prompting, root, 100));
         assert!(inner.heard_of("bound-1", 100));
         assert!(inner.heard_of("holder-1", 100));
+        // The clock was set back after its tmux session began: it runs, so it is not "Starting…" beside its card
+        assert!(inner.heard_of("bound-1", 5000) && inner.heard_of("holder-1", 5000));
+        // Ended and continued: the new process is silent until it reports, whatever the old card says
+        inner.sessions.get_mut("bound-1").unwrap().status = Status::Ended;
+        assert!(!inner.heard_of("holder-1", 5000));
+        inner.sessions.get_mut("bound-1").unwrap().status = Status::Idle;
         let s = &inner.sessions["bound-1"];
         assert_eq!(s.account.as_deref(), Some("/home/u/.gemini"));
         assert_eq!(s.model.as_deref(), Some("Gemini Neon (High)"));

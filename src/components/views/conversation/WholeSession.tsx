@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { ArrowUpRight, CheckCheck, Copy, Forward, MessagesSquare, MoreHorizontal, Pencil, Quote, RadioTower, RotateCcw, ScanSearch, Square, Trash2, X } from "lucide-react";
 import { moveSession, stopSession, type Session } from "../../../backend";
-import { awaitDeckStart, useDeckSettings } from "../../../talk";
+import { awaitSessionStart, cancelAwaitedStart, useDeckSettings } from "../../../talk";
 import { useSessionMarks } from "../../../assistant";
 import { askHandOn, canHandOn } from "../../../handOn";
 import { plural, t } from "../../../i18n";
@@ -25,6 +25,54 @@ export interface CardParts {
   startCommand?: string;
   restart?: () => void;
   remove?: { run: () => void; can: boolean };
+}
+
+/**
+ * Moving a session to the other place, led from the deck or remote (user, 2026-12-18): the same conversation; a
+ * running one is ended and continued there. One item for the menu, the place on the card and the buttons of the
+ * Conversation tab (user, 2026-12-25). While it cannot move it stays, greyed out with the reason; `null` where it
+ * never can (the backend decides, `doors.rs`).
+ */
+export function useMove(session: Session, root: string, onError: (e: unknown) => void): { toDeck: boolean; item: MenuItem } | null {
+  const deckOff = useDeckSettings().off.includes(session.harness);
+  const [moving, setMoving] = useState(false);
+  const can = session.actions.includes("toDeck") || session.actions.includes("toTerminal");
+  if (!root || (!can && !session.noMove)) return null;
+  const toDeck = can ? session.actions.includes("toDeck") : !session.doors.includes("deck");
+  if (toDeck && deckOff) return null;
+  const ended = session.status === "ended";
+  const run = () => {
+    if (moving) return;
+    setMoving(true);
+    if (toDeck) awaitSessionStart("deck", [], session.id);
+    moveSession(root, session.id, toDeck)
+      .catch((e) => {
+        if (toDeck) cancelAwaitedStart();
+        onError(e);
+      })
+      .finally(() => setMoving(false));
+  };
+  const what = toDeck
+    ? ended ? t("its conversation in the Conversation tab") : t("same conversation, in the deck")
+    : ended ? t("in tmux: terminal, desktop app, browser") : t("same conversation, in tmux");
+  const why = moving
+    ? t("Being moved…")
+    : session.noMove === "outside"
+      ? t("CodeDeck did not start it: end it where it runs, then it can go on in the deck")
+      : t("Only once its turn is over");
+  const disabled = !can || moving;
+  return {
+    toDeck,
+    item: {
+      icon: toDeck ? MessagesSquare : RadioTower,
+      label: toDeck ? (ended ? t("Continue in the deck") : t("Move to the deck")) : t("Continue remote"),
+      // The reason in sight, not only in the tooltip
+      hint: disabled ? why : what,
+      disabled,
+      why,
+      run,
+    },
+  };
 }
 
 /**
@@ -53,20 +101,7 @@ export function useSessionActions(session: Session, root: string, onRename?: () 
     });
   const ended = session.status === "ended";
   const canStop = session.actions.includes("stop") && !ended;
-  // To the other place (user, 2026-12-18): said as what happens, a running one is ended and continued there
-  const deckOff = useDeckSettings().off.includes(session.harness);
-  const move = (deck: boolean) => {
-    if (deck) awaitDeckStart();
-    void moveSession(root, session.id, deck).catch(fail);
-  };
-  const places: MenuItem[] = [
-    ...(session.actions.includes("toDeck") && !deckOff
-      ? [{ icon: MessagesSquare, label: ended ? t("Continue in the deck") : t("Move to the deck"), hint: ended ? t("its conversation in the Conversation tab") : t("same conversation, in the deck"), run: () => move(true) }]
-      : []),
-    ...(session.actions.includes("toTerminal")
-      ? [{ icon: RadioTower, label: t("Continue remote"), hint: ended ? t("in tmux: terminal, desktop app, browser") : t("same conversation, in tmux"), run: () => move(false) }]
-      : []),
-  ];
+  const move = useMove(session, root, fail);
   const work: MenuItem[] = [
     { icon: Forward, ai: true, label: t("Hand on to a new session"), hint: t("it writes the prompt itself"), disabled: !canHandOn(session), why: t("Only while it runs"), run: handOn },
     {
@@ -88,7 +123,7 @@ export function useSessionActions(session: Session, root: string, onRename?: () 
     // Only on the card: in the conversation its title renames it already, in the head and on the card (user, 2026-12-17)
     ...(onRename ? [{ icon: Pencil, label: t("Rename"), run: onRename }] : []),
     ...(card?.restart && !ended ? [{ icon: RotateCcw, label: t("Restart"), hint: t("same conversation, fresh process"), run: card.restart }] : []),
-    ...places,
+    ...(move ? [move.item] : []),
     // Finishing ends it in order, so it stands right above ending it plainly (user, 2026-12-17)
     { icon: CheckCheck, label: t("Finish the session…"), hint: t("commit, tidy up, end"), disabled: ended, why: t("Only while it runs"), run: () => setFinishing(true) },
     ...(canStop ? [{ icon: Square, label: t("End the session"), hint: t("its conversation is kept"), run: () => void stopSession(root, session.id, false).catch(fail) }] : []),
@@ -104,7 +139,7 @@ export function useSessionActions(session: Session, root: string, onRename?: () 
       {finishing && <FinishDialog session={session} root={root} onClose={() => setFinishing(false)} />}
     </>
   );
-  return { items, handOn, handed, finish: () => setFinishing(true), failed, dialog };
+  return { items, move, handOn, handed, finish: () => setFinishing(true), failed, dialog };
 }
 
 /** The ⋯ of the session: alone in the head while the side panel is hidden, else in its foot. */
@@ -141,7 +176,7 @@ export function WholeSession({ session, root }: { session: Session; root: string
       <p className="mb-2 text-slate-300">
         {mine.length === 0 ? t("Nothing uncommitted") : t("{files} since the commit · {seen} viewed", { files: plural(mine.length, "file", "files"), seen: `${seen}/${mine.length}` })}
       </p>
-      {/* Handing on and finishing side by side; the rest behind ⋯ (moving it to the terminal too, later) */}
+      {/* Handing on, finishing and moving it side by side; the rest behind ⋯ */}
       <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
@@ -163,6 +198,18 @@ export function WholeSession({ session, root }: { session: Session; root: string
           <CheckCheck className="size-3.5 shrink-0 text-ok" />
           <span className="whitespace-nowrap">{t("Finish the session…")}</span>
         </button>
+        {actions.move && (
+          <button
+            type="button"
+            disabled={actions.move.item.disabled}
+            onClick={actions.move.item.run}
+            title={actions.move.item.disabled ? actions.move.item.why : String(actions.move.item.hint)}
+            className="flex h-7 flex-[1_1_7.5rem] items-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-slate-100 hover:bg-raised disabled:opacity-50"
+          >
+            {actions.move.toDeck ? <MessagesSquare className="size-3.5 shrink-0 text-ai" /> : <RadioTower className="size-3.5 shrink-0 text-ai" />}
+            <span className="whitespace-nowrap">{actions.move.item.label}</span>
+          </button>
+        )}
         <MenuButton onOpen={(e) => menu.open(e, "", actions.items)} />
       </div>
       <div className="mt-1.5 empty:hidden">

@@ -1165,6 +1165,8 @@ export interface Session {
   noDoor: "noTerminal" | "ownTerminal" | null;
   /** Why an ended session has no "Continue": its tool cannot, tmux is missing, or no terminal to join it in the background */
   noContinue?: "noTool" | "noTmux" | "noTerminal" | null;
+  /** Why a running session cannot move between the deck and its terminal now: it works, or CodeDeck did not start it */
+  noMove?: "working" | "outside" | null;
 }
 
 /** Where a session runs. Only observed so far; groundwork for starting and finding sessions (`docs/SITZUNGEN.md`) */
@@ -1316,7 +1318,7 @@ const CODEX: Capabilities = { ...MOCK_CAPABILITIES, desktopProfiles: false, back
 const withMinimal = new URLSearchParams(window.location.search).get("tool") === "minimal";
 
 /** The mock's stand-in for `doors.rs` `ways`: what is offered for a session on the preview's computer. */
-function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | "noDoor" | "noContinue"> {
+function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | "noDoor" | "noContinue" | "noMove"> {
   // `?deck=ask`: the session that asks is led from the deck, its question at the end of its conversation (T113)
   if (mockDeckAsk && s.id === MOCK_DECK_ASKS && s.status !== "ended") return { doors: ["deck"], actions: ["toTerminal", "stop"], noDoor: null };
   if (mockLimit !== null && s.cutOff) return { doors: ["deck"], actions: ["toTerminal", "stop"], noDoor: null };
@@ -1339,7 +1341,9 @@ function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | 
   const noDoor = door ? null : background || place.tmux ? (p.terminal ? null : "noTerminal") : place.pid != null ? "ownTerminal" : null;
   const ours = !!place.launched && !!place.tmux?.session && s.status !== "working";
   const actions: SessionAction[] = ours ? [...(c.launch && p.tmux ? (["restart", ...(c.converse ? (["toDeck"] as const) : [])] as const) : []), "stop"] : [];
-  return { doors, actions, noDoor };
+  const started = !!place.launched && !!place.tmux?.session;
+  const noMove = background || !c.launch || !c.converse || !p.tmux ? null : !started ? "outside" : s.status === "working" ? "working" : null;
+  return { doors, actions, noDoor, noMove };
 }
 
 // The signs the two adapters bring (`Harness::icon`), as they send them

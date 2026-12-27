@@ -173,6 +173,17 @@ pub enum NoDoor {
     OwnTerminal,
 }
 
+/// Why a running session cannot go to the other place (deck or terminal) now: said in its menu
+/// instead of a missing entry. Not for what never works, e.g. a tool that cannot be led.
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum NoMove {
+    /// It works on a turn, which ending it would cut off
+    Working,
+    /// CodeDeck did not start it, so it cannot end it; once ended where it runs, it can go on here
+    Outside,
+}
+
 /// What is offered for a session, decided once for the session card, the project list, the
 /// account switch and the commands that carry it out.
 #[derive(serde::Serialize, Clone, Debug, Default, PartialEq)]
@@ -184,6 +195,8 @@ pub struct Ways {
     pub no_door: Option<NoDoor>,
     /// Why an ended session cannot be continued: said on its card instead of a missing button
     pub no_continue: Option<NoContinue>,
+    /// Why a running session cannot move between the deck and its terminal right now
+    pub no_move: Option<NoMove>,
 }
 
 /// What [`ways`] looks at.
@@ -277,6 +290,14 @@ pub fn ways(f: &Facts, platform: &crate::platform::Platform) -> Ways {
         }
         w.actions.push(Action::Stop);
     }
+    // To the deck only where the tool can be led, out of it always
+    if !background && c.launch && platform.tmux.is_some() && (f.held || c.converse) {
+        w.no_move = if !ours {
+            Some(NoMove::Outside)
+        } else {
+            (f.status == Status::Working).then_some(NoMove::Working)
+        };
+    }
     w
 }
 
@@ -332,6 +353,12 @@ mod ways_tests {
         // Not while it works, as with ending it
         let working = ways(&Facts { capabilities: converse, ..facts(Some(&place), Status::Working, Some(true)) }, &machine(true, true, true));
         assert!(!working.actions.iter().any(|a| matches!(a, Action::ToDeck | Action::ToTerminal)));
+        assert_eq!(working.no_move, Some(NoMove::Working));
+        // Started by hand: said why, and nothing for a tool that never goes to the deck
+        let by_hand = tmux_place(false);
+        let outside = |c| ways(&Facts { capabilities: c, ..facts(Some(&by_hand), Status::Idle, Some(true)) }, &machine(true, true, true)).no_move;
+        assert_eq!((outside(converse), outside(caps())), (Some(NoMove::Outside), None));
+        assert_eq!(ways(&Facts { capabilities: converse, ..facts(Some(&place), Status::Idle, Some(true)) }, &machine(true, true, true)).no_move, None);
         // Ended: "Continue" takes it where it last ran, the other place is offered beside it
         let ended = |deck_last| ways(&Facts { deck_last, capabilities: converse, ..facts(None, Status::Ended, None) }, &machine(true, true, true)).actions;
         assert_eq!(ended(true), [Action::Continue, Action::ToTerminal]);

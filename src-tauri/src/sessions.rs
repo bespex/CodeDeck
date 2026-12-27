@@ -341,6 +341,29 @@ async fn wait_stopped(session: &str, tmux_name: &str) {
     }
 }
 
+/// Ends the process of a session that is to go on elsewhere; its conversation is kept by the tool. `Ok` only
+/// once nothing of it runs any more: two processes would write to the same conversation.
+async fn end_to_move(root: &Path, session: &str, place: Option<&harness::Place>) -> Result<(), String> {
+    let runs = || place.and_then(crate::place::alive) == Some(true);
+    let name = place.and_then(|p| p.tmux.as_ref()?.session.clone()).filter(|name| tmux::started_for(root).iter().any(|s| s.name == *name));
+    match name {
+        Some(name) => {
+            tmux::stop(&name)?;
+            wait_stopped(session, &name).await;
+        }
+        None if runs() => return Err("CodeDeck did not start this session: end it where it runs".into()),
+        None => return Ok(()),
+    }
+    // The tool may take a moment longer than its tmux session, to write what it has
+    for _ in 0..100 {
+        if !runs() && !crate::talk::holds(session) {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    Err("the session was ended but its process has not gone yet: continue it in a moment".into())
+}
+
 /// Moves a session to the other place (user, 2026-12-18): led from the deck or in its terminal. A
 /// running one CodeDeck started is ended and its conversation continued there, an ended one is
 /// continued there. Not while it works, like ending it.
@@ -352,13 +375,10 @@ pub async fn move_session(project: String, session: String, deck: bool, app: App
     if !bridge.ways_of(&session).unwrap_or_default().actions.contains(&wanted) {
         return Err(if deck { "this session cannot go on in the deck from here" } else { "this session cannot go on in a terminal from here" }.into());
     }
-    let (tool, account) = bridge.resume_info(&session)?;
+    // Not `resume_info`: that one refuses a session that still runs, which is what is moved here
+    let (tool, account, place) = bridge.session_place(&session).ok_or("this session is not known (any more)")?;
     let tool = harness::by_id(Some(tool)).ok_or("unknown tool")?;
-    // Running: its tmux session ends first, the conversation is kept by the tool
-    if let Some(name) = bridge.session_place(&session).and_then(|(_, _, p)| p?.tmux?.session).filter(|name| tmux::started_for(&root).iter().any(|s| s.name == *name)) {
-        tmux::stop(&name)?;
-        wait_stopped(&session, &name).await;
-    }
+    end_to_move(&root, &session, place.as_ref()).await?;
     let account = account_to_go_on(&root, account);
     // Into the deck after its terminal: the conversation there says that what ran before is not shown
     let from_terminal = deck && !crate::talk::in_deck_last(&session);
@@ -551,5 +571,50 @@ pub fn enter_session(app: &AppHandle, project: &Path, session: &str, door: &str)
             apps::detach(start)
         }
         _ => Err(format!("{door}: no such way in")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A running session was refused before it was ended (user, 2026-12-25): moving never worked while it ran.
+    #[test]
+    fn a_running_session_is_ended_to_be_moved_and_one_of_the_users_is_left_alone() {
+        if crate::platform::need_tmux().is_err() {
+            return;
+        }
+        let tmux = |args: &[&str]| {
+            let out = std::process::Command::new("tmux").args(args).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        let root = std::env::temp_dir().join(format!("codedeck-move-{}", std::process::id()));
+        let place_of = |name: &str| {
+            let pid: u32 = tmux(&["list-panes", "-t", &format!("={name}:"), "-F", "#{pane_pid}"]).parse().unwrap();
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+            // The start time is field 22, the 20th after the command's name
+            let since = stat[stat.rfind(')').unwrap() + 1..].split_whitespace().nth(19).unwrap().parse().unwrap();
+            harness::Place { pid: Some(pid), since: Some(since), tmux: Some(harness::Tmux { pane: String::new(), session: Some(name.into()) }), ..Default::default() }
+        };
+        let run = |place: &harness::Place| tauri::async_runtime::block_on(end_to_move(&root, "moved", Some(place)));
+
+        let (ours, theirs) = (format!("codedeck-test-ours-{}", std::process::id()), format!("codedeck-test-theirs-{}", std::process::id()));
+        for name in [&ours, &theirs] {
+            tmux(&["new-session", "-d", "-s", name, "-e", "CODEDECK_SESSION=moved", "--", "sleep", "60"]);
+        }
+        tmux(&["set-option", "-t", &format!("={ours}:"), "@codedeck", "moved"]);
+        tmux(&["set-option", "-t", &format!("={ours}:"), "@codedeck-project", &root.display().to_string()]);
+        let (a, b) = (place_of(&ours), place_of(&theirs));
+        assert_eq!((crate::place::alive(&a), crate::place::alive(&b)), (Some(true), Some(true)));
+
+        let (moved, refused) = (run(&a), run(&b));
+        let left = crate::place::alive(&b);
+        tmux(&["kill-session", "-t", &format!("={theirs}")]);
+        assert_eq!((moved, crate::place::alive(&a)), (Ok(()), Some(false)));
+        assert!(refused.is_err());
+        assert_eq!(left, Some(true));
+        // One that ended already goes on without more ado
+        assert_eq!(run(&a), Ok(()));
     }
 }

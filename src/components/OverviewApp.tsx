@@ -1253,7 +1253,7 @@ function SessionLines({ project, sessions, pending, all }: { project: OverviewPr
                 {p.door && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} onClick={() => void pendingSession(project.path, p.name, false).catch((e) => tell(String(e)))} />}
                 {p.command && <Tool icon={Copy} label={t("Copy how it was started")} says={p.command} onClick={() => copyText(p.command!)} />}
                 <ToolGap />
-                <Tool icon={Power} label={t("End this AI session (nothing is lost; it never began)")} onClick={() => void pendingSession(project.path, p.name, true).catch((e) => tell(String(e)))} />
+                <Tool icon={Power} label={t("End this AI session (it has not reported yet)")} onClick={() => void pendingSession(project.path, p.name, true).catch((e) => tell(String(e)))} />
               </HoverTools>
             }
           >

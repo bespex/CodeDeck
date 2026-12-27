@@ -228,6 +228,9 @@ Slash-Befehle, Modellwechsel) nicht alle ins Deck. Darum ist der Wechsel früh d
   den Hooks; sonst „nach dieser Runde“). CodeDeck beendet sie im Terminal (wie „Beenden“ heute) und setzt sie mit
   derselben ID im Deck fort.
 - **Im Terminal weiter** (Deck → Terminal): umgekehrt, über das vorhandene „Fortsetzen“.
+- Zu finden (2026-12-25) am Ort auf der Karte („Deck“, „Remote“, „Außerhalb“), als Knopf unter „Ganze Session“, im
+  Reiter Gespräch einer Remote-Session und im Menü der Session. Geht es gerade nicht (Runde läuft, nicht von CodeDeck
+  gestartet), bleibt der Eintrag ausgegraut stehen und nennt den Grund.
 - Die ID bleibt: Farbe, Kurzname, Snapshots, Journal und Aktivität laufen durch.
 - Die Karte zeigt den Ort mit einem Zeichen. Eine Session im Deck bietet kein „Terminal anhängen“ an (`doors::ways`
   entscheidet), damit nie zwei an ihr schreiben.

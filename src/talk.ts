@@ -122,7 +122,8 @@ export function matchAwaitedSession(sessions: Session[]): string | null {
   const target = awaited;
   const hit = sessions.find((s) => {
     if (s.status === "ended") return false;
-    if (target.id && s.id === target.id) return true;
+    // A known session goes on (continued or moved): only that one, not whichever other one runs
+    if (target.id) return s.id === target.id;
     if (target.tmux && s.place?.tmux?.session === target.tmux) return true;
     return !target.before.has(s.id);
   });
@@ -139,11 +140,6 @@ export function matchAwaitedSession(sessions: Session[]): string | null {
   awaited = null;
   showSession(hit.id, false);
   return hit.id;
-}
-
-/** A session was just started in the deck: its conversation shows as soon as its holder is there. */
-export function awaitDeckStart() {
-  awaitSessionStart("deck", []);
 }
 
 /** What opens after a remote start: its terminal, the desktop app once it is reachable there, or nothing. */

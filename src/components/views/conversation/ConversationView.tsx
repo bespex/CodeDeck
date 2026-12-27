@@ -19,7 +19,7 @@ import { SessionBadge } from "../../SessionBadge";
 import { TitleField, titleOf } from "../../SessionsPanel";
 import { Composer } from "./Composer";
 import { TurnPanel, usePanelShown } from "./TurnPanel";
-import { SessionMenu } from "./WholeSession";
+import { SessionMenu, useMove } from "./WholeSession";
 import { LimitNote } from "./LimitNote";
 import { Interjections } from "./QuickAnswer";
 import { PhoneAccess } from "./PhoneAccess";
@@ -118,6 +118,26 @@ export function ConversationView({ assistant }: { assistant: AssistantState }) {
   );
 }
 
+/** Fetches a session that runs elsewhere into the deck, or says why not now. */
+function MoveHere({ session, root, onError }: { session: Session; root: string; onError: (e: unknown) => void }) {
+  const move = useMove(session, root, onError);
+  if (!move?.toDeck) return null;
+  const { item } = move;
+  return (
+    <>
+      <button
+        type="button"
+        disabled={item.disabled}
+        onClick={item.run}
+        className="mt-2.5 ml-2 rounded-md bg-brand-fill px-3 py-1 text-[12px] font-semibold text-on-accent hover:bg-brand-fill-hover disabled:opacity-50"
+      >
+        {item.label}
+      </button>
+      {item.disabled && <p className="mt-1.5 text-[12px] text-slate-400">{item.why}</p>}
+    </>
+  );
+}
+
 /** No conversation to show: what this session is instead, and how one gets a session to talk to here.
  *  Also the "?" at the greyed-out tab shows it (`floating`), closing with `onDone` once one acts. */
 export function NotHere({ session, converse, root, floating = false, onDone }: { session: Session | null; converse: boolean; root: string; floating?: boolean; onDone?: () => void }) {
@@ -139,6 +159,7 @@ export function NotHere({ session, converse, root, floating = false, onDone }: {
                 {t("Go to it")}
               </button>
             )}
+            <MoveHere session={session} root={root} onError={(e) => setFailed(String(e))} />
             {failed && <p className="selectable mt-1.5 text-[12px] text-problem">{failed}</p>}
           </div>
         ) : (

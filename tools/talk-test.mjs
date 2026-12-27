@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { talkOf, taken, answerOf, asidesOf, writtenIn, workOf, waitingOn, busy, draftsIn, resultsOf, pagesIn, spanOf, clockOf, sessionToShow, diffModels, takeOffer, offeredByAll, compactModelNames, splitModels, groupModelChoices, GO_ON, EMPTY_TALK } from "../src/talkModel.ts";
 import { inLanguage } from "../src/userLanguage.ts";
+import { silent } from "../src/pendingModel.ts";
 
 const asked = (text) => ({ kind: "asked", text, images: 0 });
 const text = (t, parent = null) => ({ kind: "text", text: t, parent });
@@ -297,4 +298,16 @@ test("splits models by favourites and groups variants for settings", () => {
   assert.deepEqual(grouped[0].items.map((i) => i.short), ["Low", "High"]);
   assert.equal(grouped[1].base, null);
   assert.deepEqual(grouped[1].items.map((i) => i.short), ["Beta", "Legacy"]);
+});
+
+test("a started session that runs and reported is not starting, even after the clock was set back", () => {
+  const started = { id: "holder", since: 5000 };
+  const card = { id: "bound", last: 100, status: "working", alive: true, capabilities: { liveStatus: true }, place: { launched: "holder" } };
+  assert.equal(silent(started, []), true);
+  assert.equal(silent(started, [card]), false);
+  // Ended and continued: silent until the new process reports
+  assert.equal(silent(started, [{ ...card, status: "ended", alive: false }]), true);
+  assert.equal(silent(started, [{ ...card, status: "ended", alive: false, last: 5001 }]), false);
+  // Another session says nothing about it
+  assert.equal(silent(started, [{ ...card, place: null }]), true);
 });
