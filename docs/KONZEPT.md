@@ -557,12 +557,14 @@ Name; eine Zahl: dort fragt eine Sitzung, ein Punkt: fertig). Darunter stehen vo
 die sich melden, bis du sie angesehen hast, und das gezeigte Projekt. Die angehefteten ordnest du durch Ziehen oder mit
 „Nach oben“/„Nach unten“ im Kontextmenü; die Leiste hat ihre eigene Reihenfolge, unabhängig von der Projektverwaltung, neu
 Angeheftetes kommt ans Ende (seit 2026-12-13). „In einem neuen Fenster öffnen“ holt ein schon offenes Fenster des Projekts nach vorn,
-auch bei `codedeck <ordner>`. Ein Projekt, dessen Ordner fehlt, ist durchgestrichen; ein Klick zeigt, was zu tun bleibt. Der Knopf unter dem Logo (seit 2026-12-09) und ein
-Rechtsklick auf eine freie Stelle der Leiste zeigen alle Projekte in ihren Gruppen, auf bis zu drei Spalten verteilt, damit
-alles ohne Scrollen passt (suchen, öffnen, anheften, „Projekte verwalten…“). Am Fuß der Leiste stehen das CodeDeck-Menü und
-die Schnelleinstellungen. Das Logo öffnet die Begrüßung mit dem Rechner-Check (ein roter Punkt daran: Essenzielles fehlt;
-seit 2026-12-09), „Projekte verwalten…“ in der Auswahl öffnet die **Projektverwaltung** (`Strg+Umschalt+P`): Gruppenkarten mit allen Projekten, Suche, Filter, rechts Zusammenfassung oder Details des
-gewählten Projekts. Ohne Projektfenster ist dieselbe Projektverwaltung die Startseite. Was folgt, ist das ältere
+auch bei `codedeck <ordner>`. Ein Projekt, dessen Ordner fehlt, ist durchgestrichen; ein Klick zeigt, was zu tun bleibt. Der Knopf unter dem Logo öffnet
+seit 2026-12-27 die **Übersicht** (`Strg+Umschalt+P`): links alle Projekte, daneben die Sessions aller Projekte, Wartendes
+zuerst, rechts die gewählte Session mit „Im Projekt öffnen“. Eine Zahl am Knopf sagt, wie viele Sessions warten. Die Übersicht
+hält Sessions am Laufen, beurteilt wird im Projekt; `Esc` führt dorthin zurück. Auf Wunsch steht sie in einem eigenen Fenster
+neben den Projekten, ohne Projektfenster ist sie die Startseite (`docs/PROJEKTE-UND-SESSIONS.md`). Ein Rechtsklick auf den
+Knopf oder auf eine freie Stelle der Leiste zeigt alle Projekte zum schnellen Wechseln (suchen, öffnen, anheften). Am Fuß der
+Leiste stehen die Schnelleinstellungen, neben dem Logo das CodeDeck-Menü. Das Logo öffnet die Begrüßung mit dem Rechner-Check
+(ein roter Punkt daran: Essenzielles fehlt). Was folgt, ist das ältere
 Zielbild.
 
 Über der Projektansicht liegt eine Startseite. Sie zeigt je Sitzung eine Kachel: Zustand der Sitzung,

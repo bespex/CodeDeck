@@ -3097,6 +3097,20 @@ export function toggleOverview(): Promise<void> {
   return Promise.resolve();
 }
 
+/** The overview in a window of its own beside the projects (`true`), or over them again; kept for the next start. */
+export async function setOverviewApart(apart: boolean): Promise<void> {
+  if (live) return invoke("set_overview_apart", { apart });
+  await setMachineSetting("overviewApart", apart || null);
+  if (apart && !isOverview) window.open("?view=overview", "codedeck-overview", "width=1280,height=800");
+}
+
+/** The overview's own window to the front. */
+export function overviewToFront(): Promise<void> {
+  if (live) return invoke("overview_to_front");
+  window.open("?view=overview", "codedeck-overview", "width=1280,height=800");
+  return Promise.resolve();
+}
+
 /** The overview asks this project window to open a view of its deck. */
 export function onOpenView(callback: (view: string) => void): () => void {
   if (live) {

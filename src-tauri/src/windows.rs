@@ -213,9 +213,56 @@ pub fn open(app: &AppHandle, project: Project) -> Result<String, String> {
 
 /// The label of the overview: one window for every project, no project of its own.
 pub const OVERVIEW: &str = "overview";
-/// Size of the start page, in logical pixels: the project management with its group cards (T44,
-/// user 2026-12-04), as large as the dialog of the same name in a project window.
-const OVERVIEW_SIZE: (f64, f64) = (1080.0, 720.0);
+/// Size of the overview's window, in logical pixels: projects, sessions and the chosen one side by side.
+const OVERVIEW_SIZE: (f64, f64) = (1280.0, 800.0);
+
+/// Machine setting: the overview stands in its own window beside the project windows, instead of lying
+/// over a project when asked for (docs/PROJEKTE-UND-SESSIONS.md 4). Kept for the next start.
+const OVERVIEW_APART: &str = "overviewApart";
+
+pub fn overview_apart() -> bool {
+    crate::config::machine_settings().get(OVERVIEW_APART).and_then(|v| v.as_bool()) == Some(true)
+}
+
+/// Gives the overview a window of its own, or takes it back over the projects. Its window goes only where
+/// a project window is left to show it.
+pub fn set_overview_apart(app: &AppHandle, apart: bool) -> Result<(), String> {
+    crate::config::set_machine_setting(OVERVIEW_APART, if apart { true.into() } else { serde_json::Value::Null })?;
+    crate::window::settings_changed(app);
+    if apart {
+        return overview_to_front(app);
+    }
+    if !app.state::<Windows>().all().is_empty()
+        && let Some(window) = app.get_webview_window(OVERVIEW)
+    {
+        let _ = window.hide();
+        crate::tray::refresh(app);
+    }
+    Ok(())
+}
+
+/// The overview's window to the front, shown if it is not; never away.
+pub fn overview_to_front(app: &AppHandle) -> Result<(), String> {
+    match app.get_webview_window(OVERVIEW) {
+        Some(window) if window.is_visible().unwrap_or(false) => {
+            crate::window::obey(&window, crate::window::Request::Front);
+            Ok(())
+        }
+        _ => show_overview(app, None),
+    }
+}
+
+/// The user closed the overview's window (it hides): it no longer stands apart, or the project windows
+/// would have no way to it but bringing back what was just closed. Without a project window it is the
+/// start page, and what was chosen stays.
+pub fn overview_closed(app: &AppHandle) {
+    if overview_apart()
+        && !app.state::<Windows>().all().is_empty()
+        && let Err(e) = set_overview_apart(app, false)
+    {
+        eprintln!("codedeck: overview: {e}");
+    }
+}
 
 /// One of my projects, as the overview shows it, with its window or without.
 #[derive(serde::Serialize)]
@@ -362,7 +409,7 @@ fn build_overview(app: &AppHandle, visible: bool) -> Result<tauri::WebviewWindow
     WebviewWindowBuilder::new(app, OVERVIEW, WebviewUrl::App("index.html?view=overview".into()))
         .title(crate::tray::overview_title())
         .inner_size(OVERVIEW_SIZE.0, OVERVIEW_SIZE.1)
-        .min_inner_size(560.0, 400.0)
+        .min_inner_size(760.0, 420.0)
         .background_color(tauri::window::Color(2, 6, 23, 255))
         .visible(visible)
         .build()

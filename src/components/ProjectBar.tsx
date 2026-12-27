@@ -1,6 +1,6 @@
 // The project bar (E8, docs/ENTSCHLACKEN.md 2): a narrow column of the projects one keeps at hand. The
-// button at the top of the column (`ProjectsPanel`) and a right click on a free place of the bar list every
-// project in its groups (`Picker`: search, pin, "Manage projects…"; button since 2026-12-09); the bar holds the pinned projects with mark and short name, and under a line, for a while, the projects that are not pinned but report: a session asks or
+// button on top opens the overview of projects and sessions and says how many wait in all of them (E32); a right
+// click on it or on a free place of the bar lists every project in its groups (`Picker`: search, pin); the bar holds the pinned projects with mark and short name, and under a line, for a while, the projects that are not pinned but report: a session asks or
 // finished a turn nobody looked at yet; the project this window shows stands there too while shown.
 // The pinned ones stand in an order of their own, dragged here or moved in the menu (user, 2026-12-13): the order
 // of the project management moves whole groups and can be sorted, neither should touch the bar.
@@ -12,7 +12,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, History, LayoutGrid, ListTree, 
 import { Panel, QuickSettings } from "./HeaderBar";
 import { usePopover } from "./ProjectHeader";
 import { machineSettings, pinProjects, removeProject, reorderBar, setMachineSetting, setProject, type OverviewProject } from "../backend";
-import { needsYou, useNow } from "../attention";
+import { needsYou, useNow, waitsForYou } from "../attention";
 import { ProjectMark, recentOf, relevant, reportOf, statusOf, useOverview, windowItems, type InWindow } from "./OverviewApp";
 import { dropAt, followDrag, moved, type DropAt } from "../drag";
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
@@ -79,12 +79,9 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
   const pinned = recent ? lastUsed(projects) : projects.filter((p) => p.pinned).sort((a, b) => (a.barPlace ?? 1e6) - (b.barPlace ?? 1e6));
   const order = pinned.map((p) => p.path);
   const list = useRef<HTMLUListElement>(null);
-  // The button for all projects on top: the picker opens beside it, downwards as far as fits
-  const allButton = useRef<HTMLButtonElement>(null);
-  const pickAll = () => {
-    const r = allButton.current?.getBoundingClientRect();
-    setPicking(picking || !r ? null : { x: r.right + 8, y: r.top });
-  };
+  // On the button of the overview: how many sessions wait, in all projects (E32)
+  const waiting = projects.flatMap((p) => (p.state?.sessions ?? []).filter((x) => relevant(x, now) && waitsForYou(x, now)));
+  const asking = waiting.some((x) => needsYou(x) === "asks");
   // "Last used" reads as a history (user, 2026-12-19): the open ones first with a stroke, a line, then the
   // others fading the longer ago they were used
   const openOnes = recent ? pinned.filter((p) => p.label).length : 0;
@@ -170,17 +167,18 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
       {/* Two columns, as the logo and the menu above: the projects under the logo, the mode under the menu */}
       <div className={`grid ${BAR_HEIGHT} w-full shrink-0 grid-cols-2 place-items-center border-b border-line px-0.5`}>
         <button
-          ref={allButton}
           type="button"
-          aria-haspopup="dialog"
-          aria-expanded={picking !== null}
-          title={t("All projects: search, open, pin to the bar")}
-          // Mouse down, not click: the picker closes at a mouse down outside it, and this one should not open it again
-          onMouseDown={(e) => (e.stopPropagation(), pickAll())}
-          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pickAll())}
-          className={`rounded-md p-1.5 transition-colors hover:bg-raised hover:text-slate-100 ${picking ? "bg-raised text-slate-100" : "text-slate-400"}`}
+          aria-label={t("Projects and sessions")}
+          title={[t("The sessions of all projects, and every project · Ctrl+Shift+P"), waiting.length > 0 && t("{sessions} waiting for you", { sessions: plural(waiting.length, "session") }), t("Right click: switch projects fast")].filter(Boolean).join("\n")}
+          onClick={onManage}
+          className="relative rounded-md p-1.5 text-slate-400 transition-colors hover:bg-raised hover:text-slate-100"
         >
           <LayoutGrid className="size-4" />
+          {waiting.length > 0 && (
+            <span className={`absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-[9px] leading-none font-bold text-[#14161a] ${asking ? "bg-changed" : "bg-added"}`}>
+              {Math.min(waiting.length, 99)}
+            </span>
+          )}
         </button>
         <BarModeSelect />
       </div>
@@ -416,7 +414,7 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
         <button
           type="button"
           onClick={() => (onClose(), onManage())}
-          title={t("All projects in their groups, with their details; add, pin and remove projects · Ctrl+Shift+P")}
+          title={t("All projects and their sessions; add, pin and remove projects · Ctrl+Shift+P")}
           className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-overlay-line px-2 text-slate-200 hover:border-brand hover:bg-overlay-hover"
         >
           <ListTree className="size-3.5 text-brand" />

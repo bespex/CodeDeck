@@ -1,7 +1,7 @@
 import type { ProjectInfo } from "../backend";
 import { drawn } from "../perf";
 import OverviewApp, { type InWindow } from "./OverviewApp";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ProjectBar } from "./ProjectBar";
 import { AppMenu } from "./HeaderBar";
 import { checkup, openWelcome } from "../backend";
@@ -22,8 +22,8 @@ interface Props {
 /**
  * The left column of a project window (E8, docs/ENTSCHLACKEN.md 2): the logo (welcome and computer check)
  * with the CodeDeck menu beside it, then the project bar (`ProjectBar`): the button for every project
- * (`Picker`) on top, the quick settings at its foot (user, 2026-12-19: the foot was overlooked). The project management (group cards, details, adding projects; T44)
- * opens as a dialog over the window from "Manage projects…" in the picker or Ctrl+Shift+P.
+ * and session (the overview) on top, the quick settings at its foot (user, 2026-12-19: the foot was overlooked). The overview (E32)
+ * lies over the window; the button, "Manage projects…" in the picker and Ctrl+Shift+P open it.
  */
 export const ProjectsPanel = memo(function ProjectsPanel({ project, onOpen, managing, onManage }: Props) {
   drawn("Projects");
@@ -59,18 +59,18 @@ export const ProjectsPanel = memo(function ProjectsPanel({ project, onOpen, mana
   );
 });
 
-/** The project management as a dialog over the window (T44): the same view as the start page. A
- *  click beside it or Escape (when nothing else is open) closes it. */
+/** The overview over the whole window (E32): the project underneath stays as it was left, Escape goes back to it. */
 function Manage({ inWindow, onClose }: { inWindow: InWindow; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  // The keys go here, not on to the field of the conversation underneath
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    return () => before?.focus?.();
+  }, []);
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/55" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div
-        role="dialog"
-        aria-label={t("Projects")}
-        className="h-[min(720px,90vh)] w-[min(1080px,94vw)] overflow-hidden rounded-xl border border-overlay-line shadow-[0_24px_60px_-10px_rgba(0,0,0,0.75)]"
-      >
-        <OverviewApp inWindow={inWindow} onClose={onClose} />
-      </div>
+    <div ref={box} role="dialog" tabIndex={-1} aria-label={t("Projects and sessions")} className="fixed inset-0 z-40 outline-none">
+      <OverviewApp inWindow={inWindow} onClose={onClose} />
     </div>
   );
 }

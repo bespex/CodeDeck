@@ -49,7 +49,9 @@ ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind
 
 - Über dem Projekt füllt sie das ganze Fenster; das Projekt bleibt dahinter geladen, wie es verlassen wurde.
 - Es gibt höchstens ein Fenster der Übersicht. Ob es offen war, merkt sich CodeDeck für den nächsten Start.
-- Ohne Projektfenster beginnt CodeDeck in der Übersicht, das Projekt öffnet sich im selben Fenster.
+- Ohne Projektfenster ist die Übersicht die Startseite; öffnet man ein Projekt, tritt sie zurück und dessen Fenster erscheint
+  (steht sie in eigenem Fenster, bleibt sie).
+- Wer ihr eigenes Fenster schließt, während Projektfenster offen sind, hat sie wieder über dem Projekt.
 - Der Knopf oben in der Projektleiste zeigt, wie viele Sessions über alle Projekte warten.
 - Wayland: Ein vorhandenes Fenster kommt womöglich nicht nach vorn, sondern meldet sich nur in der Taskleiste.
 
@@ -58,11 +60,9 @@ ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind
 - **Bauteile des Gesprächs wiederverwenden** (`Turns.tsx`, `RequestBand.tsx`, `QuickAnswer.tsx`, `Composer.tsx`), nicht
   nachbauen: nur die letzte Runde, Eingabefeld ohne Modell- und Moduswahl. Stellen, die ein offenes Projekt erwarten
   (`goToPath`, `useSessionMarks`), öffnen hier das Projekt oder bekommen ihre Angaben von außen.
-- **Sessions aller Projekte:** Die Web-Ansicht hat eine solche Liste (`web/mod.rs` `sessions`), aber nur für Sessions im
-  Deck. Eine gemeinsame Quelle mit den Terminal-Sessions aus den Brücken ist der Weg, keine zweite Liste.
+- **Sessions aller Projekte:** kommen aus `overview_state` (`useOverview`), Deck und Terminal zusammen, jede in dem
+  Projekt, in dem sie läuft.
 - **Ereignisse:** `talks.rs` `tell` schickt Gesagtes nur an Fenster, die das Projekt zeigen; die Übersicht muss es auch
   bekommen, als eigenes Fenster und über einem anderen Projekt. `talk_heard` und `talk_say` hängen an keinem Projekt.
-- **Startseite:** Heute blendet sie sich nach dem Öffnen aus (`START_PAGE` in `OverviewApp.tsx`); im eigenen Fenster bleibt
-  sie stehen.
 - **Vor dem Bau zu klären:** Woher kommt die Zahl der nicht angesehenen Dateien je Session, wenn das Projekt nicht offen
   ist? „Angesehen“ kennt heute nur das Projektfenster (`src/reviewed.ts`, `src/uncommitted.ts`).

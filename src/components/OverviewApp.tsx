@@ -1,14 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AppWindow,
   ArrowDownAZ,
+  ArrowLeft,
   ArrowRight,
-  ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
   Copy,
-  Ellipsis,
   Menu,
   Eye,
   EyeOff,
@@ -19,15 +18,11 @@ import {
   ListPlus,
   ListX,
   Loader,
-  Globe,
-  Monitor,
+  PictureInPicture2,
   Pin,
   PinOff,
   Plus,
-  Power,
-  RotateCcw,
   Search,
-  CircleHelp,
   Shapes,
   SquareTerminal,
   X,
@@ -40,35 +35,30 @@ import {
   pinProjects,
   openUrl,
   openWelcome,
-  isTerminalDoor,
   toggleOverview,
-  pendingSession,
   addProject,
   addProjectsIn,
   focusProject,
   onOverviewChanged,
-  openSession,
   overviewState,
   pickFolder,
   quit,
   removeProject,
+  reorderBar,
   reorderProjects,
+  setOverviewApart,
   setProject,
   showProject,
   sortProjects,
-  stopSession,
   toggleProjectWindow,
   type OverviewProject,
   type PlanLine,
   type Session,
 } from "../backend";
-import { elsewhereOf, shortId, type SessionMark } from "../assistant";
+import { elsewhereOf } from "../assistant";
 import { accountLook, useAccounts } from "../accounts";
-import { usePending } from "../pending";
-import { AccountMark, MarkPicker, ProjectMark as SharedMark } from "./ProjectMark";
+import { MarkPicker, ProjectMark as SharedMark } from "./ProjectMark";
 import { needsYou, useNow, waitsForYou } from "../attention";
-import { GoBadge, SessionBadge } from "./SessionBadge";
-import { AlignedSigns, HoverTools, SignsWithTools, Tool, ToolGap } from "./RowTools";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
 import { plural, t } from "../i18n";
 import { dropAt, followDrag, moved, type DropAt } from "../drag";
@@ -76,15 +66,27 @@ import { loadCollapsed, markName, nameIn, saveCollapsed, sectionsOf, shortNameOf
 import { HOME_URL, manualUrl } from "./Dialogs";
 import { copyDiagnostics, reportProblem } from "./HeaderBar";
 import { store } from "../store";
-import { Tooltip } from "./Tooltip";
+import { followMachine } from "../machine";
+import { byUrgency } from "../overviewModel";
+import { DialogFrame, useEscape } from "./DialogFrame";
+import { rowsOf, SessionList, SessionPane, sessionItems, titleOf } from "./OverviewSessions";
+import { BAR_HEIGHT } from "./StatusBar";
 
-// The project management (T44, user 2026-12-04; draft in .scratch/projektverwaltung, variant B): my
-// projects as cards, one card per group. The groups come from the folders the projects lie in
-// (`groups.ts`), nothing to set up. A click selects a project and shows its details beside the
-// cards, a double click opens it. The same view is the start page (a window of its own while no
-// project window is open) and, in a project window, a dialog over the window (logo, Ctrl+Shift+P,
-// "Manage projects…"). The project bar keeps the projects at hand, its right-click picker switches
-// fast; here they are kept.
+// Projects and the sessions of all of them (E32, docs/PROJEKTE-UND-SESSIONS.md; until 2026-12-27 the project
+// management with a card per group, T44). On the left my projects: the pinned ones, then the groups from the
+// folders they lie in (`groups.ts`), nothing to set up; a click opens one, the right mouse button keeps the
+// list. Beside them the sessions of all projects (`OverviewSessions.tsx`). The same view is the start page (a
+// window of its own while no project window is open), lies over a project (Ctrl+Shift+P, the button on top of the
+// project bar), or stands apart in a window of its own beside the projects.
+//
+// Here too: what the project bar, its picker and the session column share about projects (`useOverview`,
+// `reportOf`, `statusOf`, …).
+
+/** The overview stands in a window of its own beside the projects (`windows::overview_apart`). */
+const apartNow = store(false);
+followMachine((m) => apartNow.set(m.overviewApart === true));
+export const useApart = () => apartNow.use();
+export const isApart = () => apartNow.get();
 
 /**
  * Where the list is shown and what opening a project does there: in a project window it shows the
@@ -111,10 +113,10 @@ export const START_PAGE: InWindow = {
         const label = all.find((p) => p.path === path)?.label;
         return label ? focusProject(label, view) : showProject(path);
       })
-      .then(() => toggleOverview())
+      // Standing apart it stays: that is what it was put in its own window for
+      .then(() => (isApart() ? undefined : toggleOverview()))
       .catch((e) => tell(String(e))),
 };
-const InWindowContext = createContext<InWindow>(START_PAGE);
 
 /** The menu entry for a window of its own; one that is open comes to the front (`windows::open`), so it says
  *  that. None for the project this window shows: it has its window. */
@@ -217,9 +219,6 @@ export function useOverview(): [OverviewProject[], (p: OverviewProject[]) => voi
   return [projects, publish];
 }
 
-const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortId(s.id) });
-const markOf = (s: Session, elsewhere: ReturnType<typeof elsewhereOf> = null): SessionMark => ({ color: `var(--color-session-${s.color})`, short: s.short, title: s.title, elsewhere });
-
 /** What a session is doing, in one word and its colour. */
 export function statusOf(s: Session): { word: string; className: string } {
   const needs = needsYou(s);
@@ -307,34 +306,25 @@ async function openOne(target: InWindow) {
 
 // ── Groups ────────────────────────────────────────────────────────────────────
 
-/** A section of the list as a card: its key (for folding), title, folder and colour. */
-interface Card {
+/** A section of the list: its key (for folding), title and folder. */
+interface Group {
   key: string;
   title: string;
-  /** The folder of the group, shown in its head; none for the loose projects */
+  /** The folder of the group, for its menu; none for the loose projects */
   folder: string | null;
   /** A tooltip for the head */
   about?: string;
-  color: string;
   items: OverviewProject[];
   /** Its group, for the names of its projects without the group's prefix */
   group: string | null;
   umbrella: string | null;
 }
 
-/** A project's colour as its mark shows it: the colour chosen for the mark, else its own. */
-const colorOf = (p: OverviewProject) => p.mark?.color ?? p.color;
+/** The key of the pinned projects' section. */
+const PINNED = ":pinned";
 
-/** A group's colour: the most common colour of its projects (user, 2026-12-04), so the card looks like
- *  what is in it; on a tie the one that comes first. */
-function groupColor(items: OverviewProject[]): string {
-  const counts = new Map<string, number>();
-  for (const p of items) counts.set(colorOf(p), (counts.get(colorOf(p)) ?? 0) + 1);
-  let best = "var(--color-line)";
-  let most = 0;
-  for (const [color, n] of counts) if (n > most) [best, most] = [color, n];
-  return best;
-}
+/** A project's colour as its mark shows it: the colour chosen for the mark, else its own. */
+export const colorOf = (p: OverviewProject) => p.mark?.color ?? p.color;
 
 /** The folder a section's projects share: the group's own folder or the parent of its projects. */
 function folderOf(section: Section<OverviewProject>): string | null {
@@ -346,14 +336,17 @@ function folderOf(section: Section<OverviewProject>): string | null {
   return common || null;
 }
 
-function cardsOf(projects: OverviewProject[]): Card[] {
-  return sectionsOf(projects).map((s) => {
-    const listed = s.items[0]?.listed ?? true;
-    if (s.group) return { key: s.group, title: s.group, folder: folderOf(s), color: groupColor(s.items), items: s.items, group: s.group, umbrella: s.umbrella };
-    return listed
-      ? { key: ":loose", title: t("Without a group"), folder: null, about: t("Projects whose folder holds no other project of your list"), color: "var(--color-line)", items: s.items, group: null, umbrella: null }
-      : { key: ":others", title: t("Not on your list"), folder: null, about: t("Not on your list; it shows here while its window is open"), color: "var(--color-line)", items: s.items, group: null, umbrella: null };
+/** The pinned projects in the order of the bar, then the others in their groups: each project stands once. */
+function groupsOf(projects: OverviewProject[]): Group[] {
+  const pinned = projects.filter((p) => p.pinned).sort((a, b) => (a.barPlace ?? 1e6) - (b.barPlace ?? 1e6));
+  const sections = sectionsOf(projects).map((s): Group => {
+    const items = s.items.filter((p) => !p.pinned);
+    if (s.group) return { key: s.group, title: s.group, folder: folderOf(s), items, group: s.group, umbrella: s.umbrella };
+    return (s.items[0]?.listed ?? true)
+      ? { key: ":loose", title: t("Without a group"), folder: null, about: t("Projects whose folder holds no other project of your list"), items, group: null, umbrella: null }
+      : { key: ":others", title: t("Not on your list"), folder: null, about: t("Not on your list; it shows here while its window is open"), items, group: null, umbrella: null };
   });
+  return [{ key: PINNED, title: t("Pinned"), folder: null, about: t("In the project bar of every window, in this order"), items: pinned, group: null, umbrella: null }, ...sections].filter((g) => g.items.length > 0);
 }
 
 /** The marks of what waits: a pill with the number that ask, a dot for a finished turn. */
@@ -370,116 +363,30 @@ function Waits({ asks, done }: { asks: number; done: boolean }) {
   );
 }
 
-/**
- * "Sort by name" asks first: it replaces the order of every group, and the order dragged by hand
- * cannot be had back (user, 2026-12-04).
- */
-function SortButton({ count }: { count: number }) {
-  const [asking, setAsking] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!asking) return;
-    // Escape closes the question only, not the dialog behind it: caught before the dialog hears it
-    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), e.preventDefault(), setAsking(false));
-    const press = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setAsking(false);
-    window.addEventListener("keydown", key, true);
-    document.addEventListener("mousedown", press);
-    return () => {
-      window.removeEventListener("keydown", key, true);
-      document.removeEventListener("mousedown", press);
-    };
-  }, [asking]);
-  const sort = () => {
-    setAsking(false);
-    void sortProjects().catch((e) => tell(String(e)));
-  };
-  return (
-    <div ref={box} className="relative">
-      <button type="button" className={toolButton} aria-expanded={asking} title={t("Sort all projects by name")} onClick={() => setAsking((a) => !a)}>
-        <ArrowDownAZ className="size-4" />
-        {/* A narrow window keeps the icon; the label would break into three lines */}
-        <span className="whitespace-nowrap max-[1000px]:sr-only">{t("Sort by name")}</span>
-      </button>
-      {asking && (
-        <div role="dialog" aria-label={t("Sort by name")} className="absolute top-full right-0 z-30 mt-1.5 w-72 rounded-lg border border-line bg-card p-3 shadow-xl">
-          <p className="text-[12.5px] font-medium text-slate-100">{t("Sort all {projects} by name?", { projects: plural(count, "project") })}</p>
-          <p className="mt-1 text-[12px] text-slate-400">{t("Every group gets the order A to Z. The order you set by dragging is lost and cannot be restored.")}</p>
-          <div className="mt-3 flex justify-end gap-2">
-            <button type="button" onClick={() => setAsking(false)} className="h-7 rounded-md px-2.5 text-[12px] text-slate-300 hover:bg-overlay-hover">
-              {t("Cancel")}
-            </button>
-            {/* Not the default: Enter must not sort by accident */}
-            <button type="button" onClick={sort} className="h-7 rounded-md bg-brand-fill px-2.5 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover">
-              {t("Sort")}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Width a card column needs at least, and the gap between columns, in pixels. */
-const COLUMN_MIN = 300;
-const COLUMN_GAP = 12;
-
-/** How many card columns fit the area, followed as it changes size. */
-function useColumns(area: React.RefObject<HTMLDivElement | null>): number {
-  const [columns, setColumns] = useState(2);
-  useEffect(() => {
-    const el = area.current;
-    if (!el) return;
-    const measure = () => {
-      const style = getComputedStyle(el);
-      const inner = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      setColumns(Math.max(1, Math.floor((inner + COLUMN_GAP) / (COLUMN_MIN + COLUMN_GAP))));
-    };
-    measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [area]);
-  return columns;
-}
-
-/**
- * The cards in columns, each card into the column that is shortest so far, in the order of the list
- * (CSS columns put most cards into the first column and carried a card's margin to the top of the
- * next, user 2026-12-04). A card is as high as its head and its rows.
- */
-function columnsOf<T>(cards: T[], count: number, rows: (card: T) => number): T[][] {
-  const columns: T[][] = Array.from({ length: Math.max(1, count) }, () => []);
-  const heights = columns.map(() => 0);
-  for (const card of cards) {
-    const i = heights.indexOf(Math.min(...heights));
-    columns[i].push(card);
-    // Head 40 px, a row 37 px, the gap 12 px: the shape of `GroupCard`
-    heights[i] += 52 + rows(card) * 37;
-  }
-  return columns;
-}
-
 // ── The view ──────────────────────────────────────────────────────────────────
 
-type Filter = "all" | "pinned" | "waiting";
-
-const toolButton = "flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-slate-300 hover:bg-overlay-hover hover:text-slate-100";
 const iconButton = "grid size-8 place-items-center rounded-md text-slate-400 hover:bg-overlay-hover hover:text-slate-100";
 
+/** The session chosen last, for the life of the window: the overview comes back over a project as it was left. */
+let lastChosen: string | null = null;
+
 /**
- * The project management. `onClose`: it is a dialog over a project window (Escape and × close it);
- * without, it is the start page.
+ * Projects and sessions (E32, docs/PROJEKTE-UND-SESSIONS.md): the list of projects, beside it the sessions of all
+ * of them and the chosen one. `onClose`: it lies over a project window (Escape goes back to the project); without,
+ * it is a window of its own, the start page or apart beside the projects. It is no place to work in: what a
+ * session did is judged in its project, one click away.
  */
 export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWindow?: InWindow; onClose?: () => void }) {
   const [projects, setProjects] = useOverview();
   const now = useNow();
+  const apart = useApart();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
   const [collapsed, setCollapsed] = useState(loadCollapsed);
-  // The projects selected, in the order they were picked; one alone shows its details
+  // Several projects picked with Ctrl or Shift, in the order they were picked: for `Bulk`
   const [selected, setSelected] = useState<string[]>([]);
   const anchor = useRef<string | null>(null);
   const [picking, setPicking] = useState<{ name: string; color: string; mark: OverviewProject["mark"]; paths: string[] } | null>(null);
+  const [sorting, setSorting] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const menu = useContextMenu();
 
@@ -487,138 +394,130 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
   useEffect(() => void (inWindow.full && (document.title = t("CodeDeck – Overview"))), [inWindow.full]);
 
   const needle = query.trim().toLowerCase();
-  const passes = useCallback(
-    (p: OverviewProject) => {
-      if (needle && !p.name.toLowerCase().includes(needle) && !p.path.toLowerCase().includes(needle)) return false;
-      if (filter === "pinned") return !!p.pinned;
-      if (filter === "waiting") {
-        const r = reportOf(p, now);
-        return r.asks > 0 || r.done;
-      }
-      return true;
-    },
-    [needle, filter, now],
-  );
   // The groups come from all projects, so that searching does not regroup them; then each is filtered
-  const cards = useMemo(() => cardsOf(projects).map((c) => ({ ...c, shown: c.items.filter(passes) })), [projects, passes]);
-  const order = cards.flatMap((c) => (collapsed.has(c.key) && !needle ? [] : c.shown)).map((p) => p.path);
+  const groups = useMemo(() => {
+    const found = (p: OverviewProject) => !needle || p.name.toLowerCase().includes(needle) || p.path.toLowerCase().includes(needle);
+    return groupsOf(projects).map((g) => ({ ...g, shown: g.items.filter(found) }));
+  }, [projects, needle]);
+  // Searching shows what it found, folded or not
+  const isFolded = (key: string) => collapsed.has(key) && !needle;
+  const order = groups.flatMap((g) => (isFolded(g.key) ? [] : g.shown)).map((p) => p.path);
   const byPath = useMemo(() => new Map(projects.map((p) => [p.path, p])), [projects]);
   const listed = projects.filter((p) => p.listed);
-  const groupCount = cards.filter((c) => c.group).length;
-  const waiting = projects.filter((p) => {
-    const r = reportOf(p, now);
-    return r.asks > 0 || r.done;
-  }).length;
-  const detail = selected.length === 1 ? byPath.get(selected[0]) : undefined;
-  const area = useRef<HTMLDivElement>(null);
-  const columns = useColumns(area);
+
+  const rows = useMemo(() => rowsOf(projects, now), [projects, now]);
+  const [chosenId, setChosenId] = useState(lastChosen);
+  const choose = (id: string) => setChosenId((lastChosen = id));
+  // Until one is chosen, and when the chosen one is gone: the most urgent
+  const chosen = rows.find((r) => r.session.id === chosenId) ?? byUrgency(rows)[0]?.rows[0];
 
   // A project gone from the list is no longer selected
   useEffect(() => setSelected((old) => (old.every((p) => byPath.has(p)) ? old : old.filter((p) => byPath.has(p)))), [byPath]);
 
-  const fold = (key: string) =>
-    setCollapsed((old) => {
-      const next = new Set(old);
-      if (!next.delete(key)) next.add(key);
-      saveCollapsed(next);
-      return next;
-    });
-  const allFolded = cards.length > 0 && cards.every((c) => collapsed.has(c.key));
-  const foldAll = () => {
-    const next = allFolded ? new Set<string>() : new Set(cards.map((c) => c.key));
+  const foldTo = (next: Set<string>) => {
     saveCollapsed(next);
     setCollapsed(next);
   };
+  const fold = (key: string) => {
+    const next = new Set(collapsed);
+    if (!next.delete(key)) next.add(key);
+    foldTo(next);
+  };
+  const allFolded = groups.length > 0 && groups.every((g) => collapsed.has(g.key));
 
-  const select = (path: string, e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
+  const open = (path: string, newWindow: boolean) => {
+    const p = byPath.get(path);
+    if (!p || p.missing) return;
+    // One that has a window of its own is not shown in this one as well: its window comes to the front
+    inWindow.onOpen(path, newWindow || (!inWindow.full && !!p.label && path !== inWindow.current));
+  };
+  const press = (path: string, e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
     if (e.shiftKey && anchor.current) {
       const [a, b] = [order.indexOf(anchor.current), order.indexOf(path)].sort((x, y) => x - y);
       if (a >= 0) return setSelected((old) => [...new Set([...old, ...order.slice(a, b + 1)])]);
     }
-    anchor.current = path;
-    if (e.ctrlKey || e.metaKey) setSelected((old) => (old.includes(path) ? old.filter((p) => p !== path) : [...old, path]));
-    else setSelected([path]);
-  };
-  const open = (path: string, newWindow: boolean) => {
-    if (!projects.find((q) => q.path === path)?.missing) inWindow.onOpen(path, newWindow);
+    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+      anchor.current = path;
+      return setSelected((old) => (old.includes(path) ? old.filter((p) => p !== path) : [...old, path]));
+    }
+    setSelected([]);
+    open(path, false);
   };
 
-  // Escape steps back one thing at a time: the search, the selection, then the dialog; Ctrl+F searches
+  // Escape steps back one thing at a time: the search, the selection, then to the project underneath
+  useEscape(() => {
+    if (query) setQuery("");
+    else if (selected.length) setSelected([]);
+    else onClose?.();
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector("[role=menu],[role=dialog][aria-modal]")) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        search.current?.focus();
-        search.current?.select();
-        return;
-      }
-      if (e.key !== "Escape") return;
-      if (document.activeElement === search.current && query) setQuery("");
-      else if (selected.length) setSelected([]);
-      else onClose?.();
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "f" || document.querySelector("[role=dialog][aria-modal]")) return;
+      e.preventDefault();
+      search.current?.focus();
+      search.current?.select();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [query, selected.length, onClose]);
+  }, []);
 
-  // Dragging a project within its group: which one, where it would land, its ghost at the pointer
-  const [drag, setDrag] = useState<{ from: string; over: DropAt | null; ghost: { left: number; top: number; width: number } } | null>(null);
-  const mine = listed.map((p) => p.path);
-  const follow = (from: string, group: string, x0: number, y0: number, head: DOMRect) => {
+  // Dragging a project within its group: which one, where it would land, its ghost at the pointer. The pinned
+  // ones stand in the order of the project bar, so dragging them orders the bar
+  const [drag, setDrag] = useState<{ from: string; group: string; over: DropAt | null; ghost: { left: number; top: number; width: number } } | null>(null);
+  const placesIn = (group: string) => (group === PINNED ? groups.find((g) => g.key === PINNED)!.items : listed).map((p) => p.path);
+  const follow = (from: string, group: string, e: React.PointerEvent) => {
     let over: DropAt | null = null;
+    const head = e.currentTarget.getBoundingClientRect();
+    const y0 = e.clientY;
     followDrag(
-      x0,
+      e.clientX,
       y0,
-      (e) => {
+      (m) => {
         // The row of its group under the pointer
-        over = dropAt([...document.querySelectorAll<HTMLElement>(`li[data-project][data-group="${CSS.escape(group)}"]`)], e.clientY) ?? over;
-        setDrag({ from, over, ghost: { left: head.left, top: e.clientY - (y0 - head.top), width: head.width } });
+        over = dropAt([...document.querySelectorAll<HTMLElement>(`li[data-project][data-group="${CSS.escape(group)}"]`)], m.clientY) ?? over;
+        setDrag({ from, group, over, ghost: { left: head.left, top: m.clientY - (y0 - head.top), width: head.width } });
       },
       (dragged) => {
         setDrag(null);
-        const next = dragged && over && moved(mine, from, over.path, over.line);
+        const next = dragged && over && moved(placesIn(group), from, over.path, over.line);
         if (!next) return;
         // Shown at once; the backend's answer follows with the next state
-        setProjects([...next.flatMap((q) => byPath.get(q) ?? []), ...projects.filter((q) => !q.listed)]);
-        void reorderProjects(next).catch((err) => tell(String(err)));
+        if (group === PINNED) {
+          setProjects(projects.map((p) => (p.pinned ? { ...p, barPlace: next.indexOf(p.path) } : p)));
+          void reorderBar(next).catch((err) => tell(String(err)));
+        } else {
+          setProjects([...next.flatMap((q) => byPath.get(q) ?? []), ...projects.filter((q) => !q.listed)]);
+          void reorderProjects(next).catch((err) => tell(String(err)));
+        }
       },
     );
   };
 
   const rowMenu = (e: React.MouseEvent, p: OverviewProject) => {
-    const items: MenuItem[] = inWindow.full
-      ? [
-          { icon: ArrowRight, label: t("Open"), hint: t("Double-click"), run: () => open(p.path, false) },
-          ...(p.label ? [{ icon: p.visible ? EyeOff : Eye, label: p.visible ? t("Hide its window") : t("Show its window"), run: () => void toggleProjectWindow(p.label!) }] : []),
-        ]
-      : [
-          { icon: ArrowRight, label: t("Show it here"), hint: t("Double-click"), run: () => open(p.path, false) },
-          ...windowItems(p, inWindow, t("Ctrl+double-click")),
-        ];
-    if (p.missing) {
-      menu.open(e, p.name, [
-        { icon: Copy, label: t("Copy path"), run: () => copyText(p.path) },
-        { icon: ListX, label: t("Take off my list (nothing on disk changes)"), divider: true, run: () => void removeProject(p.path).catch((err) => tell(String(err))) },
-      ]);
-      return;
-    }
-    items.push({ icon: p.pinned ? PinOff : Pin, label: p.pinned ? t("Unpin from the bar") : t("Pin to the bar"), divider: true, run: () => void setProject(p.path, "pinned", !p.pinned) });
-    if (p.listed) items.push({ icon: Shapes, label: t("Change mark…"), run: () => setPicking({ name: markName(p.path, p.name), color: p.color, mark: p.mark, paths: [p.path] }) });
-    items.push({ icon: Copy, label: t("Copy path"), run: () => copyText(p.path) });
-    items.push(
-      p.listed
-        ? { icon: ListX, label: t("Take off my list (nothing on disk changes)"), divider: true, run: () => void removeProject(p.path).catch((err) => tell(String(err))) }
-        : { icon: ListPlus, label: t("Put it on my list"), divider: true, run: () => void addProject(p.path).catch((err) => tell(String(err))) },
-    );
-    menu.open(e, p.name, items);
+    const off: MenuItem = { icon: ListX, label: t("Take off my list (nothing on disk changes)"), divider: true, run: () => void removeProject(p.path).catch((err) => tell(String(err))) };
+    if (p.missing) return menu.open(e, p.name, [{ icon: Copy, label: t("Copy path"), run: () => copyText(p.path) }, off]);
+    menu.open(e, p.name, [
+      { icon: ArrowRight, label: t("Open"), run: () => open(p.path, false) },
+      ...(!inWindow.full
+        ? windowItems(p, inWindow, t("Middle click"))
+        : p.label
+          ? [{ icon: p.visible ? EyeOff : Eye, label: p.visible ? t("Hide its window") : t("Show its window"), run: () => void toggleProjectWindow(p.label!) }]
+          : []),
+      { icon: FolderOpen, label: t("Open the folder"), divider: true, run: () => void openPath(p.path).catch((err) => tell(String(err))) },
+      { icon: SquareTerminal, label: t("Terminal in the folder"), run: () => void openTerminalIn(p.path).catch((err) => tell(String(err))) },
+      { icon: Copy, label: t("Copy path"), run: () => copyText(p.path) },
+      { icon: p.pinned ? PinOff : Pin, label: p.pinned ? t("Unpin from the bar") : t("Pin to the bar"), divider: true, run: () => void setProject(p.path, "pinned", !p.pinned) },
+      ...(p.listed ? [{ icon: Shapes, label: t("Change mark…"), run: () => setPicking({ name: markName(p.path, p.name), color: p.color, mark: p.mark, paths: [p.path] }) }] : []),
+      p.listed ? off : { icon: ListPlus, label: t("Put it on my list"), divider: true, run: () => void addProject(p.path).catch((err) => tell(String(err))) },
+    ]);
   };
 
-  const groupMenu = (e: React.MouseEvent, card: Card) => {
-    const mineHere = card.items.filter((p) => p.listed);
+  const groupMenu = (e: React.MouseEvent, group: Group) => {
+    const mineHere = group.items.filter((p) => p.listed);
     const allPinned = mineHere.length > 0 && mineHere.every((p) => p.pinned);
     const items: MenuItem[] = [
-      { icon: collapsed.has(card.key) ? ChevronsUpDown : ChevronsDownUp, label: collapsed.has(card.key) ? t("Show the projects") : t("Fold away"), run: () => fold(card.key) },
+      { icon: collapsed.has(group.key) ? ChevronsUpDown : ChevronsDownUp, label: collapsed.has(group.key) ? t("Show the projects") : t("Fold away"), run: () => fold(group.key) },
+      { label: allFolded ? t("Show all groups") : t("Fold all groups away"), run: () => foldTo(allFolded ? new Set() : new Set(groups.map((g) => g.key))) },
     ];
     if (mineHere.length) {
       items.push({
@@ -627,10 +526,10 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
         divider: true,
         run: () => void pinProjects(mineHere.map((p) => p.path), !allPinned).catch((err) => tell(String(err))),
       });
-      items.push({ icon: Shapes, label: t("Change the mark of all projects…"), run: () => setPicking({ name: card.title, color: mineHere[0].color, mark: null, paths: mineHere.map((p) => p.path) }) });
+      items.push({ icon: Shapes, label: t("Change the mark of all projects…"), run: () => setPicking({ name: group.title, color: mineHere[0].color, mark: null, paths: mineHere.map((p) => p.path) }) });
     }
-    if (card.folder) items.push({ icon: FolderOpen, label: t("Open the folder"), divider: true, run: () => void openPath(card.folder!).catch((err) => tell(String(err))) });
-    menu.open(e, card.title, items);
+    if (group.folder) items.push({ icon: FolderOpen, label: t("Open the folder"), divider: true, run: () => void openPath(group.folder!).catch((err) => tell(String(err))) });
+    menu.open(e, group.title, items);
   };
 
   const addMenu = (e: React.MouseEvent) => {
@@ -638,227 +537,166 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
     menu.open({ ...e, clientX: r.left, clientY: r.bottom + 4, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() } as React.MouseEvent, t("Projects"), [
       { icon: FolderPlus, label: t("Add a project…"), run: () => void addOne() },
       { icon: FolderTree, label: t("All projects in a folder…"), hint: t("every folder in it"), run: () => void addAllIn() },
-      { icon: FolderOpen, label: t("Open a project…"), divider: true, run: () => void openOne(inWindow) },
+      { icon: FolderOpen, label: t("Open a project…"), run: () => void openOne(inWindow) },
+      ...(listed.length > 1 ? [{ icon: ArrowDownAZ, label: t("Sort all projects by name…"), divider: true, run: () => setSorting(true) }] : []),
     ]);
   };
 
-  const chosen = selected.map((p) => byPath.get(p)).filter((p): p is OverviewProject => !!p);
+  const picked = selected.map((p) => byPath.get(p)).filter((p): p is OverviewProject => !!p);
+  const under = !inWindow.full && inWindow.current ? byPath.get(inWindow.current) : undefined;
 
   return (
-    <InWindowContext.Provider value={inWindow}>
-      <div className={`relative flex min-h-0 flex-col bg-panel text-[13px] ${inWindow.full ? "h-screen" : "h-full"}`}>
-        <header className="zone-tabs flex h-13 shrink-0 items-center gap-3 border-b border-line pr-2 pl-4">
+    <div className={`relative grid min-h-0 grid-cols-[minmax(170px,270px)_minmax(230px,350px)_minmax(300px,1fr)] bg-panel text-[13px] ${inWindow.full ? "h-screen" : "h-full"}`}>
+      <section aria-label={t("Projects")} className="flex min-h-0 min-w-0 flex-col border-r border-line">
+        <header className="zone-tabs flex h-11 shrink-0 items-center gap-0.5 border-b border-line pr-1.5 pl-3">
           {inWindow.full && (
             // The menu beside the logo, as in the project window (user, 2026-12-04)
-            <span className="-ml-1 flex items-center gap-0.5">
+            <span className="-ml-1.5 flex items-center">
               <img src="/codedeck.svg" alt="" className="mx-1 size-5" />
               <AppMenu />
             </span>
           )}
-          <h1 className="text-[15px] font-semibold text-slate-100">{t("Projects")}</h1>
-          {listed.length > 0 && (
-            <span className="text-[12px] whitespace-nowrap text-slate-500">
-              {plural(listed.length, "project")}
-              {groupCount > 0 && ` · ${plural(groupCount, "group")}`}
-            </span>
-          )}
-          <label className="mx-auto flex h-8 w-full max-w-[420px] min-w-40 items-center gap-2 rounded-lg border border-line bg-base px-2.5 text-slate-500 focus-within:border-ai">
-            <Search className="size-3.5 shrink-0" />
-            <input
-              ref={search}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && order.length === 1) open(order[0], e.ctrlKey || e.metaKey);
-              }}
-              placeholder={t("Search names and paths")}
-              spellCheck={false}
-              className="min-w-0 flex-1 bg-transparent text-slate-100 outline-none placeholder:text-slate-600"
-            />
-            <kbd className="rounded border border-line px-1 font-mono text-[10px] text-slate-500">{t("Ctrl+F")}</kbd>
-          </label>
-          {listed.length > 1 && <SortButton count={listed.length} />}
-          <button type="button" onClick={addMenu} className="flex h-8 items-center gap-1.5 rounded-md bg-brand-fill px-3 text-[12px] font-medium whitespace-nowrap text-on-accent hover:bg-brand-fill-hover">
+          <h1 className="min-w-0 flex-1 truncate text-[14px] font-semibold text-slate-100">{t("Projects")}</h1>
+          <button type="button" aria-haspopup="menu" aria-label={t("Add projects, sort")} title={t("Add projects, sort")} onClick={addMenu} className={iconButton}>
             <Plus className="size-4" />
-            {t("Add")}
-            <ChevronDown className="size-3.5" />
           </button>
-          {!inWindow.full && (
-            <button type="button" aria-label={t("Close")} title={t("Close (Esc)")} onClick={onClose} className={iconButton}>
-              <X className="size-4" />
-            </button>
-          )}
+          <button
+            type="button"
+            aria-pressed={apart}
+            aria-label={t("In a window of its own")}
+            title={apart ? t("It stands in a window of its own, projects open beside it.\nClick: over the project again") : t("In a window of its own: it stays, projects open beside it")}
+            onClick={() => (apart || onClose?.(), void setOverviewApart(!apart).catch((e) => tell(String(e))))}
+            className={apart ? "grid size-8 place-items-center rounded-md bg-ai/20 text-ai hover:bg-ai/30" : iconButton}
+          >
+            <PictureInPicture2 className="size-4" />
+          </button>
         </header>
-        <div className="flex min-h-0 flex-1">
-          <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-            {projects.length > 0 && (
-              <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line px-4">
-                <FilterChip on={filter === "all"} label={t("All")} n={listed.length} onClick={() => setFilter("all")} />
-                <FilterChip on={filter === "pinned"} label={t("Pinned")} n={listed.filter((p) => p.pinned).length} onClick={() => setFilter("pinned")} />
-                <FilterChip on={filter === "waiting"} label={t("Needs you")} n={waiting} onClick={() => setFilter("waiting")} tone={waiting ? "text-changed" : undefined} />
-                <span className="flex-1" />
-                <button type="button" title={allFolded ? t("Show all groups") : t("Fold all groups away")} onClick={foldAll} className={iconButton}>
-                  {allFolded ? <ChevronsUpDown className="size-4" /> : <ChevronsDownUp className="size-4" />}
-                </button>
-              </div>
-            )}
-            <div ref={area} className="min-h-0 flex-1 overflow-y-auto p-4 pb-20 [scrollbar-gutter:stable]" onClick={(e) => e.target === e.currentTarget && setSelected([])}>
-              {projects.length === 0 ? (
-                <EmptyList />
-              ) : cards.every((c) => c.shown.length === 0) ? (
-                <p className="py-10 text-center text-slate-500">{needle ? t("No project matches “{query}”", { query: query.trim() }) : t("Nothing here right now")}</p>
-              ) : (
-                // Nothing here to select as text; a press that becomes a drag must not mark text on its way
-                <div className="flex items-start gap-3 select-none">
-                  {columnsOf(
-                    cards.filter((c) => c.shown.length > 0),
-                    columns,
-                    (c) => (collapsed.has(c.key) && !needle ? 0 : c.shown.length),
-                  ).map((column, i) => (
-                    <div key={i} className="flex min-w-0 flex-1 flex-col gap-3">
-                      {column.map((card) => (
-                        <GroupCard
-                          key={card.key}
-                          card={card}
-                          items={card.shown}
-                          // Searching shows what it found, folded or not
-                          folded={collapsed.has(card.key) && !needle}
+        <label className="mx-2 mt-2 flex h-8 shrink-0 items-center gap-2 rounded-lg border border-line bg-base px-2.5 text-slate-500 focus-within:border-ai">
+          <Search className="size-3.5 shrink-0" />
+          <input
+            ref={search}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && order.length > 0 && needle && open(order[0], e.ctrlKey || e.metaKey)}
+            placeholder={t("Search projects")}
+            spellCheck={false}
+            className="min-w-0 flex-1 bg-transparent text-slate-100 outline-none placeholder:text-slate-600"
+          />
+          <kbd className="rounded border border-line px-1 font-mono text-[10px] text-slate-500 max-[1000px]:hidden">{t("Ctrl+F")}</kbd>
+        </label>
+        {/* Nothing here to select as text; a press that becomes a drag must not mark text on its way */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4 select-none">
+          {projects.length === 0 ? (
+            <EmptyList inWindow={inWindow} />
+          ) : needle && order.length === 0 ? (
+            <p className="py-8 text-center text-slate-500">{t("No project matches “{query}”", { query: query.trim() })}</p>
+          ) : (
+            groups
+              .filter((g) => g.shown.length > 0)
+              .map((g) => (
+                <section key={g.key} aria-label={g.title}>
+                  <GroupHead group={g} count={g.shown.length} folded={isFolded(g.key)} now={now} onFold={() => fold(g.key)} onMenu={(e) => groupMenu(e, g)} />
+                  {!isFolded(g.key) && (
+                    <ul>
+                      {g.shown.map((p) => (
+                        <ProjectRow
+                          key={p.path}
+                          project={p}
+                          name={g.key === PINNED ? (shortNameOf(projects, p.path) ?? p.name) : nameIn(p.name, g.group)}
+                          group={g.key}
+                          umbrella={p.path === g.umbrella}
+                          shown={p.path === inWindow.current}
+                          selected={selected.includes(p.path)}
+                          dragged={drag?.from === p.path}
+                          line={drag?.over?.path === p.path && moved(placesIn(drag.group), drag.from, p.path, drag.over.line) ? drag.over.line : null}
                           now={now}
-                          selected={selected}
-                          drag={drag}
-                          onFold={() => fold(card.key)}
-                          onMenu={(e) => groupMenu(e, card)}
-                          onSelect={select}
-                          onOpen={open}
-                          onRowMenu={rowMenu}
-                          onPress={(p, e) => {
-                            // Only my projects have a place in the list; the group's own folder stands first
-                            if (e.button !== 0 || !p.listed || p.path === card.umbrella) return;
-                            follow(p.path, card.key, e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
-                          }}
+                          onPress={(e) => press(p.path, e)}
+                          onNewWindow={() => open(p.path, true)}
+                          onMenu={(e) => rowMenu(e, p)}
+                          // Only my projects have a place in the list; the group's own folder stands first
+                          onDrag={!p.listed || p.path === g.umbrella ? undefined : (e) => follow(p.path, g.key, e)}
                         />
                       ))}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            {chosen.length > 1 && <Bulk chosen={chosen} onPick={setPicking} onClear={() => setSelected([])} />}
-            <Told />
-          </main>
-          {detail ? (
-            <Details project={detail} name={shortNameOf(projects, detail.path) ?? detail.name} all={projects} onPick={setPicking} onClose={() => setSelected([])} />
-          ) : (
-            <Summary projects={projects} cards={cards} now={now} onSelect={(path) => setSelected([path])} onOpen={(path) => open(path, false)} />
+                    </ul>
+                  )}
+                </section>
+              ))
           )}
         </div>
-        {drag && <DragGhost project={byPath.get(drag.from)} name={shortNameOf(projects, drag.from) ?? ""} at={drag.ghost} />}
-        {menu.element}
-        {picking && (
-          <MarkPicker
-            name={picking.name}
-            color={picking.color}
-            mark={picking.mark}
-            onCancel={() => setPicking(null)}
-            onDone={(mark) => {
-              void Promise.all(picking.paths.map((path) => setProject(path, "mark", mark))).catch((e) => tell(String(e)));
-              setPicking(null);
-            }}
-          />
-        )}
-      </div>
-    </InWindowContext.Provider>
+        <footer className={`flex ${BAR_HEIGHT} shrink-0 items-center gap-2 border-t border-line px-3 text-[11.5px] text-slate-500`}>
+          {under ? (
+            <button type="button" onClick={onClose} title={t("Back to the project, as you left it")} className="action-text flex min-w-0 items-center gap-1.5 text-slate-200">
+              <ArrowLeft className="size-3.5 shrink-0" />
+              <span className="truncate">{shortNameOf(projects, under.path) ?? under.name}</span>
+              <kbd className="rounded border border-line px-1 font-mono text-[10px] text-slate-500">{t("Esc")}</kbd>
+            </button>
+          ) : (
+            <span className="truncate">{apart ? t("Projects open beside this window") : t("Click: open · right click: more")}</span>
+          )}
+        </footer>
+      </section>
+      <SessionList rows={rows} projects={projects} now={now} chosen={chosen?.session.id ?? null} onChoose={choose} onMenu={(e, row) => menu.open(e, titleOf(row.session), [{ icon: ArrowRight, label: t("Open in the project"), run: () => open(row.project.path, false) }, ...sessionItems(row, tell)])} />
+      <SessionPane row={chosen} name={chosen ? (shortNameOf(projects, chosen.project.path) ?? chosen.project.name) : ""} now={now} onOpen={() => chosen && open(chosen.project.path, false)} onError={tell} />
+      {picked.length > 0 && <Bulk chosen={picked} onPick={setPicking} onClear={() => setSelected([])} />}
+      <Told />
+      {drag && <DragGhost project={byPath.get(drag.from)} name={shortNameOf(projects, drag.from) ?? ""} at={drag.ghost} />}
+      {menu.element}
+      {sorting && <SortDialog count={listed.length} onClose={() => setSorting(false)} />}
+      {picking && (
+        <MarkPicker
+          name={picking.name}
+          color={picking.color}
+          mark={picking.mark}
+          onCancel={() => setPicking(null)}
+          onDone={(mark) => {
+            void Promise.all(picking.paths.map((path) => setProject(path, "mark", mark))).catch((e) => tell(String(e)));
+            setPicking(null);
+          }}
+        />
+      )}
+    </div>
   );
 }
 
-function FilterChip({ on, label, n, onClick, tone }: { on: boolean; label: string; n: number; onClick: () => void; tone?: string }) {
+/**
+ * "Sort by name" asks first: it replaces the order of every group, and the order dragged by hand
+ * cannot be had back (user, 2026-12-04).
+ */
+function SortDialog({ count, onClose }: { count: number; onClose: () => void }) {
+  return (
+    <DialogFrame label={t("Sort by name")} onClose={onClose} className="w-80 p-4">
+      <p className="font-medium text-slate-100">{t("Sort all {projects} by name?", { projects: plural(count, "project") })}</p>
+      <p className="mt-1 text-[12px] text-slate-400">{t("Every group gets the order A to Z. The order you set by dragging is lost and cannot be restored.")}</p>
+      <div className="mt-4 flex justify-end gap-2">
+        <button type="button" onClick={onClose} className="h-7 rounded-md px-2.5 text-[12px] text-slate-300 hover:bg-overlay-hover">
+          {t("Cancel")}
+        </button>
+        {/* Not the default: Enter must not sort by accident */}
+        <button type="button" onClick={() => (onClose(), void sortProjects().catch((e) => tell(String(e))))} className="h-7 rounded-md bg-brand-fill px-2.5 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover">
+          {t("Sort")}
+        </button>
+      </div>
+    </DialogFrame>
+  );
+}
+
+/** A group's head: a click folds it; folded, it says what waits inside. */
+function GroupHead({ group, count, folded, now, onFold, onMenu }: { group: Group; count: number; folded: boolean; now: number; onFold: () => void; onMenu: (e: React.MouseEvent) => void }) {
+  const reports = folded ? group.items.map((p) => reportOf(p, now)) : [];
   return (
     <button
       type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={`flex h-7 items-center gap-1.5 rounded-full border px-3 text-[12px] ${on ? "border-ai bg-ai/15 text-slate-100" : "border-line text-slate-300 hover:bg-overlay-hover"}`}
+      aria-expanded={!folded}
+      title={[group.about, group.folder && homeShort(group.folder), t("Right click: for all projects in {group}", { group: group.title })].filter(Boolean).join("\n")}
+      onClick={onFold}
+      onContextMenu={onMenu}
+      className="mt-2 flex h-7 w-full items-center gap-1.5 rounded px-1 text-left text-[11.5px] font-semibold text-slate-400 hover:text-slate-200"
     >
-      {label}
-      <span className={tone ?? "text-slate-500"}>{n}</span>
+      <ChevronRight className={`size-3.5 shrink-0 text-slate-500 transition-transform ${folded ? "" : "rotate-90"}`} />
+      <span className="truncate">{group.title}</span>
+      <span className="font-normal text-slate-500">{count}</span>
+      <Waits asks={reports.reduce((n, r) => n + r.asks, 0)} done={reports.some((r) => r.done)} />
     </button>
-  );
-}
-
-/** One group as a card: a stripe in its colour, its head with name, count, folder and what waits. */
-function GroupCard(props: {
-  card: Card;
-  items: OverviewProject[];
-  folded: boolean;
-  now: number;
-  selected: string[];
-  drag: { from: string; over: DropAt | null } | null;
-  onFold: () => void;
-  onMenu: (e: React.MouseEvent) => void;
-  onSelect: (path: string, e: React.MouseEvent | React.KeyboardEvent) => void;
-  onOpen: (path: string, newWindow: boolean) => void;
-  onRowMenu: (e: React.MouseEvent, p: OverviewProject) => void;
-  onPress: (p: OverviewProject, e: React.PointerEvent) => void;
-}) {
-  const { card, items, now } = props;
-  const reports = items.map((p) => reportOf(p, now));
-  const asks = reports.reduce((n, r) => n + r.asks, 0);
-  const done = reports.some((r) => r.done);
-  const mine = card.items.filter((p) => p.listed).map((p) => p.path);
-  return (
-    <section className="group/card overflow-hidden rounded-lg border border-line border-t-3 bg-card" style={{ borderTopColor: card.color }}>
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={!props.folded}
-        title={[card.about, props.folded ? t("Show the projects") : t("Fold away")].filter(Boolean).join("\n")}
-        onClick={props.onFold}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), props.onFold())}
-        onContextMenu={props.onMenu}
-        className="flex h-10 cursor-pointer items-center gap-2 pr-1.5 pl-2 hover:bg-raised/50"
-      >
-        <ChevronRight className={`size-3.5 shrink-0 text-slate-500 transition-transform ${props.folded ? "" : "rotate-90"}`} />
-        <span className="truncate font-semibold text-slate-100">{card.title}</span>
-        <span className="text-[12px] text-slate-500">{items.length}</span>
-        <Waits asks={asks} done={done} />
-        <span className="flex-1" />
-        {card.folder && <span className="min-w-0 truncate font-mono text-[10.5px] text-slate-500">{homeShort(card.folder)}</span>}
-        <button
-          type="button"
-          aria-label={t("For all projects in {group}", { group: card.title })}
-          title={t("For all projects in {group}", { group: card.title }) + "\n" + t("Also: right click")}
-          onClick={(e) => (e.stopPropagation(), props.onMenu(e))}
-          className="grid size-6 shrink-0 place-items-center rounded text-slate-500 hover:bg-overlay-hover hover:text-slate-100"
-        >
-          <Ellipsis className="size-4" />
-        </button>
-      </div>
-      {!props.folded && (
-        <ul>
-          {items.map((p) => {
-            const dragged = props.drag?.from === p.path;
-            const over = props.drag?.over?.path === p.path && moved(mine, props.drag.from, p.path, props.drag.over.line) ? props.drag.over.line : null;
-            return (
-              <ProjectRow
-                key={p.path}
-                project={p}
-                name={nameIn(p.name, card.group)}
-                group={card.key}
-                umbrella={p.path === card.umbrella}
-                selected={props.selected.includes(p.path)}
-                dragged={dragged}
-                line={over}
-                now={now}
-                onSelect={props.onSelect}
-                onOpen={props.onOpen}
-                onMenu={props.onRowMenu}
-                onPress={props.onPress}
-              />
-            );
-          })}
-        </ul>
-      )}
-    </section>
   );
 }
 
@@ -867,52 +705,40 @@ function ProjectRow(props: {
   name: string;
   group: string;
   umbrella: boolean;
+  /** The project this window shows underneath */
+  shown: boolean;
   selected: boolean;
   dragged: boolean;
   line: "before" | "after" | null;
   now: number;
-  onSelect: (path: string, e: React.MouseEvent | React.KeyboardEvent) => void;
-  onOpen: (path: string, newWindow: boolean) => void;
-  onMenu: (e: React.MouseEvent, p: OverviewProject) => void;
-  onPress: (p: OverviewProject, e: React.PointerEvent) => void;
+  onPress: (e: React.MouseEvent) => void;
+  onNewWindow: () => void;
+  onMenu: (e: React.MouseEvent) => void;
+  onDrag?: (e: React.PointerEvent) => void;
 }) {
-  const { project: p, now } = props;
-  const inWindow = useContext(InWindowContext);
+  const { project: p, now, shown } = props;
   const accounts = useAccounts();
-  const sessions = (p.state?.sessions ?? []).filter((s) => relevant(s, now));
   const report = reportOf(p, now);
-  const state = report.asks
-    ? { word: t("asks"), className: "text-changed" }
-    : sessions.some((s) => s.status === "working")
-      ? { word: t("working"), className: "text-ai" }
-      : report.done
-        ? { word: t("done"), className: "text-added" }
-        : null;
-  const shown = inWindow.current === p.path;
-  const look = p.account ? accountLook(accounts, p.account) : null;
+  const works = (p.state?.sessions ?? []).some((s) => relevant(s, now) && s.status === "working");
+  const plan = p.plan && planLine(p.plan);
+  // What the details beside the cards said, for whoever wants to know
+  const about = [p.path, plan && t("Plan: {plan}", { plan }), p.account && t("Last started with {account}", { account: accountLook(accounts, p.account).name }), p.missing && t("The folder no longer exists")];
   return (
-    <li data-project={p.listed ? p.path : undefined} data-group={props.group} className={`relative border-t border-line/40 ${props.dragged ? "opacity-35" : ""}`}>
-      {props.line && <span className={`pointer-events-none absolute right-2 left-2 z-10 h-0.5 rounded-full bg-ai ${props.line === "before" ? "-top-px" : "-bottom-px"}`} />}
-      <div
-        role="option"
-        aria-selected={props.selected}
-        tabIndex={0}
-        onPointerDown={(e) => props.onPress(p, e)}
-        onClick={(e) => props.onSelect(p.path, e)}
-        onDoubleClick={(e) => props.onOpen(p.path, e.ctrlKey || e.metaKey)}
-        onAuxClick={(e) => e.button === 1 && props.onOpen(p.path, true)}
-        onContextMenu={(e) => props.onMenu(e, p)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") props.onOpen(p.path, e.ctrlKey || e.metaKey);
-          else if (e.key === " ") (e.preventDefault(), props.onSelect(p.path, e));
-        }}
-        title={[p.path, inWindow.full ? t("Double-click: open") : t("Double-click: show it here · Ctrl+double-click or middle click: in a new window")].join("\n")}
-        className={`group/row flex h-9 cursor-default items-center gap-2 pr-1.5 pl-2.5 outline-none focus-visible:ring-1 focus-visible:ring-ai focus-visible:ring-inset ${
-          props.selected ? "bg-ai/15" : shown ? "project-shown" : "hover-project"
-        }`}
+    <li data-project={props.onDrag ? p.path : undefined} data-group={props.group} className={`relative ${props.dragged ? "opacity-35" : ""}`}>
+      {props.line && <span className={`pointer-events-none absolute right-1 left-1 z-10 h-0.5 rounded-full bg-ai ${props.line === "before" ? "-top-px" : "-bottom-px"}`} />}
+      <button
+        type="button"
+        aria-pressed={props.selected || undefined}
+        title={about.filter(Boolean).join("\n")}
+        onPointerDown={(e) => e.button === 0 && props.onDrag?.(e)}
+        // A folder that is gone cannot be shown: its menu says what is left to do
+        onClick={(e) => (p.missing && !e.ctrlKey && !e.shiftKey ? props.onMenu(e) : props.onPress(e))}
+        onAuxClick={(e) => e.button === 1 && props.onNewWindow()}
+        onContextMenu={props.onMenu}
+        className={`group/row flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-ai focus-visible:ring-inset ${props.selected ? "bg-ai/15" : shown ? "project-shown" : "hover-project"}`}
       >
-        <ProjectMark project={p} size={22} />
-        <span className={`min-w-0 truncate ${p.missing ? "text-slate-500 line-through" : shown ? "font-semibold text-brand-soft" : p.listed ? "font-medium text-slate-100" : "text-slate-400"}`}>{props.name}</span>
+        <ProjectMark project={p} size={20} />
+        <span className={`min-w-0 truncate ${p.missing ? "text-slate-500 line-through" : shown ? "font-semibold text-brand-soft" : p.listed ? "text-slate-100" : "text-slate-400"}`}>{props.name}</span>
         {props.umbrella && (
           <span title={t("The group's folder: it holds the projects below")} className="flex shrink-0 text-slate-500">
             <Folder className="size-3.5" />
@@ -920,33 +746,21 @@ function ProjectRow(props: {
         )}
         {p.label && p.visible && !shown && <span title={t("Its window is open")} className="size-1.5 shrink-0 rounded-full bg-slate-400" />}
         <span className="flex-1" />
-        {p.missing && <span title={t("The folder no longer exists")} className="shrink-0 text-[11.5px] text-problem">{t("folder missing")}</span>}
-        {state && (
-          <span className={`flex shrink-0 items-center gap-1 text-[11.5px] ${state.className}`}>
-            {report.asks > 0 && <Waits asks={report.asks} done={false} />}
-            {!report.asks && report.done && <span className="size-2 rounded-full bg-added" />}
-            {state.word === t("working") && <Loader className="size-3 animate-spin [animation-duration:2.5s]" />}
-            {state.word}
-          </span>
+        {p.missing ? (
+          <span className="shrink-0 text-[11.5px] text-problem">{t("folder missing")}</span>
+        ) : (
+          <>
+            <span className="flex shrink-0 items-center gap-1 group-hover/row:hidden group-focus-visible/row:hidden">
+              <Waits asks={report.asks} done={!report.asks && report.done} />
+              {!report.asks && !report.done && works && <Loader aria-label={t("working")} className="size-3.5 animate-spin text-ai [animation-duration:2.5s]" />}
+            </span>
+            <span className="hidden shrink-0 items-center gap-1 text-[12px] text-brand-soft group-hover/row:flex group-focus-visible/row:flex">
+              {t("Open")}
+              <ArrowRight className="size-3.5" />
+            </span>
+          </>
         )}
-        {/* Not a setting: the configuration the last session started with, the default of the next */}
-        {look && (
-          <span title={t("Last started with {account}", { account: look.name })} className="flex shrink-0 opacity-80">
-            <AccountMark account={look} size={14} />
-          </span>
-        )}
-        <button
-          type="button"
-          aria-label={p.pinned ? t("Unpin from the bar") : t("Pin to the bar")}
-          title={p.pinned ? t("Pinned to the bar · click to unpin") : t("Pin to the bar")}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => (e.stopPropagation(), void setProject(p.path, "pinned", !p.pinned))}
-          onDoubleClick={(e) => e.stopPropagation()}
-          className={`grid size-6 shrink-0 place-items-center rounded hover:bg-overlay-hover ${p.pinned ? "text-slate-200" : "text-slate-600 opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100"}`}
-        >
-          <Pin className={`size-3.5 ${p.pinned ? "fill-current/25" : ""}`} />
-        </button>
-      </div>
+      </button>
     </li>
   );
 }
@@ -987,325 +801,6 @@ function Bulk({ chosen, onPick, onClear }: { chosen: OverviewProject[]; onPick: 
   );
 }
 
-/** The side panel while no single project is chosen: what all projects come to, and what needs you. */
-function Summary({ projects, cards, now, onSelect, onOpen }: { projects: OverviewProject[]; cards: Card[]; now: number; onSelect: (path: string) => void; onOpen: (path: string) => void }) {
-  const accounts = useAccounts();
-  const mine = projects.filter((p) => p.listed);
-  const live = (p: OverviewProject) => (p.state?.sessions ?? []).filter((s) => relevant(s, now));
-  const waiting = projects.filter((p) => {
-    const r = reportOf(p, now);
-    return r.asks > 0 || r.done;
-  });
-  const working = projects.filter((p) => live(p).some((s) => s.status === "working"));
-  const sessions = projects.reduce((n, p) => n + live(p).length, 0);
-  const plans = mine.flatMap((p) => (p.plan ? [p.plan] : []));
-  const sum = (key: "tasks" | "questions" | "ideas") => plans.reduce((n, p) => n + p[key], 0);
-  const byAccount = new Map<string, number>();
-  for (const p of mine) if (p.account) byAccount.set(p.account, (byAccount.get(p.account) ?? 0) + 1);
-  const heading = "mt-5 mb-1.5 text-[10.5px] font-semibold tracking-wider text-slate-500 uppercase";
-  const tile = (n: number, label: string) => (
-    <div className="rounded-md border border-line/60 bg-base px-2.5 py-2">
-      <div className="text-[18px] leading-tight font-semibold text-slate-100">{n}</div>
-      <div className="text-[11px] text-slate-500">{label}</div>
-    </div>
-  );
-  const row = (p: OverviewProject, right: React.ReactNode) => (
-    <li key={p.path}>
-      <button
-        type="button"
-        title={t("Click: its details · double click: open")}
-        onClick={() => onSelect(p.path)}
-        onDoubleClick={() => onOpen(p.path)}
-        className="flex h-8 w-full items-center gap-2 rounded px-1.5 text-left hover-project"
-      >
-        <ProjectMark project={p} size={18} />
-        <span className="min-w-0 flex-1 truncate text-slate-200">{shortNameOf(projects, p.path) ?? p.name}</span>
-        {right}
-      </button>
-    </li>
-  );
-  return (
-    <aside aria-label={t("Overview")} className="flex w-[300px] shrink-0 flex-col border-l border-line bg-base/40">
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[15px] font-semibold text-slate-100">{t("Overview")}</h3>
-          <Tooltip content={<span>{t("Click a project for its details; a double click opens it.")}</span>}>
-            <span className="rounded p-1 text-slate-500 hover:text-slate-200" aria-label={t("More about this")}>
-              <CircleHelp className="size-3.5" />
-            </span>
-          </Tooltip>
-        </div>
-        <div className="mt-3 grid grid-cols-2 gap-1.5">
-          {tile(mine.length, t("projects"))}
-          {tile(cards.filter((c) => c.group).length, t("groups"))}
-          {tile(mine.filter((p) => p.pinned).length, t("pinned"))}
-          {tile(projects.filter((p) => p.label && p.visible).length, t("windows open"))}
-        </div>
-
-        <h4 className={heading}>{t("Needs you")}</h4>
-        {waiting.length ? (
-          <ul className="-mx-1.5">
-            {waiting.map((p) => {
-              const r = reportOf(p, now);
-              return row(
-                p,
-                <span className="flex shrink-0 items-center gap-1.5">
-                  <Waits asks={r.asks} done={!r.asks && r.done} />
-                  <span className={`text-[11px] ${r.asks ? "text-changed" : "text-added"}`}>{r.asks ? t("asks") : t("done")}</span>
-                </span>,
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="text-[12px] text-slate-500">{t("Nothing waits for you.")}</p>
-        )}
-
-        <h4 className={heading}>{t("AI sessions")}</h4>
-        <p className="text-[12px] text-slate-400">{sessions ? t("{sessions} in {projects}", { sessions: plural(sessions, "AI session"), projects: plural(projects.filter((p) => live(p).length).length, "project") }) : t("None running")}</p>
-        {working.length > 0 && (
-          <ul className="-mx-1.5 mt-1">
-            {working.map((p) =>
-              row(
-                p,
-                <span className="flex shrink-0 items-center gap-1 text-[11px] text-ai">
-                  <Loader className="size-3 animate-spin [animation-duration:2.5s]" />
-                  {t("working")}
-                </span>,
-              ),
-            )}
-          </ul>
-        )}
-
-        {plans.length > 0 && (
-          <>
-            <h4 className={heading}>{t("Plans")}</h4>
-            <p title={t("From the projects' planning files")} className="text-[12px] text-slate-400">
-              {[plural(plans.length, "project"), sum("tasks") && plural(sum("tasks"), "task"), sum("questions") && plural(sum("questions"), "open question"), sum("ideas") && plural(sum("ideas"), "idea")].filter(Boolean).join(" · ")}
-            </p>
-          </>
-        )}
-
-        {byAccount.size > 0 && (
-          <>
-            <h4 className={heading}>{t("Last started with")}</h4>
-            <ul className="flex flex-col gap-1">
-              {[...byAccount.entries()]
-                .sort((a, b) => b[1] - a[1])
-                .map(([dir, n]) => {
-                  const look = accountLook(accounts, dir);
-                  return (
-                    <li key={dir} className="flex items-center gap-2 text-[12px] text-slate-300">
-                      <AccountMark account={look} size={14} />
-                      <span className="min-w-0 flex-1 truncate">{look.name}</span>
-                      <span className="text-slate-500">{plural(n, "project")}</span>
-                    </li>
-                  );
-                })}
-            </ul>
-          </>
-        )}
-
-        {projects.some((p) => !p.listed) && (
-          <p className="mt-5 text-[11.5px] text-slate-500">{t("Not on your list, here while its window is open: {n}", { n: projects.filter((p) => !p.listed).length })}</p>
-        )}
-      </div>
-    </aside>
-  );
-}
-
-/** Everything about one project, beside the cards: open it, pin it, its plan and sessions. */
-function Details({ project: p, name, all, onPick, onClose }: { project: OverviewProject; name: string; all: OverviewProject[]; onPick: (pick: { name: string; color: string; mark: OverviewProject["mark"]; paths: string[] }) => void; onClose: () => void }) {
-  const inWindow = useContext(InWindowContext);
-  const now = useNow();
-  const sessions = (p.state?.sessions ?? []).filter((s) => relevant(s, now));
-  const pending = usePending(p.path, p.state?.sessions ?? [], 5000);
-  const plan = p.plan && planLine(p.plan);
-  const button = "flex h-8 items-center justify-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-slate-200 hover:bg-overlay-hover";
-  const heading = "mt-4 mb-1.5 text-[10.5px] font-semibold tracking-wider text-slate-500 uppercase";
-  return (
-    <aside aria-label={t("Details")} className="flex w-[300px] shrink-0 flex-col border-l border-line bg-base/40">
-      <div className="flex justify-end p-1.5 pb-0">
-        <button type="button" aria-label={t("Close (Esc)")} title={t("Close (Esc)")} onClick={onClose} className="grid size-6 place-items-center rounded text-slate-500 hover:bg-overlay-hover hover:text-slate-100">
-          <X className="size-3.5" />
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-        <div className="flex flex-col items-center gap-1 border-b border-line/60 pb-3 text-center">
-          <button
-            type="button"
-            disabled={!p.listed}
-            title={p.listed ? t("Change mark…") : undefined}
-            onClick={() => onPick({ name: p.name, color: p.color, mark: p.mark, paths: [p.path] })}
-            className="mark-switch rounded-full"
-          >
-            <ProjectMark project={p} size={52} />
-          </button>
-          <span className="selectable mt-1 text-[16px] font-semibold text-slate-100">{name}</span>
-          <span className="flex items-center gap-1 font-mono text-[11px] break-all text-slate-500">
-            <span className="selectable">{homeShort(p.path)}</span>
-            <button type="button" aria-label={t("Copy path")} title={t("Copy path")} onClick={() => copyText(p.path)} className="grid size-5 shrink-0 place-items-center rounded hover:bg-overlay-hover hover:text-slate-200">
-              <Copy className="size-3" />
-            </button>
-          </span>
-          {p.missing && <span className="text-[11.5px] text-problem">{t("This folder no longer exists. Take the project off your list.")}</span>}
-          {!p.listed && <span className="text-[11.5px] text-slate-500">{t("Not on your list; it shows here while its window is open")}</span>}
-        </div>
-
-        <h4 className={heading}>{t("Open")}</h4>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button type="button" disabled={p.missing} onClick={() => inWindow.onOpen(p.path, false)} className="flex h-8 disabled:opacity-40 items-center justify-center gap-1.5 rounded-md bg-brand-fill px-2 text-[12px] font-medium text-on-accent hover:bg-brand-fill-hover">
-            <ArrowRight className="size-3.5" />
-            {inWindow.full ? t("Open") : t("Show it here")}
-          </button>
-          {inWindow.full ? (
-            p.label ? (
-              <button type="button" className={button} onClick={() => void toggleProjectWindow(p.label!)}>
-                {p.visible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                {p.visible ? t("Hide window") : t("Show window")}
-              </button>
-            ) : (
-              <span />
-            )
-          ) : (
-            <button type="button" disabled={p.missing || p.path === inWindow.current} className={`${button} disabled:opacity-40`} onClick={() => inWindow.onOpen(p.path, true)}>
-              <AppWindow className="size-3.5" />
-              {p.label && p.path !== inWindow.current ? t("Show window") : t("New window")}
-            </button>
-          )}
-          <button type="button" disabled={p.missing} className={`${button} disabled:opacity-40`} onClick={() => void openPath(p.path).catch((e) => tell(String(e)))}>
-            <FolderOpen className="size-3.5" />
-            {t("Folder")}
-          </button>
-          <button type="button" disabled={p.missing} className={`${button} disabled:opacity-40`} onClick={() => void openTerminalIn(p.path).catch((e) => tell(String(e)))}>
-            <SquareTerminal className="size-3.5" />
-            {t("Terminal")}
-          </button>
-        </div>
-
-        <h4 className={heading}>{t("At hand")}</h4>
-        <button type="button" role="switch" aria-checked={!!p.pinned} onClick={() => void setProject(p.path, "pinned", !p.pinned)} className="flex w-full items-center justify-between gap-2 py-1 text-left">
-          <span>
-            <span className="block text-slate-200">{t("Pinned to the bar")}</span>
-            <span className="block text-[11px] text-slate-500">{t("in every window, at the left")}</span>
-          </span>
-          <span className={`relative h-[18px] w-8 shrink-0 rounded-full transition-colors ${p.pinned ? "bg-ai" : "bg-line"}`}>
-            <span className={`absolute top-0.5 size-3.5 rounded-full bg-white transition-[left] ${p.pinned ? "left-4" : "left-0.5"}`} />
-          </span>
-        </button>
-        {!p.listed && (
-          <button type="button" className={`${button} mt-2 w-full`} onClick={() => void addProject(p.path).catch((e) => tell(String(e)))}>
-            <ListPlus className="size-3.5" />
-            {t("Put it on my list")}
-          </button>
-        )}
-
-        {plan && (
-          <>
-            <h4 className={heading}>{t("Plan")}</h4>
-            <p title={t("From the project's planning files")} className="rounded-md border border-line/60 bg-base px-2.5 py-2 text-[12px] text-slate-300">
-              {plan}
-            </p>
-          </>
-        )}
-
-        {(sessions.length > 0 || pending.length > 0) && (
-          <>
-            <h4 className={heading}>{t("AI sessions")}</h4>
-            <SessionLines project={p} sessions={sessions} pending={pending} all={all} />
-          </>
-        )}
-
-        {p.listed && (
-          <div className="mt-5 border-t border-line/60 pt-2">
-            <button type="button" onClick={() => void removeProject(p.path).catch((e) => tell(String(e)))} className="action-text flex items-center gap-2 py-1.5 text-left text-[12px] text-problem hover:text-problem!">
-              <ListX className="size-3.5 shrink-0" />
-              {t("Take off my list (nothing on disk changes)")}
-            </button>
-          </div>
-        )}
-      </div>
-    </aside>
-  );
-}
-
-/** A project's sessions, as the start page listed them: the way into each, and stopping those CodeDeck started. */
-function SessionLines({ project, sessions, pending, all }: { project: OverviewProject; sessions: Session[]; pending: ReturnType<typeof usePending>; all: OverviewProject[] }) {
-  const accounts = useAccounts();
-  const hasTerminal = (s: Session) => s.doors.some(isTerminalDoor);
-  // The first way in: Desktop where the session is reachable there, else its terminal
-  const defaultDoor = (s: Session) => (s.doors[0] === undefined ? null : s.doors[0] === "desktop" ? "desktop" : "terminal");
-  const go = (s: Session, door: "desktop" | "terminal" | "browser" | "auto") => void openSession(project.path, s.id, door).catch((e) => tell(String(e)));
-  return (
-    <AlignedSigns as="ul" className="-mx-1.5 flex flex-col">
-      {pending.map((p) => (
-        <li
-          key={p.name}
-          title={p.waits ? t("Nothing reported yet: it may ask a question, e.g. whether to trust the folder.") : t("In tmux {name}", { name: p.name })}
-          className="group/s flex h-8 items-center gap-2 rounded px-1.5 text-[12px] hover-session"
-        >
-          <span className="flex size-4 shrink-0 items-center justify-center rounded border border-dashed border-slate-500/60 text-slate-400">
-            <Loader className="size-3 animate-spin [animation-duration:2.5s]" />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-slate-400">{p.ready ? t("Ready") : t("Starting…")}</span>
-          <SignsWithTools
-            tools={
-              <HoverTools show="group-hover/s:flex">
-                {p.door && <Tool icon={SquareTerminal} label={t("Open it in a terminal, answer, and leave with Ctrl+B, D")} onClick={() => void pendingSession(project.path, p.name, false).catch((e) => tell(String(e)))} />}
-                {p.command && <Tool icon={Copy} label={t("Copy how it was started")} says={p.command} onClick={() => copyText(p.command!)} />}
-                <ToolGap />
-                <Tool icon={Power} label={t("End this AI session (it has not reported yet)")} onClick={() => void pendingSession(project.path, p.name, true).catch((e) => tell(String(e)))} />
-              </HoverTools>
-            }
-          >
-            <span className={`text-[11px] ${p.waits ? "text-changed" : "text-slate-400"}`}>{p.ready ? t("waits for your prompt") : p.waits ? t("may be asking") : t("starting")}</span>
-          </SignsWithTools>
-        </li>
-      ))}
-      {sessions.map((s) => {
-        const status = statusOf(s);
-        const mark = markOf(s, elsewhereOf(project.path, s.home ?? s.cwd, all));
-        return (
-          <li
-            key={s.id}
-            title={[[s.account && accountLook(accounts, s.account).name, s.model].filter(Boolean).join(" · "), needsYou(s) === "asks" ? s.message : null].filter(Boolean).join("\n")}
-            className="group/s flex h-8 items-center gap-2 rounded px-1.5 text-[12px] hover-session"
-          >
-            {defaultDoor(s) ? (
-              <GoBadge
-                mark={mark}
-                title={hasTerminal(s) ? t("Go to it ({door}) · middle click: terminal", { door: defaultDoor(s) === "desktop" ? t("desktop app") : t("terminal") }) : t("Open in the desktop app")}
-                onGo={() => go(s, "auto")}
-                onTerminal={hasTerminal(s) ? () => go(s, "terminal") : undefined}
-              />
-            ) : (
-              <SessionBadge mark={mark} />
-            )}
-            <span className="min-w-0 flex-1 truncate text-slate-200">{titleOf(s)}</span>
-            <SignsWithTools
-              tools={
-                <HoverTools show="group-hover/s:flex">
-                  {s.doors.includes("desktop") && <Tool icon={Monitor} label={t("Open in the desktop app")} onClick={() => go(s, "desktop")} />}
-                  {s.doors.includes("browser") && <Tool icon={Globe} label={t("Open in the browser (Remote Control)")} onClick={() => go(s, "browser")} />}
-                  {hasTerminal(s) && <Tool icon={SquareTerminal} label={t("Open in a terminal")} onClick={() => go(s, "terminal")} />}
-                  {s.actions.some((a) => a === "restart" || a === "stop") && (
-                    <>
-                      <ToolGap />
-                      {s.actions.includes("restart") && <Tool icon={RotateCcw} label={t("Restart: same conversation, fresh process")} onClick={() => void stopSession(project.path, s.id, true).catch((e) => tell(String(e)))} />}
-                      {s.actions.includes("stop") && <Tool icon={Power} label={t("Stop (the conversation is kept and can be continued)")} onClick={() => void stopSession(project.path, s.id, false).catch((e) => tell(String(e)))} />}
-                    </>
-                  )}
-                </HoverTools>
-              }
-            >
-              <span className={`text-[11px] ${status.className}`}>{status.word}</span>
-            </SignsWithTools>
-          </li>
-        );
-      })}
-    </AlignedSigns>
-  );
-}
-
 /** The dragged project's head, hanging at the pointer. */
 function DragGhost({ project, name, at }: { project: OverviewProject | undefined; name: string; at: { left: number; top: number; width: number } }) {
   if (!project) return null;
@@ -1337,8 +832,7 @@ function Told() {
 }
 
 /** The list without projects explains itself where it is needed: what a project is, and the ways to add one. */
-function EmptyList() {
-  const inWindow = useContext(InWindowContext);
+function EmptyList({ inWindow }: { inWindow: InWindow }) {
   const button = "flex w-full items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left text-[12px] text-slate-200 hover:bg-overlay-hover";
   return (
     <div className="mx-auto my-6 flex max-w-md flex-col gap-2.5 rounded-lg border border-dashed border-line px-4 py-4">
@@ -1359,7 +853,7 @@ function EmptyList() {
         <FolderOpen className="size-3.5 shrink-0" />
         {t("Open a project…")}
       </button>
-      <p className="text-[11px] text-slate-500">{t("Later the same is behind “Add” at the top. A double click on a project opens it.")}</p>
+      <p className="text-[11px] text-slate-500">{t("Later the same is behind + at the top. A click on a project opens it.")}</p>
     </div>
   );
 }

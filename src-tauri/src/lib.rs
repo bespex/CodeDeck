@@ -1415,6 +1415,19 @@ async fn toggle_overview(app: AppHandle) -> Result<(), String> {
     windows::toggle_overview(&app)
 }
 
+/// The overview in a window of its own beside the projects, or over them again.
+/// Async: building the window waits for the main thread.
+#[tauri::command]
+async fn set_overview_apart(apart: bool, app: AppHandle) -> Result<(), String> {
+    windows::set_overview_apart(&app, apart)
+}
+
+/// The overview's own window to the front (Ctrl+Shift+P in a project while it stands apart).
+#[tauri::command]
+async fn overview_to_front(app: AppHandle) -> Result<(), String> {
+    windows::overview_to_front(&app)
+}
+
 /// "Close project" (Ctrl+W): the window goes with its project; when it was the last project window the
 /// start page shows (see `Destroyed`). A window has no state without a project to fall back to.
 #[tauri::command]
@@ -1493,6 +1506,7 @@ pub fn run() {
                 api.prevent_close();
                 let _ = window.hide();
                 tray::refresh(window.app_handle());
+                windows::overview_closed(window.app_handle());
             }
             // Where a project window closes, the start page may have to show next
             tauri::WindowEvent::CloseRequested { .. } => windows::closing(window),
@@ -1553,6 +1567,11 @@ pub fn run() {
                     eprintln!("codedeck: overview: {e}");
                 } else if start_page {
                     let _ = windows::front_or_away(&handle);
+                } else if !tray_only && windows::overview_apart() {
+                    // It stood beside the projects when CodeDeck ended
+                    if let Err(e) = windows::overview_to_front(&handle) {
+                        eprintln!("codedeck: overview: {e}");
+                    }
                 }
             });
             // The welcome, at a start with a window (not at login in the tray)
@@ -1702,6 +1721,8 @@ pub fn run() {
             report_summary,
             focus_project,
             toggle_overview,
+            set_overview_apart,
+            overview_to_front,
             close_window,
             quit,
             add_project,

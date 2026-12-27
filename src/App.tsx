@@ -4,7 +4,7 @@ import { FilesPanel } from "./components/FilesPanel";
 import { GitLog } from "./components/GitLog";
 import { Deck } from "./components/Deck";
 import { SessionsPanel } from "./components/SessionsPanel";
-import { overviewState, closeWindow, live, onOpenView, openProject, openSettings, openWindow, projectInfo, type ProjectInfo } from "./backend";
+import { overviewState, overviewToFront, closeWindow, live, onOpenView, openProject, openSettings, openWindow, projectInfo, type ProjectInfo } from "./backend";
 import { currentView, openView, type ViewId } from "./view";
 import { useDirqComments } from "./dirqComments";
 import { useAnswerNotesReader } from "./answerNotes";
@@ -22,7 +22,7 @@ import { projectSwitched } from "./windowIcon";
 import { shownSessionMoves } from "./talk";
 import { FilesWidthContext, useLayout } from "./layout";
 import { ProjectsPanel } from "./components/ProjectsPanel";
-import { recentOf, useOverview } from "./components/OverviewApp";
+import { isApart, recentOf, useApart, useOverview } from "./components/OverviewApp";
 import { Splitter } from "./components/Splitter";
 import { Boundary } from "./components/Failures";
 import { t } from "./i18n";
@@ -67,8 +67,13 @@ export default function App() {
   const [actions, setActions] = useState<{ repo: string; anchor: Anchor } | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   // Widths of file list and right column, as the user left them in this project
-  // The whole project list, unfolded over the window from the project bar (E8)
+  // The overview lies over the window (E32); standing apart, its own window comes to the front instead
   const [managing, setManaging] = useState(false);
+  const manage = useCallback((open: boolean) => (open && isApart() ? void overviewToFront() : setManaging(open)), []);
+  const managed = useRef(managing);
+  managed.current = managing;
+  const apart = useApart();
+  useEffect(() => void (apart && setManaging(false)), [apart]);
   const layout = useLayout(project?.path);
   const filesWidth = useMemo(() => ({ width: layout.files, set: (width: number) => layout.resize("files", width, true) }), [layout.files, layout.resize]);
   // For the key handler, which is set up once: the project shown and the way to show another
@@ -98,9 +103,9 @@ export default function App() {
         e.preventDefault();
         setLogOpen((o) => !o);
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
-        // The project management opens over the window and closes again (P for projects, user 2026-12-04)
+        // The overview of projects and sessions opens over the window and closes again (P for projects, user 2026-12-04)
         e.preventDefault();
-        setManaging((m) => !m);
+        manage(!managed.current);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -204,7 +209,7 @@ export default function App() {
     <div className="flex h-full flex-col">
       <div data-columns className="grid min-h-0 flex-1" style={{ gridTemplateColumns: layout.columns }}>
         <Boundary name={t("Projects")} again={project?.path}>
-          <ProjectsPanel project={project} onOpen={openFromList} managing={managing} onManage={setManaging} />
+          <ProjectsPanel project={project} onOpen={openFromList} managing={managing} onManage={manage} />
         </Boundary>
         {/* Made anew for each project, as the deck and the file list: its parts read the project's account
             once (usage, the sessions' tool) and would otherwise keep the old project's */}

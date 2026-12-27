@@ -187,7 +187,7 @@ export function Shortcuts() {
     [`${t("Ctrl")}+1–4`, t("Switch between the tabs of the deck (Conversation, Workbench, Changes, Activity)")],
     [`${t("Ctrl")}+G`, t("Git actions of the project's repository: commit, pull, push, fetch")],
     [t("Ctrl+Shift+G"), t("Git commands CodeDeck ran")],
-    [t("Ctrl+Shift+P"), t("Open or close the project management")],
+    [t("Ctrl+Shift+P"), t("Open or close the overview of projects and sessions")],
     ["Alt+↓ / Alt+↑", t("Conversation of the next or previous session in the deck")],
     ["Alt+W", t("Conversation of the next session in the deck that waits for you")],
     [t("Ctrl+F"), t("In the conversation: search prompts and answers; Enter goes to the next match")],
