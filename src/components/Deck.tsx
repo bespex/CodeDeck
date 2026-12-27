@@ -13,7 +13,7 @@ import { projectHarness } from "../assistant";
 import type { GitView } from "../git";
 import { useHistory, type Point } from "../history";
 import { useMarkers } from "../markers";
-import { currentView, useView, type ViewId } from "../view";
+import { currentView, useView, viewAskedWithin, type ViewId } from "../view";
 
 /** How soon after a project is shown its session in the deck may still make it open in Conversation. */
 const OPENS_WITHIN = 5000;
@@ -144,7 +144,7 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
     firstSeen.current.set(projectPath, first);
     if (first < 0 || !canTalk) return;
     firstSeen.current.set(projectPath, -1);
-    if (Date.now() - first < OPENS_WITHIN && currentView() === "changes") setView("conversation");
+    if (Date.now() - first < OPENS_WITHIN && currentView() === "changes" && !viewAskedWithin(OPENS_WITHIN)) setView("conversation");
   }, [projectPath, canTalk, setView]);
   // A session chosen that is not led from the deck, while its tab is open: on to Changes. A session
   // that ends while one reads it stays: its conversation is still worth reading.

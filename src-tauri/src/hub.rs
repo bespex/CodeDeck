@@ -100,7 +100,7 @@ fn serve(app: &AppHandle, mut stream: UnixStream) {
     }
     let bridges = app.state::<crate::windows::Bridges>().all();
     if let Ok(Open { open }) = serde_json::from_str::<Open>(&text) {
-        let reply = match crate::project::Project::open(&open).and_then(|p| crate::windows::open(app, p)) {
+        let reply = match crate::project::Project::open(&open).and_then(|p| crate::windows::open(app, p, None)) {
             Ok(_) => json!({ "opened": true }),
             Err(e) => json!({ "error": e }),
         };

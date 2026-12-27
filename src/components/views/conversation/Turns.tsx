@@ -259,8 +259,8 @@ function TurnBlock({
       {chip && (
         <button
           type="button"
-          onClick={glance ? glance.open : onChoose}
-          title={glance ? t("Open in the project") : t("Show this turn in the side panel")}
+          onClick={glance ? (laidOut ? glance.open : glance.changes) : onChoose}
+          title={glance ? (laidOut ? t("Open in the project") : t("Show its changes in the project")) : t("Show this turn in the side panel")}
           className={`shrink-0 rounded border px-1.5 leading-[18px] ${laidOut ? "border-ai/50 text-ai" : current ? "border-ai/60 text-slate-200" : "border-line text-slate-500 hover:text-slate-200"}`}
         >
           {chip}

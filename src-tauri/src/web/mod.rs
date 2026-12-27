@@ -270,7 +270,7 @@ fn restyle(app: &AppHandle, session: &str, body: &Value) -> Result<(), String> {
 /// Brings the session's project window to the front at the computer.
 fn show(app: &AppHandle, session: &str) -> Result<(), String> {
     let (_, root) = project_of(app, session).ok_or("This session is not known here.")?;
-    crate::windows::show_project(app, &root)
+    crate::windows::show_project(app, &root, None)
 }
 
 /// Marks a session's finished turn as seen from a paired device, so it no longer waits.

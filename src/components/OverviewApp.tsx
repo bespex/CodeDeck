@@ -70,7 +70,7 @@ import { store } from "../store";
 import { followMachine } from "../machine";
 import { byUrgency } from "../overviewModel";
 import { DialogFrame, useEscape } from "./DialogFrame";
-import { rowsOf, SessionList, SessionPane, sessionItems, titleOf } from "./OverviewSessions";
+import { homeOf, rowsOf, SessionList, SessionPane, sessionItems, titleOf } from "./OverviewSessions";
 import { BAR_HEIGHT } from "./StatusBar";
 
 // Projects and the sessions of all of them (E32, docs/PROJEKTE-UND-SESSIONS.md; until 2026-12-27 the project
@@ -112,7 +112,7 @@ export const START_PAGE: InWindow = {
     void overviewState()
       .then((all) => {
         const label = all.find((p) => p.path === path)?.label;
-        return label ? focusProject(label, view) : showProject(path);
+        return label ? focusProject(label, view) : showProject(path, view);
       })
       // Standing apart it stays: that is what it was put in its own window for
       .then(() => (isApart() ? undefined : toggleOverview()))
@@ -439,11 +439,11 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
   };
   const allFolded = groups.length > 0 && groups.every((g) => collapsed.has(g.key));
 
-  const open = (path: string, newWindow: boolean) => {
+  const open = (path: string, newWindow: boolean, view?: string) => {
     const p = byPath.get(path);
     if (!p || p.missing) return;
     // One that has a window of its own is not shown in this one as well: its window comes to the front
-    inWindow.onOpen(path, newWindow || (!inWindow.full && !!p.label && path !== inWindow.current));
+    inWindow.onOpen(path, newWindow || (!inWindow.full && !!p.label && path !== inWindow.current), view);
   };
   const press = (path: string, e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
     if (e.shiftKey && anchor.current) {
@@ -649,8 +649,8 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
           )}
         </footer>
       </section>
-      <SessionList rows={rows} projects={projects} now={now} chosen={chosen?.session.id ?? null} onChoose={choose} onMenu={(e, row) => menu.open(e, titleOf(row.session), [{ icon: ArrowRight, label: t("Open in the project"), run: () => open(row.project.path, false) }, ...sessionItems(row, tell)])} />
-      <SessionPane row={chosen} name={chosen ? (shortNameOf(projects, chosen.project.path) ?? chosen.project.name) : ""} now={now} onOpen={() => chosen && open(chosen.project.path, false)} onError={tell} />
+      <SessionList rows={rows} projects={projects} now={now} chosen={chosen?.session.id ?? null} onChoose={choose} onMenu={(e, row) => menu.open(e, titleOf(row.session), [{ icon: ArrowRight, label: t("Open in the project"), run: () => open(row.project.path, false, homeOf(row.session)) }, ...sessionItems(row, tell)])} />
+      <SessionPane row={chosen} name={chosen ? (shortNameOf(projects, chosen.project.path) ?? chosen.project.name) : ""} now={now} onOpen={(view) => chosen && open(chosen.project.path, false, view)} onError={tell} />
       {picked.length > 0 && <Bulk chosen={picked} onPick={setPicking} onClear={() => setSelected([])} />}
       <Told />
       {drag && <DragGhost project={byPath.get(drag.from)} name={shortNameOf(projects, drag.from) ?? ""} at={drag.ghost} />}

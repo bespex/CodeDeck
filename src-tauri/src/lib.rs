@@ -858,9 +858,15 @@ fn prompt_trash(name: String, window: WebviewWindow) -> Result<(), String> {
 /// Opens a directory in a CodeDeck window of its own; the one that shows it already comes to the front.
 /// Async: building a window waits for the main thread, which a plain command would block.
 #[tauri::command]
-async fn open_window(path: String, app: AppHandle) -> Result<(), String> {
+async fn open_window(path: String, view: Option<String>, app: AppHandle) -> Result<(), String> {
     let project = Project::open(Path::new(&path))?;
-    windows::open(&app, project).map(drop)
+    windows::open(&app, project, view).map(drop)
+}
+
+/// Where the window that asks is to arrive, told once: it was opened for a session.
+#[tauri::command]
+fn arrival(window: WebviewWindow) -> Option<String> {
+    windows::of(&window).ok()?.arrival.locked().take()
 }
 
 /// The system's folder dialog, starting next to the current project. `None` when cancelled.
@@ -928,6 +934,32 @@ async fn git_working_diff(repo: String, app: AppHandle, window: WebviewWindow) -
     blocking(app, windows::of(&window)?, move |win, project, report| win.git().working_diff(report, &project, &repo)).await?
 }
 
+/// What is uncommitted in a project, for the overview: it may have no window.
+#[derive(serde::Serialize)]
+struct ProjectWork {
+    repos: Vec<RepoStatus>,
+    snapshots: Vec<Snapshot>,
+    /// The working diff of each repository with changes, by its project-relative path
+    patches: std::collections::HashMap<String, Patch>,
+}
+
+#[tauri::command]
+async fn project_work(project: String, app: AppHandle) -> Result<ProjectWork, String> {
+    let (bridge, project) = windows::known_project(&app, Path::new(&project))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // The commands go into the log of that project, but to no window: none asked for them
+        let (git, quiet) = (bridge.git(), |_: &GitRun| {});
+        let repos = git.status(&quiet, &project, false).0;
+        let paths: Vec<String> = repos.iter().map(|r| r.path.clone()).collect();
+        let snapshots = git.snapshots(&quiet, &project, &paths);
+        let dirty = repos.iter().filter(|r| !r.files.is_empty());
+        let patches = dirty.map(|r| Ok((r.path.clone(), git.working_diff(&quiet, &project, &r.path)?))).collect::<Result<_, String>>()?;
+        Ok(ProjectWork { repos, snapshots, patches })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// What one commit changed, as a patch.
 #[tauri::command]
 async fn git_commit_diff(repo: String, hash: String, app: AppHandle, window: WebviewWindow) -> Result<Patch, String> {
@@ -951,7 +983,14 @@ async fn blocking<T: Send + 'static>(
 
 /// What changed from one commit (or snapshot) to another, as a patch.
 #[tauri::command]
-async fn git_compare(repo: String, from: String, to: String, app: AppHandle, window: WebviewWindow) -> Result<Patch, String> {
+async fn git_compare(repo: String, from: String, to: String, project: Option<String>, app: AppHandle, window: WebviewWindow) -> Result<Patch, String> {
+    // Of another project than the window's: asked by the overview
+    if let Some(root) = project {
+        let (bridge, project) = windows::known_project(&app, Path::new(&root))?;
+        return tauri::async_runtime::spawn_blocking(move || bridge.git().compare(&|_| {}, &project, &repo, &from, &to))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     blocking(app, windows::of(&window)?, move |win, project, report| win.git().compare(report, &project, &repo, &from, &to)).await?
 }
 
@@ -1314,8 +1353,8 @@ fn set_window_icon(rgba: Vec<u8>, size: u32, window: WebviewWindow) -> Result<()
 /// Opens the window of one of my projects, or brings it to the front.
 /// Async: building a window waits for the main thread.
 #[tauri::command]
-async fn show_project(path: String, app: AppHandle) -> Result<(), String> {
-    windows::show_project(&app, Path::new(&path))
+async fn show_project(path: String, view: Option<String>, app: AppHandle) -> Result<(), String> {
+    windows::show_project(&app, Path::new(&path), view)
 }
 
 /// Hides a project's window, or shows it again in front (a click on its mark in the overview).
@@ -1396,9 +1435,7 @@ fn set_autostart(on: bool) -> Result<autostart::State, String> {
 fn focus_project(label: String, view: Option<String>, app: AppHandle) -> Result<(), String> {
     let window = app.get_webview_window(&label).ok_or_else(|| format!("{label}: no such window"))?;
     window::obey(&window, window::Request::Front);
-    if let Some(view) = view {
-        let _ = window.emit_to(label.as_str(), "open_view", view);
-    }
+    windows::show_view(&app, &label, view);
     Ok(())
 }
 
@@ -1555,7 +1592,7 @@ pub fn run() {
             // Web access, if the user wants it: also when only the tray is there
             web::start_if_on(app.handle());
             if let Some(project) = project {
-                windows::open(app.handle(), project)?;
+                windows::open(app.handle(), project, None)?;
             }
             // The start page, the window without a project (docs/UMSETZUNG.md "Projektliste im Fenster statt
             // Übersicht", step c), is made hidden: every project window has the project list, the start
@@ -1650,6 +1687,8 @@ pub fn run() {
             git_working_diff,
             git_commit_diff,
             git_compare,
+            project_work,
+            arrival,
             has_diff_viewer,
             show_patch,
             has_markdown_viewer,

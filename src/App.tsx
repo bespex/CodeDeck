@@ -4,7 +4,8 @@ import { FilesPanel } from "./components/FilesPanel";
 import { GitLog } from "./components/GitLog";
 import { Deck } from "./components/Deck";
 import { SessionsPanel } from "./components/SessionsPanel";
-import { overviewState, overviewToFront, closeWindow, live, onOpenView, openProject, openSettings, openWindow, projectInfo, type ProjectInfo } from "./backend";
+import { arrive, atSession } from "./arrival";
+import { arrival, overviewState, overviewToFront, closeWindow, live, onOpenView, openProject, openSettings, openWindow, projectInfo, type ProjectInfo } from "./backend";
 import { currentView, openView, setCovered, type ViewId } from "./view";
 import { useDirqComments } from "./dirqComments";
 import { useAnswerNotesReader } from "./answerNotes";
@@ -115,7 +116,7 @@ export default function App() {
     const stopView = onOpenView((view) => {
       if (view === "settings") void openSettings();
       else if (view === "about" || view === "shortcuts") openDialog({ kind: view });
-      else openView(view as ViewId);
+      else arrive(view);
     });
     return () => {
       window.removeEventListener("keydown", onKey);
@@ -133,7 +134,16 @@ export default function App() {
       showProject(info?.path ?? null);
       setProject(info);
     });
+    // Opened from the overview at one of its sessions
+    void arrival().then((at) => at && arrive(at));
   }, []);
+  // A session to arrive at waits until the project is drawn: the deck of the one before would take it
+  const arriving = useRef<string | null>(null);
+  useEffect(() => {
+    const at = arriving.current;
+    arriving.current = null;
+    if (at) arrive(at);
+  }, [project?.path]);
 
   // How long a switch takes until files and git are there: the measure for keeping one web view per
   // window (docs/UMSETZUNG.md "Projektliste im Fenster statt Übersicht", step a)
@@ -154,9 +164,9 @@ export default function App() {
   // Here: the panels start fresh via `key`, but what the window showed of the old project stays with
   // it and comes back with it (selection, view, open folders, the deck's point)
   const open = async (path: string, newWindow: boolean, view?: string) => {
-    if (newWindow) return openWindow(path);
+    if (newWindow) return openWindow(path, view);
     // The project shown already: only the view the list asked for
-    if (path === project?.path) return void (view && openView(view as ViewId));
+    if (path === project?.path) return void (view && arrive(view));
     switchStart.current = { at: performance.now(), unloaded: false };
     const old = project?.path ?? null;
     remember(old, "selected", selected);
@@ -170,7 +180,9 @@ export default function App() {
     showProject(next.path);
     shownSessionMoves(old, next.path, assistant.sessions);
     setSelected(recall<string | null>(next.path, "selected") ?? null);
-    openView((view as ViewId | undefined) ?? recall<ViewId>(next.path, "view") ?? "changes");
+    const session = view && atSession(view) ? view : null;
+    arriving.current = session;
+    openView((session ? undefined : (view as ViewId | undefined)) ?? recall<ViewId>(next.path, "view") ?? "changes");
     setActions(null);
     setProject(next);
   };

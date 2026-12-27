@@ -6,8 +6,10 @@ import { createContext, useContext } from "react";
 import { goToPath } from "../../../namedPath";
 
 export interface Glance {
-  /** Opens the session's project */
+  /** Opens the session in its project */
   open: () => void;
+  /** Opens what it changed, in its project */
+  changes: () => void;
 }
 
 export const GlanceContext = createContext<Glance | null>(null);

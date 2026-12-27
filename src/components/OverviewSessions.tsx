@@ -5,20 +5,22 @@
 import { useEffect, useMemo, type ReactNode } from "react";
 import { ArrowRight, Globe, Loader, Monitor, Power, RotateCcw, SquareTerminal } from "lucide-react";
 import { isTerminalDoor, openSession, setMachineSetting, stopSession, type OverviewProject, type Session } from "../backend";
+import { arrivalAt } from "../arrival";
 import { accountLook, useAccounts } from "../accounts";
 import { shortId } from "../assistant";
 import { needsYou, waitsForYou, waitsSince } from "../attention";
-import { since, t } from "../i18n";
+import { plural, since, t } from "../i18n";
 import { followMachine } from "../machine";
 import { byProject, byUrgency, type Place, type SessionRow } from "../overviewModel";
 import { store } from "../store";
 import { useTalk } from "../talk";
+import { useUnviewed } from "../unviewed";
 import type { MenuItem } from "./ContextMenu";
 import { shortNameOf } from "../groups";
 import { colorOf, ProjectMark, relevant, statusOf } from "./OverviewApp";
 import { AccountMark } from "./ProjectMark";
 import { Composer } from "./views/conversation/Composer";
-import { GlanceContext } from "./views/conversation/glance";
+import { GlanceContext, useGlance } from "./views/conversation/glance";
 import { LimitNote } from "./views/conversation/LimitNote";
 import { CardAsk } from "./views/conversation/QuickAnswer";
 import { Turns } from "./views/conversation/Turns";
@@ -64,6 +66,9 @@ function useSections(rows: Row[], projects: OverviewProject[]) {
 
 /** Led from the deck: it can be answered here. */
 const inDeck = (s: Session) => s.doors[0] === "deck";
+
+/** Where a session is at home in its project: in its conversation; outside the deck it has none there, but its changes. */
+export const homeOf = (s: Session) => arrivalAt(inDeck(s) ? "conversation" : "changes", s.id);
 
 /** What it is about right now, in a line: its question, its step, the first words of what it said last. */
 function lineOf({ session: s, asks }: Row): string | null {
@@ -182,7 +187,7 @@ export function sessionItems({ project, session: s }: Row, onError: (why: string
 
 /** What the chosen session was asked and said last, where one answers it, and the way into its project: the one
  *  filled button here. */
-export function SessionPane({ row, name, now, onOpen, onError }: { row: Row | undefined; name: string; now: number; onOpen: () => void; onError: (why: string) => void }) {
+export function SessionPane({ row, name, now, onOpen, onError }: { row: Row | undefined; name: string; now: number; onOpen: (view: string) => void; onError: (why: string) => void }) {
   if (!row)
     return (
       <section className="grid min-w-0 place-content-center gap-1 bg-base p-6 text-center">
@@ -191,6 +196,7 @@ export function SessionPane({ row, name, now, onOpen, onError }: { row: Row | un
       </section>
     );
   const { project, session: s } = row;
+  const glance = { open: () => onOpen(homeOf(s)), changes: () => onOpen(arrivalAt("changes", s.id)) };
   return (
     <section aria-label={titleOf(s)} className="flex min-h-0 min-w-0 flex-col bg-base">
       <header className="zone-tabs flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-3">
@@ -199,13 +205,25 @@ export function SessionPane({ row, name, now, onOpen, onError }: { row: Row | un
           <span className="font-normal text-slate-400">{name} › </span>
           {titleOf(s)}
         </h2>
-        <button type="button" onClick={onOpen} className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-brand-fill px-4 text-[13px] font-semibold text-on-accent hover:bg-brand-fill-hover">
+        <button type="button" onClick={glance.open} className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-brand-fill px-4 text-[13px] font-semibold text-on-accent hover:bg-brand-fill-hover">
           {t("Open in the project")}
           <ArrowRight className="size-4" />
         </button>
       </header>
-      <GlanceContext.Provider value={{ open: onOpen }}>{inDeck(s) ? <InDeck key={s.id} row={row} now={now} /> : <Outside row={row} now={now} onError={onError} />}</GlanceContext.Provider>
+      <GlanceContext.Provider value={glance}>{inDeck(s) ? <InDeck key={s.id} row={row} now={now} /> : <Outside row={row} now={now} onError={onError} />}</GlanceContext.Provider>
     </section>
+  );
+}
+
+/** How many files it changed that nobody viewed yet: the way to its changes. Answering makes none of them viewed. */
+function Unviewed({ row: { project, session: s } }: { row: Row }) {
+  const glance = useGlance();
+  const files = useUnviewed(project.path, s, project.summary?.uncommitted);
+  if (!files) return null;
+  return (
+    <button type="button" onClick={glance?.changes} title={t("Show its changes in the project")} className="action-text shrink-0 text-changed">
+      {t("{files}, not viewed", { files: plural(files, "file changed", "files changed") })}
+    </button>
   );
 }
 
@@ -218,6 +236,7 @@ function Facts({ row, now }: { row: Row; now: number }) {
     <div className="flex items-center gap-2 text-[12px] text-slate-500">
       {account && <AccountMark account={account} size={14} />}
       <span className="min-w-0 flex-1 truncate">{[account?.name, s.model].filter(Boolean).join(" · ")}</span>
+      <Unviewed row={row} />
       <State row={row} now={now} />
     </div>
   );

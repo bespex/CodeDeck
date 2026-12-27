@@ -72,6 +72,26 @@ export function worktreeScope(repo: RepoStatus, label = "", shown = ""): ChangeS
   return { repo, range: ["diff", repo.head ? "HEAD" : EMPTY_TREE], label, shown, worktree: true };
 }
 
+/** What "viewed" hangs on for one uncommitted file. */
+export const changeKey = (repo: RepoStatus, change: Change, diff: FileDiff | undefined) => reviewKey(repo.path, change.path, diff, `${change.status}:${change.added}:${change.removed}`);
+
+/** The sessions that changed each file since the commit, by project-relative path, the first one first: from
+ *  what the ended turns changed (repository-relative) and what running ones wrote so far. */
+export function writersOf(repos: RepoStatus[], ended: { repo: string; session: string; paths: string[] }[], sessions: Session[]): Map<string, string[]> {
+  const byRepo = new Map(repos.map((r) => [r.path, r]));
+  const writers = new Map<string, string[]>();
+  const add = (path: string, session: string) => {
+    const list = writers.get(path) ?? [];
+    if (!list.includes(session)) writers.set(path, [...list, session]);
+  };
+  for (const e of ended) {
+    const repo = byRepo.get(e.repo);
+    if (repo) for (const p of e.paths) add(toProject(repo, p), e.session);
+  }
+  for (const s of sessions) if (s.turn.length) for (const t of s.touched) add(t.path, s.id);
+  return writers;
+}
+
 /** Folders: the sessions that changed something inside, the first one first. */
 export function sessionsInside(work: Uncommitted, dir: string): string[] {
   const out: string[] = [];
@@ -178,7 +198,7 @@ export function useUncommittedReader(project: string | undefined, repos: RepoSta
       const diffOf = new Map(work.files.map((f) => [f.path, f]));
       for (const change of work.patch.changes) {
         const diff = diffOf.get(change.path);
-        const key = reviewKey(repo.path, change.path, diff, `${change.status}:${change.added}:${change.removed}`);
+        const key = changeKey(repo, change, diff);
         const at = toProject(repo, change.path);
         files.set(at, {
           path: at,
@@ -197,19 +217,7 @@ export function useUncommittedReader(project: string | undefined, repos: RepoSta
 
   // Who changed each file: this follows the sessions
   return useMemo(() => {
-    const byRepo = new Map(repos.map((r) => [r.path, r]));
-    // Project-relative path → sessions, oldest first
-    const writers = new Map<string, string[]>();
-    const add = (path: string, session: string) => {
-      const list = writers.get(path) ?? [];
-      if (!list.includes(session)) writers.set(path, [...list, session]);
-    };
-    for (const e of ended) {
-      const repo = byRepo.get(e.repo);
-      if (repo) for (const p of e.paths) add(toProject(repo, p), e.session);
-    }
-    for (const s of sessions) if (s.turn.length) for (const t of s.touched) add(t.path, s.id);
-
+    const writers = writersOf(repos, ended, sessions);
     const files = new Map<string, FileWork>();
     const order: string[] = [];
     for (const [at, file] of perDiff.files) {

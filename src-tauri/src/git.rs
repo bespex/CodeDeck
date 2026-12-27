@@ -85,7 +85,7 @@ pub struct GitRun {
 #[serde(rename_all = "camelCase")]
 pub struct RepoStatus {
     /// Project-relative; `""` for the repo the whole project belongs to
-    path: String,
+    pub(crate) path: String,
     name: String,
     /// The project root lies inside this repo, below its top level
     outer: bool,

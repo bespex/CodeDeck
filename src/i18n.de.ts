@@ -1929,6 +1929,8 @@ export const de: Record<string, string> = {
   "It asks": "Sie fragt",
   "Earlier turns are in the project": "Frühere Runden stehen im Projekt",
   "look at it in the project": "im Projekt ansehen",
+  "Show its changes in the project": "Ihre Änderungen im Projekt zeigen",
+  "{files}, not viewed": "{files}, nicht angesehen",
   "It runs outside the deck: answer it there.": "Sie läuft außerhalb des Decks: Antworte ihr dort.",
   "Later the same is behind + at the top. A click on a project opens it.": "Später steht dasselbe hinter + oben. Ein Klick auf ein Projekt öffnet es.",
   "The button under the logo opens the overview: every project and the sessions of all of them, those that wait for you first; the number on it says how many wait. The choice beside it (▾) says what the bar holds: a pin for the pinned projects, a clock for the ones used last": "Der Knopf unter dem Logo öffnet die Übersicht: alle Projekte und die Sessions aller Projekte, Wartendes zuerst; die Zahl daran sagt, wie viele warten. Die Auswahl daneben (▾) sagt, was die Leiste zeigt: eine Nadel für die angehefteten Projekte, eine Uhr für die zuletzt genutzten",

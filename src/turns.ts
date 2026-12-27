@@ -67,13 +67,14 @@ export function turnsOf(repos: RepoStatus[], snapshots: Snapshot[], sessions: Se
 /** What a turn changed never changes: asked once per turn. */
 const changed = new Map<string, Promise<Change[]>>();
 
-/** What an ended turn changed, file by file (repository-relative), asked of git once. */
-export function turnChanges(repo: string, from: string, to: string): Promise<Change[]> {
+/** What an ended turn changed, file by file (repository-relative), asked of git once. `project`: when it is not
+ *  the one this window shows. */
+export function turnChanges(repo: string, from: string, to: string, project?: string): Promise<Change[]> {
   const id = `${repo}:${from}:${to}`;
   if (!changed.has(id)) {
     changed.set(
       id,
-      gitCompare(repo, from, to).then(
+      gitCompare(repo, from, to, project).then(
         (patch) => patch.changes,
         () => {
           changed.delete(id); // ask again next time
@@ -86,7 +87,7 @@ export function turnChanges(repo: string, from: string, to: string): Promise<Cha
 }
 
 /** The paths (repository-relative) an ended turn changed. */
-export const turnPaths = (repo: string, from: string, to: string): Promise<string[]> => turnChanges(repo, from, to).then((list) => list.map((c) => c.path));
+export const turnPaths = (repo: string, from: string, to: string, project?: string): Promise<string[]> => turnChanges(repo, from, to, project).then((list) => list.map((c) => c.path));
 
 /* A session's latest turn asked for from outside the Changes view (a session's card: "See the
    turn"). The view picks it up when it is there, even if it opens only now, and only once. */

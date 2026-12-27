@@ -212,7 +212,7 @@ fn tell_sessions(app: &AppHandle) {
             // Into the session: where the user answers or writes the next prompt. If that fails
             // (it has not said where it runs yet), its project in CodeDeck instead
             if session.is_none_or(|s| crate::sessions::enter_session(&app, &root, s, "auto").is_err()) {
-                let _ = crate::windows::show_project(&app, &root);
+                let _ = crate::windows::show_project(&app, &root, None);
             }
         });
     });

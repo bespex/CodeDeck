@@ -31,6 +31,8 @@ pub struct Win {
     pub summary: Mutex<serde_json::Value>,
     /// The window draws its icon itself (the project's mark): no plain icon over it any more
     pub drawn_icon: Mutex<bool>,
+    /// Where it is to arrive once its page is there (`src/arrival.ts`), when it was opened for a session
+    pub arrival: Mutex<Option<String>>,
 }
 
 impl Win {
@@ -152,8 +154,10 @@ fn front_of(app: &AppHandle, root: &Path) -> Option<String> {
 /// The one way for every door (project bar, start page, `codedeck <folder>`, desktop notice), so that a
 /// project does not end up in two windows (2026-12-13). Callable from any thread but the main one's command handlers
 /// (building a window waits for the main thread).
-pub fn open(app: &AppHandle, project: Project) -> Result<String, String> {
+/// `view`: what it is to show, a view of the deck or a session in it.
+pub fn open(app: &AppHandle, project: Project, view: Option<String>) -> Result<String, String> {
     if let Some(label) = front_of(app, &project.root) {
+        show_view(app, &label, view);
         return Ok(label);
     }
     let windows = app.state::<Windows>();
@@ -173,6 +177,7 @@ pub fn open(app: &AppHandle, project: Project) -> Result<String, String> {
         waiting: Mutex::new((0, false)),
         summary: Mutex::new(serde_json::Value::Null),
         drawn_icon: Mutex::new(false),
+        arrival: Mutex::new(view),
     });
     // Known before the page loads: it asks for its project at once
     windows.all.locked().insert(label.clone(), win.clone());
@@ -343,12 +348,28 @@ pub fn overview_state(app: &AppHandle) -> Vec<OverviewProject> {
 }
 
 /// Opens the window of one of my projects, or brings it to the front if it is open.
-pub fn show_project(app: &AppHandle, path: &Path) -> Result<(), String> {
+pub fn show_project(app: &AppHandle, path: &Path, view: Option<String>) -> Result<(), String> {
     // Asked before the folder is opened: a window whose folder is gone can still be shown
-    if front_of(app, path).is_some() {
+    if let Some(label) = front_of(app, path) {
+        show_view(app, &label, view);
         return Ok(());
     }
-    open(app, Project::open(path)?).map(drop)
+    open(app, Project::open(path)?, view).map(drop)
+}
+
+/// Tells a window that is there already what to show.
+pub fn show_view(app: &AppHandle, label: &str, view: Option<String>) {
+    use tauri::Emitter;
+    if let Some(view) = view {
+        let _ = app.emit_to(label, "open_view", view);
+    }
+}
+
+/// One of my projects by its folder, with the bridge that hears its sessions: for what the overview asks of
+/// a project no window shows. Any other folder is refused.
+pub fn known_project(app: &AppHandle, root: &Path) -> Result<(Arc<Bridge>, Project), String> {
+    let bridge = app.state::<Bridges>().0.locked().get(root).cloned().ok_or_else(|| format!("{}: not one of my projects", root.display()))?;
+    Ok((bridge, Project::open(root)?))
 }
 
 /// Tells the overview that something it shows changed; it asks for the state again.

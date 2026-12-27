@@ -67,5 +67,8 @@ ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind
   Projekt, in dem sie läuft.
 - **Ereignisse:** `talks.rs` `tell` schickt Gesagtes an die Fenster, die das Projekt zeigen, und an jedes, das das Gespräch
   gelesen hat (`talk_heard`): so hört es auch die Übersicht, in eigenem Fenster und über einem anderen Projekt. `talk_heard` und `talk_say` hängen an keinem Projekt.
-- **Vor dem Bau zu klären:** Woher kommt die Zahl der nicht angesehenen Dateien je Session, wenn das Projekt nicht offen
-  ist? „Angesehen“ kennt heute nur das Projektfenster (`src/reviewed.ts`, `src/uncommitted.ts`).
+- **Zahl der nicht angesehenen Dateien:** Das Backend liest Status, Diff und Snapshots eines Projekts auch ohne Fenster
+  (`project_work`); gezählt wird mit derselben Regel wie im Projekt (`src/unviewed.ts`, `writersOf`, `reviewed.ts`), nur für
+  die gewählte Session. Gelöschte Dateien zählen nicht: Sie haben in Änderungen keinen Kreis.
+- **Ankommen bei der Session:** „Im Projekt öffnen“ führt in ihr Gespräch (außerhalb des Decks: zu ihren Änderungen), die Zahl
+  zu ihren Änderungen (`src/arrival.ts`); ein neues Fenster holt sich das Ziel ab, sobald seine Seite da ist.

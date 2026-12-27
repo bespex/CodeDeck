@@ -231,9 +231,9 @@ export function showInFileManager(path: string): Promise<void> {
   return Promise.resolve();
 }
 
-/** Opens a directory in a new, independent CodeDeck window. */
-export function openWindow(path: string): Promise<void> {
-  if (live) return invoke("open_window", { path });
+/** Opens a directory in a new, independent CodeDeck window; `view`: what it shows then (`src/arrival.ts`). */
+export function openWindow(path: string, view?: string): Promise<void> {
+  if (live) return invoke("open_window", { path, view: view ?? null });
   window.open(`?project=${encodeURIComponent(path)}`, "_blank");
   return Promise.resolve();
 }
@@ -890,6 +890,22 @@ export function gitHistory(repos: string[]): Promise<RepoLog[]> {
 export function gitWorkingDiff(repo: string): Promise<Patch> {
   if (live) return invoke("git_working_diff", { repo });
   return Promise.resolve(repo === "docs" ? mockPatch(MOCK_DOCS_PATCH) : mockPatch(MOCK_PATCH, MOCK_MOVES));
+}
+
+/** What is uncommitted in a project, whether a window shows it or not. */
+export interface ProjectWork {
+  repos: RepoStatus[];
+  snapshots: Snapshot[];
+  /** The working diff of each repository with changes, by its project-relative path */
+  patches: Record<string, Patch>;
+}
+
+export async function projectWork(project: string): Promise<ProjectWork> {
+  if (live) return invoke("project_work", { project });
+  const repos = await gitStatus(false);
+  const dirty = repos.filter((r) => r.files.length > 0).map((r) => r.path);
+  const patches = await Promise.all(dirty.map(async (path) => [path, await gitWorkingDiff(path)] as const));
+  return { repos, snapshots: await gitSnapshots(repos.map((r) => r.path)), patches: Object.fromEntries(patches) };
 }
 
 /** What one commit changed, as a patch. */
@@ -2171,8 +2187,8 @@ export function setUsageConnection(harness: string, account: string, install: bo
 }
 
 /** What changed from one commit (or snapshot) to another: the older one first. */
-export function gitCompare(repo: string, from: string, to: string): Promise<Patch> {
-  if (live) return invoke("git_compare", { repo, from, to });
+export function gitCompare(repo: string, from: string, to: string, project?: string): Promise<Patch> {
+  if (live) return invoke("git_compare", { repo, from, to, project: project ?? null });
   return Promise.resolve(mockPatch(MOCK_PATCH, MOCK_MOVES));
 }
 
@@ -2963,8 +2979,8 @@ export function removeProject(path: string): Promise<void> {
 }
 
 /** Opens a project's window, or brings it to the front. */
-export function showProject(path: string): Promise<void> {
-  if (live) return invoke("show_project", { path });
+export function showProject(path: string, view?: string): Promise<void> {
+  if (live) return invoke("show_project", { path, view: view ?? null });
   return Promise.resolve();
 }
 
@@ -3119,6 +3135,12 @@ export function onOpenView(callback: (view: string) => void): () => void {
     return () => void unlisten.then((stop) => stop());
   }
   return () => {};
+}
+
+/** Where the window is to arrive, when it was opened for a session (`src/arrival.ts`); told once. */
+export function arrival(): Promise<string | null> {
+  if (live) return invoke("arrival");
+  return Promise.resolve(null);
 }
 
 /** A global shortcut and who holds it (docs/SEITENLEISTE.md, "Tastenkürzel"). */

@@ -46,9 +46,10 @@ export function ChangesView(props: Props) {
 
   // A session's card or Activity asked for a turn: an ended one is the comparison of its two
   // snapshots, a running one (or a session) brings the session's row into view
-  const { turns } = useUncommitted();
+  const { turns, sessions: changedBy } = useUncommitted();
   const wanted = useWantedTurn();
   const [lit, setLit] = useState<string | null>(null);
+  const [sought, setSought] = useState<string | null>(null);
   useEffect(() => {
     if (!wanted) return;
     const turn = wanted.startsWith("key:") ? turns.find((x) => x.key === wanted.slice(4)) : null;
@@ -57,13 +58,27 @@ export function ChangesView(props: Props) {
     if (turn?.to) return props.onSelect({ kind: "compare", repo: turn.repo, from: turn.from, to: turn.to });
     const session = turn ? turn.session : wanted;
     props.onShowNow();
-    setLit(session);
-    setTimeout(() => setLit(null), 1600);
-    // Looking at what a session did is seeing it: it waits for you no longer
-    const s = props.assistant.sessions.find((x) => x.id === session);
-    if (s && s.turnDone != null && !s.seen) void sessionSeen(s.id);
+    setSought(session);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, turns]);
+  // In a project just opened the sessions and what they changed are read a moment later: the session is
+  // looked out for so long. One that has nothing uncommitted has no row to show
+  const listed = !!sought && changedBy.includes(sought);
+  const s = sought ? props.assistant.sessions.find((x) => x.id === sought) : undefined;
+  const unseen = !!s && s.turnDone != null && !s.seen;
+  useEffect(() => {
+    if (!sought) return;
+    const timer = setTimeout(() => setSought(null), 6000);
+    return () => clearTimeout(timer);
+  }, [sought]);
+  useEffect(() => {
+    if (!listed) return;
+    setLit(sought);
+    const timer = setTimeout(() => (setLit(null), setSought(null)), 1600);
+    return () => clearTimeout(timer);
+  }, [sought, listed]);
+  // Looking at what a session did is seeing it: it waits for you no longer
+  useEffect(() => void (unseen && sought && sessionSeen(sought)), [unseen, sought]);
 
   if (git.repos.length === 0) return <NoRepository git={git} tool={projectHarness(props.assistant).shortName} />;
 
