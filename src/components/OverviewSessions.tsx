@@ -185,9 +185,9 @@ function Card({ row, now, name, chosen, onChoose, onMenu }: { row: Row; now: num
       onContextMenu={onMenu}
       className={`shrink-0 cursor-pointer overflow-hidden rounded-lg border has-[[data-overview-session]:focus-visible]:ring-2 has-[[data-overview-session]:focus-visible]:ring-ai ${look} ${chosen ? "border-brand! bg-[color-mix(in_srgb,var(--color-brand)_12%,var(--color-panel))]! ring-1 ring-brand" : "hover:bg-overlay-hover"}`}
     >
-      <button type="button" data-overview-session={row.session.id} aria-expanded={chosen} className="block w-full text-left outline-none">
+      <button type="button" data-overview-session={row.session.id} aria-expanded={chosen} title={`${name}\n${titleOf(row.session)}\n${t("Click: its last turn · double click: open in the project")}`} className="block w-full text-left outline-none">
         {quiet ? (
-          <span title={`${name}\n${titleOf(row.session)}`} className="flex h-8 items-center gap-2 px-2">
+          <span className="flex h-8 items-center gap-2 px-2">
             <ProjectMark project={row.project} size={18} />
             <span className="max-w-[60%] shrink-0 truncate font-semibold text-slate-200">{name}</span>
             <span className="min-w-0 flex-1 truncate text-slate-400">{titleOf(row.session)}</span>
@@ -197,7 +197,7 @@ function Card({ row, now, name, chosen, onChoose, onMenu }: { row: Row; now: num
           <>
             <span className="flex h-9 items-center gap-2 px-2.5" style={{ background: `color-mix(in srgb, ${colorOf(row.project)} ${row.waits ? 30 : 13}%, transparent)` }}>
               <ProjectMark project={row.project} size={22} />
-              <span title={name} className={`min-w-0 flex-1 truncate text-[15px] font-bold ${row.waits ? "text-slate-50" : "text-slate-200"}`}>
+              <span className={`min-w-0 flex-1 truncate text-[15px] font-bold ${row.waits ? "text-slate-50" : "text-slate-200"}`}>
                 {name}
               </span>
               <State row={row} now={now} />

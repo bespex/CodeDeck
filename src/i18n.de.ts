@@ -1925,6 +1925,7 @@ export const de: Record<string, string> = {
   "No session is working.": "Gerade arbeitet keine Session.",
   "No session rests.": "Keine ruhigen Sessions.",
   "{n} done, not read": "{n} fertig, ungelesen",
+  "Click: its last turn · double click: open in the project": "Klick: letzte Runde · Doppelklick: im Projekt öffnen",
   "Done lately": "Kürzlich fertig",
   "No session asks you something.": "Keine Session fragt dich etwas.",
   "Nothing was finished in the last hour.": "In der letzten Stunde wurde nichts fertig.",

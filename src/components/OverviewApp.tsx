@@ -496,6 +496,26 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
     // One that has a window of its own is not shown in this one as well: its window comes to the front
     inWindow.onOpen(path, newWindow || (!inWindow.full && !!p.label && path !== inWindow.current), view);
   };
+  // A double click on a session opens it in its project. The first click already moves the cards and slides in the
+  // answer, so the second one may meet another card or a button there: what counts is the card the first one met
+  const firstClick = useRef<{ id: string; x: number; y: number; at: number } | null>(null);
+  const secondClick = (e: React.MouseEvent) => {
+    const first = firstClick.current;
+    firstClick.current = null;
+    // From the keyboard: no click of the mouse
+    if (e.detail === 0) return;
+    if (first && e.timeStamp - first.at < 500 && Math.hypot(e.clientX - first.x, e.clientY - first.y) < 8) {
+      e.preventDefault();
+      e.stopPropagation();
+      const row = rows.find((r) => r.session.id === first.id);
+      if (row) open(row.project.path, false, homeOf(row.session));
+      return;
+    }
+    const on = e.target as HTMLElement;
+    const id = on.closest<HTMLElement>("[data-card]")?.dataset.card;
+    // Its answers are no part of it: allowing twice in a hurry opens nothing
+    if (id && !on.closest("button:not([data-overview-session])")) firstClick.current = { id, x: e.clientX, y: e.clientY, at: e.timeStamp };
+  };
   const press = (path: string, e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
     if (e.shiftKey && anchor.current) {
       const [a, b] = [order.indexOf(anchor.current), order.indexOf(path)].sort((x, y) => x - y);
@@ -797,7 +817,7 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
               )}
             </div>
           )}
-          <div className="relative flex min-h-0 flex-1">
+          <div className="relative flex min-h-0 flex-1" onClickCapture={secondClick}>
             {projects.length === 0 ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 <EmptyList inWindow={inWindow} />

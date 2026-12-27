@@ -42,7 +42,8 @@ man vor sich hat (Nutzer, 2026-12-27; bis T148 waren es auch hier drei Spalten).
 2. **Letzte Runde:** Ein Klick auf eine Karte schiebt sie rechts herein, darunter das Eingabefeld. „Kürzlich fertig“ rückt
    dann unter „Wartet auf dich“, die andere Spalte bleibt, wie sie ist; im schmalen Fenster entfällt sie. „Im Projekt
    öffnen“ ist die hervorgehobene Aktion (gefüllt), „Senden“ hat nur einen Rahmen. Sessions im Terminal haben statt des Felds „Terminal nach vorn“.
-   Esc, ✕ oder ein zweiter Klick auf die Karte schließt sie.
+   Esc, ✕ oder ein späterer zweiter Klick auf die Karte schließt sie. Ein Doppelklick auf die Karte öffnet die Session gleich in ihrem
+   Projekt; es zählt die Karte des ersten Klicks, denn die Karten rücken dabei um.
 3. **Projekte mit Sessions** als Leiste oben, mit der Zahl der fragenden Sessions und einem Punkt für ungelesene
    Runden: Klick zeigt nur dessen Sessions, Doppelklick öffnet es, Rechtsklick zeigt sein Menü. Das ersetzt den Umschalter „Dringend / Projekt“.
 4. **Die Liste aller Projekte** steht links (Nutzer, 2026-12-27: hinter einem Knopf fiel sie nicht auf; Suche `Strg+F`).
