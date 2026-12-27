@@ -2,28 +2,34 @@
 //   node --experimental-strip-types --test tools/overview-test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { byProject, byUrgency, nextWaiting } from "../src/overviewModel.ts";
+import { lanesOf, nextWaiting, placeOf } from "../src/overviewModel.ts";
 
-const row = (session, place, since, more = {}) => ({ project: "a", session, place, asks: false, since, started: 0, ...more });
-const names = (sections) => sections.map((s) => [s.place ?? s.project, s.rows.map((r) => r.session)]);
+const row = (session, place, since, more = {}) => ({ project: "a", session, place, waits: false, since, started: 0, ...more });
+const names = (sections) => sections.map((s) => [s.place, s.rows.map((r) => r.session)]);
 
-test("Waiting first: questions before finished turns, the longest waiting on top", () => {
-  const rows = [row("quiet", "quiet", 9), row("done-new", "waits", 8), row("asks-new", "waits", 7, { asks: true }), row("done-old", "waits", 1), row("asks-old", "waits", 5, { asks: true })];
-  assert.deepEqual(names(byUrgency(rows)), [["waits", ["asks-old", "asks-new", "done-old", "done-new"]], ["quiet", ["quiet"]]]);
+test("What waits on top, the longest waiting first; done and read below it, latest first", () => {
+  const rows = [row("quiet", "quiet", 9), row("read-old", "done", 2), row("new", "done", 8, { waits: true }), row("asks-new", "asks", 7, { waits: true }), row("read-new", "done", 9), row("old", "done", 1, { waits: true }), row("asks-old", "asks", 5, { waits: true })];
+  assert.deepEqual(names(lanesOf(rows)), [["asks", ["asks-old", "asks-new"]], ["done", ["old", "new", "read-new", "read-old"]], ["working", []], ["quiet", ["quiet"]]]);
 });
 
 test("At work they keep the order they started in, whatever they did last; the rest is latest first", () => {
   const rows = [row("w2", "working", 100, { started: 2 }), row("w1", "working", 50, { started: 1 }), row("q-old", "quiet", 1), row("q-new", "quiet", 2)];
-  assert.deepEqual(names(byUrgency(rows)), [["working", ["w1", "w2"]], ["quiet", ["q-new", "q-old"]]]);
+  assert.deepEqual(names(lanesOf(rows)), [["asks", []], ["done", []], ["working", ["w1", "w2"]], ["quiet", ["q-new", "q-old"]]]);
 });
 
-test("By project: the order of the projects, without those that have no session", () => {
-  const rows = [row("a1", "quiet", 1), row("b1", "working", 1, { project: "b" }), row("a2", "waits", 1, { asks: true })];
-  assert.deepEqual(names(byProject(rows, ["b", "c", "a"])), [["b", ["b1"]], ["a", ["a2", "a1"]]]);
+test("Done lately for an hour, not read as long as it waits; one that never finished a turn rests", () => {
+  const minute = 60_000;
+  const at = (s) => placeOf({ asks: false, waits: false, working: false, finished: null, ...s }, 500 * minute);
+  assert.equal(at({ finished: 441 * minute }), "done");
+  assert.equal(at({ finished: 439 * minute }), "quiet");
+  assert.equal(at({ finished: 1 * minute, waits: true }), "done");
+  assert.equal(at({}), "quiet");
+  assert.equal(at({ working: true, finished: 499 * minute }), "working");
+  assert.equal(at({ asks: true, waits: true, working: true }), "asks");
 });
 
 test("Next waiting: by urgency, each once, then round again; one that asks anew comes first", () => {
-  const rows = [row("done", "waits", 3), row("ask", "waits", 5, { asks: true }), row("busy", "working", 1), row("ask2", "waits", 6, { asks: true })];
+  const rows = [row("done", "done", 3, { waits: true }), row("ask", "asks", 5, { waits: true }), row("busy", "working", 1), row("ask2", "asks", 6, { waits: true })];
   const key = (r) => `${r.session} ${r.since}`;
   const been = [];
   const step = (now) => {
@@ -35,6 +41,6 @@ test("Next waiting: by urgency, each once, then round again; one that asks anew 
   assert.deepEqual([step(rows), step(rows), step(rows), step(rows)], ["ask", "ask2", "done", "ask"]);
   // Read, a finished one waits no longer: on to the others, not back to the first again and again
   assert.equal(step(rows.filter((r) => r.session !== "done")), "ask2");
-  assert.equal(step([...rows, row("ask", "waits", 9, { asks: true })]), "ask");
+  assert.equal(step([...rows, row("ask", "asks", 9, { waits: true })]), "ask");
   assert.equal(nextWaiting([row("busy", "working", 1)], [], key), undefined);
 });

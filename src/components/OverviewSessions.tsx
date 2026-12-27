@@ -1,18 +1,19 @@
-// The sessions of every project in the overview (E32, docs/PROJEKTE-UND-SESSIONS.md): one list, what waits
-// for you on top, and beside it what the chosen session was asked and said last. It keeps sessions going;
-// judging what they did stays in the project, so there are no files, diffs or drafts here.
+// The sessions of every project in the overview (E32, docs/PROJEKTE-UND-SESSIONS.md): a board with three lanes,
+// what waits for you first, and the last turn of the chosen session, which slides in beside them. On purpose
+// not the columns of a project window: one sees at a glance which of the two one has before one (user,
+// 2026-12-27). It keeps sessions going; judging what they did stays in the project, so there are no files,
+// diffs or drafts here.
 
-import { useEffect, useMemo, type ReactNode } from "react";
-import { ArrowRight, Globe, Loader, Monitor, Power, RotateCcw, SquareTerminal } from "lucide-react";
-import { isTerminalDoor, openSession, setMachineSetting, stopSession, type OverviewProject, type Session } from "../backend";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { ArrowRight, CircleCheckBig, Coffee, Globe, Hammer, Hand, Loader, Monitor, Power, RotateCcw, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { isTerminalDoor, openSession, stopSession, type OverviewProject, type Session } from "../backend";
 import { arrivalAt } from "../arrival";
 import { accountLook, useAccounts } from "../accounts";
 import { shortId } from "../assistant";
 import { needsYou, waitsForYou, waitsSince } from "../attention";
 import { plural, since, t } from "../i18n";
-import { followMachine } from "../machine";
-import { byProject, byUrgency, type Place, type SessionRow } from "../overviewModel";
-import { store } from "../store";
+import { useGlide } from "../glide";
+import { lanesOf, placeOf, type Place, type SessionRow } from "../overviewModel";
 import { useTalk } from "../talk";
 import { useUnviewed } from "../unviewed";
 import type { MenuItem } from "./ContextMenu";
@@ -27,16 +28,6 @@ import { Turns } from "./views/conversation/Turns";
 
 export type Row = SessionRow<OverviewProject, Session>;
 
-/** How the list is sorted. A setting of this computer, on trial: the list of projects beside it is by project already. */
-type Sort = "urgency" | "project";
-const SORT_KEY = "overviewSort";
-const sorting = store<Sort>("urgency");
-followMachine((m) => sorting.set(m[SORT_KEY] === "project" ? "project" : "urgency"));
-function setSort(sort: Sort) {
-  sorting.set(sort);
-  void setMachineSetting(SORT_KEY, sort === "urgency" ? null : sort);
-}
-
 export const titleOf = (s: Session) => s.title ?? t("Session {id}", { id: shortId(s.id) });
 
 /** The sessions of all projects that belong in the overview, each once: in the project it runs in. */
@@ -46,22 +37,11 @@ export function rowsOf(projects: OverviewProject[], now: number): Row[] {
     for (const s of project.state?.sessions ?? []) {
       if (rows.has(s.id) || !relevant(s, now)) continue;
       const waits = waitsForYou(s, now);
-      const place: Place = waits ? "waits" : s.status === "working" ? "working" : "quiet";
-      rows.set(s.id, { project, session: s, place, asks: needsYou(s) === "asks", since: waits ? waitsSince(s) : place === "working" ? s.last : (s.turnDone ?? s.last), started: s.started });
+      const finished = s.turnDone ?? (s.cutOff ? s.last : null);
+      const place = placeOf({ asks: needsYou(s) === "asks", waits, working: s.status === "working", finished }, now);
+      rows.set(s.id, { project, session: s, place, waits, since: waits ? waitsSince(s) : place === "working" ? s.last : (finished ?? s.last), started: s.started });
     }
   return [...rows.values()];
-}
-
-/** The rows as the list shows them, with a heading per section. */
-function useSections(rows: Row[], projects: OverviewProject[]) {
-  const sort = sorting.use();
-  return useMemo(
-    () =>
-      sort === "urgency"
-        ? byUrgency(rows).map((s) => ({ key: s.place as string, title: { waits: t("Needs you"), working: t("At work"), quiet: t("Quiet") }[s.place], project: null, rows: s.rows }))
-        : byProject(rows, projects).map((s) => ({ key: s.project.path, title: shortNameOf(projects, s.project.path) ?? s.project.name, project: s.project, rows: s.rows })),
-    [sort, rows, projects],
-  );
 }
 
 /** Led from the deck: it can be answered here. */
@@ -71,8 +51,8 @@ const inDeck = (s: Session) => s.doors[0] === "deck";
 export const homeOf = (s: Session) => arrivalAt(inDeck(s) ? "conversation" : "changes", s.id);
 
 /** What it is about right now, in a line: its question, its step, the first words of what it said last. */
-function lineOf({ session: s, asks }: Row): string | null {
-  if (asks) return s.message;
+function lineOf({ session: s, place }: Row): string | null {
+  if (place === "asks") return s.message;
   if (s.status === "working") return s.step;
   return s.report;
 }
@@ -81,90 +61,157 @@ function lineOf({ session: s, asks }: Row): string | null {
 function State({ row, now }: { row: Row; now: number }) {
   const status = statusOf(row.session);
   return (
-    <span className={`flex shrink-0 items-center gap-1 text-[11.5px] whitespace-nowrap ${status.className}`}>
+    <span className={`flex shrink-0 items-center gap-1 text-[11.5px] whitespace-nowrap ${row.place === "done" && !row.waits && !row.session.cutOff ? "text-slate-500" : status.className}`}>
       {row.place === "working" && <Loader className="size-3 animate-spin [animation-duration:2.5s]" />}
-      {row.place === "waits" && !row.asks && <span className="size-2 rounded-full bg-added" />}
+      {row.place === "done" && row.waits && <span className="size-2 rounded-full bg-added" />}
       {status.word} · {since(row.since, now)}
     </span>
   );
 }
 
-export function SessionList({ rows, projects, now, chosen, onChoose, onMenu }: { rows: Row[]; projects: OverviewProject[]; now: number; chosen: string | null; onChoose: (id: string) => void; onMenu: (e: React.MouseEvent, row: Row) => void }) {
-  const sort = sorting.use();
-  const sections = useSections(rows, projects);
-  const order = sections.flatMap((s) => s.rows.map((r) => r.session.id));
-  // Shown when the list opens or the choice moves with the arrow keys
+/** The board's columns, by what needs the user's attention (user, 2026-12-27): questions and finished turns do, what
+ *  works or rests does not, and stands last. With an answer open, one column each. */
+const COLUMNS: Place[][] = [["asks"], ["done"], ["working", "quiet"]];
+const BESIDE_ANSWER: Place[][] = [
+  ["asks", "done"],
+  ["working", "quiet"],
+];
+
+/**
+ * The board of the sessions. With an answer open beside it (`answering`) what is done moves below what asks, the
+ * other column stays as it is; in a narrow window only what needs attention stays. The arrow keys go from card to
+ * card, Enter opens one to answer it.
+ */
+export function Lanes({ rows, projects, now, chosen, onChoose, onMenu }: { rows: Row[]; projects: OverviewProject[]; now: number; chosen: string | null; onChoose: (id: string, answer: boolean) => void; onMenu: (e: React.MouseEvent, row: Row) => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  const air = useRef<HTMLDivElement>(null);
+  const answering = chosen !== null;
+  const lanes = lanesOf(rows);
+  const columns = (answering ? BESIDE_ANSWER : COLUMNS).map((places) => places.map((p) => lanes.find((l) => l.place === p)!));
+  const signature = `${answering} ${lanes.map((l) => l.rows.map((r) => r.session.id).join()).join("|")}`;
+  useGlide(root, air, signature);
+
+  // A card that changes its lane is drawn anew there: the keyboard goes with it
+  const at = useRef<string | null>(null);
+  const cardOf = (id: string) => root.current?.querySelector<HTMLElement>(`[data-overview-session="${CSS.escape(id)}"]`);
+  useLayoutEffect(() => {
+    if (at.current && document.activeElement === document.body) cardOf(at.current)?.focus({ preventScroll: true });
+  }, [signature]);
   useEffect(() => {
-    if (chosen) document.querySelector(`[data-overview-session="${CSS.escape(chosen)}"]`)?.scrollIntoView({ block: "nearest" });
+    if (chosen) cardOf(chosen)?.scrollIntoView({ block: "nearest" });
   }, [chosen]);
+
   const step = (e: React.KeyboardEvent) => {
-    const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-    const next = by && order[order.indexOf(chosen ?? "") + by];
-    if (!next) return;
+    if (!e.key.startsWith("Arrow") || !(e.target as HTMLElement).dataset.overviewSession) return;
     e.preventDefault();
-    onChoose(next);
-    document.querySelector<HTMLElement>(`[data-overview-session="${CSS.escape(next)}"]`)?.focus();
+    const id = (e.target as HTMLElement).dataset.overviewSession!;
+    const ids = columns.map((c) => c.flatMap((l) => l.rows.map((r) => r.session.id)));
+    const lane = ids.findIndex((l) => l.includes(id));
+    const place = ids[lane]?.indexOf(id) ?? 0;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") return cardOf(ids[lane]?.[place + (e.key === "ArrowDown" ? 1 : -1)] ?? "")?.focus();
+    const by = e.key === "ArrowRight" ? 1 : -1;
+    for (let l = lane + by; ids[l]; l += by) if (ids[l].length) return cardOf(ids[l][Math.min(place, ids[l].length - 1)])?.focus();
   };
-  const choice = (value: Sort, label: string) => (
-    <button type="button" aria-pressed={sort === value} onClick={() => setSort(value)} className={`h-6 px-2 text-[11.5px] ${sort === value ? "bg-raised text-slate-100" : "text-slate-400 hover:text-slate-200"}`}>
-      {label}
-    </button>
-  );
+  const words: Record<Place, { title: string; none: string; icon: LucideIcon; color: string; moves?: string }> = {
+    asks: { title: t("Needs you"), none: t("No session asks you something."), icon: Hand, color: "var(--color-changed)", moves: "lane-waves" },
+    done: { title: t("Done lately"), none: t("Nothing was finished in the last hour."), icon: CircleCheckBig, color: "var(--color-added)", moves: "lane-pulses" },
+    working: { title: t("At work"), none: t("No session is working."), icon: Hammer, color: "var(--color-ai)", moves: "lane-hammers" },
+    quiet: { title: t("Quiet"), none: t("No session rests."), icon: Coffee, color: "var(--color-slate-500)" },
+  };
   return (
-    <section aria-label={t("Sessions")} className="flex min-h-0 min-w-0 flex-col border-r border-line">
-      <header className="zone-tabs flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
-        <h2 className="flex-1 truncate text-[14px] font-semibold text-slate-100">{t("Sessions")}</h2>
-        <div role="group" aria-label={t("Sort the sessions")} className="flex shrink-0 overflow-hidden rounded-md border border-line">
-          {choice("urgency", t("Urgent"))}
-          {choice("project", t("Project"))}
+    <div
+      ref={root}
+      onKeyDown={step}
+      onPointerDown={() => (at.current = null)}
+      onFocus={(e) => (at.current = (e.target as HTMLElement).dataset.overviewSession ?? null)}
+      className="relative flex min-h-0 min-w-0 flex-1 gap-3 overflow-hidden p-3"
+    >
+      {columns.map((column, i) => (
+        <div key={column[0].place} className={`flex min-h-0 min-w-0 flex-1 basis-0 flex-col gap-3 ${answering && i > 0 ? "max-[900px]:hidden" : ""}`}>
+          {column.map((lane, below) => {
+            const { icon: Icon, color, title, moves } = words[lane.place];
+            const empty = lane.rows.length === 0;
+            const last = below === column.length - 1;
+            return (
+              // Each lane is a tray in a breath of its colour, its cards lie on it: it tells the lanes apart without a
+              // loud bar beside the colours of the projects. As high as its cards; the upper one takes up to two
+              // thirds, the lower one the rest, and each scrolls for itself
+              <section
+                key={lane.place}
+                aria-label={title}
+                style={{ background: `color-mix(in srgb, ${color} 7%, var(--color-base))`, borderColor: `color-mix(in srgb, ${color} 20%, transparent)` }}
+                className={`flex min-h-0 flex-col overflow-hidden rounded-xl border ${last ? "flex-1" : `shrink-0 ${column[1].rows.length ? "max-h-[65%]" : "max-h-[85%]"}`}`}
+              >
+                <h2 className="flex h-12 shrink-0 items-center gap-2.5 px-3 text-[16px] font-semibold text-slate-100">
+                  {/* It moves while something lies in the lane (user, 2026-12-27) */}
+                  <Icon className={`size-5 shrink-0 ${empty ? "" : (moves ?? "")}`} style={{ color }} />
+                  <span className="min-w-0 flex-1 truncate">{title}</span>
+                  <span className="min-w-6 rounded-full px-2 text-center text-[12.5px] leading-6 text-slate-200" style={{ background: `color-mix(in srgb, ${color} 18%, transparent)` }}>
+                    {lane.rows.length}
+                  </span>
+                </h2>
+                {empty ? (
+                  <p className="px-3 pb-3 text-[12px] text-slate-500">{words[lane.place].none}</p>
+                ) : (
+                  <ul className={`flex min-h-0 flex-col overflow-y-auto px-2.5 pt-0.5 pb-2.5 ${lane.place === "quiet" ? "gap-0.5" : "gap-2"}`}>
+                    {lane.rows.map((row) => (
+                      <Card key={row.session.id} row={row} now={now} name={shortNameOf(projects, row.project.path) ?? row.project.name} chosen={row.session.id === chosen} onChoose={(answer) => onChoose(row.session.id, answer)} onMenu={(e) => onMenu(e, row)} />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            );
+          })}
         </div>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3" onKeyDown={step}>
-        {sort === "urgency" && !rows.some((r) => r.place === "waits") && <p className="px-1.5 pt-3 text-[12px] text-slate-500">{t("Nothing waits for you.")}</p>}
-        {sections.map((section) => (
-          <section key={section.key} aria-label={section.title}>
-            <h3 className="flex items-center gap-1.5 px-1.5 pt-3 pb-1 text-[11.5px] font-semibold text-slate-400">
-              {section.project && <span className="size-2 shrink-0 rounded-xs" style={{ background: colorOf(section.project) }} />}
-              <span className="truncate">{section.title}</span>
-              <span className="font-normal text-slate-500">{section.rows.length}</span>
-            </h3>
-            <ul className="flex flex-col gap-1">
-              {section.rows.map((row) => (
-                <SessionItem key={row.session.id} row={row} now={now} name={section.project ? null : (shortNameOf(projects, row.project.path) ?? row.project.name)} chosen={row.session.id === chosen} onChoose={() => onChoose(row.session.id)} onMenu={(e) => onMenu(e, row)} />
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-    </section>
+      ))}
+      <div ref={air} aria-hidden inert className="pointer-events-none absolute inset-0 overflow-hidden" />
+    </div>
   );
 }
 
-function SessionItem({ row, now, name, chosen, onChoose, onMenu }: { row: Row; now: number; name: string | null; chosen: boolean; onChoose: () => void; onMenu: (e: React.MouseEvent) => void }) {
+function Card({ row, now, name, chosen, onChoose, onMenu }: { row: Row; now: number; name: string; chosen: boolean; onChoose: (answer: boolean) => void; onMenu: (e: React.MouseEvent) => void }) {
   const line = lineOf(row);
-  const answers = row.asks && inDeck(row.session);
+  const answers = row.place === "asks" && inDeck(row.session);
+  // Loud only what needs attention; at rest a line is enough
+  const look = row.waits ? "border-line bg-raised shadow-md" : row.place === "quiet" ? "border-transparent" : "border-line bg-card";
+  const quiet = row.place === "quiet";
   return (
-    // The whole row chooses it; its answers stand beside the button, not in it
+    // Its project is what one looks for first (user, 2026-12-27): it heads the card, in its colour, larger than the
+    // session's title. The whole card chooses it; its answers stand beside the button, not in it. From the keyboard
+    // (a click without a count) one goes on to write
     <li
-      onClick={onChoose}
+      data-card={row.session.id}
+      onClick={(e) => onChoose(e.detail === 0)}
       onContextMenu={onMenu}
-      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 has-[[data-overview-session]:focus-visible]:ring-1 has-[[data-overview-session]:focus-visible]:ring-ai ${chosen ? "border-brand bg-brand/10" : row.place === "waits" ? "border-line bg-card hover:bg-raised" : "border-transparent hover:bg-raised"}`}
+      className={`shrink-0 cursor-pointer overflow-hidden rounded-lg border has-[[data-overview-session]:focus-visible]:ring-2 has-[[data-overview-session]:focus-visible]:ring-ai ${look} ${chosen ? "border-brand! bg-[color-mix(in_srgb,var(--color-brand)_12%,var(--color-panel))]! ring-1 ring-brand" : "hover:bg-overlay-hover"}`}
     >
-      <button type="button" data-overview-session={row.session.id} aria-current={chosen || undefined} className="block w-full text-left outline-none">
-        {name && (
-          <span className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
-            <span className="size-2 shrink-0 rounded-xs" style={{ background: colorOf(row.project) }} />
-            <span className="truncate">{name}</span>
+      <button type="button" data-overview-session={row.session.id} aria-expanded={chosen} className="block w-full text-left outline-none">
+        {quiet ? (
+          <span title={`${name}\n${titleOf(row.session)}`} className="flex h-8 items-center gap-2 px-2">
+            <ProjectMark project={row.project} size={18} />
+            <span className="max-w-[60%] shrink-0 truncate font-semibold text-slate-200">{name}</span>
+            <span className="min-w-0 flex-1 truncate text-slate-400">{titleOf(row.session)}</span>
+            <span className="shrink-0 text-[11.5px] text-slate-500">{since(row.since, now)}</span>
           </span>
+        ) : (
+          <>
+            <span className="flex h-9 items-center gap-2 px-2.5" style={{ background: `color-mix(in srgb, ${colorOf(row.project)} ${row.waits ? 30 : 13}%, transparent)` }}>
+              <ProjectMark project={row.project} size={22} />
+              <span title={name} className={`min-w-0 flex-1 truncate text-[15px] font-bold ${row.waits ? "text-slate-50" : "text-slate-200"}`}>
+                {name}
+              </span>
+              <State row={row} now={now} />
+            </span>
+            <span className="block px-3 pt-1.5 pb-2">
+              <span className={`block truncate ${row.waits ? "font-medium text-slate-100" : "text-slate-300"}`}>{titleOf(row.session)}</span>
+              {line && !answers && <span className={`text-[12px] text-slate-400 ${row.waits ? "line-clamp-2" : "block truncate"}`}>{line}</span>}
+            </span>
+          </>
         )}
-        <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate font-medium text-slate-100">{titleOf(row.session)}</span>
-          <State row={row} now={now} />
-        </span>
-        {line && !answers && <span className="block truncate text-[12px] text-slate-400">{line}</span>}
       </button>
       {answers && (
-        <div className="mt-1 text-[12px]">
+        // Answering here is not choosing it: one stays with what one reads
+        <div className="-mt-1 px-3 pb-2.5 text-[12px]" onClick={(e) => (e.target as HTMLElement).closest("button") && e.stopPropagation()}>
           <CardAsk session={row.session.id} fallback={line ?? ""} />
         </div>
       )}
@@ -187,27 +234,23 @@ export function sessionItems({ project, session: s }: Row, onError: (why: string
 
 /** What the chosen session was asked and said last, where one answers it, and the way into its project: the one
  *  filled button here. */
-export function SessionPane({ row, name, now, write, onOpen, onError }: { row: Row | undefined; name: string; now: number; write: boolean; onOpen: (view: string) => void; onError: (why: string) => void }) {
-  if (!row)
-    return (
-      <section className="grid min-w-0 place-content-center gap-1 bg-base p-6 text-center">
-        <p className="text-[15px] font-semibold text-slate-100">{t("No session is running")}</p>
-        <p className="text-[12.5px] text-slate-400">{t("Open a project to start one there.")}</p>
-      </section>
-    );
+export function SessionPane({ row, name, now, write, onOpen, onClose, onError }: { row: Row; name: string; now: number; write: boolean; onOpen: (view: string) => void; onClose: () => void; onError: (why: string) => void }) {
   const { project, session: s } = row;
   const glance = { open: () => onOpen(homeOf(s)), changes: () => onOpen(arrivalAt("changes", s.id)), write };
   return (
-    <section aria-label={titleOf(s)} className="flex min-h-0 min-w-0 flex-col bg-base">
-      <header className="zone-tabs flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-3">
-        <ProjectMark project={project} size={22} />
-        <h2 className="min-w-0 flex-1 truncate text-[14px] font-semibold text-slate-100">
-          <span className="font-normal text-slate-400">{name} › </span>
-          {titleOf(s)}
+    <section aria-label={titleOf(s)} className="answer-in flex min-h-0 w-[38%] max-w-[720px] min-w-[340px] shrink-0 flex-col border-l border-line bg-base shadow-[-14px_0_30px_-8px_rgb(0_0_0/0.45)]">
+      <header className="zone-tabs flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-3">
+        <ProjectMark project={project} size={26} />
+        <h2 className="min-w-0 flex-1 text-[14px] font-semibold text-slate-100">
+          <span className="block truncate leading-5 font-bold text-slate-50">{name}</span>
+          <span className="block truncate text-[12px] leading-4 font-normal text-slate-300">{titleOf(s)}</span>
         </h2>
         <button type="button" onClick={glance.open} className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-brand-fill px-4 text-[13px] font-semibold text-on-accent hover:bg-brand-fill-hover">
           {t("Open in the project")}
           <ArrowRight className="size-4" />
+        </button>
+        <button type="button" aria-label={t("Close")} title={t("Close (Esc)")} onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-overlay-hover hover:text-slate-100">
+          <X className="size-4" />
         </button>
       </header>
       <GlanceContext.Provider value={glance}>{inDeck(s) ? <InDeck key={s.id} row={row} now={now} /> : <Outside row={row} now={now} onError={onError} />}</GlanceContext.Provider>
@@ -276,7 +319,7 @@ function Said({ row, children }: { row: Row; children?: ReactNode }) {
         {s.prompt && <p className="selectable border-l-2 border-brand pl-3 whitespace-pre-wrap text-slate-100">{s.prompt}</p>}
         {s.status === "working" && s.step && <p className="border-y border-line py-1.5 text-[12.5px] text-ai">{s.step}</p>}
         {s.report && <p className="selectable whitespace-pre-wrap text-slate-200">{s.report}</p>}
-        {row.asks && s.message && (
+        {row.place === "asks" && s.message && (
           <div className="rounded-lg border border-changed px-3.5 py-3">
             <p className="text-[12px] font-semibold text-changed">{t("It asks")}</p>
             <p className="selectable mt-1 whitespace-pre-wrap text-slate-100">{s.message}</p>
@@ -297,7 +340,7 @@ function Outside({ row, now, onError }: { row: Row; now: number; onError: (why: 
         <Facts row={row} now={now} />
       </Said>
       <footer className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-3 py-2 text-[12px] text-slate-400">
-        <span className="min-w-0 flex-1">{t("It runs outside the deck: answer it there.")}</span>
+        <span className="min-w-[220px] flex-1">{t("It runs outside the deck: answer it there.")}</span>
         {doors.map((d) => {
           const Icon = d.icon!;
           return (

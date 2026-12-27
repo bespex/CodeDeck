@@ -69,15 +69,15 @@ import { copyDiagnostics, reportProblem } from "./HeaderBar";
 import { store } from "../store";
 import { useNextWaiting } from "../nextWaiting";
 import { followMachine } from "../machine";
-import { byUrgency } from "../overviewModel";
 import { DialogFrame, useEscape } from "./DialogFrame";
-import { homeOf, rowsOf, SessionList, SessionPane, sessionItems, titleOf } from "./OverviewSessions";
+import { homeOf, Lanes, rowsOf, SessionPane, sessionItems, titleOf } from "./OverviewSessions";
 import { BAR_HEIGHT } from "./StatusBar";
 
 // Projects and the sessions of all of them (E32, docs/PROJEKTE-UND-SESSIONS.md; until 2026-12-27 the project
-// management with a card per group, T44). On the left my projects: the pinned ones, then the groups from the
+// management with a card per group, T44). A board of the sessions of all projects (`OverviewSessions.tsx`), on top
+// the projects that have some, to show only one's; on the left the list of all of them: the pinned ones, then the groups from the
 // folders they lie in (`groups.ts`), nothing to set up; a click opens one, the right mouse button keeps the
-// list. Beside them the sessions of all projects (`OverviewSessions.tsx`). The same view is the start page (a
+// list. The same view is the start page (a
 // window of its own while no project window is open), lies over a project (Ctrl+Shift+P, the button on top of the
 // project bar), or stands apart in a window of its own beside the projects.
 //
@@ -368,18 +368,30 @@ function Waits({ asks, done }: { asks: number; done: boolean }) {
 // ── The view ──────────────────────────────────────────────────────────────────
 
 const iconButton = "grid size-8 place-items-center rounded-md text-slate-400 hover:bg-overlay-hover hover:text-slate-100";
+/** Wide enough for the list of projects beside the lanes and an open answer. */
+const WIDE = matchMedia("(min-width: 1200px)");
+function useWide(): boolean {
+  const [wide, setWide] = useState(WIDE.matches);
+  useEffect(() => {
+    const follow = () => setWide(WIDE.matches);
+    WIDE.addEventListener("change", follow);
+    return () => WIDE.removeEventListener("change", follow);
+  }, []);
+  return wide;
+}
 
-/** The session chosen last, for the life of the window: the overview comes back over a project as it was left. */
-let lastChosen: string | null = null;
+const headButton = "action-text flex h-7 shrink-0 items-center gap-1.5 text-slate-200";
+const key = "rounded border border-line px-1 font-mono text-[10px] text-slate-500";
+const chip = (on: boolean) => `flex h-7 max-w-[200px] items-center gap-1.5 rounded-full border px-3 ${on ? "border-slate-200 bg-slate-200 font-semibold text-slate-950" : "border-line bg-panel text-slate-300 hover:bg-raised"}`;
 
-/** Shown for so long, a finished session counts as read once one goes on to another (as what is new in the workbench). */
+/** Shown for so long, a finished session counts as read once one goes on from it (as what is new in the workbench). */
 const READ_MS = 2000;
 
 /**
- * Projects and sessions (E32, docs/PROJEKTE-UND-SESSIONS.md): the list of projects, beside it the sessions of all
- * of them and the chosen one. `onClose`: it lies over a project window (Escape goes back to the project); without,
- * it is a window of its own, the start page or apart beside the projects. It is no place to work in: what a
- * session did is judged in its project, one click away.
+ * Projects and sessions (E32, docs/PROJEKTE-UND-SESSIONS.md): the board of the sessions of all projects, the
+ * chosen one beside it, the list of projects on the left. `onClose`: it lies over a project window (Escape
+ * goes back to the project); without, it is a window of its own, the start page or apart beside the projects. It
+ * is no place to work in: what a session did is judged in its project, one click away.
  */
 export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWindow?: InWindow; onClose?: () => void }) {
   const [projects, setProjects] = useOverview();
@@ -411,24 +423,57 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
   const listed = projects.filter((p) => p.listed);
 
   const rows = useMemo(() => rowsOf(projects, now), [projects, now]);
-  const [chosenId, setChosenId] = useState(lastChosen);
-  // Until one is chosen, and when the chosen one is gone: the most urgent
-  const chosen = rows.find((r) => r.session.id === chosenId) ?? byUrgency(rows)[0]?.rows[0];
+  // Only one project's, chosen on top; gone with its last session
+  const [only, setOnly] = useState<string | null>(null);
+  const withSessions = useMemo(() => {
+    const some = new Set(rows.map((r) => r.project.path));
+    return groupsOf(projects).flatMap((g) => g.items).filter((p) => some.has(p.path));
+  }, [rows, projects]);
+  const filter = only && withSessions.some((p) => p.path === only) ? only : null;
+  // As the board tells them apart: how many ask, and how many finished turns are not read yet
+  const waiting = (path?: string) => {
+    const waits = rows.filter((r) => r.waits && (!path || r.project.path === path));
+    const asks = waits.filter((r) => r.place === "asks").length;
+    return { asks, done: waits.length - asks };
+  };
+
+  // None at first: the board alone. It stays the one shown when another gets more urgent: one may be writing to it
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const chosen = rows.find((r) => r.session.id === chosenId);
   const shownId = chosen?.session.id ?? null;
-  // It stays the one shown when another gets more urgent: one may be writing to it
-  useEffect(() => void (shownId && setChosenId(shownId)), [shownId]);
   const shownAt = useRef(0);
   useEffect(() => void (shownAt.current = Date.now()), [shownId]);
-  // Chosen with Ctrl+. one goes on to answer it: the keyboard goes into its field
+  // Chosen with Ctrl+. or from the keyboard one goes on to answer it: the keyboard goes into its field
   const [write, setWrite] = useState(false);
-  const choose = (id: string, answer = false) => {
+  const choose = (id: string | null, answer = false) => {
     // Going on from a finished one: it was read, and waits no longer. Not one that only stood there for a moment
     const s = chosen?.session;
     if (s && s.id !== id && needsYou(s) === "done" && !s.seen && Date.now() - shownAt.current >= READ_MS) void sessionSeen(s.id).catch((e) => tell(String(e)));
-    setChosenId((lastChosen = id));
+    setChosenId(id);
     setWrite(answer);
   };
-  useNextWaiting(() => rowsOf(projects, Date.now()), shownId, (row) => choose(row.session.id, true));
+  const next = useNextWaiting(() => rowsOf(projects, Date.now()), shownId, (row) => {
+    if (row.project.path !== filter) setOnly(null);
+    setListOpen(false);
+    choose(row.session.id, true);
+  });
+  const show = (path: string | null) => {
+    setOnly(path);
+    if (path && chosen && chosen.project.path !== path) choose(null);
+  };
+
+  // The list of projects stands on the left (user, 2026-12-27: behind a button it was not noticed). Only where
+  // the window is too narrow for it beside the lanes it slides in over them
+  const [listOpen, setListOpen] = useState(false);
+  const wide = useWide();
+  const docked = projects.length > 0 && (wide || rows.length === 0);
+  useEffect(() => void (docked && setListOpen(false)), [docked, listOpen]);
+  const closeList = () => {
+    setListOpen(false);
+    setQuery("");
+    setSelected([]);
+  };
+  useEffect(() => void (listOpen && search.current?.focus()), [listOpen]);
 
   // A project gone from the list is no longer selected
   useEffect(() => setSelected((old) => (old.every((p) => byPath.has(p)) ? old : old.filter((p) => byPath.has(p)))), [byPath]);
@@ -447,6 +492,7 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
   const open = (path: string, newWindow: boolean, view?: string) => {
     const p = byPath.get(path);
     if (!p || p.missing) return;
+    closeList();
     // One that has a window of its own is not shown in this one as well: its window comes to the front
     inWindow.onOpen(path, newWindow || (!inWindow.full && !!p.label && path !== inWindow.current), view);
   };
@@ -463,18 +509,33 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
     open(path, false);
   };
 
-  // Escape steps back one thing at a time: the search, the selection, then to the project underneath
+  // The keyboard goes back to the card one came from
+  const closePane = () => {
+    const id = shownId;
+    choose(null);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-overview-session="${CSS.escape(id ?? "")}"]`)?.focus({ preventScroll: true }));
+  };
+  // Escape steps back one thing at a time: the search, the selection, the list, the session, then to the project underneath
   useEscape(() => {
     if (query) setQuery("");
     else if (selected.length) setSelected([]);
+    else if (listOpen) closeList();
+    else if (chosen) closePane();
     else onClose?.();
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "f" || document.querySelector("[role=dialog][aria-modal]")) return;
-      e.preventDefault();
-      search.current?.focus();
-      search.current?.select();
+      if (document.querySelector("[role=dialog][aria-modal]")) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setListOpen(true);
+        search.current?.focus();
+        search.current?.select();
+      } else if (e.key === "ArrowDown" && (document.activeElement === document.body || document.activeElement?.getAttribute("role") === "dialog")) {
+        // From nowhere the arrow keys go to the first card
+        e.preventDefault();
+        document.querySelector<HTMLElement>("[data-overview-session]")?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -564,32 +625,30 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
   const picked = selected.map((p) => byPath.get(p)).filter((p): p is OverviewProject => !!p);
   const under = !inWindow.full && inWindow.current ? byPath.get(inWindow.current) : undefined;
 
-  return (
-    <div className={`relative grid min-h-0 grid-cols-[minmax(170px,270px)_minmax(230px,350px)_minmax(300px,1fr)] bg-panel text-[13px] ${inWindow.full ? "h-screen" : "h-full"}`}>
-      <section aria-label={t("Projects")} className="flex min-h-0 min-w-0 flex-col border-r border-line">
-        <header className="zone-tabs flex h-11 shrink-0 items-center gap-0.5 border-b border-line pr-1.5 pl-3">
-          {inWindow.full && (
-            // The menu beside the logo, as in the project window (user, 2026-12-04)
-            <span className="-ml-1.5 flex items-center">
-              <img src="/codedeck.svg" alt="" className="mx-1 size-5" />
-              <AppMenu />
-            </span>
-          )}
-          <h1 className="min-w-0 flex-1 truncate text-[14px] font-semibold text-slate-100">{t("Projects")}</h1>
-          <button type="button" aria-haspopup="menu" aria-label={t("Add projects, sort")} title={t("Add projects, sort")} onClick={addMenu} className={iconButton}>
-            <Plus className="size-4" />
+  const addButton = (
+    <button type="button" aria-haspopup="menu" aria-label={t("Add projects, sort")} title={t("Add projects, sort")} onClick={addMenu} className={iconButton}>
+      <Plus className="size-4" />
+    </button>
+  );
+  const all = waiting();
+  const n = all.asks + all.done;
+  const list = (
+    <section
+      aria-label={t("Projects")}
+      className={`flex min-h-0 max-w-[85%] shrink-0 flex-col border-r border-line bg-panel ${docked ? "w-[270px]" : "list-in w-[340px] absolute inset-y-0 left-0 z-20 shadow-2xl"}`}
+    >
+      <header className="zone-tabs flex h-11 shrink-0 items-center gap-0.5 border-b border-line pr-1.5 pl-3">
+        <h2 className="min-w-0 flex-1 truncate text-[14px] font-semibold text-slate-100">
+          {t("Projects")}
+          <span className="pl-2 text-[12px] font-normal text-slate-500">{projects.length}</span>
+        </h2>
+        {addButton}
+        {!docked && (
+          <button type="button" aria-label={t("Close")} title={t("Close (Esc)")} onClick={closeList} className={iconButton}>
+            <X className="size-4" />
           </button>
-          <button
-            type="button"
-            aria-pressed={apart}
-            aria-label={t("In a window of its own")}
-            title={apart ? t("It stands in a window of its own, projects open beside it.\nClick: over the project again") : t("In a window of its own: it stays, projects open beside it")}
-            onClick={() => (apart || onClose?.(), void setOverviewApart(!apart).catch((e) => tell(String(e))))}
-            className={apart ? "grid size-8 place-items-center rounded-md bg-ai/20 text-ai hover:bg-ai/30" : iconButton}
-          >
-            <PictureInPicture2 className="size-4" />
-          </button>
-        </header>
+        )}
+      </header>
         <label className="mx-2 mt-2 flex h-8 shrink-0 items-center gap-2 rounded-lg border border-line bg-base px-2.5 text-slate-500 focus-within:border-ai">
           <Search className="size-3.5 shrink-0" />
           <input
@@ -642,20 +701,132 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
               ))
           )}
         </div>
-        <footer className={`flex ${BAR_HEIGHT} shrink-0 items-center gap-2 border-t border-line px-3 text-[11.5px] text-slate-500`}>
-          {under ? (
-            <button type="button" onClick={onClose} title={t("Back to the project, as you left it")} className="action-text flex min-w-0 items-center gap-1.5 text-slate-200">
-              <ArrowLeft className="size-3.5 shrink-0" />
-              <span className="truncate">{shortNameOf(projects, under.path) ?? under.name}</span>
-              <kbd className="rounded border border-line px-1 font-mono text-[10px] text-slate-500">{t("Esc")}</kbd>
-            </button>
-          ) : (
-            <span className="truncate">{apart ? t("Projects open beside this window") : t("Click: open · right click: more")}</span>
+      <footer className={`flex ${BAR_HEIGHT} shrink-0 items-center border-t border-line px-3 text-[11.5px] text-slate-500`}>
+        <span className="truncate">{apart ? t("Projects open beside this window") : t("Click: open · right click: more")}</span>
+      </footer>
+    </section>
+  );
+
+  return (
+    <div className={`relative flex min-h-0 flex-col overflow-hidden bg-base text-[13px] ${inWindow.full ? "h-screen" : "h-full"}`}>
+      <header className="flex h-12 shrink-0 items-center gap-1.5 pr-3 pl-4">
+        {inWindow.full && (
+          // The menu beside the logo, as in the project window (user, 2026-12-04)
+          <span className="-ml-1.5 flex items-center">
+            <img src="/codedeck.svg" alt="" className="mx-1 size-5" />
+            <AppMenu />
+          </span>
+        )}
+        <h1 className="shrink-0 text-[19px] font-bold tracking-tight text-slate-50">{t("All projects")}</h1>
+        {rows.length > 0 && (
+          <span className="flex min-w-0 gap-3 truncate pl-2">
+            {all.asks > 0 && <span className="text-changed">{t("{n} asking", { n: all.asks })}</span>}
+            {all.done > 0 && <span className="text-added">{t("{n} done, not read", { n: all.done })}</span>}
+            {n === 0 && <span className="text-slate-500">{t("Nothing waits for you.")}</span>}
+          </span>
+        )}
+        <span className="flex-1" />
+        {n > 0 && (
+          <button type="button" onClick={next} title={t("Next session that waits for you, of any project")} className={headButton}>
+            <span className="max-[900px]:hidden">{t("Next one waiting")}</span>
+            <kbd className={key}>{t("Ctrl+.")}</kbd>
+          </button>
+        )}
+        <button
+          type="button"
+          aria-pressed={apart}
+          aria-label={t("In a window of its own")}
+          title={apart ? t("It stands in a window of its own, projects open beside it.\nClick: over the project again") : t("In a window of its own: it stays, projects open beside it")}
+          onClick={() => (apart || onClose?.(), void setOverviewApart(!apart).catch((e) => tell(String(e))))}
+          className={apart ? "grid size-8 shrink-0 place-items-center rounded-md bg-ai/20 text-ai hover:bg-ai/30" : `${iconButton} shrink-0`}
+        >
+          <PictureInPicture2 className="size-4" />
+        </button>
+        {under && (
+          <button type="button" onClick={onClose} title={t("Back to the project, as you left it")} className={`${headButton} min-w-0`}>
+            <ArrowLeft className="size-3.5 shrink-0" />
+            <span className="truncate">{shortNameOf(projects, under.path) ?? under.name}</span>
+            <kbd className={key}>{t("Esc")}</kbd>
+          </button>
+        )}
+      </header>
+      <div className="flex min-h-0 flex-1 border-t border-line">
+        {docked && list}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {(withSessions.length > 0 || !docked) && projects.length > 0 && (
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line px-4 py-2">
+              {withSessions.length > 0 && (
+                <div role="group" aria-label={t("Show the sessions of")} className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <button type="button" aria-pressed={!filter} onClick={() => show(null)} className={chip(!filter)}>
+                    {t("All")}
+                  </button>
+                  {withSessions.map((p) => (
+                    <button
+                      key={p.path}
+                      type="button"
+                      aria-pressed={p.path === filter}
+                      title={`${p.path}\n${t("Click: only its sessions · double click: open")}`}
+                      onClick={() => show(p.path === filter ? null : p.path)}
+                      onDoubleClick={() => open(p.path, false)}
+                      onAuxClick={(e) => e.button === 1 && open(p.path, true)}
+                      onContextMenu={(e) => rowMenu(e, p)}
+                      className={chip(p.path === filter)}
+                    >
+                      <span className="size-2 shrink-0 rounded-xs" style={{ background: colorOf(p) }} />
+                      <span className="truncate">{shortNameOf(projects, p.path) ?? p.name}</span>
+                      <Waits asks={waiting(p.path).asks} done={waiting(p.path).done > 0} />
+                    </button>
+                  ))}
+                  {filter && (
+                    <button type="button" onClick={() => open(filter, false)} className={headButton}>
+                      {t("Open the project")}
+                      <ArrowRight className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+              <span className="flex-1" />
+              {projects.length > 0 && !docked && (
+                <span className="flex shrink-0 items-center">
+                  <button type="button" aria-expanded={listOpen} onClick={() => setListOpen(true)} title={t("Search, open, pin and sort your projects · Ctrl+F")} className={headButton}>
+                    <FolderOpen className="size-3.5" />
+                    {t("All {n} projects…", { n: projects.length })}
+                  </button>
+                  {addButton}
+                </span>
+              )}
+            </div>
           )}
-        </footer>
-      </section>
-      <SessionList rows={rows} projects={projects} now={now} chosen={chosen?.session.id ?? null} onChoose={(id) => choose(id)} onMenu={(e, row) => menu.open(e, titleOf(row.session), [{ icon: ArrowRight, label: t("Open in the project"), run: () => open(row.project.path, false, homeOf(row.session)) }, ...sessionItems(row, tell)])} />
-      <SessionPane row={chosen} name={chosen ? (shortNameOf(projects, chosen.project.path) ?? chosen.project.name) : ""} now={now} write={write} onOpen={(view) => chosen && open(chosen.project.path, false, view)} onError={tell} />
+          <div className="relative flex min-h-0 flex-1">
+            {projects.length === 0 ? (
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <EmptyList inWindow={inWindow} />
+              </div>
+            ) : rows.length === 0 ? (
+              <section className="grid min-w-0 flex-1 place-content-center gap-1 p-6 text-center">
+                <p className="text-[15px] font-semibold text-slate-100">{t("No session is running")}</p>
+                <p className="text-[12.5px] text-slate-400">{t("Open a project to start one there.")}</p>
+              </section>
+            ) : (
+              <Lanes
+                rows={filter ? rows.filter((r) => r.project.path === filter) : rows}
+                projects={projects}
+                now={now}
+                chosen={shownId}
+                onChoose={(id, answer) => (id === shownId ? closePane() : choose(id, answer))}
+                onMenu={(e, row) => menu.open(e, titleOf(row.session), [{ icon: ArrowRight, label: t("Open in the project"), run: () => open(row.project.path, false, homeOf(row.session)) }, ...sessionItems(row, tell)])}
+              />
+            )}
+            {chosen && <SessionPane row={chosen} name={shortNameOf(projects, chosen.project.path) ?? chosen.project.name} now={now} write={write} onOpen={(view) => open(chosen.project.path, false, view)} onClose={closePane} onError={tell} />}
+          </div>
+        </div>
+      </div>
+      {listOpen && !docked && (
+        <>
+          <div className="absolute inset-0 z-20 bg-black/45" onMouseDown={closeList} />
+          {list}
+        </>
+      )}
       {picked.length > 0 && <Bulk chosen={picked} onPick={setPicking} onClear={() => setSelected([])} />}
       <Told />
       {drag && <DragGhost project={byPath.get(drag.from)} name={shortNameOf(projects, drag.from) ?? ""} at={drag.ghost} />}

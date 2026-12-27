@@ -1,5 +1,6 @@
 import type { ProjectInfo } from "../backend";
 import { drawn } from "../perf";
+import { Overlay } from "./Overlay";
 import OverviewApp, { useOverview, type InWindow } from "./OverviewApp";
 import { homeOf, rowsOf, type Row } from "./OverviewSessions";
 import { useNextWaiting } from "../nextWaiting";
@@ -83,9 +84,15 @@ function Manage({ inWindow, onClose }: { inWindow: InWindow; onClose: () => void
     return () => before?.focus?.();
   }, []);
   return (
-    <div ref={box} role="dialog" tabIndex={-1} aria-label={t("Projects and sessions")} className="fixed inset-0 z-40 outline-none">
-      <OverviewApp inWindow={inWindow} onClose={onClose} />
-    </div>
+    // The project shows at the edge, dimmed: one sees that this lies over it, and that it is still there. Out of
+    // the project bar, whose area would lend it its colours
+    <Overlay>
+      <div className="board-in fixed inset-0 z-40 bg-black/60 p-7 max-[1000px]:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        <div ref={box} role="dialog" tabIndex={-1} aria-label={t("Projects and sessions")} className="h-full overflow-hidden rounded-2xl border border-overlay-line shadow-2xl outline-none">
+          <OverviewApp inWindow={inWindow} onClose={onClose} />
+        </div>
+      </div>
+    </Overlay>
   );
 }
 

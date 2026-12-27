@@ -2109,6 +2109,12 @@ export function talkHeard(session: string): Promise<TalkHeard> {
   return Promise.resolve({ told: [...mockTalkOf(session)], open: true, harness: "claude", interject: true });
 }
 
+function mockGoesOn(session: string, now: Partial<Session>) {
+  mockAssistant.sessions = mockAssistant.sessions.map((s) => (s.id === session ? { ...s, ...now, last: Date.now() } : s));
+  mockAssistantListeners.forEach((cb) => cb(mockWithWays(mockAssistant)));
+  mockOverviewListeners.forEach((l) => l());
+}
+
 /** Says something to a session led from CodeDeck: a prompt, the answer to what it asked, stop. */
 export function talkSay(session: string, said: Said): Promise<void> {
   if (live) return invoke("talk_say", { session, said });
@@ -2126,6 +2132,9 @@ export function talkSay(session: string, said: Said): Promise<void> {
   if (said.kind === "stop") mockTell(session, { kind: "turn_done", ok: true, stopped: true, error: null });
   if (said.kind === "answer") {
     mockTell(session, { kind: "settled", id: said.request });
+    // As the hooks would tell: it works on for a moment, then its turn is done
+    mockGoesOn(session, { status: "working", step: "cargo test --all", message: null });
+    setTimeout(() => mockGoesOn(session, { status: "idle", step: null, turnDone: Date.now(), seen: false }), 4000);
     mockTell(session, { kind: "step_done", id: "mock-step", output: said.reply.is === "deny" ? "Denied" : "test result: ok. 4 passed", failed: said.reply.is === "deny" });
     mockTell(session, { kind: "text", text: said.reply.is === "deny" ? "I did not run the tests." : "The tests pass.", parent: null });
     mockTell(session, { kind: "turn_done", ok: true, stopped: false, error: null });
@@ -2891,6 +2900,17 @@ const mockOverview = (): Omit<OverviewProject, "recent">[] => [
   { label: null, name: "tasqlet", path: "/home/me/projects/tasqlet", color: "#7a9a6a", state: null, summary: null, front: false, listed: true, visible: false, account: null, mark: null },
 ];
 
+const mockBusyOverview = (): Omit<OverviewProject, "recent">[] => {
+  const [works, asks] = [mockAssistant.sessions[0], mockAssistant.sessions.find((s) => s.status === "waiting")!];
+  const ended = (id: string, title: string, minutes: number, seen = true): Session => ({ ...works, id, title, alive: true, status: "idle", step: null, report: "The change is in, all tests pass.", seen, turnDone: Date.now() - minutes * 60_000, last: Date.now() - minutes * 60_000 });
+  const more: Record<string, Session[]> = {
+    tasqlet: [ended("b1", "Icon variants", 12), ended("b2", "Sort by due date", 130), { ...works, id: "b3", title: "Reminders", step: "Edit src/remind.ts" }, ended("b4", "Print view", 95, false)],
+    "billing-ui": [ended("b5", "Invoice footer", 41), ended("b6", "Rounding of taxes", 300), { ...asks, id: "b7", title: "Export as CSV", message: "Semicolon or comma as the separator?" }, { ...works, id: "b8", title: "Dark theme", step: "npm test" }],
+    qiew: [ended("b9", "Slides in full screen", 75), ended("b10", "Table of contents", 400), ended("b11", "Search in lists", 7, false)],
+  };
+  return mockOverview().map((p) => (more[p.name] ? { ...p, state: { ...mockAssistant, sessions: [...(p.state?.sessions ?? []), ...more[p.name]] } } : p));
+};
+
 /** Pinned projects of the preview; `?pins=none` starts as before the bar, without any */
 let mockPinned: string[] = new URLSearchParams(window.location.search).get("pins") === "none" ? [] : ["/home/me/projects/acme/acme-orbit-api", "/home/me/projects/ai-driven-development", "/home/me/projects/acme/billing-ui"];
 
@@ -2898,6 +2918,11 @@ export function overviewState(): Promise<OverviewProject[]> {
   if (live) return invoke("overview_state");
   // `?projects=none`: the first start, an empty list
   if (new URLSearchParams(window.location.search).get("projects") === "none") return Promise.resolve([]);
+  // `?projects=quiet`: no session runs in any of them
+  if (new URLSearchParams(window.location.search).get("projects") === "quiet") return Promise.resolve(mockOverview().map((p) => ({ ...p, state: null, recent: null })));
+  // `?projects=busy`: sessions of every kind in the others too: read lately, at rest for hours, asking, at work
+  if (new URLSearchParams(window.location.search).get("projects") === "busy")
+    return Promise.resolve(mockBusyOverview().map((p, i) => ({ ...p, state: p.state && mockWithWays(p.state), recent: i })));
   // `?projects=missing`: the folder of a pinned project is gone
   const missing = new URLSearchParams(window.location.search).get("projects") === "missing";
   const all = mockOverview().map((p) => ({ ...p, missing: missing && p.name === "billing-ui", state: p.state && mockWithWays(p.state), pinned: mockPinned.includes(p.path), barPlace: mockPinned.includes(p.path) ? mockPinned.indexOf(p.path) : null, recent: mockRecent.indexOf(p.path) >= 0 ? mockRecent.indexOf(p.path) : null }));

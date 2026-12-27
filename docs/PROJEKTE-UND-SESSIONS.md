@@ -1,6 +1,7 @@
 # Projekte und Sessions: die Übersicht über alle Projekte
 
-Konzept, abgestimmt mit dem Nutzer am 2026-12-27 (D38). Click-Dummy: `design/click-dummy/uebersicht.html`.
+Konzept, abgestimmt mit dem Nutzer am 2026-12-27 (D38). Click-Dummy der ersten
+Fassung mit Spalten: `design/click-dummy/uebersicht.html`.
 Die Ansicht ersetzt die Projektverwaltung mit Gruppenkarten (T44), als Startseite und als Dialog.
 
 ## 1. Warum
@@ -24,18 +25,32 @@ Tabelle gemessen.
 
 ## 3. Aufbau
 
-Drei Spalten:
+Eine Tafel, bewusst anders als die Spalten des Projektfensters: Man soll auf den ersten Blick sehen, welches von beiden
+man vor sich hat (Nutzer, 2026-12-27; bis T148 waren es auch hier drei Spalten).
 
-1. **Projekte:** schmale Liste, Angeheftetes oben (nicht noch einmal in seiner Gruppe), darunter die Gruppen, zuklappbar;
-   Suche. Ein Klick öffnet das Projekt (bisher Doppelklick). Pflege im Kontextmenü; Ziehen und Mehrfachauswahl mit
-   Strg/Umschalt bleiben. Detailspalte und Zusammenfassung entfallen.
-2. **Sessions:** „Wartet auf dich“ (fragt vor fertig, am längsten Wartendes zuerst), „Arbeitet“, „Ruhig“; Projektfarbe und
-   Name an jeder Zeile. Erlaubnisse lassen sich an der Zeile beantworten. Umschalter „Dringend / Projekt“: Voreinstellung
-   „Dringend“, der Umschalter ist auf Probe.
-3. **Letzte Runde** der gewählten Session, darunter das Eingabefeld. „Im Projekt öffnen“ ist die hervorgehobene Aktion
-   (gefüllt), „Senden“ hat nur einen Rahmen. Sessions im Terminal haben statt des Felds „Terminal nach vorn“.
+1. **Vier Bahnen, geordnet danach, was Aufmerksamkeit braucht** (Nutzer, 2026-12-27), jede eine zart
+   getönte Fläche in ihrer Farbe mit Zeichen und Zahl, auf der ihre Karten liegen. Liegt etwas
+   darin, bewegt sich das Zeichen (die Hand winkt, der Haken pulsiert, der Hammer schlägt), mit Pausen:
+   - „Wartet auf dich“: nur, wer etwas fragt; am längsten Wartendes zuerst. Erlaubnisse lassen sich an der Karte beantworten.
+   - „Kürzlich fertig“: ungelesene Runden zuerst (kräftig, mit grünem Punkt), bis zu sechs Stunden lang; darunter gelesene
+     der letzten 60 Minuten.
+   - „Arbeitet“ und darunter „Ruhig“ teilen sich die letzte Spalte und sind blasser; Ruhiges steht als eine Zeile.
 
-**Gelesen ist nicht geprüft:** Wer von einer fertigen Session zu einer anderen weitergeht (nach mindestens zwei Sekunden),
+   Den Kopf jeder Karte bildet ihr Projekt (Zeichen, Farbe, Name größer als der Titel der Session): Danach sucht man
+   zuerst. Wechselt eine Session die Bahn, gleitet ihre Karte dorthin. Pfeiltasten gehen von Karte zu Karte, Enter öffnet
+   zum Antworten.
+2. **Letzte Runde:** Ein Klick auf eine Karte schiebt sie rechts herein, darunter das Eingabefeld. „Kürzlich fertig“ rückt
+   dann unter „Wartet auf dich“, die andere Spalte bleibt, wie sie ist; im schmalen Fenster entfällt sie. „Im Projekt
+   öffnen“ ist die hervorgehobene Aktion (gefüllt), „Senden“ hat nur einen Rahmen. Sessions im Terminal haben statt des Felds „Terminal nach vorn“.
+   Esc, ✕ oder ein zweiter Klick auf die Karte schließt sie.
+3. **Projekte mit Sessions** als Leiste oben, mit der Zahl der fragenden Sessions und einem Punkt für ungelesene
+   Runden: Klick zeigt nur dessen Sessions, Doppelklick öffnet es, Rechtsklick zeigt sein Menü. Das ersetzt den Umschalter „Dringend / Projekt“.
+4. **Die Liste aller Projekte** steht links (Nutzer, 2026-12-27: hinter einem Knopf fiel sie nicht auf; Suche `Strg+F`).
+   Unter 1200 px Fensterbreite öffnet „Alle Projekte …“ sie über den Bahnen. Angeheftetes oben (nicht noch einmal in seiner
+   Gruppe), darunter die Gruppen, zuklappbar. Ein Klick öffnet das Projekt. Pflege im Kontextmenü, Ziehen und
+   Mehrfachauswahl mit Strg/Umschalt. Läuft keine Session, steht die Liste fest da.
+
+**Gelesen ist nicht geprüft:** Wer von einer fertigen Session weitergeht oder sie schließt (nach mindestens zwei Sekunden),
 hat sie gesehen, sie wartet nicht mehr. Die Zahl
 ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind.
 
@@ -48,14 +63,14 @@ ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind
 | `Strg+Umschalt+P` im Projekt | legt sie darüber, noch einmal oder Esc zurück | holt ihr Fenster nach vorn |
 | ⧉ | löst sie heraus | schließt ihr Fenster, sie liegt wieder über dem Projekt |
 
-- Über dem Projekt füllt sie das ganze Fenster; das Projekt bleibt dahinter geladen, wie es verlassen wurde.
+- Über dem Projekt lässt sie einen Rand, an dem das Projekt abgedunkelt zu sehen ist; das Projekt bleibt dahinter geladen, wie es verlassen wurde.
 - Es gibt höchstens ein Fenster der Übersicht. Ob es offen war, merkt sich CodeDeck für den nächsten Start.
 - Ohne Projektfenster ist die Übersicht die Startseite; öffnet man ein Projekt, tritt sie zurück und dessen Fenster erscheint
   (steht sie in eigenem Fenster, bleibt sie).
 - Wer ihr eigenes Fenster schließt, während Projektfenster offen sind, hat sie wieder über dem Projekt.
 - Der Knopf oben in der Projektleiste zeigt, wie viele Sessions über alle Projekte warten.
 - `Strg+.` geht zur nächsten wartenden Session, der Cursor steht dann in ihrem Eingabefeld: in der Übersicht weiter in der
-  Liste, im Projektfenster zur Session in ihrem Projekt. Fragende zuerst, jede einmal, dann von vorn; eine unbeantwortete
+  Bahn, im Projektfenster zur Session in ihrem Projekt. Fragende zuerst, jede einmal, dann von vorn; eine unbeantwortete
   Frage hält die übrigen nicht auf (`nextWaiting` in `src/overviewModel.ts`).
 - Wayland: Ein vorhandenes Fenster kommt womöglich nicht nach vorn, sondern meldet sich nur in der Taskleiste.
 

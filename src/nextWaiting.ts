@@ -13,10 +13,21 @@ let been: string[] = [];
 const keyOf = (row: Row) => `${row.session.id} ${row.since}`;
 const visit = (row: Row) => void (been = [...been.filter((k) => k !== keyOf(row)), keyOf(row)].slice(-200));
 
-/** `rows`: the sessions now; `current`: the one being looked at. Off while something lies over the caller. */
-export function useNextWaiting(rows: () => Row[], current: string | null, go: (row: Row) => void, on = true) {
+/** `rows`: the sessions now; `current`: the one being looked at. Off while something lies over the caller. Gives
+ *  back the step itself, for a button. */
+export function useNextWaiting(rows: () => Row[], current: string | null, go: (row: Row) => void, on = true): () => void {
   const latest = useRef({ rows, current, go });
   latest.current = { rows, current, go };
+  const step = useRef(() => {
+    const { rows, current, go } = latest.current;
+    const all = rows();
+    const here = all.find((r) => r.session.id === current);
+    if (here) visit(here);
+    const next = nextWaiting(all, been, keyOf);
+    if (!next) return;
+    visit(next);
+    go(next);
+  }).current;
   useEffect(() => {
     if (!on) return;
     const onKey = (e: KeyboardEvent) => {
@@ -24,16 +35,10 @@ export function useNextWaiting(rows: () => Row[], current: string | null, go: (r
       // Also with nothing waiting: the web view would offer its emoji there
       e.preventDefault();
       if (e.repeat || document.querySelector("[role=dialog][aria-modal]")) return;
-      const { rows, current, go } = latest.current;
-      const all = rows();
-      const here = all.find((r) => r.session.id === current);
-      if (here) visit(here);
-      const next = nextWaiting(all, been, keyOf);
-      if (!next) return;
-      visit(next);
-      go(next);
+      step();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [on]);
+  return step;
 }
