@@ -2,7 +2,7 @@
 
 Ziel: CodeDeck zeigt, was der Chat nicht zeigt (Sessions, Dateien, Änderungen, Entwürfe, Plan), und gibt Referenzen statt eigener Abläufe, mit drei Reitern und ruhigen Ansichten; veröffentlicht als 0.6.0 mit passender Hilfe und Webseite.
 
-Stand: 2026-12-17
+Stand: 2026-12-27
 
 Konzept in `docs/ENTSCHLACKEN.md`; Einzelheiten je Etappe, Testläufe und Arbeitsweise in `docs/UMSETZUNG.md` unter „E: CodeDeck entschlacken“.
 
@@ -281,6 +281,19 @@ Voraussetzung: E30
 - [ ] T138 Web-Ansicht: Bereich Verbindung, Vibration und Ton, „vom Gerät“ im Fenster und im Journal
 
 Prüfung: Eine echte Aufgabe vom Handy aus zu Ende geführt (mit Erlaubnis und Rückfrage), am Chromebook mit Ergebnissen und Vorschau nebeneinander.
+
+## E32: Projekte und Sessions auf einen Blick
+
+Status: offen
+
+Ziel: Sessions aller Projekte lassen sich an einer Stelle beantworten; geprüft wird weiter im Projekt, das einen Klick entfernt ist.
+
+- [ ] T144 Übersicht: Projektliste und Sessionliste statt Gruppenkarten, über dem Projekt oder in eigenem Fenster
+- [ ] T145 Übersicht: letzte Runde lesen und antworten
+- [ ] T146 Übersicht: „Im Projekt öffnen“ und nicht angesehene Dateien führen zur Session
+- [ ] T147 Taste „Nächste wartende Session“ (`Strg+.`)
+
+Prüfung: Einen Arbeitstag mit mindestens drei Projekten geführt: Wartendes nacheinander beantwortet, zum Prüfen ins Projekt und zurück, einmal mit der Übersicht in eigenem Fenster; die letzte Runde reicht zum Antworten.
 
 ## Später
 

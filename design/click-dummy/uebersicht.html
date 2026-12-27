@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeDeck: Projekte und Sessions (Entwurf)</title>
+<style>
+:root{
+  color-scheme:dark;
+  --base:#1d1f21;--panel:#26282b;--card:#212326;--raised:#303338;--line:#3a3d42;
+  --t1:#f0f1f2;--t2:#cfd2d5;--t3:#a6abb0;--t4:#92989e;
+  --acc:#5cc8b8;--on-acc:#10201d;--ai:#a99bf0;--ask:#eaa35c;--ok:#98cc7c;--bad:#e66a78;
+  --mono:ui-monospace,"JetBrains Mono","DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;overflow:hidden;background:var(--base);color:var(--t2);font:14px/1.5 system-ui,"Noto Sans",Ubuntu,sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+code,.mono{font-family:var(--mono);font-size:12.5px}
+kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--t3);white-space:nowrap}
+.grow{flex:1;min-width:0}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.quiet{color:var(--t4)}
+#app{display:grid;grid-template-columns:270px 350px minmax(0,1fr);height:100vh}
+.col{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--line)}
+.col:last-child{border:0}
+.projects{background:var(--panel)}.sessions{background:#232528}
+.head{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line)}
+.head h1,.head h2{font-size:15px;font-weight:600;color:var(--t1);margin:0}
+.scroll{flex:1;overflow:auto;min-height:0;padding:8px}
+.foot{flex:none;min-height:38px;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:12px;color:var(--t4)}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:6px;padding:4px 11px;color:var(--t2);white-space:nowrap}
+.btn:hover{background:var(--raised);color:var(--t1)}
+.btn.main{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:600}
+.btn.main:hover{filter:brightness(1.08)}
+.btn.open{padding:6px 16px}.btn.send{border-color:var(--acc);color:var(--acc)}
+.btn.ask{background:var(--ask);border-color:var(--ask);color:#271a0b;font-weight:600}
+.btn.stop{color:var(--bad);border-color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:default}
+.icon{width:28px;height:28px;display:grid;place-items:center;border-radius:6px;color:var(--t3);flex:none}
+.icon:hover{background:var(--raised);color:var(--t1)}
+.icon.on{color:var(--on-acc);background:var(--acc)}
+.search{margin:8px 8px 0;display:flex;align-items:center;gap:8px;background:var(--base);border:1px solid var(--line);border-radius:6px;padding:4px 9px}
+.search input{background:none;border:0;outline:0;width:100%;min-width:0}
+.search:focus-within{border-color:var(--acc)}
+/* project list */
+.group{display:flex;align-items:center;gap:6px;width:100%;padding:10px 6px 4px;font-size:12px;font-weight:600;color:var(--t3)}
+.proj{display:flex;align-items:center;gap:9px;width:100%;height:34px;padding:0 6px;border-radius:6px;color:var(--t2)}
+.proj:hover{background:var(--raised);color:var(--t1)}
+.proj.cur{box-shadow:inset 0 0 0 1px var(--line);background:#2b2e32}
+.sign{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:#17191b;flex:none}
+.proj .go{display:none;color:var(--acc);font-size:12px;white-space:nowrap}
+.proj:hover .go,.proj:focus-visible .go{display:block}
+.proj:hover .st,.proj:focus-visible .st{display:none}
+.st{display:flex;align-items:center;gap:5px;font-size:12px}
+.pill{min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:var(--ask);color:#271a0b;font-size:11px;font-weight:700;display:grid;place-items:center}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.spin{width:11px;height:11px;border-radius:50%;border:2px dotted var(--ai);animation:s 4s linear infinite;flex:none}
+@keyframes s{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+/* session list */
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;font-size:12px}
+.seg button{padding:3px 9px;color:var(--t3)}.seg button.on{background:var(--raised);color:var(--t1)}
+.sec{display:flex;gap:7px;align-items:center;padding:12px 6px 5px;font-size:12px;font-weight:600;color:var(--t3)}
+.sess{display:block;border:1px solid transparent;border-radius:8px;padding:7px 9px;margin-bottom:3px;cursor:pointer;width:100%}
+.sess:hover{background:var(--raised)}
+.sess.wait{background:var(--card);border-color:var(--line)}
+.sess.sel{border-color:var(--acc);background:#26302f}
+.sess .l1{display:flex;align-items:center;gap:7px}
+.sess .title{color:var(--t1);font-weight:500}
+.sess .l2{font-size:12px;color:var(--t3);margin-top:2px}
+.pname{font-size:12px;color:var(--t3);display:flex;align-items:center;gap:6px;margin-bottom:1px}
+.pdot{width:8px;height:8px;border-radius:2px;flex:none}
+.state{font-size:12px;display:flex;gap:5px;align-items:center;white-space:nowrap}
+.state.ask{color:var(--ask)}.state.done{color:var(--ok)}.state.work{color:var(--ai)}.state.idle{color:var(--t4)}
+.quick{display:flex;gap:6px;margin-top:7px}.quick .btn{font-size:12px;padding:2px 9px}
+/* last turn */
+.turn{max-width:760px;margin:0 auto;padding:14px 18px 24px}
+.you{border-left:2px solid var(--acc);padding:1px 0 1px 12px;color:var(--t1);margin:8px 0 14px;white-space:pre-wrap}
+.answer p{margin:0 0 10px}.answer ul{margin:0 0 10px;padding-left:20px}
+.meta{font-size:12px;color:var(--t4);display:flex;gap:8px;align-items:center}
+.doing{border-block:1px solid var(--line);padding:6px 0;margin-bottom:12px;color:var(--ai);font-size:13px;display:flex;gap:8px;align-items:center}
+.req{border:1px solid var(--ask);border-radius:8px;padding:12px 14px;margin:12px 0}
+.req b{color:var(--ask);font-weight:600}.req .cmd{background:var(--base);border-radius:6px;padding:7px 10px;margin:8px 0;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.look{display:flex;align-items:center;gap:12px;width:100%;margin-top:16px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:10px 14px}
+.look:hover{border-color:var(--acc)}.look:hover .to{text-decoration:underline}
+.look strong{color:var(--t1);font-weight:600;display:block}.look .to{color:var(--acc);white-space:nowrap}
+.field{flex:none;border-top:1px solid var(--line);background:var(--panel);padding:10px 18px 12px}
+.field>div{max-width:760px;margin:0 auto}
+textarea{width:100%;height:58px;resize:none;background:var(--base);border:1px solid var(--line);border-radius:8px;padding:7px 10px;outline:0;display:block;margin-bottom:8px}
+textarea:focus{border-color:var(--acc)}
+.empty{height:100%;display:grid;place-content:center;text-align:center;gap:8px;padding:24px;color:var(--t3)}
+.empty b{color:var(--t1);font-size:16px;font-weight:600}
+/* menu */
+#menu{position:fixed;z-index:9;background:#33373c;border:1px solid #4d5258;border-radius:8px;padding:4px;min-width:215px;box-shadow:0 14px 36px -6px #0009}
+#menu button{display:block;width:100%;padding:5px 10px;border-radius:5px}#menu button:hover{background:#444950}
+#menu hr{border:0;border-top:1px solid #4d5258;margin:4px 0}
+/* project window, only hinted at */
+#project{position:fixed;inset:0;background:var(--base);display:grid;grid-template-columns:64px 270px 280px minmax(0,1fr);z-index:5}
+#project .col{background:var(--panel)}#project .deck{background:var(--base)}
+.tab{padding:5px 12px;border-radius:6px;color:var(--t3)}.tab.on{background:var(--raised);color:var(--t1);box-shadow:inset 0 -2px var(--acc)}
+.file{display:flex;gap:10px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line)}
+.ring{width:13px;height:13px;border:1.5px solid var(--t4);border-radius:50%;flex:none}
+.note{position:absolute;right:16px;bottom:16px;border:1px dashed var(--t4);border-radius:8px;padding:8px 12px;font-size:12px;background:var(--panel);max-width:330px}
+[hidden]{display:none!important}
+@media(max-width:1050px){#app{grid-template-columns:200px 280px minmax(0,1fr)}.hint{display:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <section class="col projects" aria-label="Projekte">
+    <div class="head"><h1 class="grow">Projekte</h1><button class="icon" title="Projekt hinzufügen" aria-label="Projekt hinzufügen">＋</button><button class="icon" id="own" aria-label="In eigenem Fenster zeigen">⧉</button><button class="icon" title="Menü" aria-label="Menü">☰</button></div>
+    <label class="search"><span class="quiet">⌕</span><input id="q" placeholder="Projekt suchen" aria-label="Projekt suchen"><kbd>Strg+F</kbd></label>
+    <div class="scroll" id="plist"></div>
+    <div class="foot" id="pfoot"></div>
+  </section>
+  <section class="col sessions" aria-label="Sessions">
+    <div class="head"><h2 class="grow">Sessions</h2><div class="seg" role="group" aria-label="Sortierung"><button data-sort="urgent">Dringend</button><button data-sort="project">Projekt</button></div></div>
+    <div class="scroll" id="slist"></div>
+    <div class="foot"><button class="btn" id="next"></button><kbd class="hint">Strg+.</kbd></div>
+  </section>
+  <section class="col" id="detail" aria-label="Letzte Runde"></section>
+</div>
+<div id="project" hidden></div>
+<div id="menu" hidden></div>
+
+<script>
+const P = [
+  {id:"codedeck",name:"CodeDeck",group:"be spex",color:"#8b9cff",pin:true},
+  {id:"marq",name:"Marq",group:"be spex",color:"#e391d0",pin:true},
+  {id:"dirq",name:"Dirq",group:"be spex",color:"#62b6ee",pin:true},
+  {id:"tasqlet",name:"Tasqlet",group:"be spex",color:"#c3cf6c"},
+  {id:"kit",name:"kit",group:"be spex",color:"#4fc9bd"},
+  {id:"orbit",name:"orbit-api",group:"acme",color:"#c08cf5",pin:true},
+  {id:"billing",name:"billing-ui",group:"acme",color:"#d7b45e"},
+  {id:"clients",name:"clients",group:"acme",color:"#7fb08a"},
+  {id:"notes",name:"notes",group:"Ohne Gruppe",color:"#9aa3ad"},
+];
+// state: ask | done | work | idle; since in minutes; files: written and not looked at yet
+const S = [
+  {id:1,p:"codedeck",title:"Web-Menü der Session",state:"ask",since:3,place:"deck",
+   prompt:"Bau das Menü der Session in der Web-Ansicht fertig, mit Übergabe und Abschließen.",
+   answer:"<p>Die Übergabe steht, der Prompt lässt sich vorher ansehen. Bevor ich „Abschließen“ angehe, lasse ich die Tests laufen.</p>",
+   req:{kind:"allow",cmd:"cargo test --all -- --nocapture",why:"Alle Tests einmal mit Ausgabe"},
+   files:["src/web/App.tsx","src/web/api.ts","src-tauri/src/web/mod.rs","src/web/i18n.ts"],drafts:0},
+  {id:2,p:"marq",title:"Tabellen im Druck",state:"ask",since:9,place:"deck",
+   prompt:"Breite Tabellen werden beim Drucken abgeschnitten.",
+   answer:"<p>Die Ursache ist gefunden: Der Druck übernimmt die Breite des Fensters.</p>",
+   req:{kind:"choice",text:"Wie sollen breite Tabellen gedruckt werden?",options:["Verkleinern, bis sie passen","Seite quer drehen","Spalten umbrechen"]},files:[],drafts:0},
+  {id:3,p:"orbit",title:"Limit je Client",state:"done",since:6,place:"deck",
+   prompt:"Begrenze die Anfragen je Client, Standard 40 pro Sekunde.",
+   answer:"<p>Das Limit greift jetzt je Client, voreingestellt sind 40 Anfragen pro Sekunde.</p><ul><li>Überschreitungen liefern 429 mit <code>Retry-After</code>.</li><li><code>LIMIT_OFF</code> schaltet es für Tests ab.</li><li>Alle 86 Tests laufen durch.</li></ul><p>Noch offen: Clients ohne Schlüssel teilen sich ein gemeinsames Limit. Soll das so bleiben?</p>",
+   files:["src/limit.rs","src/config.rs","src/main.rs","tests/rate_limit.rs","docs/limits.md","Cargo.toml"],drafts:0},
+  {id:4,p:"tasqlet",title:"Neues Symbol",state:"done",since:21,place:"deck",
+   prompt:"Mach drei Entwürfe für das Symbol.",
+   answer:"<p>Drei Entwürfe liegen bereit: Häkchen im Kreis, gestapelte Zettel und ein einzelner Fokuspunkt. Bei 16 Pixeln bleibt der Fokuspunkt am besten lesbar.</p>",files:[],drafts:1},
+  {id:5,p:"dirq",title:"Patch schneller lesen",state:"work",since:2,place:"deck",
+   prompt:"Große Patches öffnen sich zu langsam, bitte messen und beschleunigen.",
+   answer:"<p>Ich messe zuerst, wo die Zeit bleibt.</p>",now:"führt aus cargo bench parse",files:["src/parse.rs"],drafts:0},
+  {id:6,p:"codedeck",title:"Clippy-Funde",state:"work",since:11,place:"terminal",
+   prompt:"Behebe die Clippy-Funde.",answer:"",now:"bearbeitet src-tauri/src/hub.rs",files:["src-tauri/src/hub.rs","src-tauri/src/git.rs"],drafts:0},
+  {id:7,p:"billing",title:"Rechnung als PDF",state:"idle",since:95,place:"deck",
+   prompt:"Fasse zusammen, was für den PDF-Export noch fehlt.",
+   answer:"<p>Es fehlen die Seitenzahlen und der Steuerhinweis für Kunden im Ausland.</p>",files:[],drafts:0},
+  {id:8,p:"orbit",title:"Doku der Schnittstelle",state:"idle",since:140,place:"terminal",
+   prompt:"Beschreibe die Endpunkte.",answer:"<p>Alle zwölf Endpunkte sind beschrieben.</p>",files:["docs/api.md"],drafts:0},
+];
+const ask=new URLSearchParams(location.search);
+// own: the overview has a window to itself, projects open beside it. behind: the project under the overview
+let own=ask.has("own"), behind=null; const wins={};
+let sort="urgent", sel=1, query="", folded=new Set(), typed={};
+const $=s=>document.querySelector(s), proj=id=>P.find(p=>p.id===id), sess=id=>S.find(s=>s.id===id);
+const esc=t=>t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const waits=s=>s.state==="ask"||s.state==="done";
+const rank={ask:0,done:1,work:2,idle:3};
+// Longest waiting first; what is quiet: latest first
+const order=(a,b)=>rank[a.state]-rank[b.state]||(waits(a)?b.since-a.since:a.since-b.since);
+const word={ask:"fragt",done:"fertig",work:"arbeitet",idle:"ruhig"};
+const ago=m=>m<1?"gerade eben":m<60?`${m} min`:`${Math.floor(m/60)} Std`;
+const files=n=>n===1?"1 Datei":`${n} Dateien`;
+const mark=s=>s.state==="work"?'<span class="spin"></span>':s.state==="done"?'<span class="dot"></span>':"";
+const sign=p=>`<span class="sign" style="background:${p.color}">${p.name[0].toUpperCase()}</span>`;
+
+function projects(){
+  const cur=sess(sel)?.p, hit=P.filter(p=>p.name.toLowerCase().includes(query.toLowerCase()));
+  const row=p=>{
+    const mine=S.filter(s=>s.p===p.id), ask=mine.filter(s=>s.state==="ask").length;
+    const st=ask?`<span class="pill">${ask}</span>`:mine.some(s=>s.state==="done")?'<span class="dot"></span>':mine.some(s=>s.state==="work")?'<span class="spin"></span>':"";
+    return `<button class="proj ${p.id===cur?"cur":""}" data-open="${p.id}">${sign(p)}<span class="grow cut">${p.name}</span><span class="st">${st}</span><span class="go">Öffnen →</span></button>`;
+  };
+  const block=(name,list)=>list.length?`<button class="group" data-fold="${name}"><span>${folded.has(name)&&!query?"▸":"▾"}</span>${name} <span class="quiet">${list.length}</span></button>${folded.has(name)&&!query?"":list.map(row).join("")}`:"";
+  $("#plist").innerHTML=(query?"":block("Angeheftet",hit.filter(p=>p.pin)))+[...new Set(P.map(p=>p.group))].map(g=>block(g,hit.filter(p=>p.group===g&&(query||!p.pin)))).join("")||'<p class="quiet" style="padding:8px">Kein Projekt gefunden.</p>';
+}
+function sessions(){
+  const row=(s,withProject)=>{
+    const p=proj(s.p);
+    const line=s.state==="ask"?(s.req.cmd?`<code>${esc(s.req.cmd)}</code>`:esc(s.req.text)):s.state==="work"?esc(s.now):s.files.length?`${files(s.files.length)} nicht angesehen`:s.drafts?"1 neuer Entwurf":"";
+    const quick=s.state==="ask"&&s.req.kind==="allow"?`<div class="quick"><button class="btn" data-allow="${s.id}">✓ Erlauben</button><button class="btn" data-deny="${s.id}">✕ Ablehnen</button></div>`:"";
+    return `<div class="sess ${waits(s)?"wait":""} ${s.id===sel?"sel":""}" data-s="${s.id}" tabindex="0" role="button">${withProject?`<div class="pname"><span class="pdot" style="background:${p.color}"></span>${p.name}</div>`:""}<div class="l1"><span class="title grow cut">${esc(s.title)}</span><span class="state ${s.state}">${mark(s)}${word[s.state]} · ${ago(s.since)}</span></div>${line?`<div class="l2 cut">${line}</div>`:""}${quick}</div>`;
+  };
+  const all=[...S].sort(order); let html="";
+  if(sort==="urgent"){
+    for(const [name,f] of [["Wartet auf dich",waits],["Arbeitet",s=>s.state==="work"],["Ruhig",s=>s.state==="idle"]]){
+      const l=all.filter(f);
+      if(l.length)html+=`<div class="sec">${name} <span class="quiet">${l.length}</span></div>`+l.map(s=>row(s,true)).join("");
+      else if(f===waits)html+=`<div class="sec">${name}</div><p class="quiet" style="margin:0;padding:0 6px">Gerade nichts.</p>`;
+    }
+  }else for(const p of P){
+    const l=all.filter(s=>s.p===p.id);
+    if(l.length)html+=`<div class="sec"><span class="pdot" style="background:${p.color}"></span>${p.name} <span class="quiet">${l.length}</span></div>`+l.map(s=>row(s,false)).join("");
+  }
+  $("#slist").innerHTML=html;
+  document.querySelectorAll("[data-sort]").forEach(b=>{b.classList.toggle("on",b.dataset.sort===sort);b.setAttribute("aria-pressed",b.dataset.sort===sort)});
+  const n=S.filter(s=>waits(s)&&s.id!==sel).length;
+  $("#next").textContent=n?`Nächste wartende (${n})`:"Nichts weiter wartet";$("#next").disabled=!n;
+}
+function detail(){
+  const s=sess(sel), box=$("#detail");
+  if(!s){box.innerHTML='<div class="empty"><b>Keine Session gewählt</b>Wähle links eine Session, um zu antworten,<br>oder öffne ein Projekt, um darin zu arbeiten.</div>';return}
+  const p=proj(s.p), term=s.place==="terminal";
+  const req=s.state!=="ask"?"":s.req.kind==="allow"
+    ?`<div class="req"><b>Darf die Session das tun?</b><div class="cmd mono">${esc(s.req.cmd)}</div><div class="quiet" style="margin-bottom:10px">${esc(s.req.why)}</div><div class="row"><button class="btn ask" data-allow="${s.id}">Erlauben</button><button class="btn" data-deny="${s.id}">Ablehnen</button></div></div>`
+    :`<div class="req"><b>${esc(s.req.text)}</b><div class="row" style="margin-top:10px">${s.req.options.map(o=>`<button class="btn" data-choose="${esc(o)}">${esc(o)}</button>`).join("")}</div></div>`;
+  const n=s.files.length, what=n?`${files(n)} geändert, nicht angesehen`:s.drafts?"1 neuer Entwurf, nicht angesehen":"";
+  const look=what?`<button class="look" data-look="${n?"Änderungen":"Werkbank"}"><span class="grow"><strong>${what}</strong><span class="quiet">Ansehen geht im Projekt, unter „${n?"Änderungen":"Werkbank"}“.</span></span><span class="to">${p.name} öffnen →</span></button>`:"";
+  box.innerHTML=`<div class="head">${sign(p)}<h2 class="grow cut"><span class="quiet" style="font-weight:400">${p.name} ›</span> ${esc(s.title)}</h2><button class="btn main open" data-look="Gespräch">Im Projekt öffnen →</button></div>
+  <div class="scroll" style="padding:0"><div class="turn"><div class="meta"><span class="grow">Letzte Runde</span><span class="state ${s.state}">${mark(s)}${word[s.state]} · ${ago(s.since)}</span></div>
+  <div class="you">${esc(s.prompt)}</div>${s.state==="work"?`<div class="doing"><span class="spin"></span>${esc(s.now)}</div>`:""}<div class="answer">${s.answer}</div>${req}${look}</div></div>
+  <div class="field"><div>${term
+    ?`<div class="row" style="align-items:center"><span class="grow quiet">Diese Session läuft im Terminal, geantwortet wird dort.</span><button class="btn main" data-term>Terminal nach vorn</button></div>`
+    :`<textarea id="say" placeholder="${s.state==="ask"?"Stattdessen etwas sagen …":s.state==="work"?"Für danach einreihen …":"Kurz antworten …"}" aria-label="Antwort">${esc(typed[s.id]||"")}</textarea><div class="row" style="align-items:center"><span class="grow quiet hint" style="font-size:12px">Modell, Modus und Verlauf: im Projekt</span>${s.state==="work"?'<button class="btn stop" data-stop>□ Stopp</button>':""}<button class="btn send" data-send>${s.state==="work"?"Einreihen":"Senden"} <kbd style="color:inherit;border-color:#0004">Strg+↵</kbd></button></div>`}</div></div>`;
+}
+const draw=()=>{projects();sessions();detail();
+  $("#own").classList.toggle("on",own);$("#own").setAttribute("aria-pressed",own);
+  $("#own").title=own?"Wieder im Projektfenster zeigen":"In eigenem Fenster zeigen, Projekte öffnen sich daneben";
+  $("#pfoot").innerHTML=own?"Eigenes Fenster: Projekte öffnen sich daneben":behind?`<button class="btn" data-return>← ${proj(behind.id).name}</button><kbd>Esc</kbd>`:"Klick öffnet · Rechtsklick: anheften, entfernen …"};
+// A named window is reused by the browser: a project already open comes to the front, else a new one is made
+const popup=(name,query)=>{wins[name]=window.open(location.pathname+query,"codedeck-"+name,"popup,width=1300,height=850");wins[name]?.focus()};
+function go(id,tab,s){
+  hideMenu();
+  if(own)popup(id,`?project=${id}&tab=${encodeURIComponent(tab)}${s?`&s=${s.id}`:""}`);else openProject(id,tab,s);
+}
+function toggleOwn(){
+  if(own){if(window.opener&&!window.opener.closed){window.opener.focus();window.close()}own=false;return draw()}
+  // Over a project: the overview moves out and the project shows again. Without one this window stays the overview
+  if(behind){popup("overview","?own");return openProject(behind.id,behind.tab,behind.s)}
+  own=true;draw();
+}
+// From a project: the overview's own window to the front if there is one, else it lies over the project
+function toOverview(){
+  if(wins.overview&&!wins.overview.closed)return wins.overview.focus();
+  if(ask.has("project")&&window.opener&&!window.opener.closed)return window.opener.focus();
+  back();
+}
+
+function show(id){
+  // A finished turn counts as seen once one goes on from it; its files stay unseen until the project shows them
+  const was=sess(sel); if(was&&was.id!==id&&was.state==="done")was.state="idle";
+  sel=id;draw();document.querySelector(`[data-s="${id}"]`)?.scrollIntoView({block:"nearest"});
+}
+function next(){
+  const l=[...S].sort(order).filter(waits); if(!l.length)return;
+  const n=l[(l.findIndex(s=>s.id===sel)+1)%l.length]; if(n.id===sel)return;
+  show(n.id);$("#say")?.focus();
+}
+function works(s,now){
+  s.state="work";s.since=0;s.now=now;delete s.req;const run=s.run=(s.run||0)+1;draw();
+  setTimeout(()=>{if(s.run!==run||s.state!=="work")return;s.state="done";s.since=0;s.answer=`<p>Erledigt (Beispielantwort des Entwurfs).</p>`+(s.queued?`<p>Als Nächstes: ${esc(s.queued)}</p>`:"");
+    if(s.queued){s.prompt=s.queued;delete s.queued;s.answer="";works(s,"denkt nach");return}draw()},9000);
+}
+function send(){
+  const s=sess(sel), t=$("#say").value.trim(); if(!t)return; typed[s.id]="";
+  if(s.state==="work"){s.queued=t;s.now=s.now.replace(/ · 1 eingereiht$/,"")+" · 1 eingereiht";if(!s.run){works(s,s.now)}else draw();return}
+  s.prompt=t;s.answer="";works(s,"denkt nach");
+}
+function openProject(id,tab,s){
+  hideMenu();behind={id,tab,s};const p=proj(id), waiting=S.filter(waits).length, mine=S.filter(x=>x.p===id), f=[...new Set((s?[s]:mine).flatMap(x=>x.files))];
+  const body=tab==="Änderungen"?`<div class="sec">Nicht committet${s?` · ${esc(s.title)}`:""}</div>${f.map(x=>`<div class="file"><span class="grow mono cut">${x}</span><span class="quiet">±</span><span class="ring"></span></div>`).join("")||'<p class="quiet">Nichts offen.</p>'}`
+    :tab==="Werkbank"?'<div class="sec">Entwürfe</div><div class="file"><span class="grow">Drei Symbole im Vergleich</span><span class="state done">neu</span></div>'
+    :`<div class="sec">${s?esc(s.title):"Gespräch"}</div><p class="quiet">Hier steht der ganze Verlauf mit allen Werkzeugen.</p>`;
+  $("#project").innerHTML=`<div class="col" style="align-items:center;padding-top:10px;gap:14px"><button class="icon" data-back title="Projekte und Sessions (Strg+Umschalt+P)" aria-label="Zurück zu Projekte und Sessions" style="background:var(--raised);position:relative">▦${waiting?`<span class="pill" style="position:absolute;top:-6px;right:-8px">${waiting}</span>`:""}</button>${P.filter(x=>x.pin||x.id===id).map(x=>`<button data-open="${x.id}" title="${x.name}" aria-label="${x.name}" style="border-radius:50%;padding:4px;${x.id===id?"box-shadow:0 0 0 2px var(--acc)":""}">${sign(x)}</button>`).join("")}</div>
+  <div class="col"><div class="head">${sign(p)}<h2>${p.name}</h2></div><div class="scroll"><div class="sec">Sessions</div>${mine.map(x=>`<div class="sess wait ${x===s?"sel":""}" style="cursor:default"><div class="l1"><span class="title grow cut">${esc(x.title)}</span><span class="state ${x.state}">${mark(x)}${word[x.state]}</span></div></div>`).join("")||'<p class="quiet" style="padding:0 6px">Keine Sessions.</p>'}</div></div>
+  <div class="col"><div class="head"><h2>Dateien</h2></div><div class="scroll mono">${["▸ docs","▸ src","▸ tests","AGENTS.md","README.md","TODO.md"].map(x=>`<div style="padding:4px 6px">${x}</div>`).join("")}</div></div>
+  <div class="col deck"><div class="head">${["Gespräch","Werkbank","Änderungen","Aktivität"].map(t=>`<span class="tab ${t===tab?"on":""}">${t}</span>`).join("")}</div><div class="scroll" style="padding:8px 16px">${body}</div></div>
+  <div class="note">Nur angedeutet: das heutige Projektfenster, unverändert.<br><button class="btn" data-back style="margin-top:6px">← Projekte und Sessions <kbd>Strg+⇧+P</kbd></button></div>`;
+  $("#project").hidden=false;$("#project [data-back]").focus();
+}
+const back=()=>{$("#project").hidden=true;draw()};
+const hideMenu=()=>{$("#menu").hidden=true};
+
+document.addEventListener("click",e=>{
+  const at=k=>e.target.closest(`[data-${k}]`)?.dataset[k];
+  if(e.target.closest("[data-menu]")){const [act,id]=at("menu").split(":");if(act==="pin"){proj(id).pin=!proj(id).pin;draw()}if(act==="open")go(id,"Änderungen");hideMenu();return}
+  hideMenu();
+  if(e.target.closest("[data-back]"))return toOverview();
+  if(e.target.closest("#own"))return toggleOwn();
+  if(e.target.closest("[data-return]"))return openProject(behind.id,behind.tab,behind.s);
+  if(at("open"))return (e.target.closest("#project")?openProject:go)(at("open"),"Änderungen");
+  if(at("fold")){const f=at("fold");folded.has(f)?folded.delete(f):folded.add(f);return projects()}
+  if(at("sort")){sort=at("sort");return sessions()}
+  if(at("allow"))return works(sess(+at("allow")),"führt aus "+sess(+at("allow")).req.cmd);
+  if(at("deny"))return works(sess(+at("deny")),"macht ohne den Befehl weiter");
+  if(at("choose")){const s=sess(sel);s.answer+=`<p class="quiet">Deine Wahl: ${esc(at("choose"))}</p>`;return works(s,"setzt um")}
+  if(at("look"))return go(sess(sel).p,at("look"),sess(sel));
+  if(e.target.closest("[data-send]"))return send();
+  if(e.target.closest("[data-stop]")){const s=sess(sel);s.state="idle";s.since=0;s.run=(s.run||0)+1;delete s.queued;return draw()}
+  if(e.target.closest("#next"))return next();
+  if(at("s"))show(+at("s"));
+});
+document.addEventListener("contextmenu",e=>{
+  const id=e.target.closest("#plist [data-open]")?.dataset.open;if(!id)return;e.preventDefault();
+  const m=$("#menu"),p=proj(id);
+  m.innerHTML=`<button data-menu="open:${id}">Öffnen</button>${own?"":`<button data-menu="window:${id}">In neuem Fenster öffnen</button>`}<hr><button data-menu="pin:${id}">${p.pin?"Nicht mehr anheften":"Anheften"}</button><button data-menu="sign:${id}">Zeichen und Farbe …</button><button data-menu="dir:${id}">Ordner öffnen</button><button data-menu="term:${id}">Terminal im Ordner</button><hr><button data-menu="off:${id}">Von der Liste nehmen</button>`;
+  m.hidden=false;m.style.left=e.clientX+"px";m.style.top=Math.min(e.clientY,innerHeight-m.offsetHeight-8)+"px";
+});
+document.addEventListener("input",e=>{if(e.target.id==="q"){query=e.target.value;projects()}if(e.target.id==="say")typed[sel]=e.target.value});
+document.addEventListener("keydown",e=>{
+  const c=e.ctrlKey||e.metaKey, open=!$("#project").hidden;
+  if(c&&e.key==="."){e.preventDefault();if(!open)next()}
+  else if(c&&e.shiftKey&&e.key.toLowerCase()==="p"){e.preventDefault();if(open)toOverview();else if(behind&&!own)openProject(behind.id,behind.tab,behind.s)}
+  else if(c&&e.key==="f"&&!open){e.preventDefault();$("#q").focus()}
+  else if(c&&e.key==="Enter"&&e.target.id==="say"){e.preventDefault();send()}
+  else if(e.key==="Escape"){if(!$("#menu").hidden)hideMenu();else if(!open&&behind&&!own)openProject(behind.id,behind.tab,behind.s)}
+  else if(e.key==="Enter"&&e.target.dataset?.s)show(+e.target.dataset.s);
+});
+draw();
+if(ask.has("project"))openProject(ask.get("project"),ask.get("tab")||"Änderungen",sess(+ask.get("s")));
+</script>
+</body>
+</html>

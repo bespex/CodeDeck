@@ -1,6 +1,6 @@
 # TODO
 
-<!-- Nächste Kennungen: T143, I34. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
+<!-- Nächste Kennungen: T148, I34. Aufbau und Regeln: global, „Aufgaben, Ideen, Roadmap“. -->
 
 ## Offene Punkte
 - [ ] T1 D13: Erlaubnisfragen aus CodeDeck beantworten („Allow once“)
@@ -65,6 +65,23 @@
   - Steht: Fähigkeit `interject`, `Said::Interject`/`Told::Interjected`, Halter schickt nur bei offenem Schritt (sonst wartet es, endet die Runde vorher, wird es der nächste Prompt), Alt+Enter und Knopfwort im Fenster, langes Drücken in der Web-Ansicht, Anzeige in der Runde; Tests im Halter und im Modell.
   - Fertig, wenn: mit einer echten Deck-Session aus dem Dev-Build geprüft (Fenster und Handy).
   - Siehe: docs/GESPRAECH.md (Während der Runde)
+- [ ] T144 Übersicht: Projektliste und Sessionliste statt Gruppenkarten, über dem Projekt oder in eigenem Fenster
+  - Warum: Sessions mehrerer Projekte im Blick behalten, ohne das Fenster umzuschalten.
+  - Fertig, wenn: Übersicht und Projekt wechseln sich im selben Fenster ab, das Projekt bleibt dabei geladen; ⧉ löst die Übersicht in ihr eigenes Fenster, aus dem ein Projekt nur dann ein neues Fenster bekommt, wenn es noch keines hat.
+  - [ ] Eine Quelle für die Sessions aller Projekte (Deck und Terminal)
+  - [ ] Projektliste mit Suche, Gruppen, Anheften, Ziehen, Mehrfachauswahl; Klick öffnet
+  - [ ] Sessionliste nach Dringlichkeit, Umschalter auf Probe
+  - [ ] Wechsel im Fenster, eigenes Fenster, Zahl der Wartenden am Knopf der Projektleiste
+  - Siehe: docs/PROJEKTE-UND-SESSIONS.md
+- [ ] T145 Übersicht: letzte Runde lesen und antworten
+  - Fertig, wenn: Erlaubnis, Rückfrage, Plan, kurzer Prompt, Einreihen und Stopp gehen für eine Session eines Projekts, das kein Fenster zeigt, mit den Bauteilen des Gesprächs.
+  - Siehe: docs/PROJEKTE-UND-SESSIONS.md#5-technik
+- [ ] T146 Übersicht: „Im Projekt öffnen“ und nicht angesehene Dateien führen zur Session
+  - Fertig, wenn: „Im Projekt öffnen“ das Gespräch der Session zeigt und die Zahl der Dateien ihre Änderungen; die Zahl stimmt auch, wenn das Projekt nicht offen war.
+  - Siehe: docs/PROJEKTE-UND-SESSIONS.md#5-technik
+- [ ] T147 Taste „Nächste wartende Session“ (`Strg+.`)
+  - Fertig, wenn: sie in der Übersicht in der Liste weiterspringt und im Projektfenster zur nächsten wartenden Session, auch in einem anderen Projekt.
+  - Siehe: docs/PROJEKTE-UND-SESSIONS.md
 
 ## Ideen
 <!-- Entwürfe. Nicht ohne ausdrückliche Freigabe umsetzen. Sortiert nach Kosten/Nutzen, das günstigste zuerst (2026-11-30). -->

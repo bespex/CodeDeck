@@ -1,0 +1,68 @@
+# Projekte und Sessions: die Übersicht über alle Projekte
+
+Konzept, abgestimmt mit dem Nutzer am 2026-12-27 (D38). Click-Dummy: `design/click-dummy/uebersicht.html`.
+Die Ansicht ersetzt die Projektverwaltung mit Gruppenkarten (T44), als Startseite und als Dialog.
+
+## 1. Warum
+
+Wer an mehreren Projekten zugleich arbeitet, will Sessions beantworten, ohne jedes Mal das ganze Fenster auf ein
+anderes Projekt umzuschalten. Beurteilt wird das Ergebnis weiter im Projekt: Dateibaum, Änderungen, Werkbank und
+Aktivität gibt es nur dort.
+
+## 2. Die Grenze: antworten ja, beurteilen nein
+
+Die Übersicht hält Sessions am Laufen. Sie darf nicht zur Hauptumgebung werden; jeder Wunsch nach mehr wird an dieser
+Tabelle gemessen.
+
+| In der Übersicht | Nur im Projekt |
+|---|---|
+| Sessions aller Projekte, Wartendes oben | Dateibaum, Änderungen, Werkbank, Aktivität |
+| Letzte Runde: Prompt, Antwort, offene Frage | Ganzer Verlauf, Suche |
+| Erlauben, Rückfrage und Plan beantworten, kurzer Prompt, Einreihen, Stopp | Modell, Modus, Übergabe, Zweite Meinung, Abschließen |
+| „4 Dateien geändert, nicht angesehen“ als Zahl | Diffs, Entwürfe, Commit |
+| Projekte öffnen, anheften, ordnen, hinzufügen, entfernen | Neue Session starten |
+
+## 3. Aufbau
+
+Drei Spalten:
+
+1. **Projekte:** schmale Liste, Angeheftetes oben (nicht noch einmal in seiner Gruppe), darunter die Gruppen, zuklappbar;
+   Suche. Ein Klick öffnet das Projekt (bisher Doppelklick). Pflege im Kontextmenü; Ziehen und Mehrfachauswahl mit
+   Strg/Umschalt bleiben. Detailspalte und Zusammenfassung entfallen.
+2. **Sessions:** „Wartet auf dich“ (fragt vor fertig, am längsten Wartendes zuerst), „Arbeitet“, „Ruhig“; Projektfarbe und
+   Name an jeder Zeile. Erlaubnisse lassen sich an der Zeile beantworten. Umschalter „Dringend / Projekt“: Voreinstellung
+   „Dringend“, der Umschalter ist auf Probe.
+3. **Letzte Runde** der gewählten Session, darunter das Eingabefeld. „Im Projekt öffnen“ ist die hervorgehobene Aktion
+   (gefüllt), „Senden“ hat nur einen Rahmen. Sessions im Terminal haben statt des Felds „Terminal nach vorn“.
+
+**Gelesen ist nicht geprüft:** Wer von einer fertigen Session weitergeht, hat sie gesehen, sie wartet nicht mehr. Die Zahl
+ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind.
+
+## 4. Wechsel und Fenster
+
+| | Über dem Projekt (Standard) | In eigenem Fenster |
+|---|---|---|
+| Projekt öffnen | wechselt im selben Fenster; hat es schon ein eigenes, kommt dieses nach vorn | sein Fenster kommt nach vorn, sonst öffnet sich ein neues (`windows::open`) |
+| Die Übersicht danach | macht dem Projekt Platz | bleibt stehen |
+| `Strg+Umschalt+P` im Projekt | legt sie darüber, noch einmal oder Esc zurück | holt ihr Fenster nach vorn |
+| ⧉ | löst sie heraus | schließt ihr Fenster, sie liegt wieder über dem Projekt |
+
+- Über dem Projekt füllt sie das ganze Fenster; das Projekt bleibt dahinter geladen, wie es verlassen wurde.
+- Es gibt höchstens ein Fenster der Übersicht. Ob es offen war, merkt sich CodeDeck für den nächsten Start.
+- Ohne Projektfenster beginnt CodeDeck in der Übersicht, das Projekt öffnet sich im selben Fenster.
+- Der Knopf oben in der Projektleiste zeigt, wie viele Sessions über alle Projekte warten.
+- Wayland: Ein vorhandenes Fenster kommt womöglich nicht nach vorn, sondern meldet sich nur in der Taskleiste.
+
+## 5. Technik
+
+- **Bauteile des Gesprächs wiederverwenden** (`Turns.tsx`, `RequestBand.tsx`, `QuickAnswer.tsx`, `Composer.tsx`), nicht
+  nachbauen: nur die letzte Runde, Eingabefeld ohne Modell- und Moduswahl. Stellen, die ein offenes Projekt erwarten
+  (`goToPath`, `useSessionMarks`), öffnen hier das Projekt oder bekommen ihre Angaben von außen.
+- **Sessions aller Projekte:** Die Web-Ansicht hat eine solche Liste (`web/mod.rs` `sessions`), aber nur für Sessions im
+  Deck. Eine gemeinsame Quelle mit den Terminal-Sessions aus den Brücken ist der Weg, keine zweite Liste.
+- **Ereignisse:** `talks.rs` `tell` schickt Gesagtes nur an Fenster, die das Projekt zeigen; die Übersicht muss es auch
+  bekommen, als eigenes Fenster und über einem anderen Projekt. `talk_heard` und `talk_say` hängen an keinem Projekt.
+- **Startseite:** Heute blendet sie sich nach dem Öffnen aus (`START_PAGE` in `OverviewApp.tsx`); im eigenen Fenster bleibt
+  sie stehen.
+- **Vor dem Bau zu klären:** Woher kommt die Zahl der nicht angesehenen Dateien je Session, wenn das Projekt nicht offen
+  ist? „Angesehen“ kennt heute nur das Projektfenster (`src/reviewed.ts`, `src/uncommitted.ts`).
