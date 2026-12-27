@@ -35,7 +35,8 @@ Drei Spalten:
 3. **Letzte Runde** der gewählten Session, darunter das Eingabefeld. „Im Projekt öffnen“ ist die hervorgehobene Aktion
    (gefüllt), „Senden“ hat nur einen Rahmen. Sessions im Terminal haben statt des Felds „Terminal nach vorn“.
 
-**Gelesen ist nicht geprüft:** Wer von einer fertigen Session weitergeht, hat sie gesehen, sie wartet nicht mehr. Die Zahl
+**Gelesen ist nicht geprüft:** Wer von einer fertigen Session zu einer anderen weitergeht (nach mindestens zwei Sekunden),
+hat sie gesehen, sie wartet nicht mehr. Die Zahl
 ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind.
 
 ## 4. Wechsel und Fenster
@@ -59,10 +60,12 @@ ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind
 
 - **Bauteile des Gesprächs wiederverwenden** (`Turns.tsx`, `RequestBand.tsx`, `QuickAnswer.tsx`, `Composer.tsx`), nicht
   nachbauen: nur die letzte Runde, Eingabefeld ohne Modell- und Moduswahl. Stellen, die ein offenes Projekt erwarten
-  (`goToPath`, `useSessionMarks`), öffnen hier das Projekt oder bekommen ihre Angaben von außen.
+  (`goToPath`, `useSessionMarks`), öffnen hier das Projekt oder bekommen ihre Angaben von außen (`glance.ts`).
+- **Ein Entwurf je Session:** Das Feld der Übersicht und das des Projekts zeigen denselben angefangenen Text, auch in zwei
+  Fenstern (`onDraftChanged`).
 - **Sessions aller Projekte:** kommen aus `overview_state` (`useOverview`), Deck und Terminal zusammen, jede in dem
   Projekt, in dem sie läuft.
-- **Ereignisse:** `talks.rs` `tell` schickt Gesagtes nur an Fenster, die das Projekt zeigen; die Übersicht muss es auch
-  bekommen, als eigenes Fenster und über einem anderen Projekt. `talk_heard` und `talk_say` hängen an keinem Projekt.
+- **Ereignisse:** `talks.rs` `tell` schickt Gesagtes an die Fenster, die das Projekt zeigen, und an jedes, das das Gespräch
+  gelesen hat (`talk_heard`): so hört es auch die Übersicht, in eigenem Fenster und über einem anderen Projekt. `talk_heard` und `talk_say` hängen an keinem Projekt.
 - **Vor dem Bau zu klären:** Woher kommt die Zahl der nicht angesehenen Dateien je Session, wenn das Projekt nicht offen
   ist? „Angesehen“ kennt heute nur das Projektfenster (`src/reviewed.ts`, `src/uncommitted.ts`).

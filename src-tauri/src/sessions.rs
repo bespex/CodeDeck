@@ -232,8 +232,11 @@ pub async fn session_prompts(project: String, session: String, since: u64, app: 
 /// The conversation of a session that is, or was, led from CodeDeck (docs/GESPRAECH.md): everything
 /// told so far. What comes after it arrives as the event `talk_told`.
 #[tauri::command]
-pub async fn talk_heard(session: String, app: AppHandle) -> crate::talks::Heard {
-    app.state::<crate::talks::Talks>().heard(&app, &session)
+pub async fn talk_heard(session: String, app: AppHandle, window: tauri::WebviewWindow) -> crate::talks::Heard {
+    let talks = app.state::<crate::talks::Talks>();
+    // Before it is read: what is said in between is told rather than missed
+    talks.read_by(&session, window.label());
+    talks.heard(&app, &session)
 }
 
 /// Says something to a session led from CodeDeck: a prompt, the answer to what it asked, stop.

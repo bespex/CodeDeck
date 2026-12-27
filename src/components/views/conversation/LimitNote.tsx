@@ -11,10 +11,12 @@ import { busy, GO_ON, splitModels, type Talk } from "../../../talkModel";
 import { accountBlockedUntil, blockedUntil, resetAt } from "../../../usage";
 import { inLanguage } from "../../../userLanguage";
 import { DropUp } from "../../DropUp";
+import { useGlance } from "./glance";
 
 export function LimitNote({ session, talk, open, usage }: { session: Session; talk: Talk; open: boolean; usage: AssistantState["usage"] }) {
   const now = useNow();
   const settings = useDeckSettings();
+  const glance = useGlance();
   const [failed, setFailed] = useState<string | null>(null);
   // A click counts once: until the turn it starts is told, the button must not send it again
   const [asked, setAsked] = useState<number | null>(null);
@@ -27,7 +29,7 @@ export function LimitNote({ session, talk, open, usage }: { session: Session; ta
   // When only this model's group is used up, offer switching to a model of another group that still has room
   const accountUsage = usage.find((u) => u.account === session.account);
   const freeModels =
-    until !== null && !busy(talk) && accountUsage
+    until !== null && !busy(talk) && accountUsage && !glance
       ? talk.models.filter((m) => !m.standard && m.id !== talk.model && accountBlockedUntil(accountUsage, now, `${m.id} ${m.label}`) === null)
       : [];
   const freeSplit = freeModels.length > 0 ? splitModels(freeModels, settings.favorites?.[session.harness], null) : null;

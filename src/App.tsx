@@ -5,7 +5,7 @@ import { GitLog } from "./components/GitLog";
 import { Deck } from "./components/Deck";
 import { SessionsPanel } from "./components/SessionsPanel";
 import { overviewState, overviewToFront, closeWindow, live, onOpenView, openProject, openSettings, openWindow, projectInfo, type ProjectInfo } from "./backend";
-import { currentView, openView, type ViewId } from "./view";
+import { currentView, openView, setCovered, type ViewId } from "./view";
 import { useDirqComments } from "./dirqComments";
 import { useAnswerNotesReader } from "./answerNotes";
 import { recall, remember, showProject, switchTook } from "./projectMemory";
@@ -72,6 +72,7 @@ export default function App() {
   const manage = useCallback((open: boolean) => (open && isApart() ? void overviewToFront() : setManaging(open)), []);
   const managed = useRef(managing);
   managed.current = managing;
+  useEffect(() => setCovered(managing), [managing]);
   const apart = useApart();
   useEffect(() => void (apart && setManaging(false)), [apart]);
   const layout = useLayout(project?.path);

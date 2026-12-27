@@ -11,6 +11,7 @@ import { usePathChoice } from "../../../namedPath";
 import { useProjectLook } from "../../../projectLook";
 import { say, setDeckSettings, shownIn, useDeckSettings, useShownSession, useTalk } from "../../../talk";
 import { busy } from "../../../talkModel";
+import { useCovered } from "../../../view";
 
 /** How soon the second Esc has to follow the first to stop the turn. */
 const ESC_TWICE = 800;
@@ -34,15 +35,16 @@ export function ConversationView({ assistant }: { assistant: AssistantState }) {
   const root = useProjectLook(undefined)?.path ?? "";
   // Read is a turn whose end was in view (docs/GESPRAECH.md 5.2), in a window one looks at
   const [atEnd, setAtEnd] = useState(true);
+  const covered = useCovered();
   const unread = !!session && session.needs === "done" && !session.seen && state.talk.turns.length > 0;
   useEffect(() => {
-    if (!unread || !atEnd || !session) return;
+    if (!unread || !atEnd || !session || covered) return;
     const id = session.id;
     const look = () => document.visibilityState === "visible" && document.hasFocus() && void sessionSeen(id);
     look();
     window.addEventListener("focus", look);
     return () => window.removeEventListener("focus", look);
-  }, [unread, atEnd, session?.id]);
+  }, [unread, atEnd, session?.id, covered]);
   // The turn being read, for the side panel; `null`: the last one (where the reading follows what comes)
   const [reading, setReading] = useState<number | null>(null);
   const [wanted, setWanted] = useState<{ at: number; n: number } | null>(null);

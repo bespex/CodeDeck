@@ -6,13 +6,14 @@ import { dropAnswerNote, notesText, sentAnswerNotes, useAnswerNotes, type Answer
 import { clipboardPaste, type AccountUsage as AccountUsageFigures, type SessionContext } from "../../../backend";
 import { fitHeight } from "../../../fieldHeight";
 import { t } from "../../../i18n";
-import { draftOf, keepDraft, onGivenBack, rememberChoices, say, setDeckSettings, useComposerFocusRequest, useDeckSettings } from "../../../talk";
+import { draftOf, keepDraft, onDraftChanged, rememberChoices, say, setDeckSettings, useComposerFocusRequest, useDeckSettings } from "../../../talk";
 import { busy, splitModels, waitingOn, type Choice, type Command, type Talk } from "../../../talkModel";
 import { DropUp } from "../../DropUp";
 import { AccountMark } from "../../ProjectMark";
 import { accountLook, useAccounts } from "../../../accounts";
 import { useEscape } from "../../DialogFrame";
 import { AccountUsage } from "../../UsagePanel";
+import { useGlance } from "./glance";
 
 /** A mode in CodeDeck's words (the adapter says which kind it is); one CodeDeck does not know under the tool's own name. */
 export function modeWords(mode: Choice): { label: string; about?: string } {
@@ -142,7 +143,14 @@ function useHeldKey(): "ctrl" | "alt" | null {
  *  tool can (`interjects`). */
 export function Composer({ session, harness, talk, open, joined, escOnce = false, context = null, interjects = false, account = null, usage }: { session: string; harness: string; talk: Talk; open: boolean; joined: boolean; escOnce?: boolean; context?: SessionContext | null; interjects?: boolean; account?: string | null; usage?: AccountUsageFigures }) {
   const held = useHeldKey();
+  const glance = useGlance();
   const [text, setText] = useState(() => draftOf(session));
+  // Kept where one writes, not whenever the text changes: a second field of this session (in another window)
+  // follows the draft, and would write back what the first one has gone beyond already
+  const write = (next: string) => {
+    setText(next);
+    keepDraft(session, next);
+  };
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [chosen, setChosen] = useState(0);
   // Esc closes the list until the text changes
@@ -157,23 +165,24 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
       );
   };
   const take = (c: Command) => {
-    setText(`/${c.name} `);
+    write(`/${c.name} `);
     field.current?.focus();
   };
   const [failed, setFailed] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const focusWanted = useComposerFocusRequest();
   useEffect(() => {
-    if (focusWanted > 0 && open) {
+    // Not in the overview: going through its list with the arrow keys would end in the first field
+    if (focusWanted > 0 && open && !glance) {
       const id = requestAnimationFrame(() => field.current?.focus());
       return () => cancelAnimationFrame(id);
     }
   }, [focusWanted, open, session]);
   const running = busy(talk);
   const waits = waitingOn(talk);
-  useEffect(() => keepDraft(session, text), [session, text]);
-  // What waited and was not asked comes back into the field (`giveBack` put it into the draft)
-  useEffect(() => onGivenBack((back) => back === session && setText(draftOf(session))), [session]);
+  // The draft changed elsewhere: what waited and was not asked came back (`giveBack`), or one wrote in the
+  // other field of this session, the overview's or the project's
+  useEffect(() => onDraftChanged(session, () => setText(draftOf(session))), [session]);
   // As tall as its text, up to a third of the window
   useLayoutEffect(() => {
     if (field.current) fitHeight(field.current);
@@ -203,13 +212,13 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
     if ((!typed && pictures.length === 0 && notes.length === 0) || !open) return;
     const prompt = notes.length ? [notesText(notes), typed].filter(Boolean).join("\n\n") : typed;
     const going = pictures;
-    setText("");
+    write("");
     setPictures([]);
     setFailed(null);
     if (notes.length) sentAnswerNotes(session);
     say(session, { kind: into && running && interjects ? "interject" : "prompt", text: prompt, images: going.map(({ media, data }) => ({ media, data })) }).catch((e) => {
       // Not lost: it is back in the field
-      setText(prompt);
+      write(prompt);
       setPictures(going);
       setFailed(String(e));
     });
@@ -300,7 +309,7 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
             value={text}
             rows={2}
             disabled={!open}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => write(e.target.value)}
             onPaste={(e) => {
               const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
               if (files.length > 0) {
@@ -315,7 +324,7 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
               const el = e.currentTarget;
               const [from, to] = [el.selectionStart, el.selectionEnd];
               const put = (s: string) => {
-                setText((was) => was.slice(0, from) + s + was.slice(to));
+                write(el.value.slice(0, from) + s + el.value.slice(to));
                 requestAnimationFrame(() => el.setSelectionRange(from + s.length, from + s.length));
               };
               clipboardPaste(pasted || null).then(
@@ -366,7 +375,7 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
                 })()}
               />
             )}
-            {open && <WorkChoices session={session} harness={harness} account={account} talk={talk} onFailed={setFailed} />}
+            {open && !glance && <WorkChoices session={session} harness={harness} account={account} talk={talk} onFailed={setFailed} />}
             {about && (
               <span title={about.title} className="shrink-0">
                 {about.short}
@@ -428,7 +437,8 @@ export function Composer({ session, harness, talk, open, joined, escOnce = false
                   if (!long) send(e.altKey);
                 }}
                 title={running ? (interjects ? t("Click or Ctrl+Enter: after this turn · Alt+Enter, a long press or a right click: into this turn") : t("Ctrl+Enter: after this turn")) : t("Ctrl+Enter or Alt+Enter")}
-                className="flex h-6 items-center gap-1.5 rounded-md bg-brand-fill px-2.5 font-semibold text-on-accent hover:bg-brand-fill-hover disabled:opacity-50"
+                // In the overview the one filled button is the way into the project (user, 2026-12-27)
+                className={`flex h-6 items-center gap-1.5 rounded-md px-2.5 font-semibold disabled:opacity-50 ${glance ? "border border-brand text-slate-100 hover:bg-raised" : "bg-brand-fill text-on-accent hover:bg-brand-fill-hover"}`}
               >
                 <CornerDownLeft className="size-3.5" />
                 {/* All its words in one cell, only one seen: held keys change the word, never the width */}

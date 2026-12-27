@@ -3,14 +3,15 @@
 
 import { useState } from "react";
 import { openUrl } from "../../../backend";
-import { goToPath } from "../../../namedPath";
 import { t } from "../../../i18n";
 import { say } from "../../../talk";
 import type { Ask, Reply, Request } from "../../../talkModel";
 import { MarkdownText } from "../../MarkdownText";
+import { useGoToPath } from "./glance";
 
 /** What the session asks: the one coloured area of the tab, with the answers right at it. */
 export function RequestBand({ session, request }: { session: string; request: Request }) {
+  const goToPath = useGoToPath();
   const [why, setWhy] = useState("");
   const [sent, setSent] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);

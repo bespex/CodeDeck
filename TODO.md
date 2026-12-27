@@ -65,9 +65,6 @@
   - Steht: Fähigkeit `interject`, `Said::Interject`/`Told::Interjected`, Halter schickt nur bei offenem Schritt (sonst wartet es, endet die Runde vorher, wird es der nächste Prompt), Alt+Enter und Knopfwort im Fenster, langes Drücken in der Web-Ansicht, Anzeige in der Runde; Tests im Halter und im Modell.
   - Fertig, wenn: mit einer echten Deck-Session aus dem Dev-Build geprüft (Fenster und Handy).
   - Siehe: docs/GESPRAECH.md (Während der Runde)
-- [ ] T145 Übersicht: letzte Runde lesen und antworten
-  - Fertig, wenn: Erlaubnis, Rückfrage, Plan, kurzer Prompt, Einreihen und Stopp gehen für eine Session eines Projekts, das kein Fenster zeigt, mit den Bauteilen des Gesprächs.
-  - Siehe: docs/PROJEKTE-UND-SESSIONS.md#5-technik
 - [ ] T146 Übersicht: „Im Projekt öffnen“ und nicht angesehene Dateien führen zur Session
   - Fertig, wenn: „Im Projekt öffnen“ das Gespräch der Session zeigt und die Zahl der Dateien ihre Änderungen; die Zahl stimmt auch, wenn das Projekt nicht offen war.
   - Siehe: docs/PROJEKTE-UND-SESSIONS.md#5-technik

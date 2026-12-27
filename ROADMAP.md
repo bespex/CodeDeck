@@ -289,7 +289,7 @@ Status: in Arbeit
 Ziel: Sessions aller Projekte lassen sich an einer Stelle beantworten; geprüft wird weiter im Projekt, das einen Klick entfernt ist.
 
 - [x] T144 Übersicht: Projektliste und Sessionliste statt Gruppenkarten, über dem Projekt oder in eigenem Fenster
-- [ ] T145 Übersicht: letzte Runde lesen und antworten
+- [x] T145 Übersicht: letzte Runde lesen und antworten
 - [ ] T146 Übersicht: „Im Projekt öffnen“ und nicht angesehene Dateien führen zur Session
 - [ ] T147 Taste „Nächste wartende Session“ (`Strg+.`)
 

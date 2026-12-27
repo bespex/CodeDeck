@@ -127,6 +127,7 @@ impl Windows {
             win.bridge().leave(app, label);
             forget_bridge(app, &win.current.get().root);
         }
+        app.state::<crate::talks::Talks>().left_by(label);
     }
 
     fn get(&self, label: &str) -> Option<Arc<Win>> {

@@ -46,6 +46,7 @@ import {
   removeProject,
   reorderBar,
   reorderProjects,
+  sessionSeen,
   setOverviewApart,
   setProject,
   showProject,
@@ -370,6 +371,9 @@ const iconButton = "grid size-8 place-items-center rounded-md text-slate-400 hov
 /** The session chosen last, for the life of the window: the overview comes back over a project as it was left. */
 let lastChosen: string | null = null;
 
+/** Shown for so long, a finished session counts as read once one goes on to another (as what is new in the workbench). */
+const READ_MS = 2000;
+
 /**
  * Projects and sessions (E32, docs/PROJEKTE-UND-SESSIONS.md): the list of projects, beside it the sessions of all
  * of them and the chosen one. `onClose`: it lies over a project window (Escape goes back to the project); without,
@@ -407,9 +411,19 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
 
   const rows = useMemo(() => rowsOf(projects, now), [projects, now]);
   const [chosenId, setChosenId] = useState(lastChosen);
-  const choose = (id: string) => setChosenId((lastChosen = id));
   // Until one is chosen, and when the chosen one is gone: the most urgent
   const chosen = rows.find((r) => r.session.id === chosenId) ?? byUrgency(rows)[0]?.rows[0];
+  const shownId = chosen?.session.id ?? null;
+  // It stays the one shown when another gets more urgent: one may be writing to it
+  useEffect(() => void (shownId && setChosenId(shownId)), [shownId]);
+  const shownAt = useRef(0);
+  useEffect(() => void (shownAt.current = Date.now()), [shownId]);
+  const choose = (id: string) => {
+    // Going on from a finished one: it was read, and waits no longer. Not one that only stood there for a moment
+    const s = chosen?.session;
+    if (s && s.id !== id && needsYou(s) === "done" && !s.seen && Date.now() - shownAt.current >= READ_MS) void sessionSeen(s.id).catch((e) => tell(String(e)));
+    setChosenId((lastChosen = id));
+  };
 
   // A project gone from the list is no longer selected
   useEffect(() => setSelected((old) => (old.every((p) => byPath.has(p)) ? old : old.filter((p) => byPath.has(p)))), [byPath]);

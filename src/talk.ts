@@ -382,7 +382,7 @@ export function useOpenedIn(session: string, part: string): [boolean, (open: boo
 
 const DRAFTS = "codedeck.talk.draft.";
 const GIVEN = "codedeck.talk.given.";
-const givenBack = new Set<(session: string) => void>();
+const draftHeard = new Set<(session: string) => void>();
 
 /** Prompts that waited and were not asked (`Talk.back`) go into the text being written to the session, once:
  *  `n` is the place of the message that gave them back, so a second window or a second hearing adds nothing. */
@@ -395,13 +395,20 @@ function giveBack(session: string, n: number, texts: string[]) {
     // Without storage: given once per window, as heard
   }
   keepDraft(session, [draftOf(session).trim(), ...texts].filter(Boolean).join("\n\n"));
-  givenBack.forEach((heard) => heard(session));
 }
 
-/** Hears that prompts were given back into a session's draft; the field shown reads it anew. */
-export function onGivenBack(heard: (session: string) => void): () => void {
-  givenBack.add(heard);
-  return () => givenBack.delete(heard);
+/** Hears that a session's draft changed: prompts given back into it, or written in another field of the same
+ *  session (the overview lies over the project, or stands in a window of its own). Else the field left behind
+ *  would still hold what was sent from the other one. */
+export function onDraftChanged(session: string, heard: () => void): () => void {
+  const here = (changed: string) => changed === session && heard();
+  const elsewhere = (e: StorageEvent) => e.key === DRAFTS + session && heard();
+  draftHeard.add(here);
+  window.addEventListener("storage", elsewhere);
+  return () => {
+    draftHeard.delete(here);
+    window.removeEventListener("storage", elsewhere);
+  };
 }
 
 /** What was being written to a session, kept across a restart. */
@@ -414,12 +421,15 @@ export function draftOf(session: string): string {
 }
 
 export function keepDraft(session: string, text: string) {
+  if (text === draftOf(session)) return;
   try {
     if (text) localStorage.setItem(DRAFTS + session, text);
     else localStorage.removeItem(DRAFTS + session);
   } catch {
     // Without storage the draft lives as long as the window
+    return;
   }
+  draftHeard.forEach((heard) => heard(session));
 }
 
 /** Says something to a session; the answer comes through what it tells. */

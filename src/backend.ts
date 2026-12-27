@@ -1320,7 +1320,8 @@ const withMinimal = new URLSearchParams(window.location.search).get("tool") === 
 /** The mock's stand-in for `doors.rs` `ways`: what is offered for a session on the preview's computer. */
 function mockWays(s: Session, p: Platform): Pick<Session, "doors" | "actions" | "noDoor" | "noContinue" | "noMove"> {
   // `?deck=ask`: the session that asks is led from the deck, its question at the end of its conversation (T113)
-  if (mockDeckAsk && s.id === MOCK_DECK_ASKS && s.status !== "ended") return { doors: ["deck"], actions: ["toTerminal", "stop"], noDoor: null };
+  // (in the overview also a finished one of another project, "x1")
+  if (mockDeckAsk && (s.id === MOCK_DECK_ASKS || s.id === "x1") && s.status !== "ended") return { doors: ["deck"], actions: ["toTerminal", "stop"], noDoor: null };
   if (mockLimit !== null && s.cutOff) return { doors: ["deck"], actions: ["toTerminal", "stop"], noDoor: null };
   const c = s.capabilities;
   const background = !!s.place?.background;
@@ -2883,7 +2884,7 @@ export function overviewState(): Promise<OverviewProject[]> {
   if (new URLSearchParams(window.location.search).get("projects") === "none") return Promise.resolve([]);
   // `?projects=missing`: the folder of a pinned project is gone
   const missing = new URLSearchParams(window.location.search).get("projects") === "missing";
-  const all = mockOverview().map((p) => ({ ...p, missing: missing && p.name === "billing-ui", state: p.state && { ...p.state, sessions: p.state.sessions.map((s) => ({ ...s, needs: mockNeeds(s) })) }, pinned: mockPinned.includes(p.path), barPlace: mockPinned.includes(p.path) ? mockPinned.indexOf(p.path) : null, recent: mockRecent.indexOf(p.path) >= 0 ? mockRecent.indexOf(p.path) : null }));
+  const all = mockOverview().map((p) => ({ ...p, missing: missing && p.name === "billing-ui", state: p.state && mockWithWays(p.state), pinned: mockPinned.includes(p.path), barPlace: mockPinned.includes(p.path) ? mockPinned.indexOf(p.path) : null, recent: mockRecent.indexOf(p.path) >= 0 ? mockRecent.indexOf(p.path) : null }));
   // The preview keeps a dragged or sorted order as the backend would
   const rank = (p: OverviewProject) => (mockOrder.indexOf(p.path) + 1 || Infinity) + (p.listed ? 0 : 1e6);
   return Promise.resolve(mockOrder.length ? [...all].sort((a, b) => rank(a) - rank(b)) : all);

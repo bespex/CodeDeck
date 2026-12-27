@@ -2,7 +2,7 @@
 // for you on top, and beside it what the chosen session was asked and said last. It keeps sessions going;
 // judging what they did stays in the project, so there are no files, diffs or drafts here.
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { ArrowRight, Globe, Loader, Monitor, Power, RotateCcw, SquareTerminal } from "lucide-react";
 import { isTerminalDoor, openSession, setMachineSetting, stopSession, type OverviewProject, type Session } from "../backend";
 import { accountLook, useAccounts } from "../accounts";
@@ -12,10 +12,16 @@ import { since, t } from "../i18n";
 import { followMachine } from "../machine";
 import { byProject, byUrgency, type Place, type SessionRow } from "../overviewModel";
 import { store } from "../store";
+import { useTalk } from "../talk";
 import type { MenuItem } from "./ContextMenu";
 import { shortNameOf } from "../groups";
 import { colorOf, ProjectMark, relevant, statusOf } from "./OverviewApp";
 import { AccountMark } from "./ProjectMark";
+import { Composer } from "./views/conversation/Composer";
+import { GlanceContext } from "./views/conversation/glance";
+import { LimitNote } from "./views/conversation/LimitNote";
+import { CardAsk } from "./views/conversation/QuickAnswer";
+import { Turns } from "./views/conversation/Turns";
 
 export type Row = SessionRow<OverviewProject, Session>;
 
@@ -55,6 +61,9 @@ function useSections(rows: Row[], projects: OverviewProject[]) {
     [sort, rows, projects],
   );
 }
+
+/** Led from the deck: it can be answered here. */
+const inDeck = (s: Session) => s.doors[0] === "deck";
 
 /** What it is about right now, in a line: its question, its step, the first words of what it said last. */
 function lineOf({ session: s, asks }: Row): string | null {
@@ -128,16 +137,15 @@ export function SessionList({ rows, projects, now, chosen, onChoose, onMenu }: {
 
 function SessionItem({ row, now, name, chosen, onChoose, onMenu }: { row: Row; now: number; name: string | null; chosen: boolean; onChoose: () => void; onMenu: (e: React.MouseEvent) => void }) {
   const line = lineOf(row);
+  const answers = row.asks && inDeck(row.session);
   return (
-    <li>
-      <button
-        type="button"
-        data-overview-session={row.session.id}
-        aria-current={chosen || undefined}
-        onClick={onChoose}
-        onContextMenu={onMenu}
-        className={`block w-full rounded-lg border px-2.5 py-1.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-ai ${chosen ? "border-brand bg-brand/10" : row.place === "waits" ? "border-line bg-card hover:bg-raised" : "border-transparent hover:bg-raised"}`}
-      >
+    // The whole row chooses it; its answers stand beside the button, not in it
+    <li
+      onClick={onChoose}
+      onContextMenu={onMenu}
+      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 has-[[data-overview-session]:focus-visible]:ring-1 has-[[data-overview-session]:focus-visible]:ring-ai ${chosen ? "border-brand bg-brand/10" : row.place === "waits" ? "border-line bg-card hover:bg-raised" : "border-transparent hover:bg-raised"}`}
+    >
+      <button type="button" data-overview-session={row.session.id} aria-current={chosen || undefined} className="block w-full text-left outline-none">
         {name && (
           <span className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
             <span className="size-2 shrink-0 rounded-xs" style={{ background: colorOf(row.project) }} />
@@ -148,8 +156,13 @@ function SessionItem({ row, now, name, chosen, onChoose, onMenu }: { row: Row; n
           <span className="min-w-0 flex-1 truncate font-medium text-slate-100">{titleOf(row.session)}</span>
           <State row={row} now={now} />
         </span>
-        {line && <span className="block truncate text-[12px] text-slate-400">{line}</span>}
+        {line && !answers && <span className="block truncate text-[12px] text-slate-400">{line}</span>}
       </button>
+      {answers && (
+        <div className="mt-1 text-[12px]">
+          <CardAsk session={row.session.id} fallback={line ?? ""} />
+        </div>
+      )}
     </li>
   );
 }
@@ -167,9 +180,9 @@ export function sessionItems({ project, session: s }: Row, onError: (why: string
   ];
 }
 
-/** What the chosen session was asked and said last, and the way into its project: the one thing to press here. */
+/** What the chosen session was asked and said last, where one answers it, and the way into its project: the one
+ *  filled button here. */
 export function SessionPane({ row, name, now, onOpen, onError }: { row: Row | undefined; name: string; now: number; onOpen: () => void; onError: (why: string) => void }) {
-  const accounts = useAccounts();
   if (!row)
     return (
       <section className="grid min-w-0 place-content-center gap-1 bg-base p-6 text-center">
@@ -178,8 +191,6 @@ export function SessionPane({ row, name, now, onOpen, onError }: { row: Row | un
       </section>
     );
   const { project, session: s } = row;
-  const account = s.account ? accountLook(accounts, s.account) : null;
-  const doors = sessionItems(row, onError).slice(0, s.doors.filter((d, i) => d === "desktop" || d === "browser" || (isTerminalDoor(d) && s.doors.findIndex(isTerminalDoor) === i)).length);
   return (
     <section aria-label={titleOf(s)} className="flex min-h-0 min-w-0 flex-col bg-base">
       <header className="zone-tabs flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-3">
@@ -193,26 +204,81 @@ export function SessionPane({ row, name, now, onOpen, onError }: { row: Row | un
           <ArrowRight className="size-4" />
         </button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[760px] flex-col gap-3 px-5 py-4 text-[13.5px]">
-          <div className="flex items-center gap-2 text-[12px] text-slate-500">
-            {account && <AccountMark account={account} size={14} />}
-            <span className="min-w-0 flex-1 truncate">{[account?.name, s.model].filter(Boolean).join(" · ")}</span>
-            <State row={row} now={now} />
-          </div>
-          {s.prompt && <p className="selectable border-l-2 border-brand pl-3 whitespace-pre-wrap text-slate-100">{s.prompt}</p>}
-          {s.status === "working" && s.step && <p className="border-y border-line py-1.5 text-[12.5px] text-ai">{s.step}</p>}
-          {s.report && <p className="selectable whitespace-pre-wrap text-slate-200">{s.report}</p>}
-          {row.asks && s.message && (
-            <div className="rounded-lg border border-changed px-3.5 py-3">
-              <p className="text-[12px] font-semibold text-changed">{t("It asks")}</p>
-              <p className="selectable mt-1 whitespace-pre-wrap text-slate-100">{s.message}</p>
-            </div>
-          )}
-        </div>
+      <GlanceContext.Provider value={{ open: onOpen }}>{inDeck(s) ? <InDeck key={s.id} row={row} now={now} /> : <Outside row={row} now={now} onError={onError} />}</GlanceContext.Provider>
+    </section>
+  );
+}
+
+/** The account and model it runs with, and what it does. */
+function Facts({ row, now }: { row: Row; now: number }) {
+  const accounts = useAccounts();
+  const { session: s } = row;
+  const account = s.account ? accountLook(accounts, s.account) : null;
+  return (
+    <div className="flex items-center gap-2 text-[12px] text-slate-500">
+      {account && <AccountMark account={account} size={14} />}
+      <span className="min-w-0 flex-1 truncate">{[account?.name, s.model].filter(Boolean).join(" · ")}</span>
+      <State row={row} now={now} />
+    </div>
+  );
+}
+
+/** Led from the deck: its last turn with the parts of the conversation, and the field to answer in. */
+function InDeck({ row, now }: { row: Row; now: number }) {
+  const { project, session: s } = row;
+  const { talk, open, known, interject } = useTalk(s.id);
+  const state = project.state!;
+  const color = state.identities.find((i) => i.id === s.id)?.color;
+  if (!known) return null;
+  return (
+    <>
+      <div className="shrink-0 border-b border-line px-4 py-1.5">
+        <Facts row={row} now={now} />
       </div>
+      {talk.turns.length > 0 || talk.trouble.length > 0 ? (
+        <Turns session={s.id} talk={talk} root={project.path} color={color === undefined ? undefined : `var(--color-session-${color})`} onEnd={nothing} current={-1} onCurrent={nothing} wanted={null} pages={state.found.pages} />
+      ) : (
+        <Said row={row} />
+      )}
+      <LimitNote session={s} talk={talk} open={open} usage={state.usage} />
+      <Composer session={s.id} harness={s.harness} talk={talk} open={open} joined={false} interjects={s.capabilities.interject && !!interject} />
+    </>
+  );
+}
+const nothing = () => {};
+
+/** What its hooks told of its last turn: all there is of one that is not led from the deck. */
+function Said({ row, children }: { row: Row; children?: ReactNode }) {
+  const { session: s } = row;
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto flex max-w-[760px] flex-col gap-3 px-5 py-4 text-[13.5px]">
+        {children}
+        {s.prompt && <p className="selectable border-l-2 border-brand pl-3 whitespace-pre-wrap text-slate-100">{s.prompt}</p>}
+        {s.status === "working" && s.step && <p className="border-y border-line py-1.5 text-[12.5px] text-ai">{s.step}</p>}
+        {s.report && <p className="selectable whitespace-pre-wrap text-slate-200">{s.report}</p>}
+        {row.asks && s.message && (
+          <div className="rounded-lg border border-changed px-3.5 py-3">
+            <p className="text-[12px] font-semibold text-changed">{t("It asks")}</p>
+            <p className="selectable mt-1 whitespace-pre-wrap text-slate-100">{s.message}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Run in a terminal or by the desktop app: what it said last, and the ways to where it is answered. */
+function Outside({ row, now, onError }: { row: Row; now: number; onError: (why: string) => void }) {
+  const { session: s } = row;
+  const doors = sessionItems(row, onError).slice(0, s.doors.filter((d, i) => d === "desktop" || d === "browser" || (isTerminalDoor(d) && s.doors.findIndex(isTerminalDoor) === i)).length);
+  return (
+    <>
+      <Said row={row}>
+        <Facts row={row} now={now} />
+      </Said>
       <footer className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-3 py-2 text-[12px] text-slate-400">
-        <span className="min-w-0 flex-1">{s.doors[0] === "deck" ? t("It runs in the deck: answer it in its project.") : t("It runs outside the deck: answer it there.")}</span>
+        <span className="min-w-0 flex-1">{t("It runs outside the deck: answer it there.")}</span>
         {doors.map((d) => {
           const Icon = d.icon!;
           return (
@@ -223,6 +289,6 @@ export function SessionPane({ row, name, now, onOpen, onError }: { row: Row | un
           );
         })}
       </footer>
-    </section>
+    </>
   );
 }

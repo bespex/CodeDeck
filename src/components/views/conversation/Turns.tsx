@@ -5,7 +5,6 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ChevronDown, ChevronRight, Check, Flag, SquareTerminal } from "lucide-react";
 import { openUrl, type PublishedPage } from "../../../backend";
 import { LOCALE, plural, t } from "../../../i18n";
-import { goToPath } from "../../../namedPath";
 import { baseName, relativeTo } from "../../../paths";
 import { keepPlace, placeIn, say, useDraftSeen, useOpenedIn } from "../../../talk";
 import { AnswerTools } from "./AnswerTools";
@@ -13,6 +12,7 @@ import { useSessionMarks } from "../../../assistant";
 import { answerOf, asidesOf, clockOf, pagesIn, resultsOf, spanOf, workOf, writtenIn, type Step, type Talk, type Turn } from "../../../talkModel";
 import { DraftCard, PageCard, draftWord } from "./DraftCard";
 import { MarkdownText } from "../../MarkdownText";
+import { useGlance, useGoToPath } from "./glance";
 import { RequestBand } from "./RequestBand";
 import { turnHas, useFindMarks } from "./FindBar";
 
@@ -46,6 +46,9 @@ export function Turns({
   find?: { needle: string; index: number } | null;
   onFound?: (count: number, turn: number | null) => void;
 }) {
+  // At a glance only the last turn, always from its end; where one read in the project stays as it was there
+  const glance = useGlance();
+  const from = glance ? Math.max(0, talk.turns.length - 1) : 0;
   const box = useRef<HTMLDivElement>(null);
   const needle = find?.needle ?? "";
   const found = useFindMarks(box, needle, find?.index ?? 0, talk);
@@ -65,7 +68,7 @@ export function Turns({
   };
   // Follows what is written as long as the end is in view; someone reading further up is left there,
   // also when coming back from another session
-  const atEnd = useRef(placeIn(session) === null);
+  const atEnd = useRef(!!glance || placeIn(session) === null);
   const placed = useRef(false);
   /** The turn being read: the last whose top is above the upper part of the view; at the end, the last */
   const reading = () => {
@@ -111,20 +114,25 @@ export function Turns({
       onScroll={(e) => {
         const el = e.currentTarget;
         atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        keepPlace(session, atEnd.current ? null : el.scrollTop);
+        if (!glance) keepPlace(session, atEnd.current ? null : el.scrollTop);
         onEnd(atEnd.current);
         reading();
         lookAtFoot();
       }}
       // Turns in the flow, no tile each (user, 2026-12-17: tiles made the deck restless): a quiet line between them
-      className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 pt-2 pb-4"
+      className={`flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pt-2 pb-4 ${glance ? "px-[max(0.75rem,calc(50%-24rem))]" : "px-3"}`}
     >
       {talk.trouble.map((text) => (
         <p key={text} className="pt-3 text-[12px] text-changed">
           {text}
         </p>
       ))}
-      {talk.turns.map((turn, i) => (
+      {glance && from > 0 && (
+        <button type="button" onClick={glance.open} className="action-text ml-3 shrink-0 self-start text-[11.5px] text-slate-500">
+          {t("Earlier turns are in the project")}
+        </button>
+      )}
+      {talk.turns.map((turn, i) => i >= from && (
         <Fragment key={i}>
           {talk.arrivals.filter((a) => a.before === i).map((a) => <Arrived key={`a${a.at}`} at={a.at} first={i === 0} />)}
           <TurnBlock talk={talk} turn={turn} at={i} session={session} root={root} small={i < full && !turnHas(turn, needle)} current={i === current} color={color} pages={pages} onChoose={() => onCurrent(i)} />
@@ -196,6 +204,8 @@ function TurnBlock({
   pages: PublishedPage[];
   onChoose: () => void;
 }) {
+  const glance = useGlance();
+  const goToPath = useGoToPath();
   const [opened, setOpened] = useOpenedIn(session, `turn ${at}`);
   const [work, setWork] = useOpenedIn(session, `work ${at}`);
   const answer = answerOf(turn);
@@ -249,8 +259,8 @@ function TurnBlock({
       {chip && (
         <button
           type="button"
-          onClick={onChoose}
-          title={t("Show this turn in the side panel")}
+          onClick={glance ? glance.open : onChoose}
+          title={glance ? t("Open in the project") : t("Show this turn in the side panel")}
           className={`shrink-0 rounded border px-1.5 leading-[18px] ${laidOut ? "border-ai/50 text-ai" : current ? "border-ai/60 text-slate-200" : "border-line text-slate-500 hover:text-slate-200"}`}
         >
           {chip}
@@ -303,10 +313,16 @@ function TurnBlock({
         ) : (
           !turn.done && !request && turn.steps.length === 0 && <p className="mt-1 text-[12px] text-ai">{t("thinking…")}</p>
         )}
-        {results.drafts.map((d) => (
+        {/* Looking at what it laid out is judging: that is done in the project */}
+        {glance && laidOut && (
+          <button type="button" onClick={glance.open} className="action-text mt-3 text-[12px] text-ai">
+            {laidOut} · {t("look at it in the project")}
+          </button>
+        )}
+        {!glance && results.drafts.map((d) => (
           <DraftCard key={d.folder} draft={d} seen={seen(at, d.folder)} onSeen={() => see(at, d.folder)} />
         ))}
-        {published.map((p) => (
+        {!glance && published.map((p) => (
           <PageCard key={p.url} page={p} seen={seen(at, p.url)} onSeen={() => see(at, p.url)} />
         ))}
         {turn.done?.stopped && <p className="mt-2 text-[12px] text-slate-500">{t("Stopped by you.")}</p>}
@@ -444,6 +460,7 @@ function stepWord(step: Step): string {
 }
 
 function Steps({ turn, inProject }: { turn: Turn; inProject: (file: string) => string }) {
+  const goToPath = useGoToPath();
   const asides = asidesOf(turn);
   return (
     <div className="deck-well mt-2 flex flex-col gap-1 px-3 py-2 text-[12px] text-slate-400">

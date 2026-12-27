@@ -8,23 +8,27 @@ import { Check, Copy, Eye } from "lucide-react";
 import { marqCommentsCan, marqLive, marqLiveCan, marqLiveOpen } from "../../../backend";
 import { t } from "../../../i18n";
 import { store } from "../../../store";
+import { useGlance } from "./glance";
 
 // Asked once per window: the backend asks Marq once per start anyway
-const can = store<boolean>(false);
+const marqCan = store<boolean>(false);
 let asked = false;
 // Whether its blocks can be commented there, the comments coming back to the field (`answerNotes.ts`)
 const comments = store<boolean>(false);
 const useMarqCan = () => {
   if (!asked) {
     asked = true;
-    void marqLiveCan().then((yes) => can.set(yes), () => can.set(false));
+    void marqLiveCan().then((yes) => marqCan.set(yes), () => marqCan.set(false));
     void marqCommentsCan().then((yes) => comments.set(yes), () => comments.set(false));
   }
-  return { can: can.use(), comments: comments.use() };
+  return { can: marqCan.use(), comments: comments.use() };
 };
 
 export function AnswerTools({ text, done, viewKey, title }: { text: string; done: string | null; viewKey: string; title: string }) {
-  const { can: marq, comments: commentable } = useMarqCan();
+  const { can, comments: commentable } = useMarqCan();
+  // Reading it at length and commenting on it belongs into its project
+  const glance = useGlance();
+  const marq = can && !glance;
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);

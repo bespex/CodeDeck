@@ -1120,9 +1120,9 @@ fn tidy_sessions(ids: Vec<String>, app: AppHandle, window: WebviewWindow) -> Res
 
 /// The user saw a session's finished turn: it waits no longer (until its next turn).
 #[tauri::command(async)]
-fn session_seen(id: String, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
-    windows::of(&window)?;
-    // Every project that hears the session (its own, and those above it): seen is seen everywhere
+fn session_seen(id: String, app: AppHandle) -> Result<(), String> {
+    // Every project that hears the session (its own, and those above it): seen is seen everywhere.
+    // Not bound to the project of the window that asks: the overview shows none
     for bridge in app.state::<windows::Bridges>().all() {
         bridge.seen(&app, &id);
     }

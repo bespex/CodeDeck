@@ -3,7 +3,7 @@
 //! What a holder tells goes to the windows of the session's project as an event, and is kept so
 //! that a window can ask for all of it; what a window says goes to the holder.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -92,7 +92,7 @@ impl Link {
 }
 
 /// The sessions followed right now, for what has no handle of the app at hand ([`is_held`]).
-static HELD: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+static HELD: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// Whether the session is led from CodeDeck right now: a holder runs and this process follows it.
 pub fn is_held(session: &str) -> bool {
@@ -102,9 +102,25 @@ pub fn is_held(session: &str) -> bool {
 #[derive(Default)]
 pub struct Talks {
     links: Mutex<HashMap<String, Arc<Link>>>,
+    /// The windows that read a session's conversation, by label: the overview shows sessions of every
+    /// project, so it is told of these although it shows none of them itself
+    readers: Mutex<HashMap<String, HashSet<String>>>,
 }
 
 impl Talks {
+    /// The window reads this conversation: from now on it is told what is said in it.
+    pub fn read_by(&self, session: &str, window: &str) {
+        self.readers.locked().entry(session.to_string()).or_default().insert(window.to_string());
+    }
+
+    /// The window is closed: nothing is told to it any more.
+    pub fn left_by(&self, window: &str) {
+        self.readers.locked().retain(|_, windows| {
+            windows.remove(window);
+            !windows.is_empty()
+        });
+    }
+
     /// Follows the session's holder from now on, if one runs; whether it is followed.
     pub fn follow(&self, app: &AppHandle, session: &str) -> bool {
         let mut links = self.links.locked();
@@ -601,13 +617,23 @@ fn measured(app: &AppHandle, session: &str, limits: Vec<crate::usage::Window>, c
     }
 }
 
-/// Sends an event to the windows that show a project the session's folder is in.
+/// Sends an event to the windows that show a project the session's folder is in, and to those that
+/// read its conversation.
 fn tell(app: &AppHandle, link: &Link, event: &str, payload: Value) {
     crate::web::told(event, &payload);
     let folder = link.folder.locked().clone();
-    for win in app.state::<crate::windows::Windows>().all().iter().filter(|w| concerns(&w.current.get().root, &folder)) {
-        let _ = app.emit_to(win.label.as_str(), event, payload.clone());
+    let shown = app.state::<crate::windows::Windows>().all().into_iter().map(|w| (w.label.clone(), w.current.get().root.clone())).collect::<Vec<_>>();
+    let readers = payload["session"].as_str().and_then(|s| app.state::<Talks>().readers.locked().get(s).cloned()).unwrap_or_default();
+    for label in listeners(&shown, &folder, readers) {
+        let _ = app.emit_to(label.as_str(), event, payload.clone());
     }
+}
+
+/// The labels of the windows to tell, each once: twice would add a piece of streamed text twice.
+fn listeners(shown: &[(String, PathBuf)], folder: &Path, readers: HashSet<String>) -> HashSet<String> {
+    let mut labels = readers;
+    labels.extend(shown.iter().filter(|(_, root)| concerns(root, folder)).map(|(label, _)| label.clone()));
+    labels
 }
 
 /// A session in a folder of the project, or in the project's folder, is the project's.
@@ -644,6 +670,26 @@ mod tests {
     fn a_session_in_a_folder_of_the_project_is_the_projects() {
         assert!(concerns(Path::new("/p"), Path::new("/p")) && concerns(Path::new("/p"), Path::new("/p/docs")));
         assert!(!concerns(Path::new("/p"), Path::new("/pq")) && !concerns(Path::new("/p/docs"), Path::new("/p")));
+    }
+
+    #[test]
+    fn a_window_that_reads_a_conversation_is_told_once_whatever_project_it_shows() {
+        let shown = [("w1".to_string(), PathBuf::from("/p")), ("w2".to_string(), PathBuf::from("/q"))];
+        let talks = Talks::default();
+        talks.read_by("s1", "overview");
+        talks.read_by("s1", "w1");
+        let readers = || talks.readers.locked().get("s1").cloned().unwrap_or_default();
+        let told = |readers| {
+            let mut l: Vec<_> = listeners(&shown, Path::new("/p/docs"), readers).into_iter().collect();
+            l.sort();
+            l
+        };
+        assert_eq!(told(readers()), ["overview", "w1"]);
+        talks.left_by("overview");
+        talks.left_by("w1");
+        // Its project's window hears it without having read it
+        assert_eq!(told(readers()), ["w1"]);
+        assert!(talks.readers.locked().is_empty());
     }
 
     #[test]
