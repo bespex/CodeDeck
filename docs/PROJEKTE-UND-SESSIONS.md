@@ -73,6 +73,8 @@ ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind
   (steht sie in eigenem Fenster, bleibt sie).
 - Wer ihr eigenes Fenster schließt, während Projektfenster offen sind, hat sie wieder über dem Projekt.
 - Der Knopf oben in der Projektleiste zeigt, wie viele Sessions über alle Projekte warten.
+- Unten steht der Verbrauch aller verbundenen KI-Konten (Nutzer, 2026-12-28): je Konto jedes Limit mit Balken und Prozent, ein
+  aufgebrauchtes mit der Zeit bis zum Neubeginn; ein Klick klappt die Einzelheiten auf.
 - `Strg+.` geht zur nächsten wartenden Session, der Cursor steht dann in ihrem Eingabefeld: in der Übersicht weiter in der
   Bahn, im Projektfenster zur Session in ihrem Projekt. Fragende zuerst, jede einmal, dann von vorn; eine unbeantwortete
   Frage hält die übrigen nicht auf (`nextWaiting` in `src/overviewModel.ts`).

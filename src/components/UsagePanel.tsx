@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openView } from "../view";
 import { setUsageConnection, type AccountUsage as AccountUsageFigures, type AssistantState, type Connection } from "../backend";
 import { Gauge } from "lucide-react";
@@ -6,10 +6,9 @@ import { projectHarness, useConnections } from "../assistant";
 import { accountLook, useAccounts as useNamedAccounts } from "../accounts";
 import { useNow } from "../attention";
 import { LOCALE, plural, t } from "../i18n";
+import { useEscape } from "./DialogFrame";
+import { Panel } from "./HeaderBar";
 import { groupOf, groupsOf, limitName, limitsOf, resetAt, span, STANDING_FILL, STANDING_TEXT, worst, type Limit } from "../usage";
-
-/** A small square in the colour of the account's place in the list, to tell the accounts apart (the sessions' colours). */
-const mark = (i: number) => ({ background: `var(--color-session-${i % 6})` });
 
 /** The accounts whose tool states a usage: the connections of the tools that can. */
 function useAccounts(assistant: AssistantState): Connection[] {
@@ -161,7 +160,7 @@ export function UsageCards({ assistant, onlySetUp = false, accounts: used }: { a
       setError(String(e));
     }
   };
-  const card = (c: Connection, i: number) => {
+  const card = (c: Connection) => {
     const usage = assistant.usage.find((u) => u.account === c.dir);
     const limits = limitsOf(usage, now);
     // Groups of models with limits of their own (one tool's models and another maker's): each under its
@@ -173,7 +172,7 @@ export function UsageCards({ assistant, onlySetUp = false, accounts: used }: { a
       // In Activity the accounts stand in a card of their own: side by side, apart by room, no box in it
       <div key={`${c.harness} ${c.dir}`} className={`flex flex-col gap-2.5 ${onlySetUp ? "px-1 py-1" : "rounded-lg border border-slate-600/70 bg-raised/30 px-3 py-2.5"}`}>
         <div className="flex items-center gap-2">
-          <span className="size-2.5 shrink-0 rounded-[3px]" style={mark(i)} />
+          <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: accountLook(named, c.dir).color }} />
           <span className="min-w-0 truncate font-semibold text-slate-100" title={c.dir}>
             {/* The name given under Settings → Coding agents, as everywhere else; the folder if none */}
             {accountLook(named, c.dir).name}
@@ -212,16 +211,14 @@ export function UsageCards({ assistant, onlySetUp = false, accounts: used }: { a
       </div>
     );
   };
-  // The colour stays with the account, wherever it is listed
-  const indexed = accounts.map((c) => ({ c, i: every.indexOf(c) }));
-  const pending = indexed.filter(({ c }) => !c.usage);
-  const active = indexed.filter(({ c }) => c.usage);
+  const pending = accounts.filter((c) => !c.usage);
+  const active = accounts.filter((c) => c.usage);
   // A band like the section headings, so the groups are told apart at a glance
   const heading = "-mx-1 rounded bg-raised px-2 py-1 text-[13px] font-semibold text-slate-100";
   if (onlySetUp && active.length > 0) {
     return (
       <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] items-start gap-x-10 gap-y-4 text-[13px]">
-        {active.map(({ c, i }) => card(c, i))}
+        {active.map(card)}
         {error && <span className="selectable text-problem">{error}</span>}
       </div>
     );
@@ -232,11 +229,11 @@ export function UsageCards({ assistant, onlySetUp = false, accounts: used }: { a
       {pending.length > 0 && (
         <>
           <span className={heading}>{t("Other {tool} configurations: not set up yet", { tool: (assistant.harnesses.find((h) => h.capabilities.usage) ?? projectHarness(assistant)).shortName })}</span>
-          {pending.map(({ c, i }) => card(c, i))}
+          {pending.map(card)}
         </>
       )}
       {active.length > 0 && pending.length > 0 && <span className={`${heading} mt-2`}>{t("Already set up")}</span>}
-      {active.map(({ c, i }) => card(c, i))}
+      {active.map(card)}
       {error && <span className="selectable text-problem">{error}</span>}
     </div>
   );
@@ -293,6 +290,80 @@ export function UsageSummary({ assistant }: { assistant: AssistantState }) {
         </>
       )}
     </button>
+  );
+}
+
+/** A limit in the bar below the overview: its length (or its group of models), a short bar, the figure. */
+function BarLimit({ limit: l, name }: { limit: Limit; name: string }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1.5">
+      <span className="max-w-[7rem] truncate text-slate-500">{name}</span>
+      <UsageBar limit={l} className="w-14" />
+      <span className={`min-w-8 tabular-nums ${STANDING_TEXT[l.standing]}`}>{Math.round(l.window.used)} %</span>
+      {l.standing === "limit" && <span className="text-slate-400">{t("starts over in {time}", { time: span(l.left) })}</span>}
+    </span>
+  );
+}
+
+/**
+ * The bar below the overview (user, 2026-12-28): every account that reports, with each of its limits; there is
+ * room for it here, unlike in the session column's foot (`UsageSummary`). An account with limits per group of
+ * models shows the fullest one of each group. With many accounts it takes a second line rather than hide one.
+ * A click opens the details above it: Activity belongs to a project.
+ */
+export function UsageBarOfAll({ assistant, className = "" }: { assistant: AssistantState; className?: string }) {
+  const accounts = useAccounts(assistant).filter((c) => c.usage);
+  const named = useNamedAccounts();
+  const now = useNow();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  useEscape(() => setOpen(false), open);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+  if (accounts.length === 0) return null;
+  return (
+    <footer ref={root} aria-label={t("AI usage")} className={`zone-bar relative flex shrink-0 border-t border-line bg-panel ${className}`}>
+      <button
+        type="button"
+        aria-expanded={open}
+        title={t("Click: details of each account")}
+        onClick={() => setOpen(!open)}
+        className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-1 px-3 py-1 text-left text-[11.5px] whitespace-nowrap hover:bg-raised"
+      >
+        {accounts.map((c) => {
+          const usage = assistant.usage.find((u) => u.account === c.dir);
+          const look = accountLook(named, c.dir);
+          const groups = groupsOf(usage, now);
+          const shown =
+            groups.length > 1
+              ? groups.map((g) => ({ limit: g.limits.reduce((m, l) => (l.window.used > m.window.used ? l : m)), name: g.name ?? t("Whole account") }))
+              : limitsOf(usage, now).map((l) => ({ limit: l, name: span(l.length) }));
+          return (
+            <span key={`${c.harness} ${c.dir}`} className="flex min-w-0 items-center gap-2.5">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="size-2 shrink-0 rounded-[2px]" style={{ background: look.color }} />
+                <span className="max-w-[10rem] truncate font-medium text-slate-300">{look.name}</span>
+              </span>
+              {shown.length === 0 && <span className="text-slate-500">{t("no figures yet")}</span>}
+              {shown.map(({ limit, name }) => (
+                <BarLimit key={limit.key} limit={limit} name={name} />
+              ))}
+            </span>
+          );
+        })}
+      </button>
+      {open && (
+        <Panel up width="w-[760px] max-w-full">
+          <div className="max-h-[60vh] overflow-y-auto p-4">
+            <UsageCards assistant={assistant} onlySetUp />
+          </div>
+        </Panel>
+      )}
+    </footer>
   );
 }
 

@@ -1676,6 +1676,7 @@ export const de: Record<string, string> = {
   "The prompt is in the clipboard: paste it into its terminal.": "Der Prompt ist in der Zwischenablage: füge ihn in ihrem Terminal ein.",
   "{done} of {total} done": "{done} von {total} erledigt",
   "Log": "Protokoll",
+  "Click: details of each account": "Klick: Einzelheiten je Konto",
   "Click: details in Activity": "Klick: Einzelheiten in Aktivität",
   "no figures yet": "noch keine Zahlen",
   "On top the plan from your planning files (ROADMAP and TODO), the tasks of the current stage in their order. Below it the drafts of your AI sessions in the scratch folder, one entry per folder, with what made them. At the bottom, quietly, handovers and reviews, loose files and files left outside the project.": "Oben der Plan aus deinen Planungsdateien (ROADMAP und TODO), die Aufgaben der laufenden Etappe in ihrer Reihenfolge. Darunter die Entwürfe deiner KI-Sessions im Scratch-Ordner, ein Eintrag je Ordner, mit dem, woraus sie entstanden. Unten, leise, Übergaben und Prüfungen, lose Dateien und Dateien außerhalb des Projekts.",

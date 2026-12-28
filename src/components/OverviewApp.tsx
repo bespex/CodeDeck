@@ -72,6 +72,7 @@ import { DialogFrame, useEscape } from "./DialogFrame";
 import { StateSign } from "./StateSign";
 import { homeOf, Lanes, rowsOf, SessionPane, sessionItems, titleOf } from "./OverviewSessions";
 import { BAR_HEIGHT } from "./StatusBar";
+import { UsageBarOfAll } from "./UsagePanel";
 
 // Projects and the sessions of all of them (E32, docs/PROJEKTE-UND-SESSIONS.md; until 2026-12-27 the project
 // management with a card per group, T44). A board of the sessions of all projects (`OverviewSessions.tsx`), on top
@@ -419,6 +420,12 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
     const some = new Set(rows.map((r) => r.project.path));
     return groupsOf(projects).flatMap((g) => g.items).filter((p) => some.has(p.path));
   }, [rows, projects]);
+  // The usage is the accounts', the same in the state of every project; the sessions are those of all of them,
+  // to tell which of an account's groups of models are in use
+  const usage = useMemo(() => {
+    const state = projects.find((p) => p.state)?.state;
+    return state ? { ...state, sessions: rows.map((r) => r.session) } : null;
+  }, [projects, rows]);
   const filter = only && withSessions.some((p) => p.path === only) ? only : null;
   // As the board tells them apart: how many ask, and how many finished turns are not read yet
   const waiting = (path?: string) => {
@@ -829,6 +836,8 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
             )}
             {chosen && <SessionPane row={chosen} name={shortNameOf(projects, chosen.project.path) ?? chosen.project.name} now={now} write={write} onOpen={(view) => open(chosen.project.path, false, view)} onClose={closePane} onError={tell} />}
           </div>
+          {/* In line with the foot of the list of projects */}
+          {usage && <UsageBarOfAll assistant={usage} className="min-h-9" />}
         </div>
       </div>
       {listOpen && !docked && (

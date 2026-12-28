@@ -443,6 +443,7 @@ fn poll_usage_throttled(app: &AppHandle, link: &Link, session: &str, min_gap: st
             for b in app.state::<crate::windows::Bridges>().all() {
                 b.usage_changed(&app);
             }
+            crate::windows::overview_changed(&app);
         }
     });
 }
@@ -463,6 +464,7 @@ pub fn poll_all_usage(app: &AppHandle, min_gap: std::time::Duration) {
                 for b in app.state::<crate::windows::Bridges>().all() {
                     b.usage_changed(&app);
                 }
+                crate::windows::overview_changed(&app);
             }
         });
     }
@@ -614,6 +616,7 @@ fn measured(app: &AppHandle, session: &str, limits: Vec<crate::usage::Window>, c
         && crate::usage::take(usage)
     {
         bridges.iter().for_each(|b| b.usage_changed(app));
+        crate::windows::overview_changed(app);
     }
 }
 
