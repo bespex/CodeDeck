@@ -24,11 +24,11 @@ function useAccounts(assistant: AssistantState): Connection[] {
  */
 /** A limit as a bar, with the marker for the time that is over: a groove with a domed fill
  *  (user, 2026-11-20: the thin bars looked too frail). */
-function UsageBar({ limit: l, className = "" }: { limit: Limit; className?: string }) {
+function UsageBar({ limit: l, calm = false, className = "" }: { limit: Limit; /** Grey while there is enough left */ calm?: boolean; className?: string }) {
   return (
     <span className={`relative block h-2.5 rounded-full bg-line shadow-[inset_0_1px_2px_rgb(0_0_0/0.45)] ${className}`}>
       <span
-        className={`absolute inset-y-0 left-0 rounded-full bg-gradient-to-b from-white/20 via-transparent to-black/20 ${STANDING_FILL[l.standing]}`}
+        className={`absolute inset-y-0 left-0 rounded-full bg-gradient-to-b from-white/20 via-transparent to-black/20 ${calm && l.standing === "fine" ? "bg-slate-500" : STANDING_FILL[l.standing]}`}
         style={{ width: `${Math.min(100, l.window.used)}%` }}
       />
       {!l.unstarted && <span className="absolute -inset-y-px w-[3px] -translate-x-1/2 rounded-full border border-black/50 bg-slate-100/90" style={{ left: `${Math.round(l.elapsed * 100)}%` }} />}
@@ -293,12 +293,13 @@ export function UsageSummary({ assistant }: { assistant: AssistantState }) {
   );
 }
 
-/** A limit in the bar below the overview: its length (or its group of models), a short bar, the figure. */
+/** A limit in the bar below the overview: its length (or its group of models), a short bar, the figure. In
+ *  colour only once it gets tight. */
 function BarLimit({ limit: l, name }: { limit: Limit; name: string }) {
   return (
     <span className="flex shrink-0 items-center gap-1.5">
       <span className="max-w-[7rem] truncate text-slate-500">{name}</span>
-      <UsageBar limit={l} className="w-14" />
+      <UsageBar limit={l} calm className="w-14" />
       <span className={`min-w-8 tabular-nums ${STANDING_TEXT[l.standing]}`}>{Math.round(l.window.used)} %</span>
       {l.standing === "limit" && <span className="text-slate-400">{t("starts over in {time}", { time: span(l.left) })}</span>}
     </span>

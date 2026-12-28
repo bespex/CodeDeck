@@ -725,7 +725,7 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
   );
 
   return (
-    <div className={`relative flex min-h-0 flex-col overflow-hidden bg-base text-[13px] ${inWindow.full ? "h-screen" : "h-full"}`}>
+    <div className={`relative flex min-h-0 flex-col overflow-hidden bg-base text-[13px] ${inWindow.full ? "board-lit-window h-screen" : "h-full"}`}>
       <header className="flex h-12 shrink-0 items-center gap-1.5 pr-3 pl-4">
         {inWindow.full && (
           // The menu beside the logo, as in the project window (user, 2026-12-04)
@@ -832,9 +832,10 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
                 chosen={shownId}
                 onChoose={(id, answer) => (id === shownId ? closePane() : choose(id, answer))}
                 onMenu={(e, row) => menu.open(e, titleOf(row.session), [{ icon: ArrowRight, label: t("Open in the project"), run: () => open(row.project.path, false, homeOf(row.session)) }, ...sessionItems(row, tell)])}
-              />
+              >
+                {chosen && <SessionPane row={chosen} name={shortNameOf(projects, chosen.project.path) ?? chosen.project.name} now={now} write={write} onOpen={(view) => open(chosen.project.path, false, view)} onClose={closePane} onError={tell} />}
+              </Lanes>
             )}
-            {chosen && <SessionPane row={chosen} name={shortNameOf(projects, chosen.project.path) ?? chosen.project.name} now={now} write={write} onOpen={(view) => open(chosen.project.path, false, view)} onClose={closePane} onError={tell} />}
           </div>
           {/* In line with the foot of the list of projects */}
           {usage && <UsageBarOfAll assistant={usage} className="min-h-9" />}

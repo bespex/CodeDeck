@@ -88,7 +88,7 @@ function Manage({ inWindow, onClose }: { inWindow: InWindow; onClose: () => void
     // the project bar, whose area would lend it its colours
     <Overlay>
       <div className="board-in fixed inset-0 z-40 bg-black/60 p-7 max-[1000px]:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-        <div ref={box} role="dialog" tabIndex={-1} aria-label={t("Projects and sessions")} className="h-full overflow-hidden rounded-2xl border border-overlay-line shadow-2xl outline-none">
+        <div ref={box} role="dialog" tabIndex={-1} aria-label={t("Projects and sessions")} className="board-lit h-full overflow-hidden rounded-2xl outline-none">
           <OverviewApp inWindow={inWindow} onClose={onClose} />
         </div>
       </div>

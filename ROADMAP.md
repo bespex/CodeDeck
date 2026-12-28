@@ -295,6 +295,8 @@ Ziel: Sessions aller Projekte lassen sich an einer Stelle beantworten; geprüft 
 - [x] T148 Übersicht auf den ersten Blick erkennen: Tafel nach Aufmerksamkeit statt Spalten, mit Rand über dem Projekt
 - [x] T149 Zustände der Sessions in Übersicht und Projekt mit denselben Zeichen, Farben und Worten
 - [x] T150 Übersicht: Leiste unten mit dem Verbrauch aller KI-Konten
+- [x] T151 Übersicht: Rahmen aus Licht, Lichtkante oder Aura nach den Effekten des Themes
+- [x] T152 Übersicht: Gespräch in der Mitte, Bahnen ohne eigene Farbe
 
 Prüfung: Einen Arbeitstag mit mindestens drei Projekten geführt: Wartendes nacheinander beantwortet, zum Prüfen ins Projekt und zurück, einmal mit der Übersicht in eigenem Fenster; die letzte Runde reicht zum Antworten.
 

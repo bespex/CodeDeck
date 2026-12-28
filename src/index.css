@@ -93,6 +93,10 @@
   --cd-area: 6%;
   --cd-flash: 22%;
   --cd-shadow: 0 14px 36px -6px var(--sx-shadow, rgb(0 0 0 / 0.45)), 0 2px 6px var(--sx-shadow, rgb(0 0 0 / 0.45));
+  /* The frame of light round the overview (`board-lit`): an edge, brightest on top */
+  --cd-board-edge: linear-gradient(180deg, color-mix(in srgb, var(--color-brand) 85%, transparent), color-mix(in srgb, var(--color-brand) 19%, transparent) 55%, color-mix(in srgb, var(--color-brand) 9%, transparent));
+  --cd-board-out: 0 -3px 20px color-mix(in srgb, var(--color-brand) 30%, transparent);
+  --cd-board-in: 0 0 transparent;
   --cd-edge: color-mix(in srgb, var(--sx-n-50, #f5f6f7) 13%, transparent);
   --cd-edge-quiet: color-mix(in srgb, var(--sx-n-50, #f5f6f7) 5%, transparent);
   --cd-accent-fill-2: var(--sx-accent-fill, #bd4f00);
@@ -110,11 +114,18 @@
   --cd-glow: 6px;
   --cd-edge-glow: 10px;
   --cd-light: 4%;
+  /* With effects the edge of light becomes a halo all round */
+  --cd-board-edge: linear-gradient(color-mix(in srgb, var(--color-brand) 38%, transparent) 0 0);
+  --cd-board-out: 0 0 14px color-mix(in srgb, var(--color-brand) 34%, transparent), 0 0 46px color-mix(in srgb, var(--color-brand) 26%, transparent);
+  --cd-board-in: inset 0 0 44px color-mix(in srgb, var(--color-brand) 20%, transparent);
 }
 [data-sx-effects="rich"] {
   --cd-glow: 12px;
   --cd-edge-glow: 28px;
   --cd-light: 8%;
+  --cd-board-edge: linear-gradient(color-mix(in srgb, var(--color-brand) 60%, transparent) 0 0);
+  --cd-board-out: 0 0 22px color-mix(in srgb, var(--color-brand) 54%, transparent), 0 0 74px color-mix(in srgb, var(--color-brand) 42%, transparent);
+  --cd-board-in: inset 0 0 70px color-mix(in srgb, var(--color-brand) 32%, transparent);
 }
 [data-sx-color="neutral"] {
   --cd-area: 4%;
@@ -556,8 +567,8 @@ body {
   pointer-events: none;
   animation: working-breathe 1.8s ease-in-out infinite;
 }
-/* The overview: it fades in over the project, the chosen session slides in from the right, the list of projects
-   from the left. Without moving the board itself: `glide.ts` measures its cards */
+/* The overview: it fades in over the project, the chosen session opens in the middle, the list of projects slides
+   in from the left. Without moving the board itself: `glide.ts` measures its cards */
 @keyframes board-in {
   from { opacity: 0; }
 }
@@ -565,8 +576,40 @@ body {
   from { transform: translateX(var(--from)); opacity: 0; }
 }
 .board-in { animation: board-in 0.16s ease-out; }
-.answer-in { --from: 40px; animation: slide-in 0.2s ease-out; }
+.answer-in { animation: answer-in 0.22s ease-out; }
+@keyframes answer-in {
+  from { transform: scale(0.985); opacity: 0; }
+}
+/* The open answer is the stage: a faint light round it in the colour of the AI (user, 2026-12-28), and the lanes beside it step back until one goes there */
+.answer-lit { border-color: color-mix(in srgb, var(--color-ai) 32%, var(--color-line)); box-shadow: 0 0 10px color-mix(in srgb, var(--color-ai) 13%, transparent), 0 0 30px color-mix(in srgb, var(--color-ai) 8%, transparent); }
+.lane-back { transition: opacity 0.15s; }
+.lane-back:not(:hover, :focus-within, :has([aria-expanded="true"])) { opacity: 0.68; }
 .list-in { --from: -40px; animation: slide-in 0.2s ease-out; }
+/* A frame of light marks the overview as the place where all projects meet (user, 2026-12-28); an edge or a halo, by
+   the theme's `effects`. Over a project it shines outwards; in a window of its own (`board-lit-window`) the system
+   draws the frame, so it can only shine inwards. It lights up once and then rests */
+@keyframes board-lights {
+  from { opacity: 0; }
+}
+.board-lit { position: relative; box-shadow: var(--cd-board-out), var(--cd-shadow); }
+.board-lit::after, .board-lit-window::before, .board-lit-window::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: board-lights 0.9s ease-out;
+}
+.board-lit::after, .board-lit-window::after {
+  padding: 1.5px;
+  background: var(--cd-board-edge);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.board-lit-window::before { box-shadow: var(--cd-board-in); }
+/* What waits lights up the same edge in its own colour, and that counts more */
+.theme-events-loud:is(.attn-asks, .attn-done) .board-lit-window::before, .theme-events-loud:is(.attn-asks, .attn-done) .board-lit-window::after,
+.theme-events-focus.attn-asks .board-lit-window::before, .theme-events-focus.attn-asks .board-lit-window::after { display: none; }
 /* The signs of what sessions do (`StateSign`), in a lane while something lies in it: the hand waves, the check pulses, the hammer strikes. A
    short movement and a long rest, so that they are noticed without pulling at the eye */
 @keyframes sign-wave {
@@ -587,7 +630,7 @@ body {
 .sign-pulses { animation: sign-pulse 3s ease-in-out infinite; }
 .sign-hammers { transform-origin: 15% 85%; animation: sign-hammer 2.4s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .board-in, .answer-in, .list-in, .sign-waves, .sign-pulses, .sign-hammers { animation: none; }
+  .board-lit::after, .board-lit-window::before, .board-lit-window::after, .board-in, .answer-in, .list-in, .sign-waves, .sign-pulses, .sign-hammers { animation: none; }
 }
 @keyframes card-in {
   from {

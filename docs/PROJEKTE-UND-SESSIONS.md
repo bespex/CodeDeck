@@ -28,8 +28,9 @@ Tabelle gemessen.
 Eine Tafel, bewusst anders als die Spalten des Projektfensters: Man soll auf den ersten Blick sehen, welches von beiden
 man vor sich hat (Nutzer, 2026-12-27; bis T148 waren es auch hier drei Spalten).
 
-1. **Vier Bahnen, geordnet danach, was Aufmerksamkeit braucht** (Nutzer, 2026-12-27), jede eine zart
-   getönte Fläche in ihrer Farbe mit Zeichen und Zahl, auf der ihre Karten liegen. Liegt etwas
+1. **Vier Bahnen, geordnet danach, was Aufmerksamkeit braucht** (Nutzer, 2026-12-27), jede mit
+   Zeichen und Zahl, ohne eigene Fläche und Farbe (Nutzer, 2026-12-28: neben Projekten und Zuständen war es zu bunt;
+   Entwurf „Bühne“). Farbe tragen nur die Zeichen der Projekte und die Zustände, der Verbrauch unten erst, wenn es knapp wird. Liegt etwas
    darin, bewegt sich das Zeichen (die Hand winkt, der Haken pulsiert, der Hammer schlägt), mit Pausen:
    - „Wartet auf dich“: nur, wer etwas fragt; am längsten Wartendes zuerst. Erlaubnisse lassen sich an der Karte beantworten.
    - „Kürzlich fertig“: ungelesene Runden zuerst (kräftig, mit grünem Haken), bis zu sechs Stunden lang; darunter gelesene
@@ -37,13 +38,16 @@ man vor sich hat (Nutzer, 2026-12-27; bis T148 waren es auch hier drei Spalten).
    - „Arbeitet“ und „Ruhig“ sind blasser; Ruhiges steht als eine Zeile.
 
    „Wartet auf dich“ und darunter „Kürzlich fertig“ stehen immer in der ersten Spalte (Nutzer, 2026-12-27), „Arbeitet“ in
-   der Mitte, „Ruhig“ rechts. Ist die Tafel selbst schmaler als 900 px, teilen sich „Arbeitet“ und „Ruhig“ eine Spalte.
+   der Mitte, „Ruhig“ rechts. Ist eine Session geöffnet oder die Tafel selbst schmaler als 900 px, teilen sich
+   „Arbeitet“ und „Ruhig“ eine Spalte.
 
-   Den Kopf jeder Karte bildet ihr Projekt (Zeichen, Farbe, Name größer als der Titel der Session): Danach sucht man
+   Den Kopf jeder Karte bildet ihr Projekt (Zeichen in seiner Farbe, Name größer als der Titel der Session): Danach sucht man
    zuerst. Wechselt eine Session die Bahn, gleitet ihre Karte dorthin. Pfeiltasten gehen von Karte zu Karte, Enter öffnet
    zum Antworten.
-2. **Letzte Runde:** Ein Klick auf eine Karte schiebt sie rechts herein, darunter das Eingabefeld. Die erste
-   Spalte bleibt, wie sie ist; „Arbeitet“ und „Ruhig“ rücken zusammen, wenn der Platz fehlt, und entfallen im schmalen Fenster. „Im Projekt
+2. **Letzte Runde:** Ein Klick auf eine Karte öffnet sie in der Mitte, darunter das Eingabefeld (Nutzer, 2026-12-28): links
+   davon „Wartet auf dich“ und „Kürzlich fertig“, rechts „Arbeitet“ und „Ruhig“, die entfallen, wenn die Tafel schmaler als
+   900 px ist. Ein zarter Schein in der KI-Farbe liegt um das Gespräch, die Bahnen daneben treten zurück, bis die Maus oder der Fokus dort ist;
+   „Wartet auf dich“ nie, damit keine neue Frage untergeht, und auch die Bahn mit der gewählten Karte nicht. „Im Projekt
    öffnen“ ist die hervorgehobene Aktion (gefüllt), „Senden“ hat nur einen Rahmen. Sessions im Terminal haben statt des Felds „Terminal nach vorn“.
    Esc, ✕ oder ein späterer zweiter Klick auf die Karte schließt sie. Ein Doppelklick auf die Karte öffnet die Session gleich in ihrem
    Projekt; es zählt die Karte des ersten Klicks, denn die Karten rücken dabei um.
@@ -68,6 +72,10 @@ ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind
 | ⧉ | löst sie heraus | schließt ihr Fenster, sie liegt wieder über dem Projekt |
 
 - Über dem Projekt lässt sie einen Rand, an dem das Projekt abgedunkelt zu sehen ist; das Projekt bleibt dahinter geladen, wie es verlassen wurde.
+- Ein Rahmen aus Licht in der Akzentfarbe kennzeichnet sie als den Ort, an dem alle Projekte zusammenlaufen (Nutzer,
+  2026-12-28). Er folgt der Stilachse „Effekte“: ohne Effekte eine Lichtkante, oben am hellsten; dezent und reich eine Aura
+  rundum. Über dem Projekt strahlt er nach außen, im eigenen Fenster nach innen; leuchtet dort der Fensterrand, weil etwas
+  wartet, tritt er zurück (`board-lit`, `--cd-board-*` in `src/index.css`).
 - Es gibt höchstens ein Fenster der Übersicht. Ob es offen war, merkt sich CodeDeck für den nächsten Start.
 - Ohne Projektfenster ist die Übersicht die Startseite; öffnet man ein Projekt, tritt sie zurück und dessen Fenster erscheint
   (steht sie in eigenem Fenster, bleibt sie).

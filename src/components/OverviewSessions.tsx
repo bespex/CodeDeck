@@ -1,10 +1,10 @@
 // The sessions of every project in the overview (E32, docs/PROJEKTE-UND-SESSIONS.md): a board with four lanes,
-// what waits for you first, and the last turn of the chosen session, which slides in beside them. On purpose
+// what waits for you first, and the last turn of the chosen session, which opens in the middle of them. On purpose
 // not the columns of a project window: one sees at a glance which of the two one has before one (user,
 // 2026-12-27). It keeps sessions going; judging what they did stays in the project, so there are no files,
 // diffs or drafts here.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Globe, Monitor, Power, RotateCcw, SquareTerminal, X } from "lucide-react";
 import { isTerminalDoor, openSession, stopSession, type OverviewProject, type Session } from "../backend";
 import { arrivalAt } from "../arrival";
@@ -18,7 +18,7 @@ import { useTalk } from "../talk";
 import { useUnviewed } from "../unviewed";
 import type { MenuItem } from "./ContextMenu";
 import { shortNameOf } from "../groups";
-import { colorOf, ProjectMark, relevant } from "./OverviewApp";
+import { ProjectMark, relevant } from "./OverviewApp";
 import { finishedAt, lookOf, placeAt, StateSign, stateOf, stateWord } from "./StateSign";
 import { AccountMark } from "./ProjectMark";
 import { Composer } from "./views/conversation/Composer";
@@ -61,21 +61,24 @@ function lineOf({ session: s, place }: Row): string | null {
 function State({ row, now }: { row: Row; now: number }) {
   const state = stateOf(row.session, now);
   return (
-    <span className={`flex shrink-0 items-center gap-1 text-[11.5px] whitespace-nowrap ${lookOf(state).text}`}>
-      {stateWord(state)} · {since(row.since, now)}
+    <span title={stateWord(state)} className={`flex shrink-0 items-center gap-1 text-[11.5px] whitespace-nowrap ${lookOf(state).text}`}>
+      {/* On a narrow card the project's name needs the room; the lane and the sign say it too */}
+      <span className="@max-[300px]/card:hidden">{stateWord(state)} ·</span>
+      {since(row.since, now)}
       <StateSign state={state} />
     </span>
   );
 }
 
 /** The board's columns, by what needs the user's attention (user, 2026-12-27): questions and finished turns do and
- *  always share the first one; what works stands in the middle, what rests last. With less room those two share one. */
+ *  always share the first one; what works stands in the middle, what rests last. With less room those two share one,
+ *  and always while an answer is open (user, 2026-12-28: it depended on the width, which looked arbitrary). */
 const COLUMNS: Place[][] = [["asks", "done"], ["working"], ["quiet"]];
 const FEWER_COLUMNS: Place[][] = [
   ["asks", "done"],
   ["working", "quiet"],
 ];
-/** What three columns need, so that a card still shows its project and its question. */
+/** What three columns need, so that a card still shows its project and its question, or two and an answer between them. */
 const THREE_COLUMNS_PX = 900;
 
 /** Has the board itself room for three columns? Its own width counts, not the window's: the list of projects and an
@@ -95,14 +98,15 @@ function useRoomy(root: React.RefObject<HTMLElement | null>): boolean {
 }
 
 /**
- * The board of the sessions. What needs attention keeps its place whatever is open; in a narrow window with an answer
- * open (`answering`) only that stays. The arrow keys go from card to card, Enter opens one to answer it.
+ * The board of the sessions. An open answer (`children`) stands in the middle: on its left what needs the user, on its
+ * right what goes on without them (user, 2026-12-28); with little room only the left stays. The arrow keys go from card to card, Enter opens one to answer it.
  */
-export function Lanes({ rows, projects, now, chosen, onChoose, onMenu }: { rows: Row[]; projects: OverviewProject[]; now: number; chosen: string | null; onChoose: (id: string, answer: boolean) => void; onMenu: (e: React.MouseEvent, row: Row) => void }) {
+export function Lanes({ rows, projects, now, chosen, onChoose, onMenu, children }: { rows: Row[]; projects: OverviewProject[]; now: number; chosen: string | null; onChoose: (id: string, answer: boolean) => void; onMenu: (e: React.MouseEvent, row: Row) => void; children?: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   const air = useRef<HTMLDivElement>(null);
   const answering = chosen !== null;
-  const roomy = useRoomy(root);
+  const wide = useRoomy(root);
+  const roomy = wide && !answering;
   const lanes = lanesOf(rows);
   const columns = (roomy ? COLUMNS : FEWER_COLUMNS).map((places) => places.map((p) => lanes.find((l) => l.place === p)!));
   const signature = `${roomy} ${answering} ${lanes.map((l) => l.rows.map((r) => r.session.id).join()).join("|")}`;
@@ -144,43 +148,43 @@ export function Lanes({ rows, projects, now, chosen, onChoose, onMenu }: { rows:
       className="relative flex min-h-0 min-w-0 flex-1 gap-3 overflow-hidden p-3"
     >
       {columns.map((column, i) => (
-        <div key={column[0].place} className={`flex min-h-0 min-w-0 flex-1 basis-0 flex-col gap-3 ${answering && i > 0 ? "max-[900px]:hidden" : ""}`}>
-          {column.map((lane, below) => {
-            const { title, none } = words[lane.place];
-            const { color } = lookOf(lane.place);
-            const empty = lane.rows.length === 0;
-            const last = below === column.length - 1;
-            return (
-              // Each lane is a tray in a breath of its colour, its cards lie on it: it tells the lanes apart without a
-              // loud bar beside the colours of the projects. As high as its cards; the upper one takes up to two
-              // thirds, the lower one the rest, and each scrolls for itself
-              <section
-                key={lane.place}
-                aria-label={title}
-                style={{ background: `color-mix(in srgb, ${color} 7%, var(--color-base))`, borderColor: `color-mix(in srgb, ${color} 20%, transparent)` }}
-                className={`flex min-h-0 flex-col overflow-hidden rounded-xl border ${last ? "flex-1" : `shrink-0 ${column[1].rows.length ? "max-h-[65%]" : "max-h-[85%]"}`}`}
-              >
-                <h2 className="flex h-12 shrink-0 items-center gap-2.5 px-3 text-[16px] font-semibold text-slate-100">
-                  {/* It moves while something lies in the lane (user, 2026-12-27) */}
-                  <StateSign state={lane.place} moving={!empty} className="size-5" />
-                  <span className="min-w-0 flex-1 truncate">{title}</span>
-                  <span className="min-w-6 rounded-full px-2 text-center text-[12.5px] leading-6 text-slate-200" style={{ background: `color-mix(in srgb, ${color} 18%, transparent)` }}>
-                    {lane.rows.length}
-                  </span>
-                </h2>
-                {empty ? (
-                  <p className="px-3 pb-3 text-[12px] text-slate-500">{none}</p>
-                ) : (
-                  <ul className={`flex min-h-0 flex-col overflow-y-auto px-2.5 pt-0.5 pb-2.5 ${lane.place === "quiet" ? "gap-0.5" : "gap-2"}`}>
-                    {lane.rows.map((row) => (
-                      <Card key={row.session.id} row={row} now={now} name={shortNameOf(projects, row.project.path) ?? row.project.name} chosen={row.session.id === chosen} onChoose={(answer) => onChoose(row.session.id, answer)} onMenu={(e) => onMenu(e, row)} />
-                    ))}
-                  </ul>
-                )}
-              </section>
-            );
-          })}
-        </div>
+        <Fragment key={column[0].place}>
+          {i === 1 && children}
+          <div className={`min-h-0 flex-col gap-3 ${answering && i > 0 && !wide ? "hidden" : "flex"} ${answering ? "w-[23%] max-w-[330px] min-w-[240px] shrink-0" : "min-w-0 flex-1 basis-0"}`}>
+            {column.map((lane, below) => {
+              const { title, none } = words[lane.place];
+              const empty = lane.rows.length === 0;
+              const last = below === column.length - 1;
+              return (
+                // Without a surface or a colour of its own: with the colours of projects and states it was too much (user,
+                // 2026-12-28); its sign tells it apart. Beside an open answer the lanes step back, but never the one with
+                // questions: a new one must not be missed. As high as its cards; the upper one takes up to two thirds,
+                // the lower one the rest, and each scrolls for itself
+                <section
+                  key={lane.place}
+                  aria-label={title}
+                  className={`flex min-h-0 flex-col overflow-hidden ${answering && lane.place !== "asks" ? "lane-back" : ""} ${last ? "flex-1" : `shrink-0 ${column[1].rows.length ? "max-h-[65%]" : "max-h-[85%]"}`}`}
+                >
+                  <h2 className={`flex shrink-0 items-center gap-2.5 px-2 font-semibold text-slate-100 ${answering ? "h-9 text-[14px]" : "h-11 text-[16px]"}`}>
+                    {/* It moves while something lies in the lane (user, 2026-12-27) */}
+                    <StateSign state={lane.place} moving={!empty} className={answering ? "size-4" : "size-5"} />
+                    <span className="min-w-0 flex-1 truncate">{title}</span>
+                    <span className="text-[12.5px] font-medium text-slate-500">{lane.rows.length}</span>
+                  </h2>
+                  {empty ? (
+                    <p className="px-2 pb-3 text-[12px] text-slate-500">{none}</p>
+                  ) : (
+                    <ul className={`flex min-h-0 flex-col overflow-y-auto pt-0.5 pb-1 ${lane.place === "quiet" ? "gap-0.5" : "gap-2"}`}>
+                      {lane.rows.map((row) => (
+                        <Card key={row.session.id} row={row} now={now} name={shortNameOf(projects, row.project.path) ?? row.project.name} chosen={row.session.id === chosen} onChoose={(answer) => onChoose(row.session.id, answer)} onMenu={(e) => onMenu(e, row)} />
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        </Fragment>
       ))}
       <div ref={air} aria-hidden inert className="pointer-events-none absolute inset-0 overflow-hidden" />
     </div>
@@ -191,17 +195,17 @@ function Card({ row, now, name, chosen, onChoose, onMenu }: { row: Row; now: num
   const line = lineOf(row);
   const answers = row.place === "asks" && inDeck(row.session);
   // Loud only what needs attention; at rest a line is enough
-  const look = row.waits ? "border-line bg-raised shadow-md" : row.place === "quiet" ? "border-transparent" : "border-line bg-card";
+  const look = row.waits ? "bg-raised" : row.place === "quiet" ? "" : "bg-card";
   const quiet = row.place === "quiet";
   return (
-    // Its project is what one looks for first (user, 2026-12-27): it heads the card, in its colour, larger than the
-    // session's title. The whole card chooses it; its answers stand beside the button, not in it. From the keyboard
+    // Its project is what one looks for first (user, 2026-12-27): it heads the card, larger than the session's title;
+    // its colour is only in its mark. The whole card chooses it; its answers stand beside the button, not in it. From the keyboard
     // (a click without a count) one goes on to write
     <li
       data-card={row.session.id}
       onClick={(e) => onChoose(e.detail === 0)}
       onContextMenu={onMenu}
-      className={`shrink-0 cursor-pointer overflow-hidden rounded-lg border has-[[data-overview-session]:focus-visible]:ring-2 has-[[data-overview-session]:focus-visible]:ring-ai ${look} ${chosen ? "border-brand! bg-[color-mix(in_srgb,var(--color-brand)_12%,var(--color-panel))]! ring-1 ring-brand" : "hover:bg-overlay-hover"}`}
+      className={`@container/card shrink-0 cursor-pointer overflow-hidden rounded-lg border border-transparent has-[[data-overview-session]:focus-visible]:ring-2 has-[[data-overview-session]:focus-visible]:ring-ai ${look} ${chosen ? "border-brand! bg-raised!" : "hover:bg-overlay-hover"}`}
     >
       <button type="button" data-overview-session={row.session.id} aria-expanded={chosen} title={`${name}\n${titleOf(row.session)}\n${t("Click: its last turn · double click: open in the project")}`} className="block w-full text-left outline-none">
         {quiet ? (
@@ -213,14 +217,14 @@ function Card({ row, now, name, chosen, onChoose, onMenu }: { row: Row; now: num
           </span>
         ) : (
           <>
-            <span className="flex h-9 items-center gap-2 px-2.5" style={{ background: `color-mix(in srgb, ${colorOf(row.project)} ${row.waits ? 30 : 13}%, transparent)` }}>
+            <span className="flex h-8 items-center gap-2 px-2.5 pt-1">
               <ProjectMark project={row.project} size={22} />
               <span className={`min-w-0 flex-1 truncate text-[15px] font-bold ${row.waits ? "text-slate-50" : "text-slate-200"}`}>
                 {name}
               </span>
               <State row={row} now={now} />
             </span>
-            <span className="block px-3 pt-1.5 pb-2">
+            <span className="block px-3 pt-1 pb-2">
               <span className={`block truncate ${row.waits ? "font-medium text-slate-100" : "text-slate-300"}`}>{titleOf(row.session)}</span>
               {line && !answers && <span className={`text-[12px] text-slate-400 ${row.waits ? "line-clamp-2" : "block truncate"}`}>{line}</span>}
             </span>
@@ -256,7 +260,7 @@ export function SessionPane({ row, name, now, write, onOpen, onClose, onError }:
   const { project, session: s } = row;
   const glance = { open: () => onOpen(homeOf(s)), changes: () => onOpen(arrivalAt("changes", s.id)), write };
   return (
-    <section aria-label={titleOf(s)} className="answer-in flex min-h-0 w-[38%] max-w-[720px] min-w-[340px] shrink-0 flex-col border-l border-line bg-base shadow-[-14px_0_30px_-8px_rgb(0_0_0/0.45)]">
+    <section aria-label={titleOf(s)} className="answer-in answer-lit flex min-h-0 min-w-[340px] flex-1 flex-col overflow-hidden rounded-xl border bg-base">
       <header className="zone-tabs flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-3">
         <ProjectMark project={project} size={26} />
         <h2 className="min-w-0 flex-1 text-[14px] font-semibold text-slate-100">
