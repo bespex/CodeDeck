@@ -333,7 +333,7 @@ export function UsageBarOfAll({ assistant, className = "" }: { assistant: Assist
         aria-expanded={open}
         title={t("Click: details of each account")}
         onClick={() => setOpen(!open)}
-        className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-1 px-3 py-1 text-left text-[11.5px] whitespace-nowrap hover:bg-raised"
+        className="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-x-6 gap-y-1 px-3 py-1 text-left text-[11.5px] whitespace-nowrap hover:bg-raised"
       >
         {accounts.map((c) => {
           const usage = assistant.usage.find((u) => u.account === c.dir);
@@ -358,11 +358,14 @@ export function UsageBarOfAll({ assistant, className = "" }: { assistant: Assist
         })}
       </button>
       {open && (
-        <Panel up width="w-[760px] max-w-full">
-          <div className="max-h-[60vh] overflow-y-auto p-4">
-            <UsageCards assistant={assistant} onlySetUp />
-          </div>
-        </Panel>
+        // In the middle, as the figures it belongs to
+        <div className="absolute inset-x-0 bottom-full mx-auto w-[760px] max-w-full">
+          <Panel up width="w-full">
+            <div className="max-h-[60vh] overflow-y-auto p-4">
+              <UsageCards assistant={assistant} onlySetUp />
+            </div>
+          </Panel>
+        </div>
       )}
     </footer>
   );
