@@ -267,7 +267,7 @@ Fenster nimmt nur, was sein Projekt betrifft.
 | Wurde geschrieben | Datei der Sitzung zuordnen, neu nachsehen | Punkt im Baum, Datei unter der Sitzung |
 | Claude braucht dich | Status *waiting*, mit Grund | Orange, „waiting for you“ |
 | Runde fertig | Status *turn done*, Log nachlesen (Titel); hat die Runde etwas geändert: Snapshot für ihr Ende, mit Claudes Abschlussnachricht | Grau, Titel aktualisiert, ⚑ auf dem Trail, „Turn n“ in Changes |
-| Runde fertig, aber im Hintergrund läuft noch etwas (Build, Tests) | Kein „fertig“ und keine Meldung: das Werkzeug weckt die Session, wenn es endet. Geht es nach 10 Minuten nicht weiter (etwa ein Dev-Server), gilt die Runde als fertig | „läuft noch“, im Tooltip, was |
+| Runde fertig, aber im Hintergrund läuft noch etwas (Build, Tests) | Kein „fertig“ und keine Meldung: das Werkzeug weckt die Session, wenn es endet. Geht es nach 10 Minuten nicht weiter (etwa ein Dev-Server), gilt die Runde als fertig; im Deck erst, wenn auch das Gespräch zu Ende ist | „läuft noch“, im Tooltip, was |
 | Sitzung endet | Status *ended* | Zeile wird blass |
 
 Zwei Dinge sind dabei wichtig:

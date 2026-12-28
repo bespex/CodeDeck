@@ -168,6 +168,7 @@ export const de: Record<string, string> = {
   "Waits for your answer": "Wartet auf deine Antwort",
   "working": "arbeitet",
   "still running": "läuft noch",
+  "Something it started still runs. When it ends, the session goes on by itself.": "Etwas, das sie gestartet hat, läuft noch. Danach macht die Session von selbst weiter.",
   "Its turn is over, but this still runs. When it ends, the session goes on by itself:": "Ihre Runde ist zu Ende, aber das hier läuft noch. Danach macht die Session von selbst weiter:",
   "ended": "beendet",
   "from its log": "aus dem Log",

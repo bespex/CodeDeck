@@ -108,6 +108,15 @@ pub struct Talks {
 }
 
 impl Talks {
+    /// Whether the holder of the session, under either of its ids, says its turn is not over (it works, or
+    /// asks). A tool may end a turn for its hooks and keep it open for its holder while a command it
+    /// started runs on (Antigravity): the holder is right. `false` without a holder.
+    pub fn is_open(&self, session: &str) -> bool {
+        let Some(link) = self.links.locked().get(session).cloned() else { return false };
+        let heard = link.heard.locked();
+        crate::talk::now_in(heard.told.iter().cloned()) != crate::talk::Now::Idle
+    }
+
     /// The window reads this conversation: from now on it is told what is said in it.
     pub fn read_by(&self, session: &str, window: &str) {
         self.readers.locked().entry(session.to_string()).or_default().insert(window.to_string());

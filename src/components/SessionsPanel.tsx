@@ -878,7 +878,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
         <HintsDone session={s.id} />
         {when}
         <span
-          title={cutOff ? t("The limit of its account cut its turn off: there is work left") : goesOn(s) ? t("Its turn is over, but this still runs. When it ends, the session goes on by itself:") + "\n" + runsOn(s) : status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
+          title={cutOff ? t("The limit of its account cut its turn off: there is work left") : goesOn(s) ? (runsOn(s) ? t("Its turn is over, but this still runs. When it ends, the session goes on by itself:") + "\n" + runsOn(s) : t("Something it started still runs. When it ends, the session goes on by itself.")) : status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
           data-event={blocked || cutOff ? "blocked" : goesOn(s) ? "working" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
           className={`flex shrink-0 items-center gap-1 whitespace-nowrap ${statusTextTone}`}
         >

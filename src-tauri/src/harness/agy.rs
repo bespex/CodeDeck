@@ -396,7 +396,9 @@ fn from_hook(raw: &Value) -> Option<Event> {
     // What agy does not say in the hook, its transcript does: what still runs when a turn ends, and that
     // the end of such a task, not the user, began this one (the hook then repeats the user's old prompt)
     let told = log.as_deref().filter(|_| matches!(kind, EventKind::TurnDone | EventKind::PromptSubmitted)).and_then(|l| tail(Path::new(l)));
-    let task_ended = told.as_deref().filter(|_| kind == EventKind::PromptSubmitted).and_then(woken_by);
+    let task_ended = told.as_deref().filter(|_| kind == EventKind::PromptSubmitted).and_then(|t| {
+        woken_by(t, raw["lastUserInput"].as_str().unwrap_or_default(), || log.as_deref().and_then(|l| std::fs::read_to_string(l).ok()))
+    });
     let background = (kind == EventKind::TurnDone).then(|| told.as_deref().map(still_running)).flatten();
     let cut = |v: &Value, n: usize| v.as_str().map(|s| s.chars().take(n).collect::<String>());
     Some(Event {
@@ -880,11 +882,20 @@ fn still_running(text: &str) -> Vec<Background> {
     running
 }
 
-/// The task whose end woke the session: the last thing in the transcript. A cancelled one wakes nobody.
-fn woken_by(text: &str) -> Option<String> {
+/// The task whose end woke the session, not a prompt of the user's. Its end is the last thing in the
+/// transcript (a cancelled one wakes nobody), but mostly agy writes that only after the hook (seen
+/// 2026-12-28): then a task still runs as far as the transcript knows, and the prompt the hook names is the
+/// one the user gave before. `whole` reads all of it, for a turn so long that its prompt is not in `text`.
+fn woken_by(text: &str, prompt: &str, whole: impl FnOnce() -> Option<String>) -> Option<String> {
     let last = text.lines().rev().find(|l| !l.trim().is_empty())?;
     let step: Value = serde_json::from_str(last).ok()?;
-    task_over(&step).filter(|(_, finished)| *finished).map(|(id, _)| id.to_string())
+    if let Some((id, true)) = task_over(&step) {
+        return Some(id.to_string());
+    }
+    let running = still_running(text).into_iter().next()?;
+    let latest = |t: &str| steps(t).filter(is_prompt).last().and_then(|s| request(s["content"].as_str()?));
+    let before = latest(text).or_else(|| latest(&whole()?))?;
+    (!prompt.trim().is_empty() && before == prompt.trim()).then_some(running.id)
 }
 
 fn is_prompt(step: &Value) -> bool {
@@ -1038,9 +1049,16 @@ mod tests {
         let restarted = json!({ "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE", "content": "content=[Notice] All your subagents and background tasks have been stopped due to server restart." }).to_string();
         assert!(left(&[&one, &two, &restarted]).is_empty());
 
-        assert_eq!(woken_by(&format!("{one}\n{says}\n{end}\n")).as_deref(), Some("b43/task-178"));
-        assert_eq!(woken_by(&format!("{end}\n{says}\n")), None);
-        assert_eq!(woken_by(&stopped), None);
+        let user = json!({ "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE", "content": "<USER_REQUEST>\nMake them longer\n</USER_REQUEST>\n<META>x</META>" }).to_string();
+        let woken = |lines: &[&String], prompt: &str| woken_by(&lines.iter().map(|l| l.as_str()).collect::<Vec<_>>().join("\n"), prompt, || Some(user.clone()));
+        assert_eq!(woken(&[&one, &says, &end], "x").as_deref(), Some("b43/task-178"));
+        assert_eq!(woken(&[&one, &end, &says], "Make them longer"), None);
+        assert_eq!(woken(&[&one, &stopped], "Make them longer"), None);
+        // The end is not written yet: the hook repeats the old prompt while the task counts as running
+        assert_eq!(woken(&[&user, &one, &says], "Make them longer").as_deref(), Some("b43/task-178"));
+        assert_eq!(woken(&[&user, &one, &says], "And thicker"), None);
+        // The prompt is further back than what is read of a long transcript
+        assert_eq!(woken(&[&one, &says], "Make them longer").as_deref(), Some("b43/task-178"));
 
         // Through the hook: the end of the turn names what runs, the wake-up is no prompt of the user's
         let file = std::env::temp_dir().join(format!("codedeck-agy-tasks-{}.jsonl", std::process::id()));

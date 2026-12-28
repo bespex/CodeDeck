@@ -542,7 +542,11 @@ impl Bridge {
     /// A finished turn that left something running, and did not go on for a while: what runs may never end (a
     /// development server), so the turn counts as finished now and the user is told.
     fn stop_expecting(&self, app: &AppHandle) {
-        if self.inner.locked().stop_expecting(now_ms()) {
+        let due = self.inner.locked().overdue(now_ms());
+        // Led from the deck its holder knows: as long as the turn is open there, the session is at it
+        let talks = app.state::<crate::talks::Talks>();
+        let due: Vec<String> = due.into_iter().filter(|id| !talks.is_open(id)).collect();
+        if !due.is_empty() && self.inner.locked().stop_expecting(&due) {
             self.tell(app, ASSISTANT_CHANGED, self.state());
         }
     }
@@ -1157,6 +1161,12 @@ impl Bridge {
         // saved by every project above it too, each turn left two or three snapshots (user, 2026-11-23)
         let inner_roots: Vec<PathBuf> = app.state::<crate::windows::Bridges>().roots().into_iter().filter(|r| r != root && r.starts_with(root)).collect();
         let taken = self.take_event(e, harness, &inner_roots, &|run| self.tell(app, GIT_RAN, run.clone()))?;
+        // The hooks say the turn is over, its holder does not (yet): the holder's end follows (`held_into`)
+        if e.kind == EventKind::TurnDone && app.state::<crate::talks::Talks>().is_open(&e.session)
+            && let Some(s) = self.inner.locked().sessions.get_mut(&e.session).filter(|s| s.status == Status::Idle && !s.cut_off)
+        {
+            s.goes_on = true;
+        }
         if taken.snapshot {
             self.tell(app, SNAPSHOT_TAKEN, ());
         }
@@ -1268,15 +1278,18 @@ struct Todo {
 }
 
 impl Inner {
-    /// Sessions whose turn ended [`GOES_ON_WITHIN`] ago with something still running no longer count as
-    /// going on. Whether there was one.
-    fn stop_expecting(&mut self, now: u64) -> bool {
+    /// Sessions whose turn ended [`GOES_ON_WITHIN`] ago with something still running.
+    fn overdue(&self, now: u64) -> Vec<String> {
+        let late = |s: &&Session| s.goes_on && s.turn_done.is_none_or(|at| now.saturating_sub(at) >= GOES_ON_WITHIN);
+        self.sessions.values().filter(late).map(|s| s.id.clone()).collect()
+    }
+
+    /// These no longer count as going on. Whether one did.
+    fn stop_expecting(&mut self, ids: &[String]) -> bool {
         let mut changed = false;
-        for s in self.sessions.values_mut().filter(|s| s.goes_on) {
-            if s.turn_done.is_none_or(|at| now.saturating_sub(at) >= GOES_ON_WITHIN) {
-                s.goes_on = false;
-                changed = true;
-            }
+        for s in self.sessions.values_mut().filter(|s| s.goes_on && ids.contains(&s.id)) {
+            s.goes_on = false;
+            changed = true;
         }
         changed
     }
@@ -2084,8 +2097,10 @@ fn held_into(s: &mut Session, now: &crate::talk::Now, stopped: bool, at: u64) ->
     if s.status == Status::Ended {
         return false;
     }
-    let before = (s.status, s.message.clone());
+    let before = (s.status, s.message.clone(), s.goes_on);
     match now {
+        // Its hooks ended the turn, which goes on when what still runs ends: known already
+        Now::Working if s.status == Status::Idle && s.goes_on => {}
         Now::Working => {
             if s.status == Status::Idle {
                 s.turn_done = None;
@@ -2112,9 +2127,14 @@ fn held_into(s: &mut Session, now: &crate::talk::Now, stopped: bool, at: u64) ->
                 s.seen = stopped;
             }
         }
+        // Now the turn is over for its holder too: stopped by the user, or nothing was left running
+        Now::Idle if s.goes_on && (stopped || s.background.is_empty()) => {
+            s.goes_on = false;
+            s.seen |= stopped;
+        }
         Now::Idle => {}
     }
-    before != (s.status, s.message.clone())
+    before != (s.status, s.message.clone(), s.goes_on)
 }
 
 /// A title made from a prompt: its first line, cut at a word to about 60 characters.
@@ -2223,6 +2243,34 @@ mod tests {
         assert_eq!((s.status, s.turn_done, s.seen), (Status::Idle, Some(14), true));
         s.status = Status::Ended;
         assert!(!held_into(&mut s, &Now::Working, false, 15));
+    }
+
+    /// Antigravity in the deck: its hooks end the turn, its holder keeps it open while a command runs on.
+    #[test]
+    fn a_turn_open_for_its_holder_goes_on_until_the_holder_ends_it() {
+        use crate::talk::Now;
+        let open = |running: &[&str]| {
+            let mut s = new_session("a1", &Fake);
+            s.capabilities = Fake.capabilities();
+            (s.status, s.turn_done, s.goes_on) = (Status::Idle, Some(5), true);
+            s.background = running.iter().map(|t| harness::Background { id: t.to_string(), kind: "shell".into(), text: t.to_string() }).collect();
+            s
+        };
+        // Said again while it is open: nothing changes, what runs stays known
+        let mut s = open(&["render"]);
+        assert!(!held_into(&mut s, &Now::Working, false, 10));
+        assert!(s.goes_on && s.background.len() == 1 && s.needs().is_none());
+        // Stopped: over at once, nothing to read
+        assert!(held_into(&mut s, &Now::Idle, true, 11));
+        assert!(!s.goes_on && s.seen);
+        // Nothing left running: the holder's end is the end
+        let mut s = open(&[]);
+        assert!(held_into(&mut s, &Now::Idle, false, 12));
+        assert!(matches!(s.needs(), Some(Need::Done)) && !s.seen);
+        // The holder's turn is over while something runs on (Claude Code): it still goes on by itself
+        let mut s = open(&["cargo test"]);
+        assert!(!held_into(&mut s, &Now::Idle, false, 13));
+        assert!(s.goes_on);
     }
 
     #[test]
@@ -2338,9 +2386,11 @@ mod tests {
         // What never ends (a development server) keeps the user waiting only for a while
         step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Start it"}"#, 300);
         step(&mut inner, r#"{"who":"a1","did":"done","in":"/p","tasks":["npm run dev"]}"#, 400);
-        assert!(!inner.stop_expecting(400 + GOES_ON_WITHIN - 1));
+        assert!(inner.overdue(400 + GOES_ON_WITHIN - 1).is_empty());
         assert_eq!(waits(&inner), None);
-        assert!(inner.stop_expecting(400 + GOES_ON_WITHIN));
+        let due = inner.overdue(400 + GOES_ON_WITHIN);
+        assert_eq!(due, ["a1"]);
+        assert!(inner.stop_expecting(&due) && !inner.stop_expecting(&due));
         assert_eq!(waits(&inner), Some(false));
         assert_eq!(inner.sessions["a1"].background.len(), 1);
     }
