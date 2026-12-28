@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { drawn } from "../perf";
 import { hintKey, lookingAtWorkbench, outsideKey, pageKey, reportNews, useNews } from "../news";
 import { Bell, CircleHelp } from "lucide-react";
-import { StateSign, stateWord } from "./StateSign";
+import { goesOn, StateSign, stateWord } from "./StateSign";
 import { ActivityView } from "./views/ActivityView";
 import { ChangesView } from "./views/ChangesView";
 import { ConversationView, NotHere } from "./views/conversation/ConversationView";
@@ -95,6 +95,8 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
           : { word: stateWord("asks"), tone: "text-changed", sign: "asks" as const }
         : talking.status === "working"
           ? { word: stateWord("working"), tone: "text-ai", sign: "working" as const }
+          : goesOn(talking)
+            ? { word: stateWord("background"), tone: "text-ai", sign: "background" as const }
           : unseenDraft
             ? { word: t("View draft"), tone: "text-ai", sign: null }
             : talking.needs === "done" && !talking.seen

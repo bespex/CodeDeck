@@ -21,6 +21,8 @@ export interface Info {
   prompt?: string | null;
   last: number;
   turnDone?: number | null;
+  /** That turn is over only for now: something it started still runs and wakes it */
+  goesOn?: boolean;
   /** Its account's limit cut that turn off: it is over, its work is not */
   cutOff?: boolean;
   seen: boolean;

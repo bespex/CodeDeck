@@ -25,7 +25,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::common::{detail_of, iso_ms, shell_outputs};
-use super::{Capabilities, Connection, Context, Event, EventKind, Harness, Launch, Launched, SessionInfo};
+use super::{Background, Capabilities, Connection, Context, Event, EventKind, Harness, Launch, Launched, SessionInfo};
 use crate::usage::{Usage, Window};
 
 pub struct Agy;
@@ -393,6 +393,11 @@ fn from_hook(raw: &Value) -> Option<Event> {
     }
     let command = args["CommandLine"].as_str().filter(|_| tool == Some(SHELL));
     let log = raw["transcriptPath"].as_str().map(String::from);
+    // What agy does not say in the hook, its transcript does: what still runs when a turn ends, and that
+    // the end of such a task, not the user, began this one (the hook then repeats the user's old prompt)
+    let told = log.as_deref().filter(|_| matches!(kind, EventKind::TurnDone | EventKind::PromptSubmitted)).and_then(|l| tail(Path::new(l)));
+    let task_ended = told.as_deref().filter(|_| kind == EventKind::PromptSubmitted).and_then(woken_by);
+    let background = (kind == EventKind::TurnDone).then(|| told.as_deref().map(still_running)).flatten();
     let cut = |v: &Value, n: usize| v.as_str().map(|s| s.chars().take(n).collect::<String>());
     Some(Event {
         harness: ID.to_string(),
@@ -403,14 +408,17 @@ fn from_hook(raw: &Value) -> Option<Event> {
         file: file_of(args).filter(|_| tool != Some(SHELL)),
         tool: tool.map(String::from),
         detail: command.map(detail_of),
-        prompt: cut(&raw["lastUserInput"], 300).filter(|_| kind == EventKind::PromptSubmitted),
+        prompt: match &task_ended {
+            Some(_) => Some("Background task finished".to_string()),
+            None => cut(&raw["lastUserInput"], 300).filter(|_| kind == EventKind::PromptSubmitted),
+        },
         message: None,
         report: if kind == EventKind::TurnDone { log.as_deref().and_then(|l| last_words(Path::new(l))) } else { None },
         log: log.filter(|_| !helper),
         writes: command.map(shell_outputs).unwrap_or_default(),
         resumed: false,
-        background: None,
-        task_ended: None,
+        background,
+        task_ended,
         account: Some(root().display().to_string()),
         model: cut(&raw["modelName"], 200),
         place: None,
@@ -842,6 +850,43 @@ fn at(step: &Value) -> u64 {
     step["created_at"].as_str().and_then(iso_ms).unwrap_or(0)
 }
 
+/// The task a message of agy's own tells the end of: `Task id "<id>" finished …` or `… was canceled …`.
+fn task_over(step: &Value) -> Option<(&str, bool)> {
+    let text = step["content"].as_str().filter(|_| step["type"] == "SYSTEM_MESSAGE")?;
+    let (id, after) = text.split_once("content=Task id \"")?.1.split_once('"')?;
+    let finished = after.starts_with(" finished");
+    (finished || after.starts_with(" was canceled")).then_some((id, finished))
+}
+
+/// The commands that still run in the background at the end of the transcript. agy moves a command there
+/// after a few seconds, and ends its turn meanwhile.
+fn still_running(text: &str) -> Vec<Background> {
+    let mut running: Vec<Background> = Vec::new();
+    for step in steps(text) {
+        let content = step["content"].as_str().unwrap_or_default();
+        if step["status"] == "RUNNING" {
+            let after = |mark: &str| content.split_once(mark).map(|(_, rest)| rest.lines().next().unwrap_or_default().trim());
+            if let Some(id) = after("background task with task id: ") {
+                let text = detail_of(after("Task Description: ").unwrap_or_default()).chars().take(120).collect();
+                running.push(Background { id: id.to_string(), kind: "shell".to_string(), text });
+            }
+        } else if let Some((id, _)) = task_over(&step) {
+            running.retain(|t| t.id != id);
+        } else if step["type"] == "SYSTEM_MESSAGE" && content.contains("background tasks have been stopped") {
+            // agy was started again
+            running.clear();
+        }
+    }
+    running
+}
+
+/// The task whose end woke the session: the last thing in the transcript. A cancelled one wakes nobody.
+fn woken_by(text: &str) -> Option<String> {
+    let last = text.lines().rev().find(|l| !l.trim().is_empty())?;
+    let step: Value = serde_json::from_str(last).ok()?;
+    task_over(&step).filter(|(_, finished)| *finished).map(|(id, _)| id.to_string())
+}
+
 fn is_prompt(step: &Value) -> bool {
     step["type"] == "USER_INPUT" && step["source"] == "USER_EXPLICIT"
 }
@@ -975,6 +1020,39 @@ mod tests {
         assert_eq!((shell.file, shell.detail.as_deref()), (None, Some("rm b.txt")));
         // A state seen first can hand nothing over: no start rules there
         assert!(event(9).unwrap().resumed);
+    }
+
+    /// Steps as agy wrote them on 2026-12-28, shortened: tests that ran on after the turn, twice.
+    #[test]
+    fn knows_what_still_runs_and_what_woke_it() {
+        let started = |n: u32| json!({ "source": "MODEL", "type": "GENERIC", "status": "RUNNING", "content": format!("Created At: x\nTool is running as a background task with task id: b43/task-{n}\nTask Description: ./play.sh -- auto\nTask logs are available at: file:///x\nLog output:\n") }).to_string();
+        let over = |n: u32, how: &str| json!({ "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE", "content": format!("The following is a <SYSTEM_MESSAGE> …\n[Message] timestamp=x sender=b43/task-{n} priority=MESSAGE_PRIORITY_HIGH content=Task id \"b43/task-{n}\" {how} result:\nDuration: 51s") }).to_string();
+        let says = json!({ "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "content": "The tests run now." }).to_string();
+        let left = |lines: &[&String]| still_running(&lines.iter().map(|l| l.as_str()).collect::<Vec<_>>().join("\n")).into_iter().map(|t| (t.id, t.text)).collect::<Vec<_>>();
+        let (one, two, end) = (started(178), started(184), over(178, "finished with"));
+        assert_eq!(left(&[&one, &says]), [("b43/task-178".to_string(), "./play.sh -- auto".to_string())]);
+        assert_eq!(left(&[&one, &says, &end, &two, &says]).len(), 1);
+        assert!(left(&[&one, &end, &says]).is_empty());
+        let stopped = over(178, "was canceled with");
+        assert!(left(&[&one, &stopped]).is_empty());
+        let restarted = json!({ "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE", "content": "content=[Notice] All your subagents and background tasks have been stopped due to server restart." }).to_string();
+        assert!(left(&[&one, &two, &restarted]).is_empty());
+
+        assert_eq!(woken_by(&format!("{one}\n{says}\n{end}\n")).as_deref(), Some("b43/task-178"));
+        assert_eq!(woken_by(&format!("{end}\n{says}\n")), None);
+        assert_eq!(woken_by(&stopped), None);
+
+        // Through the hook: the end of the turn names what runs, the wake-up is no prompt of the user's
+        let file = std::env::temp_dir().join(format!("codedeck-agy-tasks-{}.jsonl", std::process::id()));
+        let hook = |name: &str| Agy.translate(&json!({ "conversationId": "b43", "rootConversationId": "b43", "cwd": "/p", "hookEventName": name, "invocationNum": 0, "lastUserInput": "Make them longer", "transcriptPath": file })).unwrap();
+        std::fs::write(&file, format!("{one}\n{says}\n")).unwrap();
+        assert_eq!(hook("Stop").background.unwrap().len(), 1);
+        let typed = hook("PreInvocation");
+        assert_eq!((typed.prompt.as_deref(), typed.task_ended), (Some("Make them longer"), None));
+        std::fs::write(&file, format!("{one}\n{says}\n{end}\n")).unwrap();
+        let woken = hook("PreInvocation");
+        assert_eq!((woken.prompt.as_deref(), woken.task_ended.as_deref()), (Some("Background task finished"), Some("b43/task-178")));
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

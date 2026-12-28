@@ -41,7 +41,7 @@ import { StartCommand, useSessionCommands } from "./SessionCommands";
 import { AlignedSigns, HoverTools, Tool, ToolGap } from "./RowTools";
 import { useContextMenu } from "./ContextMenu";
 import { projectHarness, shortId, useConnections, useSessionMarks, type SessionMark } from "../assistant";
-import { StateSign, stateOf, stateWord, type SessionState } from "./StateSign";
+import { goesOn, runsOn, StateSign, stateOf, stateWord, type SessionState } from "./StateSign";
 import { GoBadge, SessionBadge, otherLine } from "./SessionBadge";
 import { HeaderBar } from "./HeaderBar";
 import { SidebarSummary } from "./SidebarSummary";
@@ -619,7 +619,7 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
   const statusTextTone =
     status.kind === "asks" || status.kind === "blocked" || status.kind === "cutOff"
       ? "font-medium text-slate-100"
-      : status.kind === "working" || status.kind === "done"
+      : status.kind === "working" || status.kind === "background" || status.kind === "done"
         ? "font-medium text-slate-200"
         : status.kind === "ended"
           ? "text-slate-500"
@@ -878,8 +878,8 @@ function SessionItem({ session: s, wait, earlier = false, now, blockedUntil: res
         <HintsDone session={s.id} />
         {when}
         <span
-          title={cutOff ? t("The limit of its account cut its turn off: there is work left") : status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
-          data-event={blocked || cutOff ? "blocked" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
+          title={cutOff ? t("The limit of its account cut its turn off: there is work left") : goesOn(s) ? t("Its turn is over, but this still runs. When it ends, the session goes on by itself:") + "\n" + runsOn(s) : status.at !== null ? t("since {time}", { time: time(status.at) }) : undefined}
+          data-event={blocked || cutOff ? "blocked" : goesOn(s) ? "working" : s.status === "idle" && s.turnDone != null && s.capabilities.liveStatus ? (s.seen ? "idle" : "done") : s.status}
           className={`flex shrink-0 items-center gap-1 whitespace-nowrap ${statusTextTone}`}
         >
           <span>{s.status === "working" && s.role ? roleWorking(s.role) : status.words}</span>

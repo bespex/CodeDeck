@@ -167,6 +167,8 @@ export const de: Record<string, string> = {
   "finished its turn": "hat ihre Runde beendet",
   "Waits for your answer": "Wartet auf deine Antwort",
   "working": "arbeitet",
+  "still running": "läuft noch",
+  "Its turn is over, but this still runs. When it ends, the session goes on by itself:": "Ihre Runde ist zu Ende, aber das hier läuft noch. Danach macht die Session von selbst weiter:",
   "ended": "beendet",
   "from its log": "aus dem Log",
   "idle": "untätig",

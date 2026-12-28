@@ -1155,6 +1155,10 @@ export interface Session {
   step: string | null;
   /** Unix milliseconds: when its latest turn ended, as it reported; `null` while it works and for a session that never reported */
   turnDone: number | null;
+  /** What still ran in the background when that turn ended, as its tool said */
+  background?: { id: string; kind: string; text: string }[];
+  /** That turn is over only for now: the end of what runs wakes it, so it does not need you yet (for ten minutes at most) */
+  goesOn?: boolean;
   /** Its account's limit cut that turn off: it is over, its work is not */
   cutOff?: boolean;
   /** The user saw its finished turn (went into it, opened the turn, put it aside): it waits no longer. Starts over with the next turn */
@@ -1667,6 +1671,11 @@ if (mockLimit !== null) {
   if (mockLimit !== "over") mockAssistant.usage = mockAssistant.usage.map((u) => ({ ...u, limits: u.limits.map((l, i) => (i === 0 ? { ...l, used: 100 } : l)) }));
 }
 
+// `?goeson`: the first session's turn is over, but the tests it left running wake it when they end
+if (!live && new URLSearchParams(location.search).has("goeson")) {
+  Object.assign(mockAssistant.sessions[0], { status: "idle", turnDone: Date.now() - 60_000, seen: false, step: null, goesOn: true, background: [{ id: "b1", kind: "shell", text: "cargo test --all" }] });
+}
+
 // `?nested`: a listed project in a subfolder, with a session that asks and an earlier one
 const mockNested = !live && new URLSearchParams(window.location.search).has("nested");
 if (mockNested) {
@@ -1694,6 +1703,7 @@ function mockWithWays(state: AssistantState): AssistantState {
 function mockNeeds(s: Session): "asks" | "done" | null {
   if (!s.capabilities.liveStatus) return null;
   if (s.status === "waiting") return "asks";
+  if (s.status === "idle" && s.goesOn) return null;
   return s.turnDone != null && (s.status === "idle" || (s.status === "ended" && s.role === "reviewer" && !s.seen)) ? "done" : null;
 }
 

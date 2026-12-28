@@ -1,7 +1,7 @@
 // The order of the sessions of all projects in the overview (docs/PROJEKTE-UND-SESSIONS.md 3). Without React and
 // without the backend, so that it can be tested (tools/overview-test.mjs).
 
-/** Where a session stands on the board: it asks, its turn is done lately (or not read yet), it works, or it rests. */
+/** Where a session stands on the board: it asks, its turn is done lately (or not read yet), it works (or goes on by itself soon), or it rests. */
 export type Place = "asks" | "done" | "working" | "quiet";
 
 /** Finished and read, a session still counts as done lately for so long: one may go on with it. */

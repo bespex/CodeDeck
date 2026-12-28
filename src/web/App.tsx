@@ -100,7 +100,7 @@ function useWidth(): Width {
 /** A finished turn the user has not looked at, or a question: it waits for them. */
 const waits = (s: WebSession) =>
   s.state === "asking" ||
-  (s.state === "idle" && !!s.info?.turnDone && !s.info.seen);
+  (s.state === "idle" && !!s.info?.turnDone && !s.info.goesOn && !s.info.seen);
 
 interface AndroidBridge {
   setTheme?: (dark: boolean) => void;
@@ -395,6 +395,8 @@ function State({ s }: { s: WebSession }) {
         {t("working")}
       </span>
     );
+  if (s.state === "idle" && s.info?.goesOn)
+    return <span className="st run">{t("still running")}</span>;
   if (waits(s)) return <span className="st done">{t("done")}</span>;
   return (
     <span className="st idle">

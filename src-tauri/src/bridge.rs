@@ -109,6 +109,11 @@ pub struct Session {
     /// Unix milliseconds: when its latest turn ended, as it reported; `None` while it works
     /// and for a session that never reported
     turn_done: Option<u64>,
+    /// What still ran in the background when that turn ended (a build, a test run), as its tool said
+    background: Vec<harness::Background>,
+    /// Its turn is over only for now: when what runs in the background ends, its tool wakes it and it goes
+    /// on by itself, so it does not need the user yet. Given up after [`GOES_ON_WITHIN`]
+    goes_on: bool,
     /// Its account's limit cut that turn off: it is over, its work is not
     cut_off: bool,
     /// The user saw its finished turn (went into it, opened the turn, put it aside): it waits no
@@ -168,6 +173,8 @@ impl Session {
         }
         match (self.status, self.turn_done) {
             (Status::Waiting, _) => Some(Need::Asks),
+            // It goes on by itself: "finished" would call the user to a session still at it (user, 2026-12-28)
+            (Status::Idle, Some(_)) if self.goes_on => None,
             (Status::Idle, Some(_)) => Some(Need::Done),
             // A second opinion run as a report ends with its answer: that answer still waits for you
             (Status::Ended, Some(_)) if !self.seen && self.role.as_deref() == Some(crate::rules::REVIEWER) => Some(Need::Done),
@@ -332,6 +339,9 @@ fn same_terminal(a: &Place, b: &Place) -> bool {
 const CUT_SHORT_EVERY: Duration = Duration::from_secs(3);
 /// How long after its end a turn is looked at for a reached limit, in milliseconds: the log may be written a little later.
 const LIMIT_LOOKED_FOR: u64 = 15_000;
+/// So long a finished turn that left something running is expected to go on by itself (user, 2026-12-28:
+/// most do within a few minutes; a development server never ends).
+const GOES_ON_WITHIN: u64 = 10 * 60_000;
 
 pub struct Bridge {
     inner: Mutex<Inner>,
@@ -389,6 +399,7 @@ impl Bridge {
                 app.state::<crate::talks::Talks>().follow_all(&app);
                 for bridge in app.state::<crate::windows::Bridges>().all() {
                     bridge.end_cut_short(&app);
+                    bridge.stop_expecting(&app);
                     // What the tool records of its background sessions: a question asked, a session
                     // split off. Its files change rarely, a look now and then is enough
                     if tick % 2 == 1 {
@@ -528,6 +539,14 @@ impl Bridge {
         }
     }
 
+    /// A finished turn that left something running, and did not go on for a while: what runs may never end (a
+    /// development server), so the turn counts as finished now and the user is told.
+    fn stop_expecting(&self, app: &AppHandle) {
+        if self.inner.locked().stop_expecting(now_ms()) {
+            self.tell(app, ASSISTANT_CHANGED, self.state());
+        }
+    }
+
     /// A turn that was told to be over before the log was looked at (led from the deck its holder says so at
     /// once) may have been cut off by the limit too: looked at for a moment after its end, not for good.
     fn mark_cut_off(&self, app: &AppHandle) {
@@ -544,6 +563,7 @@ impl Bridge {
             }
             if let Some(s) = self.inner.locked().sessions.get_mut(&session).filter(|s| s.status == Status::Idle && s.turn_done == Some(done)) {
                 s.cut_off = true;
+                s.goes_on = false;
                 changed = true;
             }
         }
@@ -1248,6 +1268,19 @@ struct Todo {
 }
 
 impl Inner {
+    /// Sessions whose turn ended [`GOES_ON_WITHIN`] ago with something still running no longer count as
+    /// going on. Whether there was one.
+    fn stop_expecting(&mut self, now: u64) -> bool {
+        let mut changed = false;
+        for s in self.sessions.values_mut().filter(|s| s.goes_on) {
+            if s.turn_done.is_none_or(|at| now.saturating_sub(at) >= GOES_ON_WITHIN) {
+                s.goes_on = false;
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// The handover for a conversation just started in the terminal of a session that waits for `/clear`,
     /// framed for the new conversation; it is used up, and its prompt noted as started there.
     fn hand_on(&mut self, e: &Event, root: &Path, now: u64) -> Option<String> {
@@ -1650,6 +1683,8 @@ impl Inner {
                 session.message = None;
                 session.step = None;
                 session.turn_done = None;
+                session.background.clear();
+                session.goes_on = false;
                 session.cut_off = false;
                 session.report = None;
             }
@@ -1681,6 +1716,11 @@ impl Inner {
                 if session.turn_done.is_none() {
                     session.turn_done = Some(now);
                     session.seen = false;
+                }
+                // Only the end of the turn itself says it; "waiting for your input" later knows nothing of it
+                if let Some(running) = &e.background {
+                    session.goes_on = !running.is_empty() && !session.cut_off;
+                    session.background = running.clone();
                 }
             }
             EventKind::SessionEnded => {
@@ -1983,6 +2023,8 @@ fn new_session(id: &str, harness: &dyn Harness) -> Session {
         message: None,
         step: None,
         turn_done: None,
+        background: Vec::new(),
+        goes_on: false,
         cut_off: false,
         seen: false,
         report: None,
@@ -2047,6 +2089,8 @@ fn held_into(s: &mut Session, now: &crate::talk::Now, stopped: bool, at: u64) ->
         Now::Working => {
             if s.status == Status::Idle {
                 s.turn_done = None;
+                s.background.clear();
+                s.goes_on = false;
                 s.cut_off = false;
                 s.report = None;
             }
@@ -2268,6 +2312,37 @@ mod tests {
         std::fs::write(&shell, "x").unwrap();
         assert_eq!(listed(&inner).len(), 2);
         std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn a_turn_that_left_something_running_does_not_call_the_user_yet() {
+        let root = Path::new("/p");
+        let mut inner = Inner::default();
+        let step = |inner: &mut Inner, raw: &str, now: u64| {
+            let event = Fake.translate(&serde_json::from_str(raw).unwrap()).unwrap();
+            inner.take_in(&event, &Fake, root, Vec::new, now);
+        };
+        let waits = |inner: &Inner| inner.sessions["a1"].waits_in(root, &[]);
+        step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Test it"}"#, 10);
+        step(&mut inner, r#"{"who":"a1","did":"done","in":"/p","tasks":["cargo test"]}"#, 20);
+        assert_eq!(waits(&inner), None);
+        assert_eq!(inner.sessions["a1"].background[0].text, "cargo test");
+        // "Waiting for your input" a minute later says nothing about what runs
+        step(&mut inner, r#"{"who":"a1","did":"done","in":"/p"}"#, 60);
+        assert_eq!(waits(&inner), None);
+        // Woken by its tool, it goes on; with nothing left running its turn is really over
+        step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Background task finished"}"#, 100);
+        assert!(inner.sessions["a1"].background.is_empty());
+        step(&mut inner, r#"{"who":"a1","did":"done","in":"/p","tasks":[]}"#, 200);
+        assert_eq!(waits(&inner), Some(false));
+        // What never ends (a development server) keeps the user waiting only for a while
+        step(&mut inner, r#"{"who":"a1","did":"asked","in":"/p","text":"Start it"}"#, 300);
+        step(&mut inner, r#"{"who":"a1","did":"done","in":"/p","tasks":["npm run dev"]}"#, 400);
+        assert!(!inner.stop_expecting(400 + GOES_ON_WITHIN - 1));
+        assert_eq!(waits(&inner), None);
+        assert!(inner.stop_expecting(400 + GOES_ON_WITHIN));
+        assert_eq!(waits(&inner), Some(false));
+        assert_eq!(inner.sessions["a1"].background.len(), 1);
     }
 
     /// Where a session runs comes with each message: the tmux name survives messages that did not
