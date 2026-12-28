@@ -993,6 +993,7 @@ export const de: Record<string, string> = {
   "Events": "Ereignisse",
   "How much a session that asks or is done stands out.": "Wie stark eine Sitzung auffällt, die fragt oder fertig ist.",
   "Quiet": "Ruhig",
+  "quiet": "ruhig",
   "Distinct": "Deutlich",
   "Loud": "Laut",
   "Starts on": "Startet auf",

@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { drawn } from "../perf";
 import { hintKey, lookingAtWorkbench, outsideKey, pageKey, reportNews, useNews } from "../news";
 import { Bell, CircleHelp } from "lucide-react";
+import { StateSign, stateWord } from "./StateSign";
 import { ActivityView } from "./views/ActivityView";
 import { ChangesView } from "./views/ChangesView";
 import { ConversationView, NotHere } from "./views/conversation/ConversationView";
@@ -91,13 +92,13 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
         ? // Its question stands right below, coloured: the tab does not say it again (user, 2026-12-24)
           view === "conversation"
           ? null
-          : { word: t("asks"), tone: "text-changed", dot: "bg-changed" }
+          : { word: stateWord("asks"), tone: "text-changed", sign: "asks" as const }
         : talking.status === "working"
-          ? { word: t("working"), tone: "text-ai", dot: "bg-ai" }
+          ? { word: stateWord("working"), tone: "text-ai", sign: "working" as const }
           : unseenDraft
-            ? { word: t("View draft"), tone: "text-ai", dot: "bg-ai" }
+            ? { word: t("View draft"), tone: "text-ai", sign: null }
             : talking.needs === "done" && !talking.seen
-              ? { word: t("finished"), tone: "text-added", dot: "bg-added" }
+              ? { word: stateWord("done"), tone: "text-added", sign: "done" as const }
               : null;
   const unread = assistant.sessions.filter((s) => s.doors[0] === "deck" && s.needs === "done" && !s.seen && s.id !== talking?.id).length;
   // The Conversation tab is there only for a session led from the deck (user, 2026-12-18): then it is
@@ -285,7 +286,7 @@ export const Deck = memo(function Deck({ git, selected, assistant, snapshots, re
               )}
               {id === "conversation" && talkState && (
                 <span title={t("{session}: {state}", { session: talking?.title ?? t("AI session"), state: talkState.word })} className={`flex items-center gap-1 text-[11px] font-normal ${talkState.tone}`}>
-                  <span className={`size-1.5 rounded-full ${talkState.dot} ${talkState.word === t("working") ? "animate-pulse" : ""}`} />
+                  {talkState.sign ? <StateSign state={talkState.sign} className="size-3" /> : <span className="size-1.5 rounded-full bg-ai" />}
                   {talkState.word}
                 </span>
               )}

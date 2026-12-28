@@ -9,8 +9,6 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
-  CircleCheck,
-  CircleHelp,
   CircleOff,
   Copy,
   Ellipsis,
@@ -21,7 +19,6 @@ import {
   Play,
   Layers,
   Loader,
-  Moon,
   Radio,
   RotateCcw,
   Power,
@@ -44,6 +41,7 @@ import { StartCommand, useSessionCommands } from "./SessionCommands";
 import { AlignedSigns, HoverTools, Tool, ToolGap } from "./RowTools";
 import { useContextMenu } from "./ContextMenu";
 import { projectHarness, shortId, useConnections, useSessionMarks, type SessionMark } from "../assistant";
+import { StateSign, stateOf, stateWord, type SessionState } from "./StateSign";
 import { GoBadge, SessionBadge, otherLine } from "./SessionBadge";
 import { HeaderBar } from "./HeaderBar";
 import { SidebarSummary } from "./SidebarSummary";
@@ -124,28 +122,13 @@ const EARLIER_AFTER_MS = 6 * 3600_000;
 
 /* ── Sessions ──────────────────────────────────────────────────────────────── */
 
-type StatusIconKind = "working" | "asks" | "done" | "doneSeen" | "idle" | "ended" | "blocked" | "cutOff";
+/** As everywhere (`StateSign`), and what only the list of a project has: ended, or waiting for a limit's reset. */
+type StatusIconKind = SessionState | "ended" | "blocked";
 
-/** Distinguishes session states by an icon behind the calm status word, coloured only where it counts. */
 function StatusIcon({ kind }: { kind: StatusIconKind }) {
-  switch (kind) {
-    case "working":
-      return <Loader className="size-3.5 shrink-0 animate-spin text-ai" />;
-    case "asks":
-      return <CircleHelp className="size-3.5 shrink-0 text-changed" />;
-    case "done":
-      return <CircleCheck className="size-3.5 shrink-0 text-added" />;
-    case "doneSeen":
-      return <CircleCheck className="size-3.5 shrink-0 text-added/70" />;
-    case "blocked":
-      return <CircleAlert className="size-3.5 shrink-0 text-problem" />;
-    case "cutOff":
-      return <CircleAlert className="size-3.5 shrink-0 text-changed" />;
-    case "ended":
-      return <CircleOff className="size-3.5 shrink-0 text-slate-500" />;
-    case "idle":
-      return <Moon className="size-3.5 shrink-0 text-slate-500" />;
-  }
+  if (kind === "blocked") return <CircleAlert className="size-3.5 shrink-0 text-problem" />;
+  if (kind === "ended") return <CircleOff className="size-3.5 shrink-0 text-slate-500" />;
+  return <StateSign state={kind} />;
 }
 
 /**
@@ -153,18 +136,18 @@ function StatusIcon({ kind }: { kind: StatusIconKind }) {
  * when its turn ended, when it was last active. While it works there is no timestamp.
  */
 function statusWords(s: Session, now: number): { words: string; when: string | null; at: number | null; kind: StatusIconKind } {
-  if (s.status === "working") return { words: t("working"), when: null, at: null, kind: "working" };
+  if (s.status === "working") return { words: stateWord("working"), when: null, at: null, kind: "working" };
   if (s.status === "waiting") {
     const minutes = Math.floor((now - s.last) / 60_000);
-    return { words: t("asks"), when: minutes < 1 ? t("just now") : t("for {n} min", { n: minutes }), at: s.last, kind: "asks" };
+    return { words: stateWord("asks"), when: minutes < 1 ? t("just now") : t("for {n} min", { n: minutes }), at: s.last, kind: "asks" };
   }
   if (s.status === "ended") return { words: t("ended"), when: since(s.last, now), at: s.last, kind: "ended" };
   // Nothing was heard from it: whether it works right now is not known
-  if (!s.capabilities.liveStatus) return { words: t("from its log"), when: since(s.last, now), at: s.last, kind: "idle" };
+  if (!s.capabilities.liveStatus) return { words: t("from its log"), when: since(s.last, now), at: s.last, kind: "quiet" };
   // The limit has started over since, or CodeDeck does not know when it does: there is work left to go on with
-  if (s.turnDone != null && s.cutOff) return { words: t("cut off"), when: since(s.turnDone, now), at: s.turnDone, kind: "cutOff" };
-  if (s.turnDone != null) return { words: t("finished"), when: since(s.turnDone, now), at: s.turnDone, kind: s.seen ? "doneSeen" : "done" };
-  return { words: t("idle"), when: since(s.last, now), at: s.last, kind: "idle" };
+  const state = stateOf(s, now);
+  const at = s.turnDone ?? s.last;
+  return { words: stateWord(state), when: since(at, now), at, kind: state };
 }
 
 
@@ -421,7 +404,7 @@ function PendingItem({ pending, projectPath }: { pending: Pending; projectPath: 
         </HoverTools>
         <span className={`flex shrink-0 items-center gap-1 font-medium ${pending.waits && !deck ? "text-slate-100" : "text-slate-400"}`}>
           <span>{pending.ready && !deck ? t("waits for your prompt") : pending.waits && !deck ? t("may be asking") : t("starting")}</span>
-          {pending.waits && !deck ? <CircleHelp className="size-3.5 shrink-0 text-changed" /> : <Loader className="size-3.5 shrink-0 animate-spin text-ai" />}
+          {pending.waits && !deck ? <StateSign state="asks" /> : <Loader className="size-3.5 shrink-0 animate-spin text-ai" />}
         </span>
       </div>
     </li>

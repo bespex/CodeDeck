@@ -32,15 +32,18 @@ man vor sich hat (Nutzer, 2026-12-27; bis T148 waren es auch hier drei Spalten).
    getönte Fläche in ihrer Farbe mit Zeichen und Zahl, auf der ihre Karten liegen. Liegt etwas
    darin, bewegt sich das Zeichen (die Hand winkt, der Haken pulsiert, der Hammer schlägt), mit Pausen:
    - „Wartet auf dich“: nur, wer etwas fragt; am längsten Wartendes zuerst. Erlaubnisse lassen sich an der Karte beantworten.
-   - „Kürzlich fertig“: ungelesene Runden zuerst (kräftig, mit grünem Punkt), bis zu sechs Stunden lang; darunter gelesene
+   - „Kürzlich fertig“: ungelesene Runden zuerst (kräftig, mit grünem Haken), bis zu sechs Stunden lang; darunter gelesene
      der letzten 60 Minuten.
-   - „Arbeitet“ und darunter „Ruhig“ teilen sich die letzte Spalte und sind blasser; Ruhiges steht als eine Zeile.
+   - „Arbeitet“ und „Ruhig“ sind blasser; Ruhiges steht als eine Zeile.
+
+   „Wartet auf dich“ und darunter „Kürzlich fertig“ stehen immer in der ersten Spalte (Nutzer, 2026-12-27), „Arbeitet“ in
+   der Mitte, „Ruhig“ rechts. Ist die Tafel selbst schmaler als 900 px, teilen sich „Arbeitet“ und „Ruhig“ eine Spalte.
 
    Den Kopf jeder Karte bildet ihr Projekt (Zeichen, Farbe, Name größer als der Titel der Session): Danach sucht man
    zuerst. Wechselt eine Session die Bahn, gleitet ihre Karte dorthin. Pfeiltasten gehen von Karte zu Karte, Enter öffnet
    zum Antworten.
-2. **Letzte Runde:** Ein Klick auf eine Karte schiebt sie rechts herein, darunter das Eingabefeld. „Kürzlich fertig“ rückt
-   dann unter „Wartet auf dich“, die andere Spalte bleibt, wie sie ist; im schmalen Fenster entfällt sie. „Im Projekt
+2. **Letzte Runde:** Ein Klick auf eine Karte schiebt sie rechts herein, darunter das Eingabefeld. Die erste
+   Spalte bleibt, wie sie ist; „Arbeitet“ und „Ruhig“ rücken zusammen, wenn der Platz fehlt, und entfallen im schmalen Fenster. „Im Projekt
    öffnen“ ist die hervorgehobene Aktion (gefüllt), „Senden“ hat nur einen Rahmen. Sessions im Terminal haben statt des Felds „Terminal nach vorn“.
    Esc, ✕ oder ein späterer zweiter Klick auf die Karte schließt sie. Ein Doppelklick auf die Karte öffnet die Session gleich in ihrem
    Projekt; es zählt die Karte des ersten Klicks, denn die Karten rücken dabei um.

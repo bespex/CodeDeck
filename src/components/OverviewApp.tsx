@@ -17,7 +17,6 @@ import {
   FolderTree,
   ListPlus,
   ListX,
-  Loader,
   PictureInPicture2,
   Pin,
   PinOff,
@@ -70,6 +69,7 @@ import { store } from "../store";
 import { useNextWaiting } from "../nextWaiting";
 import { followMachine } from "../machine";
 import { DialogFrame, useEscape } from "./DialogFrame";
+import { StateSign } from "./StateSign";
 import { homeOf, Lanes, rowsOf, SessionPane, sessionItems, titleOf } from "./OverviewSessions";
 import { BAR_HEIGHT } from "./StatusBar";
 
@@ -82,7 +82,7 @@ import { BAR_HEIGHT } from "./StatusBar";
 // project bar), or stands apart in a window of its own beside the projects.
 //
 // Here too: what the project bar, its picker and the session column share about projects (`useOverview`,
-// `reportOf`, `statusOf`, …).
+// `reportOf`, …).
 
 /** The overview stands in a window of its own beside the projects (`windows::overview_apart`). */
 const apartNow = store(false);
@@ -219,16 +219,6 @@ export function useOverview(): [OverviewProject[], (p: OverviewProject[]) => voi
     };
   }, []);
   return [projects, publish];
-}
-
-/** What a session is doing, in one word and its colour. */
-export function statusOf(s: Session): { word: string; className: string } {
-  const needs = needsYou(s);
-  if (needs === "asks") return { word: t("asks"), className: "text-changed" };
-  if (s.status === "working") return { word: t("working"), className: "text-ai" };
-  if (s.status === "idle" && s.cutOff) return { word: t("cut off"), className: "text-changed" };
-  if (needs === "done") return { word: t("done"), className: "text-added" };
-  return { word: t("idle"), className: "text-slate-500" };
 }
 
 /** The project's mark, as chosen in the picker; its first letter on its colour until then. */
@@ -962,7 +952,9 @@ function ProjectRow(props: {
           <>
             <span className="flex shrink-0 items-center gap-1 group-hover/row:hidden group-focus-visible/row:hidden">
               <Waits asks={report.asks} done={!report.asks && report.done} />
-              {!report.asks && !report.done && works && <Loader aria-label={t("working")} className="size-3.5 animate-spin text-ai [animation-duration:2.5s]" />}
+              {!report.asks && !report.done && works && <span title={t("working")} className="flex">
+                  <StateSign state="working" />
+                </span>}
             </span>
             <span className="hidden shrink-0 items-center gap-1 text-[12px] text-brand-soft group-hover/row:flex group-focus-visible/row:flex">
               {t("Open")}

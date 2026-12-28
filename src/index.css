@@ -567,27 +567,27 @@ body {
 .board-in { animation: board-in 0.16s ease-out; }
 .answer-in { --from: 40px; animation: slide-in 0.2s ease-out; }
 .list-in { --from: -40px; animation: slide-in 0.2s ease-out; }
-/* The signs of the lanes while something lies in them: the hand waves, the check pulses, the hammer strikes. A
+/* The signs of what sessions do (`StateSign`), in a lane while something lies in it: the hand waves, the check pulses, the hammer strikes. A
    short movement and a long rest, so that they are noticed without pulling at the eye */
-@keyframes lane-wave {
+@keyframes sign-wave {
   0%, 36%, 100% { transform: rotate(0); }
   6%, 18%, 30% { transform: rotate(-16deg); }
   12%, 24% { transform: rotate(16deg); }
 }
-@keyframes lane-pulse {
+@keyframes sign-pulse {
   0%, 50%, 100% { transform: scale(1); opacity: 1; }
   25% { transform: scale(1.22); opacity: 0.7; }
 }
-@keyframes lane-hammer {
+@keyframes sign-hammer {
   0%, 60%, 100% { transform: rotate(0); }
   12%, 36% { transform: rotate(-28deg); animation-timing-function: ease-in; }
   20%, 44% { transform: rotate(14deg); }
 }
-.lane-waves { transform-origin: 55% 90%; animation: lane-wave 4s ease-in-out infinite; }
-.lane-pulses { animation: lane-pulse 3s ease-in-out infinite; }
-.lane-hammers { transform-origin: 15% 85%; animation: lane-hammer 2.4s ease-out infinite; }
+.sign-waves { transform-origin: 55% 90%; animation: sign-wave 4s ease-in-out infinite; }
+.sign-pulses { animation: sign-pulse 3s ease-in-out infinite; }
+.sign-hammers { transform-origin: 15% 85%; animation: sign-hammer 2.4s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .board-in, .answer-in, .list-in, .lane-waves, .lane-pulses, .lane-hammers { animation: none; }
+  .board-in, .answer-in, .list-in, .sign-waves, .sign-pulses, .sign-hammers { animation: none; }
 }
 @keyframes card-in {
   from {

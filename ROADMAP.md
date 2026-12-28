@@ -293,6 +293,7 @@ Ziel: Sessions aller Projekte lassen sich an einer Stelle beantworten; geprüft 
 - [x] T146 Übersicht: „Im Projekt öffnen“ und nicht angesehene Dateien führen zur Session
 - [x] T147 Taste „Nächste wartende Session“ (`Strg+.`)
 - [x] T148 Übersicht auf den ersten Blick erkennen: Tafel nach Aufmerksamkeit statt Spalten, mit Rand über dem Projekt
+- [x] T149 Zustände der Sessions in Übersicht und Projekt mit denselben Zeichen, Farben und Worten
 
 Prüfung: Einen Arbeitstag mit mindestens drei Projekten geführt: Wartendes nacheinander beantwortet, zum Prüfen ins Projekt und zurück, einmal mit der Übersicht in eigenem Fenster; die letzte Runde reicht zum Antworten.
 

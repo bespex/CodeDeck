@@ -1,24 +1,25 @@
-// The sessions of every project in the overview (E32, docs/PROJEKTE-UND-SESSIONS.md): a board with three lanes,
+// The sessions of every project in the overview (E32, docs/PROJEKTE-UND-SESSIONS.md): a board with four lanes,
 // what waits for you first, and the last turn of the chosen session, which slides in beside them. On purpose
 // not the columns of a project window: one sees at a glance which of the two one has before one (user,
 // 2026-12-27). It keeps sessions going; judging what they did stays in the project, so there are no files,
 // diffs or drafts here.
 
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ArrowRight, CircleCheckBig, Coffee, Globe, Hammer, Hand, Loader, Monitor, Power, RotateCcw, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, Globe, Monitor, Power, RotateCcw, SquareTerminal, X } from "lucide-react";
 import { isTerminalDoor, openSession, stopSession, type OverviewProject, type Session } from "../backend";
 import { arrivalAt } from "../arrival";
 import { accountLook, useAccounts } from "../accounts";
 import { shortId } from "../assistant";
-import { needsYou, waitsForYou, waitsSince } from "../attention";
+import { waitsForYou, waitsSince } from "../attention";
 import { plural, since, t } from "../i18n";
 import { useGlide } from "../glide";
-import { lanesOf, placeOf, type Place, type SessionRow } from "../overviewModel";
+import { lanesOf, type Place, type SessionRow } from "../overviewModel";
 import { useTalk } from "../talk";
 import { useUnviewed } from "../unviewed";
 import type { MenuItem } from "./ContextMenu";
 import { shortNameOf } from "../groups";
-import { colorOf, ProjectMark, relevant, statusOf } from "./OverviewApp";
+import { colorOf, ProjectMark, relevant } from "./OverviewApp";
+import { finishedAt, lookOf, placeAt, StateSign, stateOf, stateWord } from "./StateSign";
 import { AccountMark } from "./ProjectMark";
 import { Composer } from "./views/conversation/Composer";
 import { GlanceContext, useGlance } from "./views/conversation/glance";
@@ -37,9 +38,8 @@ export function rowsOf(projects: OverviewProject[], now: number): Row[] {
     for (const s of project.state?.sessions ?? []) {
       if (rows.has(s.id) || !relevant(s, now)) continue;
       const waits = waitsForYou(s, now);
-      const finished = s.turnDone ?? (s.cutOff ? s.last : null);
-      const place = placeOf({ asks: needsYou(s) === "asks", waits, working: s.status === "working", finished }, now);
-      rows.set(s.id, { project, session: s, place, waits, since: waits ? waitsSince(s) : place === "working" ? s.last : (finished ?? s.last), started: s.started });
+      const place = placeAt(s, now);
+      rows.set(s.id, { project, session: s, place, waits, since: waits ? waitsSince(s) : place === "working" ? s.last : (finishedAt(s) ?? s.last), started: s.started });
     }
   return [...rows.values()];
 }
@@ -59,36 +59,53 @@ function lineOf({ session: s, place }: Row): string | null {
 
 /** What it does, in a word of its colour, and since when. */
 function State({ row, now }: { row: Row; now: number }) {
-  const status = statusOf(row.session);
+  const state = stateOf(row.session, now);
   return (
-    <span className={`flex shrink-0 items-center gap-1 text-[11.5px] whitespace-nowrap ${row.place === "done" && !row.waits && !row.session.cutOff ? "text-slate-500" : status.className}`}>
-      {row.place === "working" && <Loader className="size-3 animate-spin [animation-duration:2.5s]" />}
-      {row.place === "done" && row.waits && <span className="size-2 rounded-full bg-added" />}
-      {status.word} · {since(row.since, now)}
+    <span className={`flex shrink-0 items-center gap-1 text-[11.5px] whitespace-nowrap ${lookOf(state).text}`}>
+      {stateWord(state)} · {since(row.since, now)}
+      <StateSign state={state} />
     </span>
   );
 }
 
-/** The board's columns, by what needs the user's attention (user, 2026-12-27): questions and finished turns do, what
- *  works or rests does not, and stands last. With an answer open, one column each. */
-const COLUMNS: Place[][] = [["asks"], ["done"], ["working", "quiet"]];
-const BESIDE_ANSWER: Place[][] = [
+/** The board's columns, by what needs the user's attention (user, 2026-12-27): questions and finished turns do and
+ *  always share the first one; what works stands in the middle, what rests last. With less room those two share one. */
+const COLUMNS: Place[][] = [["asks", "done"], ["working"], ["quiet"]];
+const FEWER_COLUMNS: Place[][] = [
   ["asks", "done"],
   ["working", "quiet"],
 ];
+/** What three columns need, so that a card still shows its project and its question. */
+const THREE_COLUMNS_PX = 900;
+
+/** Has the board itself room for three columns? Its own width counts, not the window's: the list of projects and an
+ *  open answer take theirs from it. */
+function useRoomy(root: React.RefObject<HTMLElement | null>): boolean {
+  const [roomy, setRoomy] = useState(true);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const measure = () => setRoomy(el.clientWidth >= THREE_COLUMNS_PX);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [root]);
+  return roomy;
+}
 
 /**
- * The board of the sessions. With an answer open beside it (`answering`) what is done moves below what asks, the
- * other column stays as it is; in a narrow window only what needs attention stays. The arrow keys go from card to
- * card, Enter opens one to answer it.
+ * The board of the sessions. What needs attention keeps its place whatever is open; in a narrow window with an answer
+ * open (`answering`) only that stays. The arrow keys go from card to card, Enter opens one to answer it.
  */
 export function Lanes({ rows, projects, now, chosen, onChoose, onMenu }: { rows: Row[]; projects: OverviewProject[]; now: number; chosen: string | null; onChoose: (id: string, answer: boolean) => void; onMenu: (e: React.MouseEvent, row: Row) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const air = useRef<HTMLDivElement>(null);
   const answering = chosen !== null;
+  const roomy = useRoomy(root);
   const lanes = lanesOf(rows);
-  const columns = (answering ? BESIDE_ANSWER : COLUMNS).map((places) => places.map((p) => lanes.find((l) => l.place === p)!));
-  const signature = `${answering} ${lanes.map((l) => l.rows.map((r) => r.session.id).join()).join("|")}`;
+  const columns = (roomy ? COLUMNS : FEWER_COLUMNS).map((places) => places.map((p) => lanes.find((l) => l.place === p)!));
+  const signature = `${roomy} ${answering} ${lanes.map((l) => l.rows.map((r) => r.session.id).join()).join("|")}`;
   useGlide(root, air, signature);
 
   // A card that changes its lane is drawn anew there: the keyboard goes with it
@@ -112,11 +129,11 @@ export function Lanes({ rows, projects, now, chosen, onChoose, onMenu }: { rows:
     const by = e.key === "ArrowRight" ? 1 : -1;
     for (let l = lane + by; ids[l]; l += by) if (ids[l].length) return cardOf(ids[l][Math.min(place, ids[l].length - 1)])?.focus();
   };
-  const words: Record<Place, { title: string; none: string; icon: LucideIcon; color: string; moves?: string }> = {
-    asks: { title: t("Needs you"), none: t("No session asks you something."), icon: Hand, color: "var(--color-changed)", moves: "lane-waves" },
-    done: { title: t("Done lately"), none: t("Nothing was finished in the last hour."), icon: CircleCheckBig, color: "var(--color-added)", moves: "lane-pulses" },
-    working: { title: t("At work"), none: t("No session is working."), icon: Hammer, color: "var(--color-ai)", moves: "lane-hammers" },
-    quiet: { title: t("Quiet"), none: t("No session rests."), icon: Coffee, color: "var(--color-slate-500)" },
+  const words: Record<Place, { title: string; none: string }> = {
+    asks: { title: t("Needs you"), none: t("No session asks you something.") },
+    done: { title: t("Done lately"), none: t("Nothing was finished in the last hour.") },
+    working: { title: t("At work"), none: t("No session is working.") },
+    quiet: { title: t("Quiet"), none: t("No session rests.") },
   };
   return (
     <div
@@ -129,7 +146,8 @@ export function Lanes({ rows, projects, now, chosen, onChoose, onMenu }: { rows:
       {columns.map((column, i) => (
         <div key={column[0].place} className={`flex min-h-0 min-w-0 flex-1 basis-0 flex-col gap-3 ${answering && i > 0 ? "max-[900px]:hidden" : ""}`}>
           {column.map((lane, below) => {
-            const { icon: Icon, color, title, moves } = words[lane.place];
+            const { title, none } = words[lane.place];
+            const { color } = lookOf(lane.place);
             const empty = lane.rows.length === 0;
             const last = below === column.length - 1;
             return (
@@ -144,14 +162,14 @@ export function Lanes({ rows, projects, now, chosen, onChoose, onMenu }: { rows:
               >
                 <h2 className="flex h-12 shrink-0 items-center gap-2.5 px-3 text-[16px] font-semibold text-slate-100">
                   {/* It moves while something lies in the lane (user, 2026-12-27) */}
-                  <Icon className={`size-5 shrink-0 ${empty ? "" : (moves ?? "")}`} style={{ color }} />
+                  <StateSign state={lane.place} moving={!empty} className="size-5" />
                   <span className="min-w-0 flex-1 truncate">{title}</span>
                   <span className="min-w-6 rounded-full px-2 text-center text-[12.5px] leading-6 text-slate-200" style={{ background: `color-mix(in srgb, ${color} 18%, transparent)` }}>
                     {lane.rows.length}
                   </span>
                 </h2>
                 {empty ? (
-                  <p className="px-3 pb-3 text-[12px] text-slate-500">{words[lane.place].none}</p>
+                  <p className="px-3 pb-3 text-[12px] text-slate-500">{none}</p>
                 ) : (
                   <ul className={`flex min-h-0 flex-col overflow-y-auto px-2.5 pt-0.5 pb-2.5 ${lane.place === "quiet" ? "gap-0.5" : "gap-2"}`}>
                     {lane.rows.map((row) => (

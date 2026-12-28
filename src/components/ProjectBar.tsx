@@ -13,7 +13,8 @@ import { Panel, QuickSettings } from "./HeaderBar";
 import { usePopover } from "./ProjectHeader";
 import { machineSettings, pinProjects, removeProject, reorderBar, setMachineSetting, setProject, type OverviewProject } from "../backend";
 import { needsYou, useNow, waitsForYou } from "../attention";
-import { ProjectMark, recentOf, relevant, reportOf, statusOf, useOverview, windowItems, type InWindow } from "./OverviewApp";
+import { lookOf, stateWord } from "./StateSign";
+import { ProjectMark, recentOf, relevant, reportOf, useOverview, windowItems, type InWindow } from "./OverviewApp";
 import { dropAt, followDrag, moved, type DropAt } from "../drag";
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
 import { useContextMenu } from "./ContextMenu";
@@ -366,7 +367,7 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
     const i = order.indexOf(p);
     const sessions = (p.state?.sessions ?? []).filter((s) => relevant(s, now));
     const r = reportOf(p, now);
-    const state = p.missing ? { word: t("folder missing"), className: "text-problem" } : r.asks ? statusOf(sessions.find((s) => needsYou(s) === "asks")!) : r.done ? { word: t("done"), className: "text-added" } : sessions.length ? { word: plural(sessions.length, "session"), className: "text-slate-500" } : null;
+    const state = p.missing ? { word: t("folder missing"), className: "text-problem" } : r.asks ? { word: stateWord("asks"), className: lookOf("asks").text } : r.done ? { word: stateWord("done"), className: lookOf("done").text } : sessions.length ? { word: plural(sessions.length, "session"), className: "text-slate-500" } : null;
     return (
       <li key={p.path}>
         <div
