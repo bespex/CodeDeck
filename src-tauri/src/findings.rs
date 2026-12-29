@@ -145,6 +145,11 @@ impl Found {
             .collect();
         FoundView { outside, pages: self.pages.clone() }
     }
+
+    /// Only the pages, of the sessions `of` names: what the overview shows; it looks nothing up on the disk.
+    pub fn pages_of(&self, of: impl Fn(&str) -> bool) -> FoundView {
+        FoundView { outside: Vec::new(), pages: self.pages.iter().filter(|p| of(&p.session)).cloned().collect() }
+    }
 }
 
 /// Whether a written file is one left outside the project at `root`.

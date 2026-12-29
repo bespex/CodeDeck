@@ -68,6 +68,11 @@ impl Starts {
         Self { listed: list(), accounts: None }
     }
 
+    /// As [`below`], from the list read already.
+    pub fn below(&self, root: &Path) -> Vec<PathBuf> {
+        self.listed.iter().filter(|p| p.path != root && p.path.starts_with(root)).map(|p| p.path.clone()).collect()
+    }
+
     pub fn of(&mut self, root: &Path) -> Result<(&'static dyn Harness, Option<String>), String> {
         let account = self.listed.iter().find(|p| p.path == root).and_then(|p| p.account.clone());
         let tools = crate::harness::all();

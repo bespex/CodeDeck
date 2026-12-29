@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::Locked;
 use crate::harness::conversation::{Interject, Said, Told};
 use crate::harness::{Conversation, Launch};
 
@@ -262,6 +263,23 @@ fn places_file() -> Option<PathBuf> {
     Some(crate::journal::state_dir()?.join("talk").join("places.json"))
 }
 
+/// Where a session was started last, if it is known. Asked for every session each time the state is told:
+/// the file is read again only when it changed.
+fn place_kept(session: &str) -> Option<String> {
+    type Places = std::collections::BTreeMap<String, String>;
+    type Stamp = (PathBuf, std::time::SystemTime, u64);
+    static LAST: std::sync::Mutex<Option<(Stamp, Places)>> = std::sync::Mutex::new(None);
+    let file = places_file()?;
+    let meta = std::fs::metadata(&file).ok()?;
+    let stamp = (file, meta.modified().ok()?, meta.len());
+    let mut last = LAST.locked();
+    if last.as_ref().is_none_or(|(of, _)| *of != stamp) {
+        let places = crate::store::read(&stamp.0);
+        *last = Some((stamp, places));
+    }
+    last.as_ref()?.1.get(session).cloned()
+}
+
 /// Remembers where a session was started now: led from the deck or in its terminal.
 pub fn remember_place(session: &str, deck: bool) {
     let Some(file) = places_file() else { return };
@@ -274,8 +292,7 @@ pub fn remember_place(session: &str, deck: bool) {
 /// Whether a session last ran led from the deck: as CodeDeck started it, else (started before
 /// CodeDeck kept the place) whether a holder ever kept its conversation.
 pub fn in_deck_last(session: &str) -> bool {
-    let kept: std::collections::BTreeMap<String, String> = places_file().map(|f| crate::store::read(&f)).unwrap_or_default();
-    kept.get(session).map_or_else(|| was_held(session), |place| place == "deck")
+    place_kept(session).map_or_else(|| was_held(session), |place| place == "deck")
 }
 
 /// `codedeck talk --harness <id> --session <id> [--resume] [--account <dir>] [--model <name>]

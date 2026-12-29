@@ -2084,10 +2084,59 @@ function mockAnswer(session: string, text: string) {
   say(700 + words.length * 60, { kind: "text", text: words.join(" "), parent: null });
   say(4000 + words.length * 60, { kind: "turn_done", ok: true, stopped: false, error: null, at: Date.now() + 4000 + words.length * 60 });
 }
-const mockDeckAsk = !live && new URLSearchParams(window.location.search).get("deck") === "ask";
+const mockDeck = live ? null : new URLSearchParams(window.location.search).get("deck");
+/** `?deck=long`: the same session with a long conversation, for measuring (`tools/perf.py`) */
+const mockDeckAsk = mockDeck === "ask" || mockDeck === "long";
 const MOCK_DECK_ASKS = "b07e11d4-6c3a-4f2e-8d90-1a2b3c4d5e6f";
 
+/** An answer about as long as a real one, with a list, a table and code. */
+const MOCK_LONG_ANSWER = Array.from(
+  { length: 6 },
+  (_, i) =>
+    `## Part ${i + 1}\n\nThe limiter in \`src/limit/part${i}.rs\` reads **its settings** once at the start and keeps them, so that a request costs no look into the environment; see \`config.rs:${i + 12}\`.\n\n- the first case is covered by a test\n- the second one is *not*, it needs a clock\n\n| Variable | Default |\n|:---|---:|\n| \`LIMIT_${i}\` | ${i * 10} |\n\n\`\`\`\nlet limit = Limit::from_env(${i})?;\n\`\`\`\n`,
+).join("\n");
+
+function mockLongTalk(turns: number): Told[] {
+  const told: Told[] = [];
+  for (let turn = 0; turn < turns; turn++) {
+    const at = Date.now() - (turns - turn) * 10 * 60_000;
+    told.push({ kind: "asked", text: `Go on with step ${turn + 1} of the plan`, images: 0, at });
+    for (let i = 0; i < 40; i++) {
+      const id = `l${turn}-${i}`;
+      told.push({ kind: "step", id, parent: null, what: i % 4 === 0 ? "write" : i % 4 === 1 ? "command" : "read", title: `file${i}.rs`, file: i % 4 === 1 ? null : `/home/me/projects/acme/acme-orbit-api/src/part${turn}/file${i}.rs`, detail: null });
+      told.push({ kind: "step_done", id, output: "ok", failed: false });
+    }
+    told.push({ kind: "text", text: MOCK_LONG_ANSWER, parent: null });
+    told.push({ kind: "turn_done", ok: true, stopped: false, error: null, at: at + 5 * 60_000 });
+  }
+  return told;
+}
+
+/** Preview only: streams an answer into the long conversation; the time each piece held the window at once (ms).
+ *  What is drawn later (gathered pieces) shows only in the CPU time `tools/perf.py` measures. */
+async function mockStream(pieces = 200, every = 30): Promise<{ mean: number; p95: number; max: number }> {
+  const took: number[] = [];
+  mockTell(MOCK_DECK_ASKS, { kind: "asked", text: "Sum it up", images: 0, at: Date.now() });
+  const size = Math.ceil(MOCK_LONG_ANSWER.length / pieces);
+  for (let i = 0; i < pieces; i++) {
+    const began = performance.now();
+    mockTell(MOCK_DECK_ASKS, { kind: "piece", text: MOCK_LONG_ANSWER.slice(i * size, (i + 1) * size), parent: null });
+    // What React draws at once, and the layout it asked for; not the wait for the next frame
+    await Promise.resolve();
+    document.body.getBoundingClientRect();
+    took.push(performance.now() - began);
+    await new Promise((r) => setTimeout(r, every));
+  }
+  mockTell(MOCK_DECK_ASKS, { kind: "text", text: MOCK_LONG_ANSWER, parent: null });
+  mockTell(MOCK_DECK_ASKS, { kind: "turn_done", ok: true, stopped: false, error: null, at: Date.now() });
+  took.sort((a, b) => a - b);
+  const round = (n: number) => Math.round(n * 10) / 10;
+  return { mean: round(took.reduce((a, b) => a + b, 0) / took.length), p95: round(took[Math.floor(took.length * 0.95)]), max: round(took[took.length - 1]) };
+}
+if (mockDeck === "long") (window as unknown as { mockStream: typeof mockStream }).mockStream = mockStream;
+
 function mockTalkSample(session?: string): Told[] {
+  if (mockDeck === "long" && session === MOCK_DECK_ASKS) return mockLongTalk(30);
   if (mockDeckAsk && session === MOCK_DECK_ASKS)
     return [
       { kind: "asked", text: "Which settings does the limiter read?", images: 0, at: Date.now() - 9 * 60_000 },

@@ -27,6 +27,24 @@ const NONE: TalkState = { talk: EMPTY_TALK, open: false, known: false, upTo: -1 
 const talks = new Map<string, Store<TalkState>>();
 let listening = false;
 
+/** Streamed text comes in dozens of pieces a second, and each drew the conversation: gathered this long (ms). */
+const PIECES_FOR = 80;
+const pieces = new Map<string, { text: string; timer: ReturnType<typeof setTimeout> }>();
+
+/** The pieces gathered for a session go into its conversation, before anything told after them. */
+function takePieces(session: string) {
+  const held = pieces.get(session);
+  if (!held) return;
+  dropPieces(session);
+  storeOf(session).set((was) => ({ ...was, talk: taken(was.talk, { kind: "piece", text: held.text, parent: null }) }));
+}
+
+/** Read whole again: what was gathered before belongs to the state replaced. */
+function dropPieces(session: string) {
+  clearTimeout(pieces.get(session)?.timer);
+  pieces.delete(session);
+}
+
 function storeOf(session: string): Store<TalkState> {
   let s = talks.get(session);
   if (!s) talks.set(session, (s = store(NONE)));
@@ -35,12 +53,13 @@ function storeOf(session: string): Store<TalkState> {
 
 function read(session: string) {
   void talkHeard(session)
-    .then((heard) =>
+    .then((heard) => {
+      dropPieces(session);
       storeOf(session).set((was) =>
         // Heard live in the meantime, further than this answer: it is the older one
         was.known && was.upTo > heard.told.length - 1 ? { ...was, open: heard.open, interject: !!heard.interject } : { talk: talkOf(heard.told), open: heard.open, interject: !!heard.interject, known: true, upTo: heard.told.length - 1 },
-      ),
-    )
+      );
+    })
     .catch((e) => console.warn("conversation not read", session, e));
 }
 
@@ -52,6 +71,15 @@ function listen() {
     const s = talks.get(session);
     // Not shown yet: it reads everything when it is
     if (!s || !s.get().known) return;
+    if (told.kind === "piece") {
+      // A subagent's words are not the answer being written (`taken`)
+      if (told.parent) return;
+      const held = pieces.get(session);
+      if (held) held.text += told.text;
+      else pieces.set(session, { text: told.text, timer: setTimeout(() => takePieces(session), PIECES_FOR) });
+      return;
+    }
+    takePieces(session);
     const was = s.get();
     if (n !== null && n <= was.upTo) return;
     // One is missing between what was read and this (it came while reading): read it whole again

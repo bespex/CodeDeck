@@ -1,7 +1,7 @@
 // The conversation as turns in the flow: a quiet line between them, the prompt, the work as one line
 // that opens, the answer, and what the session asks at the end of the running turn.
 
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ChevronDown, ChevronRight, Check, Flag, SquareTerminal } from "lucide-react";
 import { openUrl, type PublishedPage } from "../../../backend";
 import { LOCALE, plural, t } from "../../../i18n";
@@ -106,6 +106,11 @@ export function Turns({
   useEffect(() => {
     if (wanted) box.current?.querySelector(`[data-turn="${wanted.at}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [wanted]);
+  // A new list with every report of any session, mostly with the same pages: the turns keep theirs
+  const pagesKey = JSON.stringify(pages.filter((p) => p.session === session));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const ownPages = useMemo(() => pages.filter((p) => p.session === session), [pagesKey]);
+  const sessionTitle = useSessionMarks().of(session)?.title ?? t("AI session");
   const full = talk.turns.length - TURNS_IN_FULL;
   const last = talk.turns[talk.turns.length - 1];
   return (
@@ -135,7 +140,7 @@ export function Turns({
       {talk.turns.map((turn, i) => i >= from && (
         <Fragment key={i}>
           {talk.arrivals.filter((a) => a.before === i).map((a) => <Arrived key={`a${a.at}`} at={a.at} first={i === 0} />)}
-          <TurnBlock talk={talk} turn={turn} at={i} session={session} root={root} small={i < full && !turnHas(turn, needle)} current={i === current} color={color} pages={pages} onChoose={() => onCurrent(i)} />
+          <TurnBlock talk={talk} turn={turn} at={i} session={session} root={root} small={i < full && !turnHas(turn, needle)} current={i === current} color={color} pages={ownPages} title={sessionTitle} onCurrent={onCurrent} />
         </Fragment>
       ))}
       {talk.arrivals.filter((a) => a.before >= talk.turns.length).map((a) => <Arrived key={`a${a.at}`} at={a.at} first={talk.turns.length === 0} />)}
@@ -181,7 +186,15 @@ function turnChip(turn: Turn): string {
   return files ? plural(files, "file", "files") : t("nothing written");
 }
 
-function TurnBlock({
+/** Drawn again only when the turn itself changed: with every piece of streamed text the conversation is a new
+ *  object, its earlier turns are the same ones (`taken`), and a long conversation drew them all each time. Of
+ *  the conversation around it a turn shows only when the next one began (`pagesIn`). */
+const TurnBlock = memo(TurnBlockNow, (was, is) => {
+  const same = (Object.keys(is) as (keyof typeof is)[]).every((k) => k === "talk" || Object.is(was[k], is[k]));
+  return same && was.talk.turns[was.at + 1]?.at === is.talk.turns[is.at + 1]?.at && (was.at === was.talk.turns.length - 1) === (is.at === is.talk.turns.length - 1);
+});
+
+function TurnBlockNow({
   talk,
   turn,
   at,
@@ -191,7 +204,8 @@ function TurnBlock({
   current,
   color,
   pages,
-  onChoose,
+  title: sessionTitle,
+  onCurrent,
 }: {
   talk: Talk;
   turn: Turn;
@@ -202,14 +216,16 @@ function TurnBlock({
   current: boolean;
   color: string | undefined;
   pages: PublishedPage[];
-  onChoose: () => void;
+  /** The session's */
+  title: string;
+  onCurrent: (at: number | null) => void;
 }) {
+  const onChoose = () => onCurrent(at);
   const glance = useGlance();
   const goToPath = useGoToPath();
   const [opened, setOpened] = useOpenedIn(session, `turn ${at}`);
   const [work, setWork] = useOpenedIn(session, `work ${at}`);
   const answer = answerOf(turn);
-  const sessionTitle = useSessionMarks().of(session)?.title ?? t("AI session");
   const inProject = (file: string) => relativeTo(root, file);
   const results = resultsOf(talk, at, inProject);
   const published = pagesIn(talk, at, session, pages);

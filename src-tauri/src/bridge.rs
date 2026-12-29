@@ -343,12 +343,17 @@ const LIMIT_LOOKED_FOR: u64 = 15_000;
 /// most do within a few minutes; a development server never ends).
 const GOES_ON_WITHIN: u64 = 10 * 60_000;
 
+/// Changes of the sessions within this time reach the windows as one.
+const GATHER: Duration = Duration::from_millis(100);
+
 pub struct Bridge {
     inner: Mutex<Inner>,
     /// One snapshot at a time: two sessions writing at once must not race on one repository
     snapshotting: Mutex<()>,
     /// The windows showing this project: its events go to each of them
     labels: Mutex<Vec<String>>,
+    /// The state is on its way to the windows (`tell_state_soon`)
+    telling: std::sync::atomic::AtomicBool,
     /// The project, fixed for the bridge's life, and git for it
     /// The project it hears, for good
     project: Arc<Project>,
@@ -373,7 +378,7 @@ impl Bridge {
         let mut inner = Inner::default();
         inner.load_kept(root);
         let project = Arc::new(Project { root: root.to_path_buf() });
-        let bridge = Arc::new(Self { inner: Mutex::new(inner), snapshotting: Mutex::new(()), labels: Mutex::new(Vec::new()), project, git, journal: Journal::default() });
+        let bridge = Arc::new(Self { inner: Mutex::new(inner), snapshotting: Mutex::new(()), labels: Mutex::new(Vec::new()), telling: Default::default(), project, git, journal: Journal::default() });
         bridge.journal.write(&bridge.project.root, &journal::Line::opened(now_ms()), now_ms());
         // From now on every session that asks or finishes a turn is news; there is none yet
         crate::attention::observe(app, &bridge.project.root, Vec::new());
@@ -430,6 +435,35 @@ impl Bridge {
         crate::windows::overview_changed(app);
     }
 
+    /// Something about the sessions changed: told at once to the overview and to what calls the user, and to
+    /// the project's windows with what else comes in the next moment. A working session reports several times
+    /// a second, and each time the whole state was put together, sent and read by every window.
+    fn changed(&self, app: &AppHandle) {
+        crate::windows::overview_changed(app);
+        crate::attention::observe(app, &self.project.root, self.waits());
+        self.tell_state_soon(app);
+    }
+
+    /// The state to the project's windows after [`GATHER`], as it is then; one telling for all that ask meanwhile.
+    fn tell_state_soon(&self, app: &AppHandle) {
+        use std::sync::atomic::Ordering;
+        // No window: nobody to tell, and one that comes gets the state at once (`show_in`)
+        if self.labels.locked().is_empty() || self.telling.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (app, root) = (app.clone(), self.project.root.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(GATHER);
+            let Some(bridge) = crate::windows::known_bridge(&app, &root) else { return };
+            // Before the state is read: a change from here on asks for a telling of its own
+            bridge.telling.store(false, Ordering::Release);
+            let state = bridge.state();
+            for label in bridge.labels.locked().clone() {
+                let _ = app.emit_to(label.as_str(), ASSISTANT_CHANGED, state.clone());
+            }
+        });
+    }
+
     /// Sends the project's windows, if it has any, an event about the project.
     fn tell<S: Serialize + Clone>(&self, app: &AppHandle, event: &str, payload: S) {
         let labels = self.labels.locked().clone();
@@ -459,7 +493,7 @@ impl Bridge {
             inner.take_parked(&self.project.root)
         };
         if changed {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         }
     }
 
@@ -485,7 +519,7 @@ impl Bridge {
             take_remote(&mut inner.sessions, running)
         };
         if changed {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         }
     }
 
@@ -547,7 +581,7 @@ impl Bridge {
         let talks = app.state::<crate::talks::Talks>();
         let due: Vec<String> = due.into_iter().filter(|id| !talks.is_open(id)).collect();
         if !due.is_empty() && self.inner.locked().stop_expecting(&due) {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         }
     }
 
@@ -572,7 +606,7 @@ impl Bridge {
             }
         }
         if changed {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         }
     }
 
@@ -610,10 +644,20 @@ impl Bridge {
         self.state_with(&mut crate::projects::Starts::read())
     }
 
-    /// The state, with the list and accounts read already (the overview asks for every project at once).
-    pub fn state_with(&self, starts: &mut crate::projects::Starts) -> AssistantState {
+    /// The state as the overview needs it, which asks for every project at once and after each change
+    /// anywhere: without what only the project's own window shows (the signs of every session ever seen, files
+    /// left outside, each looked up on the disk, handovers). With 41 projects that was some 500 KB each time.
+    pub fn state_for_overview(&self, starts: &mut crate::projects::Starts) -> AssistantState {
+        self.put_together(starts, true)
+    }
+
+    fn state_with(&self, starts: &mut crate::projects::Starts) -> AssistantState {
+        self.put_together(starts, false)
+    }
+
+    fn put_together(&self, starts: &mut crate::projects::Starts, overview: bool) -> AssistantState {
         let start = starts.of(&self.project.root);
-        let nested = crate::projects::below(&self.project.root);
+        let nested = starts.below(&self.project.root);
         let inner = self.inner.locked();
         let harnesses = harness::all().iter().map(|h| HarnessInfo::of(*h)).collect();
         let root = self.project.root.clone();
@@ -630,11 +674,11 @@ impl Bridge {
             heard: inner.heard,
             usage: crate::usage::list(),
             harnesses,
-            sessions,
-            identities: inner.identity_list(),
+            identities: if overview { Vec::new() } else { inner.identity_list() },
             ruled: inner.ruled.clone(),
-            found: inner.found.view(),
-            handovers: inner.handovers.clone(),
+            found: if overview { inner.found.pages_of(|id| sessions.iter().any(|s| s.id == id)) } else { inner.found.view() },
+            handovers: if overview { Vec::new() } else { inner.handovers.clone() },
+            sessions,
         }
     }
 
@@ -706,7 +750,7 @@ impl Bridge {
                 inner.loaded = true;
                 inner.save_identities();
             }
-            me.tell(&app, ASSISTANT_CHANGED, me.state());
+            me.changed(&app);
             app.state::<crate::talks::Talks>().sync_bridge(&app, &me);
         });
     }
@@ -727,7 +771,7 @@ impl Bridge {
             took
         };
         if changed {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         }
     }
 
@@ -746,10 +790,10 @@ impl Bridge {
             }
         };
         if changed {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         } else {
             // Even if already ended, doors changed because the holder is gone
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         }
     }
 
@@ -790,13 +834,13 @@ impl Bridge {
             changed
         };
         if changed {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         }
     }
 
     /// Tells the windows the sessions again: what the computer offers changed, so do their doors.
     pub fn notify(&self, app: &AppHandle) {
-        self.tell(app, ASSISTANT_CHANGED, self.state());
+        self.changed(app);
     }
 
     /// The user's title and short name for a session, kept for the project.
@@ -806,7 +850,7 @@ impl Bridge {
             inner.rename(id, title, short);
             inner.save_identities();
         }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
+        self.changed(app);
     }
 
     /// The user's colour and short name for a session (T5); `reset` gives it back its own.
@@ -816,7 +860,7 @@ impl Bridge {
             inner.restyle(id, color, short, reset);
             inner.save_identities();
         }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
+        self.changed(app);
     }
 
     /// Copies a file a session left outside into the scratch folder; its project-relative path.
@@ -828,7 +872,7 @@ impl Bridge {
             inner.save_found();
             copy
         };
-        self.tell(app, ASSISTANT_CHANGED, self.state());
+        self.changed(app);
         copy
     }
 
@@ -844,7 +888,7 @@ impl Bridge {
             inner.found.forget(key);
             inner.save_found();
         }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
+        self.changed(app);
     }
 
     /// The user saw a session's finished turn: it no longer waits for them (until its next turn).
@@ -860,7 +904,7 @@ impl Bridge {
             }
         };
         if changed {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         }
     }
 
@@ -890,7 +934,7 @@ impl Bridge {
             inner.handovers.push(handover);
             crate::handovers::save(&root, &inner.handovers);
         }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
+        self.changed(app);
     }
 
     /// The request file of a handover, project-relative.
@@ -908,7 +952,7 @@ impl Bridge {
             handover.changed = now_ms();
             crate::handovers::save(&root, &inner.handovers);
         }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
+        self.changed(app);
         Ok(())
     }
 
@@ -919,7 +963,7 @@ impl Bridge {
             inner.forget(id);
             inner.save_identities();
         }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
+        self.changed(app);
     }
 
     /// Takes the given sessions off the list where they demonstrably no longer run (see [`tidy_verdict`]),
@@ -958,7 +1002,7 @@ impl Bridge {
             done
         };
         if !done.removed.is_empty() {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         }
         done
     }
@@ -1015,7 +1059,7 @@ impl Bridge {
             inner.save_identities();
             inner.sessions.get(id).and_then(|s| s.place.as_ref()).is_some_and(|p| p.remote.is_some())
         };
-        self.tell(app, ASSISTANT_CHANGED, self.state());
+        self.changed(app);
         Some(known)
     }
 
@@ -1106,10 +1150,7 @@ impl Bridge {
     /// The usage changed (`usage::take`): the project's windows, if it has any, show it. The overview
     /// is told once by whoever took it in, not per project.
     pub fn usage_changed(&self, app: &AppHandle) {
-        let labels = self.labels.locked().clone();
-        for label in labels {
-            let _ = app.emit_to(label.as_str(), ASSISTANT_CHANGED, self.state());
-        }
+        self.tell_state_soon(app);
     }
 
     /// How full one session's context is, as its status line said. The status line is redrawn often:
@@ -1128,7 +1169,7 @@ impl Bridge {
             None => false,
         };
         if changed {
-            self.tell(app, ASSISTANT_CHANGED, self.state());
+            self.changed(app);
         }
     }
 
@@ -1170,7 +1211,7 @@ impl Bridge {
         if taken.snapshot {
             self.tell(app, SNAPSHOT_TAKEN, ());
         }
-        self.tell(app, ASSISTANT_CHANGED, self.state());
+        self.changed(app);
         taken.context
     }
 
@@ -2307,7 +2348,7 @@ mod tests {
         let bridge = Bridge {
             inner: Mutex::new(Inner::default()),
             snapshotting: Mutex::new(()),
-            labels: Mutex::new(Vec::new()),
+            telling: Default::default(), labels: Mutex::new(Vec::new()),
             project: Arc::new(Project { root: root.clone() }),
             git: Arc::new(Git::new()),
             journal: Journal::quiet(),

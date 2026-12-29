@@ -567,6 +567,13 @@ body {
   pointer-events: none;
   animation: working-breathe 1.8s ease-in-out infinite;
 }
+/* Beside the coding agent the window mostly stands without focus (`inactive`, main.tsx). What moves without end
+   rests then: a single moving sign makes the whole window be put on the screen 60 times a second, about 7 %
+   of a core for the window and 15 to 20 % for the page (tools/perf.py, 2026-12-29, without a graphics card). */
+.inactive :is(.ai-dot, .sign-waves, .sign-pulses, .sign-hammers, .foot-dots i, .animate-spin, .animate-pulse),
+.inactive :is(.working-pill, .foot-asks)::after {
+  animation-play-state: paused;
+}
 /* The overview: it fades in over the project, the chosen session opens in the middle, the list of projects slides
    in from the left. Without moving the board itself: `glide.ts` measures its cards */
 @keyframes board-in {

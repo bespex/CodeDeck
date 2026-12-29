@@ -322,7 +322,7 @@ pub fn overview_state(app: &AppHandle) -> Vec<OverviewProject> {
             path: root.display().to_string(),
             color: format!("#{r:02x}{g:02x}{b:02x}"),
             // A folder that is gone gets no bridge: it would start hearing a path that is not there
-            state: root.is_dir().then(|| bridge_for(app, root).state_with(&mut starts)),
+            state: root.is_dir().then(|| bridge_for(app, root).state_for_overview(&mut starts)),
             missing: !root.is_dir(),
             summary: win.map_or(serde_json::Value::Null, |w| w.summary.locked().clone()),
             front: win.is_some_and(|w| last.as_deref() == Some(w.label.as_str())),
