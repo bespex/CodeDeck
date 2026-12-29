@@ -23,7 +23,7 @@ import { projectSwitched } from "./windowIcon";
 import { shownSessionMoves } from "./talk";
 import { FilesWidthContext, useLayout } from "./layout";
 import { ProjectsPanel } from "./components/ProjectsPanel";
-import { isApart, recentOf, useApart, useOverview } from "./components/OverviewApp";
+import { isApart, recentOf, useApart, useOverview } from "./projects";
 import { Splitter } from "./components/Splitter";
 import { Boundary } from "./components/Failures";
 import { t } from "./i18n";
@@ -82,7 +82,7 @@ export default function App() {
   const currentPath = useRef<string | null>(null);
   currentPath.current = project?.path ?? null;
   const openRef = useRef<(path: string, newWindow: boolean) => Promise<unknown>>(async () => {});
-  // Ctrl+Shift+G shows and hides the git commands from anywhere, Ctrl+Shift+P the project management
+  // Ctrl+Shift+G shows and hides the git commands from anywhere, Ctrl+L the control room
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === "Tab") {
@@ -104,8 +104,9 @@ export default function App() {
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") {
         e.preventDefault();
         setLogOpen((o) => !o);
-      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
-        // The overview of projects and sessions opens over the window and closes again (P for projects, user 2026-12-04)
+      } else if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l") {
+        // The control room opens over the window and closes again (L as in Leitstand and the global Ctrl+Alt+L, user
+        // 2026-12-29)
         e.preventDefault();
         manage(!managed.current);
       }

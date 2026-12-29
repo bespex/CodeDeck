@@ -11,9 +11,7 @@ import {
   Info,
   Keyboard,
   LayoutDashboard,
-  Menu,
   Settings,
-  SlidersHorizontal,
   Stethoscope,
   X,
 } from "lucide-react";
@@ -22,11 +20,11 @@ import { useAttentionSettings } from "../attention";
 import { openDialog } from "../dialogs";
 import { lang, t } from "../i18n";
 import { AttentionChoice, isQuiet, QuietChoice } from "./AttentionChoice";
-import { HOME_URL, manualUrl, SOURCE_URL } from "./Dialogs";
+import { HOME_URL, manualUrl, SOURCE_URL } from "../links";
 import { placeOf, usePopover } from "./ProjectHeader";
 import { useProjectLook } from "../projectLook";
 import { ProjectMark } from "./ProjectMark";
-import { useOverview } from "./OverviewApp";
+import { useOverview } from "../projects";
 import { perfReport } from "../perf";
 import { markName, shortNameOf } from "../groups";
 
@@ -65,12 +63,6 @@ export function HeaderBar({ project }: { project: ProjectInfo | null }) {
     </Tooltip>
   );
 }
-
-const iconButton = (on: boolean, onColor = false) =>
-  onColor
-    ? // On the project's colour: the bar's ink, a darkening for hover
-      `relative flex items-center gap-0.5 rounded-md p-1.5 text-current opacity-80 hover:bg-black/15 hover:opacity-100 ${on ? "bg-black/15 opacity-100" : ""}`
-    : `relative flex items-center gap-0.5 rounded-md p-1.5 text-slate-400 hover:bg-raised hover:text-slate-100 ${on ? "bg-raised text-slate-100" : ""}`;
 
 /** A menu hanging at the right end of the bar. */
 /** A menu under its button, right-aligned with it. Where that would leave the window (a button near
@@ -119,8 +111,8 @@ const Key = ({ children }: { children: string }) => <kbd className="text-[11px] 
  * What one switches in the course of a day, without a dialog; all takes effect at once and is kept
  * for this machine. A dot on the button tells that "do not disturb" is on.
  */
-/** @param inBar in the project bar (E8, at its foot since 2026-12-19): only the icon, no ▾, opening upwards */
-export function QuickSettings({ onColor = false, inBar = false }: { onColor?: boolean; inBar?: boolean }) {
+/** At the foot of the project bar, opening upwards; a gear, where one looks for the settings (user, 2026-12-29) */
+export function QuickSettings() {
   const menu = usePopover<HTMLDivElement>();
   const [settings] = useAttentionSettings();
   const unusual = isQuiet(settings);
@@ -130,16 +122,15 @@ export function QuickSettings({ onColor = false, inBar = false }: { onColor?: bo
         type="button"
         aria-haspopup="menu"
         aria-expanded={menu.open}
-        title={t("Quick settings")}
+        title={t("Quick settings and all settings")}
         onClick={() => menu.setOpen(!menu.open)}
-        className={iconButton(menu.open, onColor)}
+        className={`relative flex items-center rounded-md p-1.5 hover:bg-raised hover:text-slate-100 ${menu.open ? "bg-raised text-slate-100" : "text-slate-400"}`}
       >
-        <SlidersHorizontal className="size-4" />
-        {!inBar && <ChevronDown className={`size-3 ${onColor ? "opacity-70" : "text-slate-500"}`} />}
+        <Settings className="size-4" />
         {unusual && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-changed" />}
       </button>
       {menu.open && (
-        <Panel up={inBar}>
+        <Panel up>
           {/* No heading of its own: the button says what it is (user, 2026-12-03) */}
           <div className="h-1.5" />
           <div className="flex items-center gap-2 px-3 py-1 text-slate-200">
@@ -182,8 +173,9 @@ export async function reportProblem() {
   void openUrl(`${SOURCE_URL}/issues/new?body=${encodeURIComponent(body)}`);
 }
 
-/** @param inBar in the project bar (user, 2026-12-09; beside the logo since 2026-12-19): opens downwards from the left */
-export function AppMenu({ onColor = false, inBar = false }: { onColor?: boolean; inBar?: boolean }) {
+/** Behind the logo at the top left, where one looks for the menu of an app (user, 2026-12-29).
+ *  @param missing essentials the computer check misses: a dot at the logo and at the entry that tells more */
+export function AppMenu({ missing }: { missing: string[] }) {
   const menu = usePopover<HTMLDivElement>();
   const [copied, setCopied] = useState(false);
   // What the backend knows, and what only the window knows; for a bug report or a chat
@@ -202,13 +194,14 @@ export function AppMenu({ onColor = false, inBar = false }: { onColor?: boolean;
     action();
   };
   return (
-    <div ref={menu.ref}>
-      <button type="button" aria-haspopup="menu" aria-expanded={menu.open} title={t("CodeDeck menu")} onClick={() => menu.setOpen(!menu.open)} className={iconButton(menu.open, onColor)}>
-        {/* Not ⋯ (the project list has its own right below) and not the logo, which folds the column (user, 2026-11-24) */}
-        <Menu className="size-4" />
+    <div ref={menu.ref} className="relative">
+      <button type="button" aria-haspopup="menu" aria-expanded={menu.open} aria-label={t("CodeDeck menu")} title={[t("CodeDeck menu"), missing.length > 0 && t("CodeDeck needs something that is missing: {names}.", { names: missing.join(", ") })].filter(Boolean).join("\n")} onClick={() => menu.setOpen(!menu.open)} className={`group/logo relative flex items-center gap-1 rounded-md py-1 pr-1 pl-1.5 transition-colors hover:bg-raised ${menu.open ? "bg-raised" : ""}`}>
+        <img src="/codedeck.svg" alt="" className="size-6 transition-transform duration-150 group-hover/logo:scale-110" />
+        <ChevronDown className="size-3 text-slate-400" />
+        {missing.length > 0 && <span className="absolute top-0.5 left-7 size-2 rounded-full border border-panel bg-problem" />}
       </button>
       {menu.open && (
-        <Panel width="w-[270px]" fromLeft={inBar}>
+        <Panel width="w-[270px]" fromLeft>
           {/* Order and names: user, 2026-11-21; git's commands stay at the status bar and Ctrl+Shift+G */}
           <div className="p-1">
             <Item icon={<Info className="size-4" />} label={t("About CodeDeck")} onClick={run(() => openDialog({ kind: "about" }))} />
@@ -216,7 +209,7 @@ export function AppMenu({ onColor = false, inBar = false }: { onColor?: boolean;
             <Item icon={<Settings className="size-4" />} label={t("Settings…")} onClick={run(() => void openSettings())} />
           </div>
           <div className="border-t border-overlay-line p-1">
-            <Item icon={<Hand className="size-4" />} label={t("Welcome and computer check")} onClick={run(() => void openWelcome())} />
+            <Item icon={<Hand className="size-4" />} label={t("Welcome and computer check")} aside={missing.length > 0 && <span className="size-2 rounded-full bg-problem" />} onClick={run(() => void openWelcome())} />
             <Item icon={<LayoutDashboard className="size-4" />} label={t("Tutorial: project window")} onClick={run(() => openDialog({ kind: "windowHelp" }))} />
             <Item icon={<Keyboard className="size-4" />} label={t("Tutorial: keyboard shortcuts")} onClick={run(() => openDialog({ kind: "shortcuts" }))} />
           </div>

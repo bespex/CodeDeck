@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ProjectMarkSpec } from "../backend";
+import type { OverviewProject, ProjectMarkSpec } from "../backend";
+import { markName } from "../groups";
 import { EMOJI, inkOn, MARK_COLORS, markOf, searchIcons, useLucide } from "../marks";
 import { t } from "../i18n";
 import { useEscape } from "./DialogFrame";
@@ -105,7 +106,7 @@ export function MarkPicker(props: {
           <ProjectMark mark={mark} color={props.color} name={props.name} size={44} shape={shape} />
           <div className="min-w-0">
             <p className="truncate font-semibold text-slate-100">{t("Mark for {name}", { name: props.name })}</p>
-            <p className="text-[11px] text-slate-500">{props.note ?? t("Shows in the overview, the window and its taskbar icon")}</p>
+            <p className="text-[11px] text-slate-500">{props.note ?? t("Shows in the control room, the window and its taskbar icon")}</p>
           </div>
           <span className="ml-auto">
             <ProjectMark mark={mark} color={props.color} name={props.name} size={16} shape={shape} />
@@ -208,4 +209,9 @@ export function MarkPicker(props: {
 /** An account's mark: a hexagon, so it is never taken for a project (circle) or a session. */
 export function AccountMark({ account, size = 14 }: { account: { mark: ProjectMarkSpec | null; color: string; name: string }; size?: number }) {
   return <ProjectMark mark={account.mark} color={account.color} name={account.name} size={size} shape="hexagon" />;
+}
+
+/** The mark of a project as the backend lists it: the one chosen in the picker; its first letter on its colour until then. */
+export function MarkOf({ project, size = 20 }: { project: OverviewProject; size?: number }) {
+  return <ProjectMark mark={project.mark} color={project.color} name={markName(project.path, project.name)} size={size} />;
 }

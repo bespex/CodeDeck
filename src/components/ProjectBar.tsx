@@ -1,5 +1,5 @@
 // The project bar (E8, docs/ENTSCHLACKEN.md 2): a narrow column of the projects one keeps at hand. The
-// button on top opens the overview of projects and sessions and says how many wait in all of them (E32); a right
+// tile on top opens the control room (the overview of projects and sessions) and says how many wait in all of them (E32); a right
 // click on it or on a free place of the bar lists every project in its groups (`Picker`: search, pin); the bar holds the pinned projects with mark and short name, and under a line, for a while, the projects that are not pinned but report: a session asks or
 // finished a turn nobody looked at yet; the project this window shows stands there too while shown.
 // The pinned ones stand in an order of their own, dragged here or moved in the menu (user, 2026-12-13): the order
@@ -14,7 +14,8 @@ import { usePopover } from "./ProjectHeader";
 import { machineSettings, pinProjects, removeProject, reorderBar, setMachineSetting, setProject, type OverviewProject } from "../backend";
 import { needsYou, useNow, waitsForYou } from "../attention";
 import { lookOf, stateWord } from "./StateSign";
-import { ProjectMark, recentOf, relevant, reportOf, useOverview, windowItems, type InWindow } from "./OverviewApp";
+import { recentOf, relevant, reportOf, useOverview, windowItems, type InWindow } from "../projects";
+import { MarkOf } from "./ProjectMark";
 import { dropAt, followDrag, moved, type DropAt } from "../drag";
 import { nameIn, sectionsOf, shortNameOf } from "../groups";
 import { useContextMenu } from "./ContextMenu";
@@ -162,28 +163,24 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
       className="flex min-h-0 w-full flex-1 flex-col items-center"
     >
       {picking && <Picker at={picking} projects={projects} inWindow={inWindow} onManage={onManage} onClose={() => setPicking(null)} />}
-      {/* On top again (user, 2026-12-19: at the foot it was overlooked): all projects, and beside it what the
-          bar holds, shown and switched in one (a sign on the button was too small). Inside the bar, so a right
-          click here opens every project too */}
-      {/* Two columns, as the logo and the menu above: the projects under the logo, the mode under the menu */}
-      <div className={`grid ${BAR_HEIGHT} w-full shrink-0 grid-cols-2 place-items-center border-b border-line px-0.5`}>
-        <button
-          type="button"
-          aria-label={t("Projects and sessions")}
-          title={[t("The sessions of all projects, and every project · Ctrl+Shift+P"), waiting.length > 0 && t("{sessions} waiting for you · Ctrl+. goes to the next", { sessions: plural(waiting.length, "session") }), t("Right click: switch projects fast")].filter(Boolean).join("\n")}
-          onClick={onManage}
-          className="relative rounded-md p-1.5 text-slate-400 transition-colors hover:bg-raised hover:text-slate-100"
-        >
-          <LayoutGrid className="size-4" />
-          {waiting.length > 0 && (
-            <span className={`absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-[9px] leading-none font-bold text-[#14161a] ${asking ? "bg-changed" : "bg-added"}`}>
-              {Math.min(waiting.length, 99)}
-            </span>
-          )}
-        </button>
-        <BarModeSelect />
-      </div>
-      <ul ref={list} className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto pt-1.5 pb-2 [scrollbar-width:none]">
+      {/* The way to the control room, plain to see: a tile with its name across the bar (user, 2026-12-29: a bare
+          sign beside another one was overlooked). Inside the bar, so a right click here opens every project too */}
+      <button
+        type="button"
+        title={[t("Control room: the sessions of all projects, and every project · Ctrl+L"), waiting.length > 0 && t("{sessions} waiting for you · Ctrl+. goes to the next", { sessions: plural(waiting.length, "session") }), t("Right click: switch projects fast")].filter(Boolean).join("\n")}
+        onClick={onManage}
+        className="relative mt-2 mb-1.5 flex w-[calc(100%-12px)] shrink-0 flex-col items-center gap-1 rounded-lg border border-brand/50 bg-brand/15 px-0.5 pt-1.5 pb-1 text-slate-100 transition-colors hover:border-brand hover:bg-brand/25"
+      >
+        <LayoutGrid className="size-5 text-brand" />
+        <span className="text-center text-[11px] leading-3 font-semibold">{t("Control room")}</span>
+        {waiting.length > 0 && (
+          <span className={`absolute -top-1.5 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none font-bold text-[#14161a] ${asking ? "bg-changed" : "bg-added"}`}>
+            {Math.min(waiting.length, 99)}
+          </span>
+        )}
+      </button>
+      <BarModeSelect />
+      <ul ref={list} className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto pt-0.5 pb-2 [scrollbar-width:none]">
         {pinned.map((p, i) => (
           <Fragment key={p.path}>
             {recent && i === openOnes && i > 0 && <li aria-hidden className="my-0.5 w-6 border-t border-line" />}
@@ -197,16 +194,16 @@ export function ProjectBar({ inWindow, onManage }: { inWindow: InWindow; onManag
           </>
         )}
       </ul>
-      {/* At the foot, in the row of the other columns' status bars: the quick settings, opening upwards */}
+      {/* At the foot, in the row of the other columns' status bars: the settings, opening upwards */}
       <div onContextMenu={(e) => e.stopPropagation()} className={`zone-bar flex ${BAR_HEIGHT} w-full shrink-0 items-center justify-center border-t border-line bg-panel`}>
         <div className="relative">
-          <QuickSettings inBar />
+          <QuickSettings />
         </div>
       </div>
       {drag && dragged && (
         <div style={drag.ghost} className="surface-overlay pointer-events-none fixed z-50 flex flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 shadow-lg select-none">
           <span className="flex size-8 items-center justify-center">
-            <ProjectMark project={dragged} size={24} />
+            <MarkOf project={dragged} size={24} />
           </span>
           <BarName name={nameOf(dragged)} className="text-slate-100" />
         </div>
@@ -278,7 +275,7 @@ function BarEntry(props: {
         className={`flex w-full flex-col items-center gap-0.5 rounded-md px-0.5 pt-1 pb-0.5 transition-opacity hover:!opacity-100 ${props.dragging ? "cursor-grabbing" : ""} ${props.shown ? "project-shown bg-raised" : props.dragging ? "" : "hover:bg-raised/60"}`}
       >
         <span className={`relative flex size-8 items-center justify-center rounded-md ${p.missing ? "opacity-40 grayscale" : ""} ${props.shown ? "ring-2 ring-brand" : ""} ${props.passing ? "outline-1 outline-offset-1 outline-slate-500 outline-dashed" : ""}`}>
-          <ProjectMark project={p} size={24} />
+          <MarkOf project={p} size={24} />
           {report.asks > 0 && (
             <span className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-changed px-0.5 text-[9px] leading-none font-bold text-[#14161a]">
               {Math.min(report.asks, 99)}
@@ -380,7 +377,7 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
           title={p.missing ? `${p.path}\n${t("The folder no longer exists")}` : p.path}
           className={`group flex h-8 cursor-pointer items-center gap-2 rounded-md px-1.5 ${i === at ? "bg-overlay-hover" : ""} ${inWindow.current === p.path ? "text-slate-100" : "text-slate-300"}`}
         >
-          <ProjectMark project={p} size={18} />
+          <MarkOf project={p} size={18} />
           <span className={`min-w-0 flex-1 truncate ${p.missing ? "text-slate-500 line-through" : ""}`}>{nameIn(p.name, sectionOf(p))}</span>
           {/* Pins only where the bar holds the pinned ones */}
           {mode === "pinned" && (
@@ -415,7 +412,7 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
         <button
           type="button"
           onClick={() => (onClose(), onManage())}
-          title={t("All projects and their sessions; add, pin and remove projects · Ctrl+Shift+P")}
+          title={t("Control room: all projects and their sessions; add, pin and remove projects · Ctrl+L")}
           className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-overlay-line px-2 text-slate-200 hover:border-brand hover:bg-overlay-hover"
         >
           <ListTree className="size-3.5 text-brand" />
@@ -455,8 +452,8 @@ export function Picker({ at: where, projects, inWindow, onManage, onClose }: { a
 }
 
 /**
- * What the bar holds, as a choice (user, 2026-12-19: a bare pin read as "pin this", not as a state): its
- * sign on a set-in ground with ▾, a click lists both ways with a check at the one that holds.
+ * What the bar holds, as the heading of its projects (user, 2026-12-29; a sign beside the control room competed
+ * with it): a click lists both ways with a check at the one that holds.
  */
 function BarModeSelect() {
   const mode = useBarMode();
@@ -465,20 +462,18 @@ function BarModeSelect() {
     ["pinned", Pin, t("Pinned")],
     ["recent", History, t("Last used")],
   ];
-  const Sign = mode === "recent" ? History : Pin;
   return (
-    <div ref={menu.ref} className="relative">
+    <div ref={menu.ref} className="relative w-full shrink-0 border-t border-line pt-1">
       <button
         type="button"
         aria-haspopup="menu"
         aria-expanded={menu.open}
-        aria-label={t("Project bar")}
         title={`${t("Project bar")}: ${mode === "recent" ? t("Last used") : t("Pinned")}`}
         onClick={() => menu.setOpen(!menu.open)}
-        className={`flex h-6 items-center rounded-md border border-line bg-base/60 pr-0.5 pl-1 text-slate-300 transition-colors hover:border-slate-500 hover:text-slate-100 ${menu.open ? "border-slate-500 text-slate-100" : ""}`}
+        className={`flex h-5 w-full items-center justify-center gap-px text-[10px] whitespace-nowrap transition-colors hover:bg-raised hover:text-slate-100 ${menu.open ? "bg-raised text-slate-100" : "text-slate-400"}`}
       >
-        <Sign className="size-3.5" />
-        <ChevronDown className="size-2.5 text-slate-500" />
+        {mode === "recent" ? t("Recently") : t("Pinned")}
+        <ChevronDown className="size-2.5 shrink-0 text-slate-500" />
       </button>
       {menu.open && (
         <Panel width="w-[200px]" fromLeft>

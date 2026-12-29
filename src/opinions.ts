@@ -4,7 +4,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { sessionReport, type AssistantState, type RepoStatus, type Session } from "./backend";
-import { repoOf } from "./components/FileCard";
+import { repoOf } from "./git";
 import { takerOf } from "./review";
 import { parseReview, type Finding } from "./reviewResult";
 

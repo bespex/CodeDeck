@@ -19,13 +19,8 @@ import { useWindowHelp, WindowHelp } from "./WindowHelp";
 import { AttentionChoice, QuietChoice } from "./AttentionChoice";
 import { DialogFrame, useEscape } from "./DialogFrame";
 import { WebAccess } from "./WebAccess";
+import { HOME_URL, SOURCE_URL } from "../links";
 import { BarModeChoice } from "./ProjectBar";
-
-/** The page of the app; bespex.run/codedeck once the website has moved to bespex.run. */
-export const HOME_URL = "https://bespex.github.io/codedeck/";
-export const SOURCE_URL = "https://github.com/bespex/CodeDeck";
-/** The manual on the website, in the language of the interface. */
-export const manualUrl = () => `https://bespex.run/codedeck/manual/${lang}/`;
 
 /** The open dialog, over the whole window. */
 export function Dialogs({ assistant }: { assistant: AssistantState }) {
@@ -187,9 +182,9 @@ export function Shortcuts() {
     [`${t("Ctrl")}+1–4`, t("Switch between the tabs of the deck (Conversation, Workbench, Changes, Activity)")],
     [`${t("Ctrl")}+G`, t("Git actions of the project's repository: commit, pull, push, fetch")],
     [t("Ctrl+Shift+G"), t("Git commands CodeDeck ran")],
-    [t("Ctrl+Shift+P"), t("Open or close the overview of projects and sessions")],
+    [t("Ctrl+L"), t("Open or close the control room: projects and sessions")],
     ["Alt+↓ / Alt+↑", t("Conversation of the next or previous session in the deck")],
-    [t("Ctrl+."), t("Next session that waits for you, of any project; in the overview: on in its list")],
+    [t("Ctrl+."), t("Next session that waits for you, of any project; in the control room: on in its list")],
     ["Alt+W", t("Conversation of the next session in the deck that waits for you")],
     [t("Ctrl+F"), t("In the conversation: search prompts and answers; Enter goes to the next match")],
     [t("Ctrl+click"), t("On a project or folder: open it in a new window. On a commit or snapshot in Changes: compare with the point shown")],

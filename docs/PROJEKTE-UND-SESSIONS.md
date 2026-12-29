@@ -1,4 +1,7 @@
-# Projekte und Sessions: die Übersicht über alle Projekte
+# Leitstand: Projekte und Sessions
+
+Name seit 2026-12-28 (Nutzer): „Leitstand“, englisch „Control room“, mit dem Untertitel „PROJEKTE UND SESSIONS“ in der
+Überschrift; vorher „Alle Projekte“. Ältere Texte und der Code (`OverviewApp`, Fenster `overview`) nennen ihn Übersicht.
 
 Konzept, abgestimmt mit dem Nutzer am 2026-12-27 (D38). Click-Dummy der ersten
 Fassung mit Spalten: `design/click-dummy/uebersicht.html`.
@@ -12,10 +15,10 @@ Aktivität gibt es nur dort.
 
 ## 2. Die Grenze: antworten ja, beurteilen nein
 
-Die Übersicht hält Sessions am Laufen. Sie darf nicht zur Hauptumgebung werden; jeder Wunsch nach mehr wird an dieser
+Der Leitstand hält Sessions am Laufen. Er darf nicht zur Hauptumgebung werden; jeder Wunsch nach mehr wird an dieser
 Tabelle gemessen.
 
-| In der Übersicht | Nur im Projekt |
+| Im Leitstand | Nur im Projekt |
 |---|---|
 | Sessions aller Projekte, Wartendes oben | Dateibaum, Änderungen, Werkbank, Aktivität |
 | Letzte Runde: Prompt, Antwort, offene Frage | Ganzer Verlauf, Suche |
@@ -67,23 +70,23 @@ ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind
 | | Über dem Projekt (Standard) | In eigenem Fenster |
 |---|---|---|
 | Projekt öffnen | wechselt im selben Fenster; hat es schon ein eigenes, kommt dieses nach vorn | sein Fenster kommt nach vorn, sonst öffnet sich ein neues (`windows::open`) |
-| Die Übersicht danach | macht dem Projekt Platz | bleibt stehen |
-| `Strg+Umschalt+P` im Projekt | legt sie darüber, noch einmal oder Esc zurück | holt ihr Fenster nach vorn |
-| ⧉ | löst sie heraus | schließt ihr Fenster, sie liegt wieder über dem Projekt |
+| Der Leitstand danach | macht dem Projekt Platz | bleibt stehen |
+| `Strg+L` oder die Kachel „Leitstand“ im Projekt | legt ihn darüber, noch einmal oder Esc zurück | holt sein Fenster nach vorn |
+| ⧉ | löst ihn heraus | schließt sein Fenster, er liegt wieder über dem Projekt |
 
-- Über dem Projekt lässt sie einen Rand, an dem das Projekt abgedunkelt zu sehen ist; das Projekt bleibt dahinter geladen, wie es verlassen wurde.
-- Ein Rahmen aus Licht in der Akzentfarbe kennzeichnet sie als den Ort, an dem alle Projekte zusammenlaufen (Nutzer,
-  2026-12-28). Er folgt der Stilachse „Effekte“: ohne Effekte eine Lichtkante, oben am hellsten; dezent und reich eine Aura
+- Über dem Projekt lässt er einen Rand, an dem das Projekt abgedunkelt zu sehen ist; das Projekt bleibt dahinter geladen, wie es verlassen wurde.
+- Ein Rahmen aus Licht in der Akzentfarbe kennzeichnet ihn als den Ort, an dem alle Projekte zusammenlaufen (Nutzer,
+  2026-12-28). Der Rahmen folgt der Stilachse „Effekte“: ohne Effekte eine Lichtkante, oben am hellsten; dezent und reich eine Aura
   rundum. Über dem Projekt strahlt er nach außen, im eigenen Fenster nach innen; leuchtet dort der Fensterrand, weil etwas
   wartet, tritt er zurück (`board-lit`, `--cd-board-*` in `src/index.css`).
-- Es gibt höchstens ein Fenster der Übersicht. Ob es offen war, merkt sich CodeDeck für den nächsten Start.
-- Ohne Projektfenster ist die Übersicht die Startseite; öffnet man ein Projekt, tritt sie zurück und dessen Fenster erscheint
-  (steht sie in eigenem Fenster, bleibt sie).
-- Wer ihr eigenes Fenster schließt, während Projektfenster offen sind, hat sie wieder über dem Projekt.
+- Es gibt höchstens ein Fenster des Leitstands. Ob es offen war, merkt sich CodeDeck für den nächsten Start.
+- Ohne Projektfenster ist der Leitstand die Startseite; öffnet man ein Projekt, tritt er zurück und dessen Fenster erscheint
+  (steht er in eigenem Fenster, bleibt er).
+- Wer sein eigenes Fenster schließt, während Projektfenster offen sind, hat ihn wieder über dem Projekt.
 - Der Knopf oben in der Projektleiste zeigt, wie viele Sessions über alle Projekte warten.
 - Unten steht der Verbrauch aller verbundenen KI-Konten (Nutzer, 2026-12-28): je Konto jedes Limit mit Balken und Prozent, ein
   aufgebrauchtes mit der Zeit bis zum Neubeginn; ein Klick klappt die Einzelheiten auf.
-- `Strg+.` geht zur nächsten wartenden Session, der Cursor steht dann in ihrem Eingabefeld: in der Übersicht weiter in der
+- `Strg+.` geht zur nächsten wartenden Session, der Cursor steht dann in ihrem Eingabefeld: im Leitstand weiter in der
   Bahn, im Projektfenster zur Session in ihrem Projekt. Fragende zuerst, jede einmal, dann von vorn; eine unbeantwortete
   Frage hält die übrigen nicht auf (`nextWaiting` in `src/overviewModel.ts`).
 - Wayland: Ein vorhandenes Fenster kommt womöglich nicht nach vorn, sondern meldet sich nur in der Taskleiste.
@@ -93,12 +96,12 @@ ihrer nicht angesehenen Dateien bleibt stehen, bis sie im Projekt angesehen sind
 - **Bauteile des Gesprächs wiederverwenden** (`Turns.tsx`, `RequestBand.tsx`, `QuickAnswer.tsx`, `Composer.tsx`), nicht
   nachbauen: nur die letzte Runde, Eingabefeld ohne Modell- und Moduswahl. Stellen, die ein offenes Projekt erwarten
   (`goToPath`, `useSessionMarks`), öffnen hier das Projekt oder bekommen ihre Angaben von außen (`glance.ts`).
-- **Ein Entwurf je Session:** Das Feld der Übersicht und das des Projekts zeigen denselben angefangenen Text, auch in zwei
+- **Ein Entwurf je Session:** Das Feld des Leitstands und das des Projekts zeigen denselben angefangenen Text, auch in zwei
   Fenstern (`onDraftChanged`).
 - **Sessions aller Projekte:** kommen aus `overview_state` (`useOverview`), Deck und Terminal zusammen, jede in dem
   Projekt, in dem sie läuft.
 - **Ereignisse:** `talks.rs` `tell` schickt Gesagtes an die Fenster, die das Projekt zeigen, und an jedes, das das Gespräch
-  gelesen hat (`talk_heard`): so hört es auch die Übersicht, in eigenem Fenster und über einem anderen Projekt. `talk_heard` und `talk_say` hängen an keinem Projekt.
+  gelesen hat (`talk_heard`): so hört es auch der Leitstand, in eigenem Fenster und über einem anderen Projekt. `talk_heard` und `talk_say` hängen an keinem Projekt.
 - **Zahl der nicht angesehenen Dateien:** Das Backend liest Status, Diff und Snapshots eines Projekts auch ohne Fenster
   (`project_work`); gezählt wird mit derselben Regel wie im Projekt (`src/unviewed.ts`, `writersOf`, `reviewed.ts`), nur für
   die gewählte Session. Gelöschte Dateien zählen nicht: Sie haben in Änderungen keinen Kreis.

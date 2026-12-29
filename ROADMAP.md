@@ -2,7 +2,7 @@
 
 Ziel: CodeDeck zeigt, was der Chat nicht zeigt (Sessions, Dateien, Änderungen, Entwürfe, Plan), und gibt Referenzen statt eigener Abläufe, mit drei Reitern und ruhigen Ansichten; veröffentlicht als 0.6.0 mit passender Hilfe und Webseite.
 
-Stand: 2026-12-27
+Stand: 2026-12-29
 
 Konzept in `docs/ENTSCHLACKEN.md`; Einzelheiten je Etappe, Testläufe und Arbeitsweise in `docs/UMSETZUNG.md` unter „E: CodeDeck entschlacken“.
 
@@ -297,6 +297,9 @@ Ziel: Sessions aller Projekte lassen sich an einer Stelle beantworten; geprüft 
 - [x] T150 Übersicht: Leiste unten mit dem Verbrauch aller KI-Konten
 - [x] T151 Übersicht: Rahmen aus Licht, Lichtkante oder Aura nach den Effekten des Themes
 - [x] T152 Übersicht: Gespräch in der Mitte, Bahnen ohne eigene Farbe
+- [x] T153 Übersicht heißt Leitstand, mit dem Untertitel „Projekte und Sessions“
+- [x] T154 Projektleiste: Leitstand als Kachel (`Strg+L`), Logo als App-Menü, Zahnrad am Fuß
+- [x] T155 Gemeinsame Daten und Regeln zu Projekten aus der Ansicht nach `src/projects.ts`
 
 Prüfung: Einen Arbeitstag mit mindestens drei Projekten geführt: Wartendes nacheinander beantwortet, zum Prüfen ins Projekt und zurück, einmal mit der Übersicht in eigenem Fenster; die letzte Runde reicht zum Antworten.
 

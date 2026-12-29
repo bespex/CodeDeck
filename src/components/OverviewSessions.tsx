@@ -18,9 +18,9 @@ import { useTalk } from "../talk";
 import { useUnviewed } from "../unviewed";
 import type { MenuItem } from "./ContextMenu";
 import { shortNameOf } from "../groups";
-import { ProjectMark, relevant } from "./OverviewApp";
+import { relevant } from "../projects";
 import { finishedAt, lookOf, placeAt, StateSign, stateOf, stateWord } from "./StateSign";
-import { AccountMark } from "./ProjectMark";
+import { AccountMark, MarkOf } from "./ProjectMark";
 import { Composer } from "./views/conversation/Composer";
 import { GlanceContext, useGlance } from "./views/conversation/glance";
 import { LimitNote } from "./views/conversation/LimitNote";
@@ -210,7 +210,7 @@ function Card({ row, now, name, chosen, onChoose, onMenu }: { row: Row; now: num
       <button type="button" data-overview-session={row.session.id} aria-expanded={chosen} title={`${name}\n${titleOf(row.session)}\n${t("Click: its last turn · double click: open in the project")}`} className="block w-full text-left outline-none">
         {quiet ? (
           <span className="flex h-8 items-center gap-2 px-2">
-            <ProjectMark project={row.project} size={18} />
+            <MarkOf project={row.project} size={18} />
             <span className="max-w-[60%] shrink-0 truncate font-semibold text-slate-200">{name}</span>
             <span className="min-w-0 flex-1 truncate text-slate-400">{titleOf(row.session)}</span>
             <span className="shrink-0 text-[11.5px] text-slate-500">{since(row.since, now)}</span>
@@ -218,7 +218,7 @@ function Card({ row, now, name, chosen, onChoose, onMenu }: { row: Row; now: num
         ) : (
           <>
             <span className="flex h-8 items-center gap-2 px-2.5 pt-1">
-              <ProjectMark project={row.project} size={22} />
+              <MarkOf project={row.project} size={22} />
               <span className={`min-w-0 flex-1 truncate text-[15px] font-bold ${row.waits ? "text-slate-50" : "text-slate-200"}`}>
                 {name}
               </span>
@@ -262,7 +262,7 @@ export function SessionPane({ row, name, now, write, onOpen, onClose, onError }:
   return (
     <section aria-label={titleOf(s)} className="answer-in answer-lit flex min-h-0 min-w-[340px] flex-1 flex-col overflow-hidden rounded-xl border bg-base">
       <header className="zone-tabs flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-3">
-        <ProjectMark project={project} size={26} />
+        <MarkOf project={project} size={26} />
         <h2 className="min-w-0 flex-1 text-[14px] font-semibold text-slate-100">
           <span className="block truncate leading-5 font-bold text-slate-50">{name}</span>
           <span className="block truncate text-[12px] leading-4 font-normal text-slate-300">{titleOf(s)}</span>
@@ -312,7 +312,6 @@ function InDeck({ row, now }: { row: Row; now: number }) {
   const { project, session: s } = row;
   const { talk, open, known, interject } = useTalk(s.id);
   const state = project.state!;
-  const color = state.identities.find((i) => i.id === s.id)?.color;
   if (!known) return null;
   return (
     <>
@@ -320,7 +319,7 @@ function InDeck({ row, now }: { row: Row; now: number }) {
         <Facts row={row} now={now} />
       </div>
       {talk.turns.length > 0 || talk.trouble.length > 0 ? (
-        <Turns session={s.id} talk={talk} root={project.path} color={color === undefined ? undefined : `var(--color-session-${color})`} onEnd={nothing} current={-1} onCurrent={nothing} wanted={null} pages={state.found.pages} />
+        <Turns session={s.id} talk={talk} root={project.path} color={`var(--color-session-${s.color})`} onEnd={nothing} current={-1} onCurrent={nothing} wanted={null} pages={state.found.pages} />
       ) : (
         <Said row={row} />
       )}

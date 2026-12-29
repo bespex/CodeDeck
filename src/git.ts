@@ -299,3 +299,12 @@ export function ago(at: number): string {
   if (s < 60) return t("{n} s ago", { n: s });
   return t("{n} min ago", { n: Math.round(s / 60) });
 }
+
+/** The repository a project-relative path lies in, and the path within it (as git names it). */
+export function repoOf(repos: RepoStatus[], path: string): { repo: RepoStatus; inRepo: string } | null {
+  const inner = repos.filter((r) => r.path && (path === r.path || path.startsWith(`${r.path}/`))).sort((a, b) => b.path.length - a.path.length)[0];
+  if (inner) return { repo: inner, inRepo: path.slice(inner.path.length + 1) };
+  const root = repos.find((r) => !r.path);
+  if (!root) return null;
+  return { repo: root, inRepo: root.outer && root.prefix ? `${root.prefix}/${path}` : path };
+}

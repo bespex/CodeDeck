@@ -6,7 +6,8 @@ import { useAccounts } from "../accounts";
 import { usePlatform } from "../platform";
 import { t } from "../i18n";
 import { Tooltip } from "./Tooltip";
-import { HOME_URL, Wordmark } from "./Dialogs";
+import { HOME_URL } from "../links";
+import { Wordmark } from "./Dialogs";
 
 /** What each urgency means: shown as the badge's tooltip and in the legend. */
 const URGENCY: Record<Check["urgency"], { label: () => string; means: () => string; className: string }> = {
@@ -207,8 +208,8 @@ function ProjectsExplained() {
   const cards: { icon: ReactNode; title: string; lead: string; points: ReactNode[] }[] = [
     {
       icon: <LayoutList className="size-5" />,
-      title: t("The overview"),
-      lead: t("All your projects and their AI sessions are in the overview: it is the start page, and in every project window the button on top of the project bar opens it (Ctrl+Shift+P). At the first start it is empty. Later it shows:"),
+      title: t("The control room"),
+      lead: t("All your projects and their AI sessions are in the control room: it is the start page, and in every project window the tile on top of the project bar opens it (Ctrl+L). At the first start it is empty. Later it shows:"),
       points: [
         <>{t("your projects,")} <b>{t("grouped by the folders they are in")}</b></>,
         <><b>{t("Needs you")}</b>: {t("the AI sessions of all projects that ask you something or have finished their turn")}</>,
@@ -234,7 +235,7 @@ function ProjectsExplained() {
     {
       icon: <FolderPlus className="size-5" />,
       title: t("Adding and opening"),
-      lead: t("You add new projects with + at the top of the overview:"),
+      lead: t("You add new projects with + at the top of the control room:"),
       points: [
         <><b>{t("Add a project…")}</b>: {t("adds one folder")}</>,
         <><b>{t("All projects in a folder…")}</b>: {t("adds every folder in it, e.g. all folders in ~/projects")}</>,

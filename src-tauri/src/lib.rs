@@ -1459,7 +1459,7 @@ async fn set_overview_apart(apart: bool, app: AppHandle) -> Result<(), String> {
     windows::set_overview_apart(&app, apart)
 }
 
-/// The overview's own window to the front (Ctrl+Shift+P in a project while it stands apart).
+/// The overview's own window to the front (Ctrl+L in a project while it stands apart).
 #[tauri::command]
 async fn overview_to_front(app: AppHandle) -> Result<(), String> {
     windows::overview_to_front(&app)

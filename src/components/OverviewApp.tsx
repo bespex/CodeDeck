@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AppWindow,
   ArrowDownAZ,
   ArrowLeft,
   ArrowRight,
@@ -38,7 +37,6 @@ import {
   addProject,
   addProjectsIn,
   focusProject,
-  onOverviewChanged,
   overviewState,
   pickFolder,
   quit,
@@ -53,21 +51,18 @@ import {
   toggleProjectWindow,
   type OverviewProject,
   type PlanLine,
-  type Session,
 } from "../backend";
-import { elsewhereOf } from "../assistant";
 import { accountLook, useAccounts } from "../accounts";
-import { MarkPicker, ProjectMark as SharedMark } from "./ProjectMark";
-import { needsYou, useNow, waitsForYou } from "../attention";
+import { MarkOf, MarkPicker } from "./ProjectMark";
+import { needsYou, useNow } from "../attention";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
 import { plural, t } from "../i18n";
 import { dropAt, followDrag, moved, type DropAt } from "../drag";
 import { loadCollapsed, markName, nameIn, saveCollapsed, sectionsOf, shortNameOf, type Section } from "../groups";
-import { HOME_URL, manualUrl } from "./Dialogs";
+import { HOME_URL, manualUrl } from "../links";
+import { isApart, relevant, reportOf, useApart, useOverview, windowItems, type InWindow } from "../projects";
 import { copyDiagnostics, reportProblem } from "./HeaderBar";
-import { store } from "../store";
 import { useNextWaiting } from "../nextWaiting";
-import { followMachine } from "../machine";
 import { DialogFrame, useEscape } from "./DialogFrame";
 import { StateSign } from "./StateSign";
 import { homeOf, Lanes, rowsOf, SessionPane, sessionItems, titleOf } from "./OverviewSessions";
@@ -79,31 +74,10 @@ import { UsageBarOfAll } from "./UsagePanel";
 // the projects that have some, to show only one's; on the left the list of all of them: the pinned ones, then the groups from the
 // folders they lie in (`groups.ts`), nothing to set up; a click opens one, the right mouse button keeps the
 // list. The same view is the start page (a
-// window of its own while no project window is open), lies over a project (Ctrl+Shift+P, the button on top of the
+// window of its own while no project window is open), lies over a project (Ctrl+L, the button on top of the
 // project bar), or stands apart in a window of its own beside the projects.
 //
-// Here too: what the project bar, its picker and the session column share about projects (`useOverview`,
-// `reportOf`, …).
-
-/** The overview stands in a window of its own beside the projects (`windows::overview_apart`). */
-const apartNow = store(false);
-followMachine((m) => apartNow.set(m.overviewApart === true));
-export const useApart = () => apartNow.use();
-export const isApart = () => apartNow.get();
-
-/**
- * Where the list is shown and what opening a project does there: in a project window it shows the
- * project in this window (Ctrl: a new one); on the start page it brings the project's window to the
- * front or opens it, and the start page steps back.
- */
-export interface InWindow {
-  /** The project this window shows */
-  current: string | null;
-  /** Shows a project here or in a new window; `view` opens a view of the deck as well */
-  onOpen: (path: string, newWindow: boolean, view?: string) => void;
-  /** The list is the whole window: the start page, shown while no project window is open */
-  full?: boolean;
-}
+// What it shares with the project bar, the picker and the header about projects is in `projects.ts`.
 
 /** The start page: the window without a project. Opening brings the project's window to the front
  *  or opens it, and the start page steps back. */
@@ -120,132 +94,6 @@ export const START_PAGE: InWindow = {
       .then(() => (isApart() ? undefined : toggleOverview()))
       .catch((e) => tell(String(e))),
 };
-
-/** The menu entry for a window of its own; one that is open comes to the front (`windows::open`), so it says
- *  that. None for the project this window shows: it has its window. */
-export function windowItems(p: OverviewProject, inWindow: InWindow, hint?: string): MenuItem[] {
-  if (p.missing || p.path === inWindow.current) return [];
-  return [{ icon: AppWindow, label: p.label ? t("Show its window") : t("Open in a new window"), hint, run: () => inWindow.onOpen(p.path, true) }];
-}
-
-/** The projects shown lately whose folder is there, newest first; with `current`, without that one (Ctrl+Tab: the one before). */
-export function recentOf(projects: OverviewProject[], current: string | null): OverviewProject[] {
-  return projects
-    .filter((p) => p.recent !== null && !p.missing && p.path !== current)
-    .sort((a, b) => (a.recent ?? 0) - (b.recent ?? 0));
-}
-
-/**
- * The state of every project, one copy per window: the backend says it changed at every hook event
- * of any session, and each user of the hook (project list, project bar, header, App) asked for it on
- * its own (2026-12-04: three times per event in every window). A hidden window asks again only when
- * it shows (the start page waits in the tray).
- */
-const shared = store<OverviewProject[]>([]);
-/** How many components show it: with none, nothing is asked for */
-let users = 0;
-let stopShared: (() => void) | null = null;
-const publish = (projects: OverviewProject[]) => shared.set(projects);
-
-/**
- * Each project with only the sessions that run in it: an umbrella project (~/projects/bespex) hears
- * the sessions of the listed projects below it, and they below those of the umbrella; in the list a
- * session counts once, where it runs (user, 2026-12-04: CodeDeck and bespex both said "working").
- */
-function ownOnly(projects: OverviewProject[]): OverviewProject[] {
-  return projects.map((p) => {
-    if (!p.state) return p;
-    const sessions = p.state.sessions.filter((s) => !elsewhereOf(p.path, s.home ?? s.cwd, projects));
-    return sessions.length === p.state.sessions.length ? p : { ...p, state: { ...p.state, sessions } };
-  });
-}
-
-function startShared(): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  let stale = false;
-  const load = (force = false) => {
-    if (!force && document.visibilityState === "hidden") return void (stale = true);
-    stale = false;
-    clearTimeout(retry);
-    overviewState()
-      // Asked for after each change anywhere, mostly in another project: the same list is kept when
-      // nothing in it changed, so that what shows it is not drawn again for nothing
-      .then((p) => {
-        if (users === 0) return;
-        const next = ownOnly(p);
-        shared.set((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
-      })
-      .catch((e) => {
-        console.warn("overviewState failed", e);
-        if (users > 0 && shared.get().length === 0) {
-          retry = setTimeout(() => load(true), 1500);
-        }
-      });
-  };
-  const wake = () => {
-    if (stale || shared.get().length === 0) load(true);
-  };
-  const shown = () => document.visibilityState === "visible" && wake();
-  // Always run the initial load even if WebKitGTK still reports `hidden` while the window is being shown
-  load(true);
-  // Several changes in a row (a turn ends: status, files, snapshot) are asked for once
-  const stop = onOverviewChanged(() => {
-    clearTimeout(timer);
-    timer = setTimeout(() => load(), 200);
-  });
-  document.addEventListener("visibilitychange", shown);
-  window.addEventListener("focus", wake);
-  return () => {
-    clearTimeout(timer);
-    clearTimeout(retry);
-    stop();
-    document.removeEventListener("visibilitychange", shown);
-    window.removeEventListener("focus", wake);
-  };
-}
-
-/** Keeps the state of every project, asked again whenever the backend says it changed. */
-export function useOverview(): [OverviewProject[], (p: OverviewProject[]) => void] {
-  const projects = shared.use();
-  useEffect(() => {
-    users++;
-    if (!stopShared) stopShared = startShared();
-    return () => {
-      users--;
-      if (users === 0 && stopShared) {
-        stopShared();
-        stopShared = null;
-      }
-    };
-  }, []);
-  return [projects, publish];
-}
-
-/** The project's mark, as chosen in the picker; its first letter on its colour until then. */
-export function ProjectMark({ project, size = 20 }: { project: OverviewProject; size?: number }) {
-  return <SharedMark mark={project.mark} color={project.color} name={markName(project.path, project.name)} size={size} />;
-}
-
-/** How long a session whose process is not known stays in the overview after its last sign of life. */
-const RECENT_MS = 60 * 60_000;
-
-/**
- * Whether a session belongs in the overview (user, 2026-11-17: old ones crowded it): its process
- * still runs, or, where that is not known, it was active within the hour or waits for you. Ended
- * ones and those whose process is gone stay in the project window under "Earlier".
- */
-export function relevant(s: Session, now: number): boolean {
-  if (s.status === "ended" || s.alive === false) return false;
-  if (s.alive === true) return true;
-  return needsYou(s) === "asks" || now - s.last < RECENT_MS;
-}
-
-/** What a project tells: how many sessions ask, whether a finished turn waits to be seen. */
-export function reportOf(p: OverviewProject, now: number): { asks: number; done: boolean } {
-  const sessions = (p.state?.sessions ?? []).filter((s) => relevant(s, now) && waitsForYou(s, now));
-  return { asks: sessions.filter((s) => needsYou(s) === "asks").length, done: sessions.some((s) => needsYou(s) === "done") };
-}
 
 /** `M2 Limits per client · 1 open question · 2 ideas`: empty when there is nothing to say. */
 function planLine(plan: PlanLine): string {
@@ -317,7 +165,7 @@ interface Group {
 const PINNED = ":pinned";
 
 /** A project's colour as its mark shows it: the colour chosen for the mark, else its own. */
-export const colorOf = (p: OverviewProject) => p.mark?.color ?? p.color;
+const colorOf = (p: OverviewProject) => p.mark?.color ?? p.color;
 
 /** The folder a section's projects share: the group's own folder or the parent of its projects. */
 function folderOf(section: Section<OverviewProject>): string | null {
@@ -399,7 +247,7 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
   const menu = useContextMenu();
 
   // As the backend names the window (tray.rs), in case the web view's title shows through
-  useEffect(() => void (inWindow.full && (document.title = t("CodeDeck – Overview"))), [inWindow.full]);
+  useEffect(() => void (inWindow.full && (document.title = t("CodeDeck – Control room"))), [inWindow.full]);
 
   const needle = query.trim().toLowerCase();
   // The groups come from all projects, so that searching does not regroup them; then each is filtered
@@ -726,46 +574,54 @@ export default function OverviewApp({ inWindow = START_PAGE, onClose }: { inWind
 
   return (
     <div className={`relative flex min-h-0 flex-col overflow-hidden bg-base text-[13px] ${inWindow.full ? "board-lit-window h-screen" : "h-full"}`}>
-      <header className="flex h-12 shrink-0 items-center gap-1.5 pr-3 pl-4">
-        {inWindow.full && (
-          // The menu beside the logo, as in the project window (user, 2026-12-04)
-          <span className="-ml-1.5 flex items-center">
-            <img src="/codedeck.svg" alt="" className="mx-1 size-5" />
-            <AppMenu />
-          </span>
-        )}
-        <h1 className="shrink-0 text-[19px] font-bold tracking-tight text-slate-50">{t("All projects")}</h1>
+      <header className="flex h-12 shrink-0 items-center gap-4 pr-3 pl-4">
+        {/* Both sides take the same room, so that what waits stands in the middle (user, 2026-12-28) */}
+        <div className="flex flex-1 basis-0 items-center gap-1.5">
+          {inWindow.full && (
+            // The menu beside the logo, as in the project window (user, 2026-12-04)
+            <span className="-ml-1.5 flex items-center">
+              <img src="/codedeck.svg" alt="" className="mx-1 size-5" />
+              <AppMenu />
+            </span>
+          )}
+          {/* A name of its own (user, 2026-12-28): "All projects" sounded like a mere list. What it holds stands beside it */}
+          <h1 className="flex shrink-0 items-baseline gap-3 text-[19px] font-bold tracking-tight text-slate-50">
+            {t("Control room")}
+            <span className="text-[14px] font-semibold tracking-[0.08em] text-slate-300 uppercase max-[1000px]:hidden">{t("Projects and sessions")}</span>
+          </h1>
+        </div>
         {rows.length > 0 && (
-          <span className="flex min-w-0 gap-3 truncate pl-2">
+          <span className="flex min-w-0 gap-4 truncate text-[14px] font-medium">
             {all.asks > 0 && <span className="text-changed">{t("{n} asking", { n: all.asks })}</span>}
             {all.done > 0 && <span className="text-added">{t("{n} done, not read", { n: all.done })}</span>}
             {n === 0 && <span className="text-slate-500">{t("Nothing waits for you.")}</span>}
           </span>
         )}
-        <span className="flex-1" />
-        {n > 0 && (
-          <button type="button" onClick={next} title={t("Next session that waits for you, of any project")} className={headButton}>
-            <span className="max-[900px]:hidden">{t("Next one waiting")}</span>
-            <kbd className={key}>{t("Ctrl+.")}</kbd>
+        <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-1.5">
+          {n > 0 && (
+            <button type="button" onClick={next} title={t("Next session that waits for you, of any project")} className={headButton}>
+              <span className="max-[900px]:hidden">{t("Next one waiting")}</span>
+              <kbd className={key}>{t("Ctrl+.")}</kbd>
+            </button>
+          )}
+          <button
+            type="button"
+            aria-pressed={apart}
+            aria-label={t("In a window of its own")}
+            title={apart ? t("It stands in a window of its own, projects open beside it.\nClick: over the project again") : t("In a window of its own: it stays, projects open beside it")}
+            onClick={() => (apart || onClose?.(), void setOverviewApart(!apart).catch((e) => tell(String(e))))}
+            className={apart ? "grid size-8 shrink-0 place-items-center rounded-md bg-ai/20 text-ai hover:bg-ai/30" : `${iconButton} shrink-0`}
+          >
+            <PictureInPicture2 className="size-4" />
           </button>
-        )}
-        <button
-          type="button"
-          aria-pressed={apart}
-          aria-label={t("In a window of its own")}
-          title={apart ? t("It stands in a window of its own, projects open beside it.\nClick: over the project again") : t("In a window of its own: it stays, projects open beside it")}
-          onClick={() => (apart || onClose?.(), void setOverviewApart(!apart).catch((e) => tell(String(e))))}
-          className={apart ? "grid size-8 shrink-0 place-items-center rounded-md bg-ai/20 text-ai hover:bg-ai/30" : `${iconButton} shrink-0`}
-        >
-          <PictureInPicture2 className="size-4" />
-        </button>
-        {under && (
-          <button type="button" onClick={onClose} title={t("Back to the project, as you left it")} className={`${headButton} min-w-0`}>
-            <ArrowLeft className="size-3.5 shrink-0" />
-            <span className="truncate">{shortNameOf(projects, under.path) ?? under.name}</span>
-            <kbd className={key}>{t("Esc")}</kbd>
-          </button>
-        )}
+          {under && (
+            <button type="button" onClick={onClose} title={t("Back to the project, as you left it")} className={`${headButton} min-w-0`}>
+              <ArrowLeft className="size-3.5 shrink-0" />
+              <span className="truncate">{shortNameOf(projects, under.path) ?? under.name}</span>
+              <kbd className={key}>{t("Esc")}</kbd>
+            </button>
+          )}
+        </div>
       </header>
       <div className="flex min-h-0 flex-1 border-t border-line">
         {docked && list}
@@ -947,7 +803,7 @@ function ProjectRow(props: {
         onContextMenu={props.onMenu}
         className={`group/row flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-ai focus-visible:ring-inset ${props.selected ? "bg-ai/15" : shown ? "project-shown" : "hover-project"}`}
       >
-        <ProjectMark project={p} size={20} />
+        <MarkOf project={p} size={20} />
         <span className={`min-w-0 truncate ${p.missing ? "text-slate-500 line-through" : shown ? "font-semibold text-brand-soft" : p.listed ? "text-slate-100" : "text-slate-400"}`}>{props.name}</span>
         {props.umbrella && (
           <span title={t("The group's folder: it holds the projects below")} className="flex shrink-0 text-slate-500">
@@ -1018,7 +874,7 @@ function DragGhost({ project, name, at }: { project: OverviewProject | undefined
   if (!project) return null;
   return (
     <div style={{ left: at.left, top: at.top, width: at.width }} className="surface-overlay pointer-events-none fixed z-50 flex h-9 items-center gap-2 rounded-md pr-2 pl-2.5 shadow-lg select-none">
-      <ProjectMark project={project} size={22} />
+      <MarkOf project={project} size={22} />
       <span className="min-w-0 truncate font-medium text-slate-100">{name}</span>
     </div>
   );

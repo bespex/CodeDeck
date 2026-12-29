@@ -180,7 +180,7 @@ pub fn german() -> bool {
 
 /// The overview's title, in the interface's language.
 pub fn overview_title() -> String {
-    if german() { "CodeDeck – Übersicht" } else { "CodeDeck – Overview" }.to_string()
+    if german() { "CodeDeck – Leitstand" } else { "CodeDeck – Control room" }.to_string()
 }
 
 /// Building or showing the overview waits for the main thread: not on the tray's thread.

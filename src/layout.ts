@@ -17,7 +17,7 @@ export const FILE_WIDTHS = [
 const DECK_MIN = 420;
 /** The project bar at the left (E8): marks with a short name; the start page keeps the old width of the
  *  list (`OVERVIEW_WIDTH` in src-tauri/src/windows.rs) */
-const BAR = 64;
+const BAR = 72;
 
 const clamp = (side: Side, width: number) => Math.round(Math.min(LIMITS[side].max, Math.max(LIMITS[side].min, width)));
 

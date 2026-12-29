@@ -41,14 +41,14 @@ beantwortet:
 - **Was läuft in den anderen Sitzungen,** die ich gestern oder in einem zweiten Terminal gestartet
   habe?
 
-## 1.2 Die Aufteilung: Werkstatt und Leitstand
+## 1.2 Die Aufteilung: Werkstatt und Radar
 
 CodeDeck ersetzt Claude Code nicht und hat keinen eigenen Chat. Die Rollen sind klar getrennt:
 
 ```
 ┌────────────────────────────┐   ┌──────────────────────────────────────────────────────┐
 │  Claude Code (Terminal)    │   │  CodeDeck                                            │
-│  = die Werkstatt           │   │  = der Leitstand daneben                             │
+│  = die Werkstatt           │   │  = das Radar daneben                                 │
 │                            │   │                                                      │
 │  Hier sprichst du mit      │   │  Hier siehst du, was dabei herauskommt, und          │
 │  Claude und gibst Aufträge.│   │  greifst ein: prüfen, zurückgehen, Hinweise geben,   │
@@ -558,14 +558,15 @@ Name; eine Zahl: dort fragt eine Sitzung, ein Punkt: fertig). Darunter stehen vo
 die sich melden, bis du sie angesehen hast, und das gezeigte Projekt. Die angehefteten ordnest du durch Ziehen oder mit
 „Nach oben“/„Nach unten“ im Kontextmenü; die Leiste hat ihre eigene Reihenfolge, unabhängig von der Projektverwaltung, neu
 Angeheftetes kommt ans Ende (seit 2026-12-13). „In einem neuen Fenster öffnen“ holt ein schon offenes Fenster des Projekts nach vorn,
-auch bei `codedeck <ordner>`. Ein Projekt, dessen Ordner fehlt, ist durchgestrichen; ein Klick zeigt, was zu tun bleibt. Der Knopf unter dem Logo öffnet
-seit 2026-12-27 die **Übersicht** (`Strg+Umschalt+P`): eine Tafel mit den Sessions aller Projekte in den Bahnen „Wartet auf dich“,
-„Kürzlich fertig“, „Arbeitet“ und „Ruhig“, oben die Projekte zum Filtern; ein Klick auf eine Karte schiebt rechts ihre letzte Runde herein, mit Eingabefeld (nur bei Sessions im Deck) und „Im Projekt öffnen“, links steht die Projektliste. Eine Zahl am Knopf sagt, wie viele Sessions warten; `Strg+.` geht von überall zur nächsten. Die Übersicht
-hält Sessions am Laufen, beurteilt wird im Projekt; `Esc` führt dorthin zurück. Auf Wunsch steht sie in einem eigenen Fenster
-neben den Projekten, ohne Projektfenster ist sie die Startseite (`docs/PROJEKTE-UND-SESSIONS.md`). Ein Rechtsklick auf den
-Knopf oder auf eine freie Stelle der Leiste zeigt alle Projekte zum schnellen Wechseln (suchen, öffnen, anheften). Am Fuß der
-Leiste stehen die Schnelleinstellungen, neben dem Logo das CodeDeck-Menü. Das Logo öffnet die Begrüßung mit dem Rechner-Check
-(ein roter Punkt daran: Essenzielles fehlt). Was folgt, ist das ältere
+auch bei `codedeck <ordner>`. Ein Projekt, dessen Ordner fehlt, ist durchgestrichen; ein Klick zeigt, was zu tun bleibt. Die Kachel oben in der Leiste öffnet
+den **Leitstand** (`Strg+L`, bis 2026-12-28 „Alle Projekte“): eine Tafel mit den Sessions aller Projekte in den Bahnen „Wartet auf dich“,
+„Kürzlich fertig“, „Arbeitet“ und „Ruhig“, oben die Projekte zum Filtern; ein Klick auf eine Karte öffnet in der Mitte ihre letzte Runde, mit Eingabefeld (nur bei Sessions im Deck) und „Im Projekt öffnen“, links steht die Projektliste. Eine Zahl an der Kachel sagt, wie viele Sessions warten; `Strg+.` geht von überall zur nächsten. Der Leitstand
+hält Sessions am Laufen, beurteilt wird im Projekt; `Esc` führt dorthin zurück. Auf Wunsch steht er in einem eigenen Fenster
+neben den Projekten, ohne Projektfenster ist er die Startseite (`docs/PROJEKTE-UND-SESSIONS.md`). Ein Rechtsklick auf die
+Kachel oder auf eine freie Stelle der Leiste zeigt alle Projekte zum schnellen Wechseln (suchen, öffnen, anheften). Die
+Überschrift über den Projekten („Angeheftet“ oder „Zuletzt“) wechselt, was die Leiste zeigt. Am Fuß öffnet das Zahnrad die
+Schnelleinstellungen und alle Einstellungen. Das Logo ist das CodeDeck-Menü, darin auch die Begrüßung mit dem Rechner-Check
+(ein roter Punkt am Logo: Essenzielles fehlt). Was folgt, ist das ältere
 Zielbild.
 
 Über der Projektansicht liegt eine Startseite. Sie zeigt je Sitzung eine Kachel: Zustand der Sitzung,
@@ -769,7 +770,7 @@ ausführliche Tutorial steht im Handbuch auf der Webseite. Was folgt, ist die er
 **Tutorial.** Es läuft auf der echten Oberfläche mit einem Beispielprojekt, hebt je Schritt einen
 Bereich hervor und sagt einen Satz dazu. Es erklärt nicht die Technik, sondern das Bild im Kopf:
 
-1. **Was CodeDeck ist und was nicht:** der Leitstand neben der Werkstatt. Kein Chat, kein Editor;
+1. **Was CodeDeck ist und was nicht:** das Radar neben der Werkstatt. Kein Chat, kein Editor;
    mit Claude sprichst du, wo du es gewohnt bist.
 2. **Sehen:** rechts die Sitzungen und was auf dich wartet.
 3. **Prüfen:** der Trail mit den Snapshots, Changes je Runde, und der Weg zurück.

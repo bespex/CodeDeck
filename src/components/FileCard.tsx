@@ -9,7 +9,7 @@ import { OpinionLines } from "./OpinionMark";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Columns2, FileDiff as FileDiffIcon, Pin, Quote, Undo2, X } from "lucide-react";
 import { fileImage, gitFileLog, gitRestoreFile, type Change, type Commit, type RepoStatus } from "../backend";
-import type { GitView } from "../git";
+import { repoOf, type GitView } from "../git";
 import { useUncommitted, worktreeScope, type FileWork } from "../uncommitted";
 import { useFileFacts, FileTools, FlagMark, SessionSigns, ViewedCircle } from "./FileLine";
 import { useSessionMarks } from "../assistant";
@@ -90,15 +90,6 @@ const LANGUAGES: Record<string, string> = {
   py: "Python", go: "Go", java: "Java", kt: "Kotlin", rb: "Ruby", sh: "Shell", md: "Markdown", json: "JSON",
   toml: "TOML", yml: "YAML", yaml: "YAML", html: "HTML", css: "CSS", svg: "SVG", png: "PNG", jpg: "JPEG", jpeg: "JPEG",
 };
-
-/** The repository a project-relative path lies in, and the path within it (as git names it). */
-export function repoOf(repos: RepoStatus[], path: string): { repo: RepoStatus; inRepo: string } | null {
-  const inner = repos.filter((r) => r.path && (path === r.path || path.startsWith(`${r.path}/`))).sort((a, b) => b.path.length - a.path.length)[0];
-  if (inner) return { repo: inner, inRepo: path.slice(inner.path.length + 1) };
-  const root = repos.find((r) => !r.path);
-  if (!root) return null;
-  return { repo: root, inRepo: root.outer && root.prefix ? `${root.prefix}/${path}` : path };
-}
 
 interface Props {
   /** The chosen file, project-relative */
